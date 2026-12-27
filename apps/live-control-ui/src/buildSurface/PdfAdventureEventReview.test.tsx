@@ -51,3 +51,35 @@ it("reviews editable OCR and retries the exact publication after a lost response
   expect(request.mock.calls[1][0]).toMatch(/\/confirm$/);
   expect(request.mock.calls[2]).toEqual(request.mock.calls[1]);
 });
+
+it("keeps an uncertain packet until the server verifies the stale save is absent", async () => {
+  const request = vi.mocked(authenticatedApiFetch);
+  request.mockImplementationOnce(async (_url, init) => ({
+    response: Response.json({ draft: JSON.parse(String(init?.body)), prepared: {}, token: "token" }),
+    csrf: null, requestEpoch: 0,
+  }));
+  for (const [status, code] of [
+    [503, "event_publication_outcome_unknown"], [409, "other_conflict"], [409, "pdf_review_unpublished"],
+  ] as const) {
+    request.mockResolvedValueOnce({
+      response: Response.json({ detail: { code, message: code } }, { status }),
+      csrf: null, requestEpoch: 0,
+    });
+  }
+  const locator = { source_revision_id: "source:one", content_sha256: "a".repeat(64),
+    page: 2, left: 0, top: 0, right: 1, bottom: 1 };
+  render(<PdfAdventureEventReview worldId="rehearsal" locator={locator} text="The bell sounds." />);
+  fireEvent.click(screen.getByText("Save as adventure Event"));
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Alarm" } });
+  fireEvent.click(screen.getByText("Review Event"));
+  fireEvent.click(await screen.findByText("Publish Event"));
+  for (const message of ["event_publication_outcome_unknown", "other_conflict"]) {
+    await screen.findByText(message);
+    expect(screen.queryByText("Edit draft")).toBeNull();
+    fireEvent.click(screen.getByText("Retry confirmation"));
+  }
+  expect(await screen.findByText("Review Event")).toBeEnabled();
+  expect(screen.getByLabelText("Event name")).toHaveValue("Alarm");
+  expect(screen.getByLabelText("Event name")).not.toHaveAttribute("readonly");
+  expect(request.mock.calls[3]).toEqual(request.mock.calls[1]);
+});

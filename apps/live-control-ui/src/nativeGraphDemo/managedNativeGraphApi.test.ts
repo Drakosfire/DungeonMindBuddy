@@ -107,6 +107,29 @@ describe("managed native graph API", () => {
     expect(await next.api.readGraph()).toBe(graph);
   });
 
+  it("keeps revalidation paired with the retained projection across clients", async () => {
+    const header = "X-Buddy-Graph-Revalidation";
+    const validator = "a".repeat(64);
+    const headers = { "X-Buddy-Graph-Projection": validator };
+    const proof = "b".repeat(64);
+    const renewed = "c".repeat(64);
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json(envelope(), { headers: { ...headers, [header]: proof } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { ...headers, [header]: renewed } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }))
+      .mockResolvedValueOnce(Response.json(graphEnvelope("revision-2")));
+    const projectionReuse = {};
+    const first = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const base = await first.api.readGraph();
+    first.invalidate();
+    const reopened = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    expect(await reopened.api.readGraph()).toBe(base);
+    expect(await reopened.api.readGraph()).toBe(base);
+    await reopened.api.readGraph();
+    expect(fetcher.mock.calls.map(([, init]) => new Headers(init.headers).get(header)))
+      .toEqual([null, proof, renewed, null]);
+  });
+
   it("rejects a bodyless response with a different validator or World", async () => {
     const validator = "a".repeat(64);
     const full = response(envelope());
@@ -933,6 +956,19 @@ describe("managed change receipts", () => {
       ...create, kind: "create_and_connect", existing_id: "entity:lina", new_object_end: "source", predicate: "visited",
     })).rejects.toMatchObject({ code: "invalid_managed_world_response" });
     expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("accepts confirmation retry only on a read with the exact bound draft", async () => {
+    const offer = envelope({ graph: undefined, status: "unknown", operation_id: create.operation_id, recovery_action: "retry_confirm" });
+    const { client, fetcher } = await setup(offer, offer, { ...offer, operation_id: "another" });
+    await expect(client.api.readChange!(create)).rejects.toMatchObject({ code: "invalid_response" });
+    await expect(client.api.readChange!(create, true)).resolves.toMatchObject({ recovery_action: "retry_confirm" });
+    const [path, init] = fetcher.mock.calls[2];
+    expect(path).toBe("/api/live/native-graph-explorer/operations/read");
+    expect(JSON.parse(init.body)).toEqual({
+      ...create, managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
+    });
+    await expect(client.api.readChange!(create, true)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
   });
 
   it("maps a lost confirmation without a retry", async () => {

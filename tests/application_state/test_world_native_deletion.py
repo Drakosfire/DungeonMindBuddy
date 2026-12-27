@@ -17,7 +17,10 @@ from graph_memory.vnext.domain_runtime import (
     dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
 )
 from tests.application_state.test_world_catalog_postgres import _catalog, stamp_dsn
-from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
+from tests.test_native_recap_source_admission import (
+    native_core_dsn as native_core_dsn,
+    record_core_dsn as record_core_dsn,
+)
 
 
 @pytest.fixture
@@ -216,8 +219,20 @@ def test_world_review_requires_receipt_read_before_claim(owned, purge_database):
     assert review_local_world(actor_subject=record.owner_subject, world_id=record.world_id) == local
 
 
-def test_restricted_world_deletion_recovers_ack(owned, stamp_dsn, monkeypatch, purge_database):
-    _confirm_world(owned, stamp_dsn, monkeypatch, True, purge_database)
+@pytest.mark.parametrize("record_backed", [False, True])
+def test_restricted_world_deletion_recovers_ack(
+    owned, stamp_dsn, monkeypatch, purge_database, record_backed,
+):
+    if record_backed:
+        _, admin, _ = owned
+        with admin.transaction() as conn:
+            conn.execute("""
+                GRANT SELECT ON dungeonmind.knowledge_graph_storage TO dmb_fixture_purge;
+                GRANT SELECT, DELETE, UPDATE(space_id) ON dungeonmind.knowledge_record_versions
+                    TO dmb_fixture_purge;
+                GRANT EXECUTE ON FUNCTION dungeonmind.release_record_world(text) TO dmb_fixture_purge
+            """)
+    _confirm_world(owned, stamp_dsn, monkeypatch, True, purge_database, record_backed=record_backed)
 
 
 @pytest.mark.parametrize("lose_ack", [False, True])
@@ -225,7 +240,39 @@ def test_confirm_native_world_preserves_other_owner_and_identical_pdf(owned, sta
     _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, owned[1])
 
 
-def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
+def _populate_converted_world(repo, space):
+    from hashlib import sha256
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from tests.test_record_statement_write import convert_lane
+
+    db = repo._database
+    parent = repo.get_head(space).head_revision_id
+    convert_lane(db, space, parent)
+    text = "A lighthouse stands on the island."
+    digest = sha256(text.encode()).hexdigest()
+    request = NativeTextSourceAdmissionV1(
+        space_id=space, admission_id="island", expected_parent_revision_id=parent,
+        created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
+        source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
+        visibility={"kind": "public"},
+        spans=[dict(client_ref="island", evidence_role="support", start_byte=0,
+                    end_byte=len(text.encode()), expected_slice_sha256=digest)],
+    )
+    writer = RecordSourceCommand(
+        request, dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile(),
+        lambda _, selected: selected == request,
+    )
+    intent = writer.prepare(db)
+    writer.dispatch(db, intent)
+    assert writer.read(db, intent) is not None
+    with db.transaction() as conn:
+        assert conn.execute(
+            "SELECT 1 FROM dungeonmind.knowledge_record_versions WHERE space_id=%s", (space,)
+        ).fetchone()
+
+
+def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database, *, record_backed=False):
     import asyncio
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
@@ -241,6 +288,8 @@ def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
                expected_revision=0)
     for key in (space, other):
         initialize(repo, key)
+        if record_backed and key == space:
+            _populate_converted_world(repo, key)
         retain_pdf(repo, key)
     survivor = repo.get_head(other)
     from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
@@ -292,6 +341,14 @@ def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
         dispatch_native_world(database, actor_subject=actor, operation_id=operation)
     assert repo.get_head(space) is None
     assert repo.get_head(other) == survivor
+    if record_backed:
+        with database.transaction() as conn:
+            assert not conn.execute(
+                "SELECT 1 FROM dungeonmind.knowledge_record_versions WHERE space_id=%s", (space,)
+            ).fetchone()
+            assert not conn.execute(
+                "SELECT 1 FROM dungeonmind.knowledge_graph_storage WHERE space_id=%s", (space,)
+            ).fetchone()
     assert pdfs() == {other:before[other]}
     with psycopg.connect(stamp_dsn) as conn:
         assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [("preserved",)]
@@ -395,7 +452,9 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert dispatches == [op]
 
 
-def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
+def test_reserved_graph_activation_releases_both_locks_for_deletion(
+    stamp_dsn, record_core_dsn, monkeypatch,
+):
     from application_state.world_catalog.service import get_world
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
@@ -405,12 +464,14 @@ def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, n
     save_world(reserved, expected_revision=0)
     world = reserved.world_id
     space = reserved.native_graph_binding.native_world_id
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
     monkeypatch.setattr(source, "_repository", lambda: repo)
 
     def authorize(target):
         assert target == world
         assert get_world(target).record.owner_subject == reserved.owner_subject
+
+    monkeypatch.setattr(type(repo), "get_revision", lambda *_: pytest.fail("snapshot load"))
 
     active = initialize_empty_world_graph(world, authorize_world=authorize)
     assert get_world(world).record == active
@@ -438,7 +499,9 @@ def test_pdf_upload_during_unrelated_world_removal(owned, stamp_dsn, monkeypatch
     assert repo.get_native_pdf_source(space, revision.source_revision_id)[3] == data
 
 
-def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, native_core_dsn, monkeypatch):
+def test_world_claim_after_genesis_blocks_text_publication(
+    tmp_path, stamp_dsn, record_core_dsn, monkeypatch,
+):
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from tests.application_state.test_purge_journal import _insert
     from apps.live_control_server.services.world_container_registry import create_world_container
@@ -447,7 +510,7 @@ def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, 
     reserved = create_world_container(name="Publication race", owner_subject="owner")
     world, record = _committed_source(tmp_path, provisioned=True, world=reserved)
     space = world.native_graph_binding.native_world_id
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
     monkeypatch.setattr(source, "_repository", lambda: repo)
     publish = source.publish_native_text_source_evidence
     heads = []

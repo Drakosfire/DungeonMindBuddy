@@ -126,3 +126,33 @@ In a signed-in disposable World, the GM described a rivalry for discussion, then
 The first save attempt took 4.993 seconds from trace start to close. Three Jev calls reported 2,952 input and 411 output tokens, approximately $0.000124 at list rates. The earlier #8955 example took 5.760 seconds and used Luna after two Jev calls. Different people, history and Graph state preclude a speed comparison. This verifies a single signed-in correction. The full OM03 panel and isolated Elderwyld comparison remain open.
 
 Next separate the fresh legacy command path in `agent_turn_service.py:7880–7884` from original-operation recovery at lines 7909 and 8034 (main 8c5826ca1d8). Preserve the complete-only Index case in `tests/test_agent_turn_service.py:7111` and exact historical operation identity. World questions already bypass this direct parser.
+
+## Operation ownership audit at bb900d3b02d
+
+This pass checks what data crosses the provider boundary after action selection.
+File names below are in `apps/live_control_server/services/`.
+
+* **Find and List** — `world_inventory.snapshot` collects both catalogs and
+  `src/application_state/agent_conversation/native_writer.py` forwards both.
+  Move scope and search terms into typed arguments. Buddy should filter and
+  count locally, returning names only when requested. Check the Thrinn
+  provider requests with unrelated Elderwyld records present.
+* **Prepare combat** — `roster_selection.py` builds a name map from all
+  entries and sends it with the card words to resolve groups. Separate
+  group extraction from local sheet lookup next. Preserve ambiguous aliases
+  for semantic resolution and the explicit sheet choice in
+  `conversation_roster_action.py`. This is the same exposure risk.
+* **Direct passage** — `direct_passage.py` uses local title nomination on
+  overflow, including a regex over conversation prose. Replace that fallback
+  with typed title hints. Passage disambiguation still needs excerpts.
+* **Graph Connect, document edit and Undo** — `pi_graph_connect.py` calls
+  action_candidates and rechecks the graph. `conversation_document_edit.py`
+  passes conflicting titles to resolve ambiguity. `conversation_document_undo.py`
+  resolves the reference from dialogue. Preserve the local identity and
+  revision checks. These calls serve different purposes from delegating a
+  catalog search.
+* **Source retrieval** — candidate inclusion is a relevance judgment.
+  Inspect candidate batch sizes separately from literal inventory requests.
+  Relevance alone cannot establish an exhaustive count.
+
+These are code observations. Only Find and List are in the implementation scope.

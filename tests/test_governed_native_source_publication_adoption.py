@@ -838,7 +838,8 @@ def sql_repository(application_state_dsn, application_state_database, monkeypatc
             migration_env.setenv("DUNGEONMIND_DATABASE_URL", url)
             cfg = Config()
             cfg.set_main_option("script_location", str(core_root / "migrations"))
-            command.upgrade(cfg, "head")
+            from tests.test_native_recap_source_admission import CORE_RECOVERY_REVISION, core_fixture_target
+            command.upgrade(cfg, core_fixture_target(core_root / "migrations", CORE_RECOVERY_REVISION))
         assert installed_core_identity()["commit"] == before["commit"]
         database = PostgresDatabase(application_state_dsn)
         yield PostgresNativeSourceEvidenceRepository(database), database

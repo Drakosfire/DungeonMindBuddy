@@ -13,8 +13,12 @@ import re
 import sqlite3
 import unicodedata
 import uuid
+from collections import OrderedDict
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from dungeonmind.application.vnext import (
@@ -22,22 +26,62 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext.world_copy import copy_native_world
+from dungeonmind.application.vnext.errors import (
+    KnowledgeReadContextIntegrityError,
+    KnowledgeStaleParentRevisionError,
+)
+from dungeonmind.application.vnext.model import ParsedKnowledgeRevision
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
+from dungeonmind.application.vnext.record_revision import (
+    RecordGraphRead,
+    RecordGraphRequired,
+    RecordRevision,
+)
+from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
+from dungeonmind.contracts.vnext.knowledge import KnowledgeRevision
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
 )
+from dungeonmind.domain.canonical import canonical_json as canonical_graph_json
 from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.domain.errors import (
     DungeonMindError,
     PersistenceIntegrityError,
     PersistenceUnavailableError,
     StaleParentRevisionError,
+)
+from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_copy_link import (
+    CopiedRecordNode,
+    CopiedRecordNodeSelection,
+    read_current_copied_record_node,
+)
+from dungeonmind.infrastructure.postgres.record_first_publication import (
+    InitialPublication,
+    PostgresFirstPublicationRepository,
+)
+from dungeonmind.infrastructure.postgres.record_head import (
+    RecordHead,
+    read_record_head_if_active,
+    read_retained_record_metadata_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
+from dungeonmind.infrastructure.postgres.record_source_catalog import (
+    RecordEvidenceExcerptLimitError,
+    read_record_evidence_excerpts_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_world_copy import (
+    CopyDescriptors,
+    SavedRecordWorldCopy,
+    SavedWorldCopyAllocationMismatch,
+    copy_record_native_world,
+    reopen_bound_record_native_world,
+    reopen_record_native_world,
 )
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
@@ -84,6 +128,7 @@ MAX_EDGES = 96
 MAX_NAME_BYTES = 128
 MAX_LABEL_BYTES = 128
 MAX_JOURNAL_OPERATIONS = 512
+_MAX_GRAPH_BYTES = 512 * 1024
 
 _DEMO_ALLOCATION_ID = "native-graph-demo:single-space:v1"
 _SEED_ADMISSION_ID = "native-graph-demo:seed-source:v1"
@@ -170,6 +215,49 @@ def _prepared_json(prepared: PreparedWorldChange) -> str:
     return _prepared_canonical(encode_prepared(prepared)).decode("utf-8")
 
 
+_GraphCapacityKey = tuple[str, str, str, int, int, int]
+_GRAPH_SIZE_METADATA = "verified_record_graph_size_v1"
+GUEST_NAME_ORDER_VERSION = f"python-casefold-v1/{unicodedata.unidata_version}"
+ConnectNames = tuple[str | None, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _GraphSize:
+    nodes: int
+    edges: int
+    assertions: int
+    evidence: int
+    payload_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class _GraphCapacity:
+    node_order: tuple[tuple[str, str], ...]
+    size: _GraphSize
+
+
+class GraphCapacityCache:
+    """Keep capacity and node sort keys from verified guest Graph displays."""
+
+    def __init__(self) -> None:
+        self._entries: OrderedDict[_GraphCapacityKey, _GraphCapacity] = OrderedDict()
+        self._lock = Lock()
+
+    def get(self, key: _GraphCapacityKey) -> _GraphCapacity | None:
+        with self._lock:
+            capacity = self._entries.get(key)
+            if capacity is not None:
+                self._entries.move_to_end(key)
+            return capacity
+
+    def remember(self, key: _GraphCapacityKey, capacity: _GraphCapacity) -> None:
+        with self._lock:
+            self._entries[key] = capacity
+            self._entries.move_to_end(key)
+            if len(self._entries) > 128:
+                self._entries.popitem(last=False)
+
+
 class NativeGraphDemoService:
     """Operate one synthetic KnowledgeSpace through native DungeonMind + WorldKeeper."""
 
@@ -183,8 +271,11 @@ class NativeGraphDemoService:
         allocation_id: str = _DEMO_ALLOCATION_ID,
         source_snapshot: tuple[str, str, datetime] | None = None,
         require_audience_snapshot: bool = False,
+        capacity_cache: GraphCapacityCache | None = None,
+        read_source_record_metadata: bool = False,
     ) -> None:
         self._repository = repository
+        self._seed_repository = repository
         self._storage_label = storage_label
         if store is not None and state_dir is not None:
             raise ValueError("provide either state_dir or store, not both")
@@ -203,6 +294,8 @@ class NativeGraphDemoService:
         self._allocation_id = allocation_id
         self._source_snapshot = source_snapshot
         self._require_audience_snapshot = require_audience_snapshot
+        self._capacity_cache = capacity_cache
+        self._read_source_record_metadata = read_source_record_metadata
         self._max_nodes = 256 if source_snapshot is not None else MAX_NODES
         self._max_edges = 512 if source_snapshot is not None else MAX_EDGES
         self._domain = dungeonbuddy_world_domain_contract()
@@ -211,71 +304,160 @@ class NativeGraphDemoService:
         self._genesis_revision_id: str | None = None
         self._initialized = False
 
-    def graph(self) -> dict[str, Any]:
+    def graph(self, *, include_order_keys: bool = False) -> dict[str, Any]:
         with self._store.atomic():
             self._ensure_initialized()
-            return self._read_graph()
+            graph = self._read_graph(include_order_keys=include_order_keys)
+            self._remember_full_graph_size(graph["revision_id"])
+            return graph
+
+    def initialize_world_binding(self) -> None:
+        """Prepare the native copy and verify its head for the managed binding."""
+        with self._store.atomic():
+            if self._ensure_initialized():
+                return
+            if (
+                self._source_snapshot is not None
+                and isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
+            ):
+                space_id = self._space_id
+                assert space_id is not None
+                try:
+                    head = read_record_head_if_active(
+                        self._repository._database,
+                        space_id=space_id,
+                        expected_revision_id=None,
+                        authorize=lambda _, space, pin: space == space_id and pin is None,
+                    )
+                except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+                    raise DemoError(
+                        "native_authority_unavailable",
+                        "The native DungeonMind graph could not be read.",
+                        503,
+                    ) from exc
+                if head is not None:
+                    return
+            self._read_graph()
 
     def node_sources(self, node_id: str) -> dict[str, Any]:
         """Open source spans associated with a node in this session's current graph."""
-        with self._store.atomic():
+        with self._store.atomic(), ExitStack() as source_scope:
             self._ensure_initialized()
-            graph = self._read_graph()
-            if node_id not in {node["id"] for node in graph["nodes"]}:
+            selected = self._read_current_copy_node(node_id)
+            if selected is None:
+                graph, payload = self._read_graph_with_payload()
+                revision_id = graph["revision_id"]
+                names = {node["id"]: node["name"] for node in graph["nodes"]}
+                linked = []
+                for assertion in payload["assertions"]:
+                    value = assertion.get("value", {})
+                    if assertion.get("subject_entity_id") == node_id or (
+                        value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
+                    ):
+                        linked.append(assertion)
+            else:
+                revision_id, node = selected
+                names = node.names
+                linked = [claim.model_dump(mode="json") for claim in node.claims]
+            if node_id not in names:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            stored = self._repository.get_revision(self._space_id, graph["revision_id"])
-            if stored is None:
-                raise PersistenceIntegrityError("source graph revision missing")
-            linked = []
-            for assertion in stored.graph_payload["assertions"]:
-                value = assertion.get("value", {})
-                if assertion.get("subject_entity_id") == node_id or (
-                    value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
-                ):
-                    linked.append(assertion)
-            context = open_native_text_source_access_context(
-                repository=self._repository, space_id=self._space_id,
-                revision_id=graph["revision_id"], domain_contract=self._domain,
-                audience_labels=[GM_LABEL],
-            )
-            evidence = {item["evidence_ref_id"]: item for item in stored.graph_payload["evidence"]}
-            names = {node["id"]: node["name"] for node in graph["nodes"]}
-            excerpts = []
             refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
-            if len(refs) > 512 or len(set(refs)) > 128:
+            selected_refs = tuple(dict.fromkeys(refs))
+            if len(refs) > 512 or len(selected_refs) > 128:
                 raise DemoError("source_limit_reached", "This node has too many source associations to open at once.", 413)
-            cached = {}
-            total_bytes = 0
-            with context.source_view.read_scope() as view:
-                from dataclasses import replace
+            space_id = self._space_id
+            assert space_id is not None
+            max_excerpt_bytes = 2 * 1024 * 1024
+            cached = None
+            if isinstance(self._repository, PostgresNativeSourceEvidenceRepository):
+                try:
+                    selected_excerpts = read_record_evidence_excerpts_if_active(
+                        self._repository, space_id=space_id, revision_id=revision_id,
+                        authorize=lambda _, space, pin: (space, pin) == (space_id, revision_id),
+                        domain_contract=self._domain, audience_labels=[GM_LABEL],
+                        evidence_ref_ids=selected_refs, max_bytes=max_excerpt_bytes,
+                    )
+                except RecordEvidenceExcerptLimitError as exc:
+                    raise DemoError(
+                        "source_limit_reached", "This node's source excerpts are too large to open at once.", 413,
+                    ) from exc
+                if selected_excerpts is not None:
+                    cached = {
+                        ref: (excerpt.text, excerpt.byte_count, excerpt.role)
+                        for ref, excerpt in selected_excerpts.items()
+                    }
+            scoped = None
+            if cached is None:
+                context = open_native_text_source_access_context(
+                    repository=self._repository, space_id=space_id,
+                    revision_id=revision_id, domain_contract=self._domain,
+                    audience_labels=[GM_LABEL],
+                )
+                view = source_scope.enter_context(context.source_view.read_scope())
                 scoped = replace(context, source_view=view)
-                for assertion in linked:
-                    value = assertion["value"]
-                    target = names.get(value.get("entity_id")) if value.get("kind") == "entity_ref" else value.get("value", value.get("term", ""))
-                    claim = f"{names.get(assertion['subject_entity_id'], 'Object')} · {assertion['predicate']} · {target}"
-                    metadata = assertion["metadata"]
-                    qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('lifecycle', metadata.get('standing', 'unknown'))} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
-                    for ref in metadata.get("evidence_ref_ids", []):
-                        if ref not in cached:
-                            opened = open_admitted_native_text(scoped, ref)
-                            if (opened.status != "available" or opened.body_text is None
-                                    or opened.span_start_byte is None or opened.span_end_byte is None):
-                                raise PersistenceIntegrityError("node source evidence unavailable")
-                            raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
-                            cached[ref] = (raw.decode("utf-8"), len(raw))
-                        span, size = cached[ref]
-                        total_bytes += size + len(claim.encode("utf-8")) + len(qualification.encode("utf-8"))
-                        if total_bytes > 2 * 1024 * 1024:
-                            raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
-                        excerpts.append({"text": span, "role": evidence[ref]["evidence_role"],
-                                         "claim": claim, "qualification": qualification})
+                cached = {}
+            excerpts = []
+            total_bytes = 0
+            for assertion in linked:
+                value = assertion["value"]
+                target = names.get(value.get("entity_id")) if value.get("kind") == "entity_ref" else value.get("value", value.get("term", ""))
+                claim = f"{names.get(assertion['subject_entity_id'], 'Object')} · {assertion['predicate']} · {target}"
+                metadata = assertion["metadata"]
+                qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('lifecycle', metadata.get('standing', 'unknown'))} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
+                label_bytes = len(claim.encode("utf-8")) + len(qualification.encode("utf-8"))
+                for ref in metadata.get("evidence_ref_ids", []):
+                    if ref not in cached:
+                        if scoped is None:
+                            raise PersistenceIntegrityError("node source evidence unavailable")
+                        opened = open_admitted_native_text(scoped, ref)
+                        evidence = scoped.parsed.get_evidence(ref)
+                        if (opened.status != "available" or opened.body_text is None
+                                or opened.span_start_byte is None or opened.span_end_byte is None
+                                or evidence is None):
+                            raise PersistenceIntegrityError("node source evidence unavailable")
+                        raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
+                        cached[ref] = (raw.decode("utf-8"), len(raw), evidence.evidence_role)
+                    text, byte_count, role = cached[ref]
+                    total_bytes += byte_count + label_bytes
+                    if total_bytes > max_excerpt_bytes:
+                        raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
+                    excerpts.append({"text": text, "role": role,
+                                     "claim": claim, "qualification": qualification})
             return {"sources": excerpts}
+
+    def _read_current_copy_node(self, node_id: str) -> tuple[str, CopiedRecordNode] | None:
+        if (
+            self._source_snapshot is None or self._capacity_cache is None
+            or not isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
+        ):
+            return None
+        space_id = self._space_id
+        assert space_id is not None
+        try:
+            head = self._repository.get_head(space_id)
+            if head is None or self._known_graph_size(head.head_revision_id) is None:
+                return None
+            pin = CopiedRecordNodeSelection(
+                self._allocation_id, space_id, head.head_revision_id, node_id, "dnd5e:name",
+            )
+            selected = read_current_copied_record_node(
+                self._repository._database, selection=pin, authorize=lambda _, candidate: candidate == pin,
+            )
+        except (PermissionError, PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+            raise DemoError(
+                "native_authority_unavailable",
+                "The native DungeonMind graph could not be read.",
+                503,
+            ) from exc
+        return (pin.revision_id, selected) if selected is not None else None
 
     def close(self) -> None:
         """Release the local durable operation journal connection."""
         self._store.close()
 
     def prepare(self, request: dict[str, Any]) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             normalized, request_json = self._validate_prepare_request(request)
@@ -299,6 +481,8 @@ class NativeGraphDemoService:
                         "This operation_id is already bound to different input.",
                         409,
                     )
+                if existing["status"] != "rejected" and record_operations.is_record_review(existing):
+                    return record_operations.read_or_confirm(self, existing)
                 if existing["status"] == "unknown":
                     prepared = self._record_prepared(existing)
                     state = self._recover_native_publication(prepared)
@@ -354,20 +538,20 @@ class NativeGraphDemoService:
                     409,
                 )
 
-            current = self._read_graph()
+            connect_names = None
             if normalized["kind"] == "create_object":
-                graph = self._prepare_create(normalized, current)
+                revision_id = self._prepare_create(normalized)
             else:
-                graph = self._prepare_connect(normalized, current)
-            if graph is not None:
-                return {
-                    "status": "already_exists",
-                    "message": graph["message"],
-                    "graph": graph["graph"],
-                }
+                revision_id, duplicate, connect_names = self._prepare_connect(normalized)
+                if duplicate is not None:
+                    return {
+                        "status": "already_exists",
+                        "message": "That directed relationship already exists.",
+                        "graph": duplicate,
+                    }
             if reservation is None:
                 operation_source = self._existing_operation_source(normalized)
-                if normalized["expected_revision_id"] != current["revision_id"]:
+                if normalized["expected_revision_id"] != revision_id:
                     # An admission may have succeeded immediately before its
                     # response was lost. Recover only the exact receipt bound
                     # to this operation and original reviewed parent.
@@ -375,8 +559,7 @@ class NativeGraphDemoService:
                         operation_source is None
                         or operation_source.publication_receipt.expected_parent_revision_id
                         != normalized["expected_revision_id"]
-                        or operation_source.published_revision_id
-                        != current["revision_id"]
+                        or operation_source.published_revision_id != revision_id
                     ):
                         raise DemoError(
                             "stale_revision",
@@ -410,13 +593,32 @@ class NativeGraphDemoService:
                 reservation = self._store.get_reservation(operation_id)
                 assert reservation is not None
             return self._finish_reserved_prepare(
-                normalized, reservation, allow_source_admission=True
+                normalized, reservation, allow_source_admission=True, connect_names=connect_names,
             )
 
-    def confirm(self, operation_id: str) -> dict[str, Any]:
+    def _operation_draft_json(self, operation_id: str, draft: dict[str, Any] | None) -> str | None:
+        if draft is None:
+            return None
+        request, wire = self._validate_prepare_request(draft)
+        if request["operation_id"] != operation_id:
+            raise DemoError("invalid_request", "The draft and operation ID must match.", 400)
+        return wire
+
+    @staticmethod
+    def _require_matching_draft(saved: dict[str, Any], draft_json: str | None) -> None:
+        if draft_json is not None and saved["request_json"] != draft_json:
+            raise DemoError("operation_id_conflict", "This operation ID belongs to a different guest draft.", 409)
+
+    def confirm(
+        self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+        include_order_keys: bool = False,
+    ) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
+            draft_json = self._operation_draft_json(operation_id, draft)
             try:
                 record = self._store.get_operation(operation_id)
             except (ValueError, json.JSONDecodeError):
@@ -435,6 +637,7 @@ class NativeGraphDemoService:
                         503,
                     ) from None
                 if reservation is not None:
+                    self._require_matching_draft(reservation, draft_json)
                     return {
                         "operation_id": operation_id,
                         "status": "unknown",
@@ -443,6 +646,7 @@ class NativeGraphDemoService:
                 raise DemoError(
                     "operation_not_found", "No prepared operation has this id.", 404
                 )
+            self._require_matching_draft(record, draft_json)
             if record["status"] == "rejected":
                 rejected = record.get("rejected") or {}
                 return {
@@ -453,6 +657,11 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(
+                    self, record, confirm=True, record_receipt_only=record_receipt_only,
+                    include_order_keys=include_order_keys,
+                )
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -478,10 +687,16 @@ class NativeGraphDemoService:
                 }
             return self._confirm_record(operation_id, prepared, record)
 
-    def operation(self, operation_id: str) -> dict[str, Any]:
+    def operation(
+        self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+        include_order_keys: bool = False,
+    ) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
+            draft_json = self._operation_draft_json(operation_id, draft)
             try:
                 record = self._store.get_operation(operation_id)
             except (ValueError, json.JSONDecodeError):
@@ -501,6 +716,7 @@ class NativeGraphDemoService:
                     ) from None
                 if reservation is None:
                     return {"operation_id": operation_id, "status": "not_found"}
+                self._require_matching_draft(reservation, draft_json)
                 try:
                     normalized_reservation, reservation_json = (
                         self._validate_prepare_request(reservation["request"])
@@ -527,6 +743,7 @@ class NativeGraphDemoService:
                             "message": "The operation reservation could not be reconciled with native authority yet.",
                         }
                     raise
+            self._require_matching_draft(record, draft_json)
             if record["status"] == "rejected":
                 rejected = record.get("rejected") or {}
                 return {
@@ -537,6 +754,10 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(
+                    self, record, record_receipt_only=record_receipt_only, include_order_keys=include_order_keys,
+                )
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -573,16 +794,25 @@ class NativeGraphDemoService:
                 "review": {"summary": self._summary_from_record(record)},
             }
 
-    def _ensure_initialized(self) -> None:
+    def _ensure_initialized(self) -> bool:
+        """Report whether this call verified a saved copy's current record head."""
         if self._initialized:
-            return
+            return False
         try:
             if self._source_snapshot is not None:
-                self._ensure_snapshot()
+                verified_head = self._ensure_snapshot()
                 self._initialized = True
-                return
+                return verified_head
+            from . import record_operations
+
+            database = record_operations.native_database(self)
+            initializer = self._repository
+            if database is not None and initializer.get_space_provisioning_receipt(
+                self._allocation_id,
+            ) is None:
+                initializer = PostgresRecordGenesisRepository(database)
             receipt = create_empty_space(
-                repository=self._repository,
+                repository=initializer,
                 allocation_id=self._allocation_id,
                 created_at=_now(),
                 domain_contract=self._domain,
@@ -603,8 +833,19 @@ class NativeGraphDemoService:
             self._genesis_revision_id = (
                 receipt.publication_receipt.published_revision_id
             )
+            if database is not None and record_operations.database_for(self) is not None:
+                self._seed_repository = PostgresFirstPublicationRepository(
+                    database,
+                    InitialPublication(
+                        space_id=receipt.space_id,
+                        initialization_id=receipt.publication_receipt.publication_id,
+                        admission=_SEED_ADMISSION_ID,
+                        objects=_SEED_PREPARED_ID,
+                    ),
+                )
             self._ensure_seed()
             self._initialized = True
+            return False
         except DemoError:
             raise
         except (PersistenceUnavailableError, OSError, sqlite3.Error) as exc:
@@ -619,10 +860,11 @@ class NativeGraphDemoService:
             )
             raise mapped from exc
 
-    def _ensure_snapshot(self) -> None:
+    def _ensure_snapshot(self) -> bool:
         """Bind a session once and recover the same copy after interruption."""
         assert self._source_snapshot is not None
-        binding = self._store.get_metadata("source_snapshot")
+        bindings = self._store.get_metadata_values("source_snapshot", "space_id", "genesis_revision_id")
+        binding = bindings.get("source_snapshot")
         if binding is None:
             space_id, revision_id, created_at = self._source_snapshot
             binding = canonical_json({"space_id": space_id, "revision_id": revision_id,
@@ -639,59 +881,123 @@ class NativeGraphDemoService:
                 raise ValueError("invalid snapshot binding")
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise DemoError("snapshot_binding_invalid", "The guest World binding is invalid.", 503) from exc
+        from .record_operations import native_database
+
+        database = native_database(self)
+        saved_id = bindings.get("space_id")
+        saved_revision = bindings.get("genesis_revision_id") if saved_id else None
+        if database is not None and self._read_source_record_metadata and saved_id and saved_revision:
+            try:
+                opened = reopen_bound_record_native_world(
+                    database,
+                    selection=SavedRecordWorldCopy(
+                        self._allocation_id, space_id, revision_id, saved_id, saved_revision,
+                        created_at, (GM_LABEL,),
+                    ),
+                    resolve_descriptors=self._resolve_copy_descriptors,
+                )
+            except SavedWorldCopyAllocationMismatch as exc:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503) from exc
+            if opened is not None:
+                self._domain, self._profile = opened.descriptors
+                self._space_id = opened.copy.space_id
+                self._genesis_revision_id = opened.copy.revision_id
+                return True
+
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
-        if allocation is None:
-            descriptor_revision = self._repository.get_revision(space_id, revision_id)
-        else:
-            descriptor_revision = self._repository.get_revision(
-                allocation.space_id, allocation.publication_receipt.published_revision_id,
-            )
-        if descriptor_revision is None:
-            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-        if (self._require_audience_snapshot
-                and descriptor_revision.revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA):
-            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-        self._domain, self._profile = resolve_dungeonbuddy_descriptors(
-            domain_ref=descriptor_revision.revision.domain_contract_ref,
-            profile_ref=descriptor_revision.revision.semantic_profile_ref,
+        metadata_space = space_id if allocation is None else allocation.space_id
+        metadata_pin = (
+            revision_id if allocation is None else allocation.publication_receipt.published_revision_id
         )
-        if allocation is None:
-            payload = descriptor_revision.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-            entities, assertions, aliases, evidence = (payload.get(key) for key in ("entities", "assertions", "aliases", "evidence"))
-            if not all(isinstance(items, list) for items in (entities, assertions, aliases, evidence)):
-                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-            named = {item.get("subject_entity_id") for item in assertions if isinstance(item, dict)
-                     and item.get("predicate") == "dnd5e:name" and isinstance(item.get("value"), dict)
-                     and item["value"].get("kind") == "literal" and isinstance(item["value"].get("value"), str)}
-            if any(not isinstance(item, dict) or item.get("entity_id") not in named for item in entities):
-                raise DemoError("snapshot_unavailable", "The shared World contains an unnamed graph object.", 503)
-            edge_count = sum(1 for item in assertions if isinstance(item, dict)
-                             and isinstance(item.get("value"), dict)
-                             and item["value"].get("kind") == "entity_ref")
-            if (len(entities) > self._max_nodes - 10
-                    or edge_count > self._max_edges - 10
-                    or len(assertions) > self._max_nodes * 2 + self._max_edges - 20
-                    or len(aliases) > self._max_nodes
-                    or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
-                    or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 512 * 1024):
-                raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
-        # Persist the source binding before Core can commit any destination writes.
-        with self._store.checkpoint():
-            result = copy_native_world(
-                repository=self._repository, operation_id=self._allocation_id,
-                source_space_id=space_id, source_revision_id=revision_id,
-                created_at=created_at, domain_contract=self._domain,
-                semantic_profile=self._profile, audience_labels=[GM_LABEL],
-            )
-        saved_id = self._store.get_metadata("space_id")
-        if saved_id is not None and saved_id != result.space_id:
-            raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
-        self._store.set_metadata("space_id", result.space_id)
-        self._store.set_metadata("genesis_revision_id", result.revision_id)
+        try:
+            revision = None
+            if database is not None and (
+                allocation is not None or self._read_source_record_metadata
+            ):
+                revision = read_retained_record_metadata_if_active(
+                    database,
+                    space_id=metadata_space,
+                    revision_id=metadata_pin,
+                    authorize=lambda _, space, pin: (space, pin) == (metadata_space, metadata_pin),
+                )
+            if revision is None:
+                revision, _, _, _ = self._read_pinned_payload(metadata_pin, space_id=metadata_space)
+        except KnowledgeReadContextIntegrityError as exc:
+            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
+        except DemoError as exc:
+            if exc.code == "native_revision_missing":
+                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
+            raise
+        self._domain, self._profile = self._resolve_copy_descriptors(revision)
+        selection = dict(
+            operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
+            created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
+            audience_labels=[GM_LABEL],
+        )
+        result = None
+        if database is not None and saved_id is not None and allocation is not None:
+            if allocation.space_id != saved_id:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
+            if saved_revision and not self._read_source_record_metadata:
+                result = reopen_record_native_world(
+                    database, copy_space_id=saved_id, copy_revision_id=saved_revision, **selection,
+                )
+        if result is None:
+            with ExitStack() as write_scope:
+                def check_source(source: ParsedKnowledgeRevision, payload_size: int) -> None:
+                    self._check_copy_source(source, payload_size)
+                    # Persist the source binding before Core can commit destination writes.
+                    write_scope.enter_context(self._store.checkpoint())
+
+                if allocation is not None:
+                    write_scope.enter_context(self._store.checkpoint())
+                if database is None:
+                    result = copy_native_world(
+                        repository=self._repository, check_source=check_source, **selection,
+                    )
+                else:
+                    result = copy_record_native_world(
+                        database, check_source=check_source, **selection,
+                    )
+            if saved_id is not None and saved_id != result.space_id:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
+            self._store.set_metadata("space_id", result.space_id)
+            self._store.set_metadata("genesis_revision_id", result.revision_id)
         self._space_id = result.space_id
         self._genesis_revision_id = result.revision_id
+        return False
+
+    def _resolve_copy_descriptors(
+        self, revision: KnowledgeRevision | RecordRevision | RecordHead,
+    ) -> CopyDescriptors:
+        if self._require_audience_snapshot and revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA:
+            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
+        return resolve_dungeonbuddy_descriptors(
+            domain_ref=revision.domain_contract_ref,
+            profile_ref=revision.semantic_profile_ref,
+        )
+
+    def _check_copy_source(self, source: ParsedKnowledgeRevision, payload_size: int) -> None:
+        assertions = source.assertions_by_id.values()
+        named = {
+            assertion.subject_entity_id
+            for assertion in assertions
+            if assertion.predicate == "dnd5e:name"
+            and assertion.value.kind == "literal"
+            and isinstance(assertion.value.value, str)
+        }
+        if any(entity_id not in named for entity_id in source.entities_by_id):
+            raise DemoError("snapshot_unavailable", "The shared World contains an unnamed graph object.", 503)
+        edge_count = sum(assertion.value.kind == "entity_ref" for assertion in assertions)
+        if (
+            len(source.entities_by_id) > self._max_nodes - 10
+            or edge_count > self._max_edges - 10
+            or len(source.assertions_by_id) > self._max_nodes * 2 + self._max_edges - 20
+            or len(source.aliases_by_id) > self._max_nodes
+            or len(source.evidence_by_id) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
+            or payload_size > _MAX_GRAPH_BYTES
+        ):
+            raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
 
     def _ensure_seed(self) -> None:
         assert self._space_id is not None and self._genesis_revision_id is not None
@@ -748,14 +1054,21 @@ class NativeGraphDemoService:
                 self._verify_seed_graph(self._read_graph(), source, seed_publication)
                 return
             if record["status"] == "unknown":
-                if self._recover_native_publication(prepared) != "committed":
+                state = self._recover_native_publication(prepared)
+                if state == "absent" and isinstance(self._seed_repository, PostgresFirstPublicationRepository):
+                    # The system seed has a deterministic publication ID and a durable
+                    # prepared packet. Resume an absent write only at that exact parent.
+                    head = self._seed_repository.get_head(self._space_id)
+                    if head is None or head.head_revision_id != prepared.expected_parent_revision_id:
+                        raise DemoError("seed_stale_parent", "The Graph changed before the seed could resume.", 409)
+                elif state != "committed":
                     raise DemoError(
                         "seed_outcome_unknown",
                         "The native seed outcome remains uncertain; no new publication was attempted.",
                         503,
                     )
                 self._confirm_record(
-                    _SEED_OPERATION_ID, prepared, record, receipts_checked=True
+                    _SEED_OPERATION_ID, prepared, record, receipts_checked=state == "committed",
                 )
                 seed_publication = self._repository.get_prospective_publication(
                     self._space_id, _SEED_PREPARED_ID
@@ -838,7 +1151,7 @@ class NativeGraphDemoService:
             spans=spans,
         )
         return publish_native_text_source_evidence(
-            repository=self._repository,
+            repository=self._seed_repository,
             request=request,
             domain_contract=self._domain,
             semantic_profile=self._profile,
@@ -1123,9 +1436,98 @@ class NativeGraphDemoService:
                     503,
                 )
 
-    def _prepare_create(
-        self, request: dict[str, str], graph: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    def _capacity_key(self, revision_id: str) -> _GraphCapacityKey:
+        assert self._space_id is not None
+        return (
+            self._allocation_id, self._space_id, revision_id,
+            self._max_nodes, self._max_edges, _MAX_GRAPH_BYTES,
+        )
+
+    def _cached_graph_capacity(self, revision_id: str) -> _GraphCapacity | None:
+        if self._capacity_cache is None:
+            return None
+        return self._capacity_cache.get(self._capacity_key(revision_id))
+
+    def _fits_graph_size(self, size: _GraphSize) -> bool:
+        return (
+            size.nodes <= self._max_nodes
+            and size.edges <= self._max_edges
+            and size.assertions <= self._max_nodes * 2 + self._max_edges
+            and size.evidence <= MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
+            and size.payload_bytes <= _MAX_GRAPH_BYTES
+        )
+
+    def _remember_graph_size(self, revision_id: str, size: _GraphSize) -> None:
+        """Store display limits for this copy without its per-worker sort order."""
+        if self._source_snapshot is None:
+            return
+        payload = canonical_json([self._capacity_key(revision_id), asdict(size)])
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        self._store.optional_metadata(_GRAPH_SIZE_METADATA, f"{digest}\n{payload}")
+
+    def _remember_full_graph_size(self, revision_id: str) -> None:
+        capacity = self._cached_graph_capacity(revision_id)
+        if capacity is not None:
+            self._remember_graph_size(revision_id, capacity.size)
+
+    def _saved_graph_size(self, revision_id: str) -> _GraphSize | None:
+        if self._source_snapshot is None:
+            return None
+        stored = self._store.optional_metadata(_GRAPH_SIZE_METADATA)
+        if stored is None:
+            return None
+        digest, _, payload = stored.partition("\n")
+        if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+            return None
+        try:
+            pin, fields = json.loads(payload)
+            size = _GraphSize(**fields)
+        except (TypeError, ValueError):
+            return None
+        if (
+            pin != list(self._capacity_key(revision_id))
+            or not all(type(value) is int and value >= 0 for value in fields.values())
+            or not self._fits_graph_size(size)
+        ):
+            return None
+        return size
+
+    def _known_graph_size(self, revision_id: str) -> _GraphSize | None:
+        capacity = self._cached_graph_capacity(revision_id)
+        return capacity.size if capacity is not None else self._saved_graph_size(revision_id)
+
+    def _verified_create_node_count(self, revision_id: str) -> int | None:
+        capacity = self._known_graph_size(revision_id)
+        if capacity is None:
+            return None
+        from .record_operations import native_database
+
+        database = native_database(self)
+        if database is None:
+            return None
+        space_id = self._space_id
+        assert space_id is not None
+        try:
+            head = read_record_head_if_active(
+                database,
+                space_id=space_id,
+                expected_revision_id=None,
+                authorize=lambda _, selected, pin: selected == space_id and pin is None,
+            )
+        except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+            raise DemoError(
+                "native_authority_unavailable",
+                "The native DungeonMind graph could not be read.",
+                503,
+            ) from exc
+        return capacity.nodes if head is not None and head.revision_id == revision_id else None
+
+    def _prepare_create(self, request: dict[str, str]) -> str:
+        revision_id = request["expected_revision_id"]
+        size = self._verified_create_node_count(revision_id)
+        if size is None:
+            graph = self._read_graph()
+            size, revision_id = len(graph["nodes"]), graph["revision_id"]
         kind = request["object_kind"]
         if kind == "event":
             raise DemoError(
@@ -1139,51 +1541,62 @@ class NativeGraphDemoService:
                 "Only person and location objects are supported.",
                 400,
             )
-        if len(graph["nodes"]) >= self._max_nodes:
+        if size >= self._max_nodes:
             raise DemoError(
                 "node_limit_reached",
                 f"This graph supports at most {self._max_nodes} objects.",
                 409,
             )
-        return None
+        return revision_id
 
     def _prepare_connect(
-        self, request: dict[str, str], graph: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        if len(graph["edges"]) >= self._max_edges:
+        self, request: dict[str, str],
+    ) -> tuple[str, dict[str, Any] | None, ConnectNames | None]:
+        from .record_operations import copied_link
+
+        expected = request["expected_revision_id"]
+        capacity = self._known_graph_size(expected)
+        predicate = request["predicate"]
+        if capacity is not None:
+            try:
+                link = copied_link(self, request)
+            except (PermissionError, PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+                raise DemoError(
+                    "native_authority_unavailable",
+                    "The native DungeonMind graph could not be read.",
+                    503,
+                ) from exc
+            if link is not None and link.current:
+                names = (link.source_name, link.target_name)
+                self._check_connect(capacity.edges, names)
+                if all(self._relationship_label(term) != predicate for term in link.predicates):
+                    return expected, None, names
+
+        # Duplicate responses still return the current Graph. Read it here
+        # also when the requested revision wasn't verified by this worker.
+        graph = self._read_graph()
+        source, target = request["source_id"], request["target_id"]
+        node_names = {node["id"]: node["name"] for node in graph["nodes"]}
+        names = (node_names.get(source), node_names.get(target))
+        self._check_connect(len(graph["edges"]), names)
+        duplicate = any(
+            (edge["source_id"], edge["target_id"], edge["predicate"]) == (source, target, predicate)
+            for edge in graph["edges"]
+        )
+        revision_id = graph["revision_id"]
+        return revision_id, graph if duplicate else None, names if revision_id == expected else None
+
+    def _check_connect(self, edge_count: int, names: ConnectNames) -> None:
+        if edge_count >= self._max_edges:
             raise DemoError(
                 "edge_limit_reached",
                 f"This graph supports at most {self._max_edges} relationships.",
                 409,
             )
-        node_ids = {node["id"] for node in graph["nodes"]}
-        if request["source_id"] not in node_ids or request["target_id"] not in node_ids:
+        if None in names:
             raise DemoError(
                 "unknown_endpoint", "Choose two objects from this demo graph.", 400
             )
-        predicate = request["predicate"]
-        if not _CUSTOM_LABEL.fullmatch(predicate):
-            raise DemoError(
-                "invalid_predicate",
-                "Relationship labels may use lowercase letters, numbers, dots, underscores, and hyphens.",
-                400,
-            )
-        duplicate = next(
-            (
-                edge
-                for edge in graph["edges"]
-                if edge["source_id"] == request["source_id"]
-                and edge["target_id"] == request["target_id"]
-                and edge["predicate"] == predicate
-            ),
-            None,
-        )
-        if duplicate is not None:
-            return {
-                "message": "That directed relationship already exists.",
-                "graph": graph,
-            }
-        return None
 
     def _finish_reserved_prepare(
         self,
@@ -1191,6 +1604,7 @@ class NativeGraphDemoService:
         reservation: dict[str, Any],
         *,
         allow_source_admission: bool,
+        connect_names: ConnectNames | None = None,
     ) -> dict[str, Any]:
         operation_id = request["operation_id"]
         if (
@@ -1203,6 +1617,14 @@ class NativeGraphDemoService:
                 "journal_integrity_failure",
                 "The saved operation reservation does not match its reviewed request.",
                 503,
+            )
+        from . import record_operations
+
+        database = record_operations.database_for(self)
+        if database is not None:
+            return record_operations.prepare_reserved(
+                self, database, request, reservation,
+                allow_source_admission=allow_source_admission, connect_names=connect_names,
             )
         expected_parent_revision_id = reservation["parent_revision_id"]
         current = self._read_graph()
@@ -1301,13 +1723,16 @@ class NativeGraphDemoService:
         }
 
     def _intent_for_request(
-        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str
+        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str,
+        graph_schema: str | None = None,
     ) -> tuple[WorldChangeIntent, str]:
         assert self._space_id is not None
-        pinned = self._repository.get_revision(self._space_id, source_revision_id)
-        if pinned is None:
-            raise PersistenceIntegrityError("Guest edit source revision is unavailable")
-        audience_schema = pinned.revision.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+        if graph_schema is None:
+            pinned = self._repository.get_revision(self._space_id, source_revision_id)
+            if pinned is None:
+                raise PersistenceIntegrityError("Guest edit source revision is unavailable")
+            graph_schema = pinned.revision.graph_schema
+        audience_schema = graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
         metadata = self._metadata((evidence_ref_id,), audience_schema=audience_schema)
         if request["kind"] == "create_object":
             name, kind = request["name"], request["object_kind"]
@@ -1360,14 +1785,16 @@ class NativeGraphDemoService:
     def _operation_source_id(self, request: dict[str, str]) -> str:
         return f"native-graph-demo:operation-source:{request['operation_id'].replace('-', '')}"
 
-    def _operation_source_body(self, request: dict[str, str]) -> str:
+    def _operation_source_body(
+        self, request: dict[str, str], *, connect_names: ConnectNames | None = None,
+    ) -> str:
         if request["kind"] == "create_object":
             return f"Authored demo entry: {request['name']} is a {request['object_kind']}.\n"
-        assert self._space_id is not None
-        graph = self._read_graph()
-        names = {node["id"]: node["name"] for node in graph["nodes"]}
-        source = names.get(request["source_id"])
-        target = names.get(request["target_id"])
+        if connect_names is None:
+            graph = self._read_graph()
+            names = {node["id"]: node["name"] for node in graph["nodes"]}
+            connect_names = (names.get(request["source_id"]), names.get(request["target_id"]))
+        source, target = connect_names
         if source is None or target is None:
             raise DemoError(
                 "unknown_endpoint", "Choose two objects from this demo graph.", 400
@@ -1385,35 +1812,43 @@ class NativeGraphDemoService:
     def _admit_operation_source(
         self, request: dict[str, str], *, expected_parent_revision_id: str
     ) -> Any:
-        assert self._space_id is not None
-        body = self._operation_source_body(request)
-        raw = body.encode("utf-8")
-        source_ref = request["operation_id"]
         return publish_native_text_source_evidence(
             repository=self._repository,
-            request=NativeTextSourceAdmissionV1(
-                space_id=self._space_id,
-                admission_id=self._operation_source_id(request),
-                expected_parent_revision_id=expected_parent_revision_id,
-                created_at=_now(),
-                body_text=body,
-                expected_body_sha256=hashlib.sha256(raw).hexdigest(),
-                source_classification="dungeonbuddy.source:worldbuilding",
-                authority="primary",
-                visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
-                origin=None,
-                spans=[
-                    NativeTextEvidenceSpanRequestV1(
-                        client_ref=source_ref,
-                        evidence_role="support",
-                        start_byte=0,
-                        end_byte=len(raw),
-                        expected_slice_sha256=hashlib.sha256(raw).hexdigest(),
-                    )
-                ],
+            request=self._operation_source_request(
+                request, expected_parent_revision_id=expected_parent_revision_id, created_at=_now(),
             ),
             domain_contract=self._domain,
             semantic_profile=self._profile,
+        )
+
+    def _operation_source_request(
+        self, request: dict[str, str], *, expected_parent_revision_id: str, created_at: datetime,
+        connect_names: ConnectNames | None = None,
+    ) -> NativeTextSourceAdmissionV1:
+        assert self._space_id is not None
+        body = self._operation_source_body(request, connect_names=connect_names)
+        raw = body.encode("utf-8")
+        checksum = hashlib.sha256(raw).hexdigest()
+        return NativeTextSourceAdmissionV1(
+            space_id=self._space_id,
+            admission_id=self._operation_source_id(request),
+            expected_parent_revision_id=expected_parent_revision_id,
+            created_at=created_at,
+            body_text=body,
+            expected_body_sha256=checksum,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary",
+            visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
+            origin=None,
+            spans=[
+                NativeTextEvidenceSpanRequestV1(
+                    client_ref=request["operation_id"],
+                    evidence_role="support",
+                    start_byte=0,
+                    end_byte=len(raw),
+                    expected_slice_sha256=checksum,
+                )
+            ],
         )
 
     def _verify_operation_source(self, receipt: Any, request: dict[str, str]) -> None:
@@ -1470,15 +1905,74 @@ class NativeGraphDemoService:
         )
 
     def _runtime(self, *, prepared_id: str) -> DungeonMindWorldKeeperRuntime:
+        repository = self._seed_repository if prepared_id == _SEED_PREPARED_ID else self._repository
         return DungeonMindWorldKeeperRuntime(
-            repository=self._repository,
+            repository=repository,
             domain_contract=self._domain,
             semantic_profile=self._profile,  # type: ignore[arg-type]
             clock=_now,
             prepared_id_factory=lambda: prepared_id,
         )
 
-    def _read_graph(self) -> dict[str, Any]:
+    def _read_pinned_payload(
+        self, revision_id: str, *, space_id: str | None = None,
+    ) -> tuple[KnowledgeRevision | RecordRevision, dict[str, Any], str, int]:
+        if space_id is None:
+            space_id = self._space_id
+        assert space_id is not None
+        try:
+            stored = self._repository.get_revision(space_id, revision_id)
+        except RecordGraphRequired as pin:
+            if (pin.space_id, pin.revision_id) != (space_id, revision_id):
+                raise PersistenceIntegrityError("native demo received a different record pin") from pin
+            stored = self._repository._read_record_graph(space_id, revision_id)
+            if not isinstance(stored, RecordGraphRead):
+                raise PersistenceIntegrityError("native demo record read returned an invalid proof")
+
+        if stored is None:
+            raise DemoError(
+                "native_revision_missing",
+                "The native demo revision is unavailable.",
+                503,
+            )
+        if isinstance(stored, RecordGraphRead):
+            # Core already serialized this verified export canonically.
+            canonical_bytes = stored._payload_json.encode("utf-8")
+            revision_digest = stored.graph_payload_sha256
+        else:
+            payload = stored.graph_payload
+            canonical_bytes = canonical_graph_json(payload).encode("utf-8")
+            revision_digest = stored.revision.graph_payload_sha256
+        digest = hashlib.sha256(canonical_bytes).hexdigest()
+        if (
+            (stored.revision.space_id, stored.revision.revision_id) != (space_id, revision_id)
+            or stored.graph_payload_sha256 != digest
+            or revision_digest != digest
+        ):
+            raise DemoError(
+                "native_revision_integrity_failure",
+                "The native graph failed exact readback verification.",
+                503,
+            )
+        if isinstance(stored, RecordGraphRead):
+            payload = json.loads(stored._payload_json)
+        if not isinstance(payload, dict):
+            raise DemoError(
+                "native_graph_integrity_failure",
+                "The native revision payload is malformed.",
+                503,
+            )
+        return stored.revision, payload, digest, len(canonical_bytes)
+
+    def _read_graph(self, *, include_order_keys: bool = False) -> dict[str, Any]:
+        graph, _ = self._read_graph_with_payload(include_order_keys=include_order_keys)
+        return graph
+
+    @staticmethod
+    def _relationship_label(predicate: str) -> str:
+        return predicate.rsplit(":", 1)[-1]
+
+    def _read_graph_with_payload(self, *, include_order_keys: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
         assert self._space_id is not None
         try:
             head = self._repository.get_head(self._space_id)
@@ -1488,22 +1982,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            stored = self._repository.get_revision(
-                self._space_id, head.head_revision_id
-            )
-            if stored is None:
-                raise DemoError(
-                    "native_revision_missing",
-                    "The native demo revision is unavailable.",
-                    503,
-                )
-            payload = stored.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError(
-                    "native_graph_integrity_failure",
-                    "The native revision payload is malformed.",
-                    503,
-                )
+            revision, payload, digest, payload_size = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
@@ -1523,103 +2002,16 @@ class NativeGraphDemoService:
                     "The native revision exceeds the bounded demo graph shape.",
                     503,
                 )
-            try:
-                payload_size = len(
-                    json.dumps(
-                        payload, ensure_ascii=False, separators=(",", ":")
-                    ).encode("utf-8")
-                )
-            except (TypeError, ValueError, UnicodeEncodeError):
-                raise DemoError(
-                    "native_graph_integrity_failure",
-                    "The native revision payload is not canonical JSON.",
-                    503,
-                ) from None
-            if payload_size > 512 * 1024:
+            if payload_size > _MAX_GRAPH_BYTES:
                 raise DemoError(
                     "native_graph_limit_failure",
                     "The native revision payload exceeds the demo read cap.",
                     503,
                 )
-            digest = canonical_sha256(payload)
-            if (
-                stored.revision.space_id != self._space_id
-                or stored.revision.revision_id != head.head_revision_id
-                or stored.graph_payload_sha256 != digest
-                or stored.revision.graph_payload_sha256 != digest
-            ):
-                raise DemoError(
-                    "native_revision_integrity_failure",
-                    "The native graph failed exact readback verification.",
-                    503,
-                )
-            nodes: list[dict[str, str]] = []
             names_by_id: dict[str, str] = {}
-            for entity in entities:
-                if not isinstance(entity, dict):
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "The graph contains a malformed entity.",
-                        503,
-                    )
-                entity_id = entity.get("entity_id")
-                if not isinstance(entity_id, str):
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "The graph contains an invalid entity identity.",
-                        503,
-                    )
-                name: str | None = None
-                kind = "object"
-                for assertion in assertions:
-                    if not isinstance(assertion, dict):
-                        raise DemoError(
-                            "native_graph_integrity_failure",
-                            "The graph contains a malformed assertion.",
-                            503,
-                        )
-                    if assertion.get("subject_entity_id") != entity_id:
-                        continue
-                    value = assertion.get("value", {})
-                    if not isinstance(value, dict):
-                        raise DemoError(
-                            "native_graph_integrity_failure",
-                            "A native assertion value is malformed.",
-                            503,
-                        )
-                    if (
-                        assertion.get("predicate") == "dnd5e:name"
-                        and value.get("kind") == "literal"
-                    ):
-                        literal = value.get("value")
-                        if isinstance(literal, str):
-                            name = literal
-                    elif (
-                        assertion.get("predicate") == "dnd5e:classification"
-                        and value.get("kind") == "term_ref"
-                    ):
-                        term = value.get("term")
-                        if term == "dnd5e:npc":
-                            kind = "person"
-                        elif term == "dnd5e:location":
-                            kind = "location"
-                        elif isinstance(term, str):
-                            kind = term
-                if name is None:
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "A native object has no readable name assertion.",
-                        503,
-                    )
-                names_by_id[entity_id] = name
-                nodes.append({"id": entity_id, "name": name, "kind": kind})
-            if len(nodes) > self._max_nodes:
-                raise DemoError(
-                    "native_graph_limit_failure",
-                    "The native graph exceeds the demo object cap.",
-                    503,
-                )
-            edges: list[dict[str, str]] = []
+            kinds_by_id: dict[str, str] = {}
+            relationships = []
+            object_kinds = {"dnd5e:npc": "person", "dnd5e:location": "location"}
             for assertion in assertions:
                 if not isinstance(assertion, dict):
                     raise DemoError(
@@ -1634,14 +2026,61 @@ class NativeGraphDemoService:
                         "A native assertion value is malformed.",
                         503,
                     )
-                if value.get("kind") != "entity_ref":
+                value_kind = value.get("kind")
+                if value_kind == "entity_ref":
+                    relationships.append((assertion, value))
                     continue
+                entity_id = assertion.get("subject_entity_id")
+                if not isinstance(entity_id, str):
+                    continue
+                predicate = assertion.get("predicate")
+                if predicate == "dnd5e:name" and value_kind == "literal":
+                    literal = value.get("value")
+                    if isinstance(literal, str):
+                        names_by_id[entity_id] = literal
+                elif predicate == "dnd5e:classification" and value_kind == "term_ref":
+                    term = value.get("term")
+                    if isinstance(term, str):
+                        kinds_by_id[entity_id] = object_kinds.get(term, term)
+
+            ordered_nodes: list[tuple[tuple[str, str], dict[str, str]]] = []
+            node_ids: set[str] = set()
+            for entity in entities:
+                if not isinstance(entity, dict):
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "The graph contains a malformed entity.",
+                        503,
+                    )
+                entity_id = entity.get("entity_id")
+                if not isinstance(entity_id, str):
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "The graph contains an invalid entity identity.",
+                        503,
+                    )
+                name = names_by_id.get(entity_id)
+                kind = kinds_by_id.get(entity_id, "object")
+                if name is None:
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "A native object has no readable name assertion.",
+                        503,
+                    )
+                node_ids.add(entity_id)
+                node = {"id": entity_id, "name": name, "kind": kind}
+                name_sort_key = name.casefold()
+                if include_order_keys:
+                    node["name_sort_key"] = name_sort_key
+                ordered_nodes.append(((name_sort_key, entity_id), node))
+            edges: list[dict[str, str]] = []
+            for assertion, value in relationships:
                 source_id = assertion.get("subject_entity_id")
                 target_id = value.get("entity_id")
                 predicate = assertion.get("predicate")
                 if (
-                    source_id not in names_by_id
-                    or target_id not in names_by_id
+                    source_id not in node_ids
+                    or target_id not in node_ids
                     or not isinstance(predicate, str)
                 ):
                     raise DemoError(
@@ -1649,15 +2088,12 @@ class NativeGraphDemoService:
                         "A native relationship has an invalid endpoint.",
                         503,
                     )
-                label = predicate.removeprefix("dungeonbuddy.custom:")
-                if ":" in label:
-                    label = label.rsplit(":", 1)[1]
                 edges.append(
                     {
                         "id": assertion["assertion_id"],
                         "source_id": source_id,
                         "target_id": target_id,
-                        "predicate": label,
+                        "predicate": self._relationship_label(predicate),
                     }
                 )
             if len(edges) > self._max_edges:
@@ -1666,13 +2102,13 @@ class NativeGraphDemoService:
                     "The native graph exceeds the demo relationship cap.",
                     503,
                 )
-            nodes.sort(key=lambda item: (item["name"].casefold(), item["id"]))
+            ordered_nodes.sort(key=lambda item: item[0])
             edges.sort(key=lambda item: item["id"])
-            return {
+            graph = {
                 "world_id": self._space_id,
                 "revision_id": head.head_revision_id,
                 "graph_sha256": digest,
-                "nodes": nodes,
+                "nodes": [node for _, node in ordered_nodes],
                 "edges": edges,
                 "storage": self._storage_label,
                 "capabilities": {
@@ -1686,6 +2122,17 @@ class NativeGraphDemoService:
                     "Event creation is unavailable because the current demo authoring profile has no declared event classification."
                 ],
             }
+            if include_order_keys:
+                graph["name_order_version"] = GUEST_NAME_ORDER_VERSION
+            if self._capacity_cache is not None and isinstance(revision, RecordRevision):
+                self._capacity_cache.remember(
+                    self._capacity_key(revision.revision_id),
+                    _GraphCapacity(
+                        tuple(key for key, _ in ordered_nodes),
+                        _GraphSize(len(ordered_nodes), len(edges), len(assertions), len(evidence), payload_size),
+                    ),
+                )
+            return graph, payload
         except DemoError:
             raise
         except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
@@ -1909,6 +2356,15 @@ class NativeGraphDemoService:
                     "status": "unknown",
                     "message": "Native publication receipts are incomplete; the outcome remains uncertain.",
                 }
+        if not receipts_checked and operation_id != _SEED_OPERATION_ID:
+            from . import record_operations
+
+            if record_operations.database_for(self) is not None:
+                message = "The Graph now uses records. Review the current Graph and prepare this change again."
+                self._store.mark_operation_rejected(
+                    operation_id, code="stale_revision", error=message, updated_at=_iso_now(),
+                )
+                return {"operation_id": operation_id, "status": "rejected", "code": "stale_revision", "error": message}
         # A process can die after the native write starts but before its response
         # or local receipt update is observed. Commit the unknown state first so
         # that recovery never treats an attempted publication as merely prepared.
@@ -2228,7 +2684,7 @@ class NativeGraphDemoService:
             )
         if isinstance(exc, OSError):
             return DemoError("native_authority_unavailable", fallback, 503)
-        if isinstance(exc, StaleParentRevisionError):
+        if isinstance(exc, (StaleParentRevisionError, KnowledgeStaleParentRevisionError)):
             return DemoError(
                 "stale_revision",
                 "The native graph changed. Review it and prepare again.",

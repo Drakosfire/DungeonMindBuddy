@@ -251,6 +251,9 @@ def passage_location(service, world_id: str, turn_id: UUID):
     if not isinstance(turn, Turn) or turn.world_id != world_id or turn.turn_id != turn_id:
         raise ValueError("Saved passage belongs to another turn")
     with pages.page_read_snapshot() as conn:
+        if turn.saved_document is not None and turn.saved_document.change.before is not None:
+            from .document_location import edit_location
+            return edit_location(conn, turn)
         if turn.saved_passage is not None:
             from .passage_action import saved_target
             target = saved_target(conn, turn)

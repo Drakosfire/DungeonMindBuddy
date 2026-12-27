@@ -48,6 +48,72 @@ function insertNode(nodes: readonly NativeGraphNode[], node: NativeGraphNode) {
   return insert(nodes, node, other => compareText(folded(other.name), name) || compareText(other.id, node.id));
 }
 
+function guestNodePosition(
+  nodes: readonly NativeGraphNode[], key: string, id: string,
+): number | undefined {
+  let low = 0, high = nodes.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const other = nodes[mid];
+    if (other.name_sort_key === undefined) return undefined;
+    const order = compareText(other.name_sort_key, key) || compareText(other.id, id);
+    if (order < 0) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function appendDisplay(graph: NativeGraph, revisionId: string, node?: NativeGraphNode, edge?: NativeGraphEdge): NativeGraph {
+  return {
+    ...graph, revision_id: revisionId, graph_sha256: null,
+    nodes: node ? insertNode(graph.nodes, node) : graph.nodes,
+    edges: edge ? insert(graph.edges, edge, other => compareText(other.id, edge.id)) : graph.edges,
+  };
+}
+
+export function advanceGuestDisplay(graph: NativeGraph, operation: NativePrepareRequest, receipt: VerifiedGraphChange) {
+  const { change, guest_display_patch: patch } = receipt;
+  if (!change || receipt.world_id !== graph.world_id || change.kind !== operation.kind
+    || change.expected_revision_id !== graph.revision_id || change.committed_revision_id !== change.verified_revision_id
+    || !record(patch)) return undefined;
+  if (change.kind === "create_object" && operation.kind === "create_object") {
+    const { node, node_position } = patch;
+    const name = operation.name.trim();
+    if (!record(node) || node.id !== change.created_node_id || node.name !== name
+      || node.kind !== operation.object_kind) return undefined;
+    const created = { id: change.created_node_id, name, kind: operation.object_kind };
+    const key = node.name_sort_key;
+    const keyed = Object.keys(patch).length === 2 && typeof key === "string"
+      && typeof patch.name_order_version === "string" && patch.name_order_version === graph.name_order_version;
+    if (graph.nodes.some(existing => existing.id === node.id
+      || (keyed && existing.name_sort_key === undefined))) return undefined;
+    let position: number | undefined;
+    if (keyed) {
+      position = guestNodePosition(graph.nodes, key, created.id);
+    } else if (graph.name_order_version === undefined && Object.keys(patch).length === 2 && typeof node_position === "number"
+      && Number.isSafeInteger(node_position)) {
+      position = node_position;
+    }
+    if (position === undefined || position < 0 || position > graph.nodes.length) return undefined;
+    const inserted = keyed ? { ...created, name_sort_key: key } : created;
+    return { ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
+      nodes: [...graph.nodes.slice(0, position), inserted, ...graph.nodes.slice(position)] };
+  }
+  if (change.kind === "connect" && operation.kind === "connect" && Object.keys(patch).length === 1) {
+    const edge = patch.edge;
+    const { source_id, target_id } = operation;
+    const predicate = operation.predicate.trim();
+    if (!record(edge) || edge.id !== change.assertion_id || edge.source_id !== source_id
+      || edge.target_id !== target_id || edge.predicate !== predicate
+      || source_id === target_id || graph.edges.some(existing => existing.id === edge.id)
+      || !graph.nodes.some(node => node.id === source_id) || !graph.nodes.some(node => node.id === target_id)) return undefined;
+    return appendDisplay(graph, change.committed_revision_id, undefined, {
+      id: change.assertion_id, source_id, target_id, predicate,
+    });
+  }
+  return undefined;
+}
+
 // A client owns just one advancing display. Keep the lookup sets private
 // so adding a node never changes an earlier immutable inspection snapshot.
 export function openDisplay(graph: NativeGraph, key: unknown) {
@@ -103,9 +169,7 @@ export function advanceDisplay(
     edge = { id: item.id, source_id: source, target_id: target, predicate: item.predicate };
   }
   const next: NativeGraph = {
-    ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
-    nodes: node ? insertNode(graph.nodes, node) : graph.nodes,
-    edges: edge ? insert(graph.edges, edge, other => compareText(other.id, edge.id)) : graph.edges,
+    ...appendDisplay(graph, change.committed_revision_id, node, edge),
     completeness: {
       ...graph.completeness,
       listed_entities: graph.nodes.length + (node ? 1 : 0),

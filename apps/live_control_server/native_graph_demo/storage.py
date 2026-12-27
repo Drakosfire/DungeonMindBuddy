@@ -119,19 +119,34 @@ class NativeGraphDemoStore:
                     self._connection.execute("COMMIT")
 
     def get_metadata(self, key: str) -> str | None:
+        return self.get_metadata_values(key).get(key)
+
+    def get_metadata_values(self, *keys: str) -> dict[str, str]:
+        placeholders = ", ".join("?" for _ in keys)
         with self._lock:
-            row = self._connection.execute(
-                "SELECT value FROM demo_metadata WHERE key = ?", (key,)
-            ).fetchone()
-            return None if row is None else str(row["value"])
+            rows = self._connection.execute(
+                f"SELECT key, value FROM demo_metadata WHERE key IN ({placeholders})", keys,
+            ).fetchall()
+            return {row["key"]: str(row["value"]) for row in rows}
 
     def set_metadata(self, key: str, value: str) -> None:
         with self._lock:
             self._connection.execute(
                 "INSERT INTO demo_metadata(key, value) VALUES(?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+                "WHERE demo_metadata.value != excluded.value",
                 (key, value),
             )
+
+    def optional_metadata(self, key: str, value: str | None = None) -> str | None:
+        """Access derived metadata with SQLite's single-statement rollback."""
+        try:
+            if value is None:
+                return self.get_metadata(key)
+            self.set_metadata(key, value)
+        except sqlite3.Error:
+            return None
+        return None
 
     def operation_count(self) -> int:
         with self._lock:

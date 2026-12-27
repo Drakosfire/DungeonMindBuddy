@@ -61,6 +61,14 @@ keyword lists, punctuation tests or sentence templates. Never run a second
 intent classifier in validation. Missing fields stay unresolved or use a
 documented editable default. Never silently change tools or save half a request.
 
+Models resolve meaning into typed arguments. Buddy executes the operation.
+Keep authorized lookup, filtering, matching, counting, sorting, identity checks
+and effects in application code. Give the writer verified results, scope and
+gaps. Never send an entire catalog for the model to search or count. An
+explicit enumeration may return the requested list. Semantic disambiguation
+may use relevant candidates. Test the provider input with unrelated records
+present and verify they stay out of the request.
+
 Validate the resulting data independently. Keep permission, identity, source,
 revision and effect checks. Pattern matching is appropriate for formal syntax
 and literal evidence checks. A typed wrapper around a prose parser fails review.

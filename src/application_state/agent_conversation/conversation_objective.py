@@ -196,7 +196,7 @@ def commit_atomic(conn, turn, transition, command, subject, answer):
     expected = owner.commit(conn, turn, command, subject, answer)
     # Equal visible text can describe separate objects or different revisions.
     actual = owner.load(conn, turn.world_id, turn.conversation_id, {turn.turn_id: answer})[turn.turn_id]
-    if type(expected) is not owner.receipt_type or actual.change.undo is not None or actual != expected:
+    if not owner.accepts(expected) or actual.change.undo is not None or actual != expected:
         raise ApplicationStateConflictError("The saved effect did not match its receipt")
 
 

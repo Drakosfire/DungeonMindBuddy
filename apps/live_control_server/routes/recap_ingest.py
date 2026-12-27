@@ -148,7 +148,14 @@ def _source_only(body):
     )
 
 
-def _native_source_envelope(body, native):
+_RECORD_ACCEPT = "application/json;profile=dm_native_source_admission_receipt_v2, application/json"
+
+
+def _native_source_envelope(body, native, *, accept_record=False):
+    if (native.native_receipt is not None
+            and native.native_receipt.schema_version == "dm_native_source_admission_receipt_v2"
+            and not accept_record):
+        raise HTTPException(status_code=406, detail={"code": "native_recap_record_receipt_required"})
     state = (
         "native_source_admitted"
         if native.state == "admitted"
@@ -252,10 +259,14 @@ def _native_source_request(body, request):
     )
 
     actor, authority_basis = _native_source_actor(body, request)
+    accept_record = request is not None and request.headers.getlist("accept") == [_RECORD_ACCEPT]
+
+    def respond(status):
+        return _native_source_envelope(body, status, accept_record=accept_record)
+
     try:
         if body.native_recap_run_id is not None:
-            return _native_source_envelope(
-                body,
+            return respond(
                 native.inspect(
                     repo_root(),
                     body.native_recap_run_id,
@@ -265,8 +276,7 @@ def _native_source_request(body, request):
                 ),
             )
         if body.native_recap_resume is not None:
-            return _native_source_envelope(
-                body,
+            return respond(
                 native.resume_admission(
                     repo_root(),
                     resume=body.native_recap_resume,
@@ -274,7 +284,7 @@ def _native_source_request(body, request):
                     campaign=body.campaign_id,
                     session=body.session,
                     actor=actor,
-                    authority_basis=authority_basis,
+                    authority_basis=authority_basis, accept_record=accept_record,
                 ),
             )
         if body.native_recap_source is None:
@@ -301,15 +311,14 @@ def _native_source_request(body, request):
             binding_version=binding.binding_version,
             campaign_id=body.campaign_id,
         )
-        return _native_source_envelope(
-            body,
+        return respond(
             native.admit(
                 repo_root(),
                 context=context,
                 selection=body.native_recap_source,
                 session=body.session,
                 actor=actor,
-                authority_basis=authority_basis,
+                authority_basis=authority_basis, accept_record=accept_record,
             ),
         )
     except HTTPException:

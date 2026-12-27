@@ -70,6 +70,7 @@ Consult the deployed revision, relevant evidence and the
 | --- | --- | --- | --- |
 | Build | Work with source documents and review material | [BuildSurfacePage](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx) | [Build surface tests](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.test.tsx) |
 | Adventure document | Prepare session material with campaign context | [PlanSurfacePage](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx) | [Adventure document tests](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx) |
+| Adventure Loose ends | Track private GM decisions and evidence across the selected World | [Loose ends contract](../Design/DESIGN-adventure-loose-ends.md) | [Mounted ledger checks](../../tests/application_state/test_loose_ends_http.py) |
 | Adventure during play | Work with prepared material during a session | [PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx) | [Adventure session tests](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.test.tsx) |
 | Shared hosts | Compose chrome, surface context and document work | [AppChrome](../../apps/live-control-ui/src/chrome/AppChrome.tsx), [SurfaceContextHost](../../apps/live-control-ui/src/surfaceInteraction/contextHost/SurfaceContextHost.tsx), [MarkdownCanvasSession](../../apps/live-control-ui/src/markdownCanvas/MarkdownCanvasSession.tsx) | [Chrome](../../apps/live-control-ui/src/chrome/AppChrome.test.tsx), [context host](../../apps/live-control-ui/src/surfaceInteraction/contextHost/SurfaceContextHost.test.tsx), [canvas](../../apps/live-control-ui/src/markdownCanvas/MarkdownCanvasSession.test.tsx) |
 
@@ -220,6 +221,14 @@ An interrupted reply can be reconciled by ID even after another edit.
 withdrawal and exclusion of concurrent World removal. Page reconciliation
 reads the two receipt formats together under one source epoch. Only
 independent current access can authorize opening the text.
+
+The [Recap source client](../../apps/live-control-ui/src/api/nativeRecapSourceApi.ts)
+advertises support for record admission receipts on submission, status
+and explicit resume. Keep the run ID and saved command intact. A new
+record publication requires the negotiated format before reserving a
+run. An original snapshot receipt remains readable after conversion.
+[Receipt tests](../../tests/test_record_recap_source.py) cover lost replies,
+explicit settlement and unavailable openings after withdrawal.
 
 For a selected passage, the [extension client](../../apps/live-control-ui/src/api/nativeRecapPublicationApi.ts)
 advertises record receipts through the Accept header while keeping the saved

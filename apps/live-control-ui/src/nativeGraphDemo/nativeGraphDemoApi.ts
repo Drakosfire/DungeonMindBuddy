@@ -6,6 +6,7 @@ export interface NativeGraphNode {
   readonly id: string;
   readonly name: string;
   readonly kind: string;
+  readonly name_sort_key?: string;
   readonly presentation?: {
     readonly recorded_names: readonly string[];
     readonly classification_terms: readonly string[];
@@ -49,6 +50,7 @@ export interface NativeGraph {
   readonly revision_id: string;
   /** Only full reads have a canonical payload digest. Wire validation still requires it. */
   readonly graph_sha256: string | null;
+  readonly name_order_version?: string;
   readonly nodes: readonly NativeGraphNode[];
   readonly edges: readonly NativeGraphEdge[];
   readonly storage: "postgres" | "memory";
@@ -116,7 +118,7 @@ export type OperationLookupResult =
   | { readonly status: "committed"; readonly operation_id: string; readonly graph?: NativeGraph; readonly created_node_id?: string }
   | { readonly status: "not_found"; readonly operation_id: string }
   | { readonly status: "rejected"; readonly operation_id: string; readonly code: string; readonly error: string }
-  | { readonly status: "unknown"; readonly operation_id: string; readonly recovery_action?: "retry_prepare" };
+  | { readonly status: "unknown"; readonly operation_id: string; readonly recovery_action?: "retry_prepare" | "retry_confirm" };
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type CapabilityReader = () => string;
@@ -137,6 +139,9 @@ export type VerifiedGraphChange = {
   readonly status: "verified_change";
   readonly display?: { readonly base: NativeGraph; readonly next: NativeGraph };
   readonly operation_id: string;
+  /** Guest receipt scope, checked against the Graph owned by the current view. */
+  readonly world_id?: string;
+  readonly guest_display_patch?: unknown;
   /** Null confirms the save without permitting display of its results. */
   readonly change: null | ({
     readonly expected_revision_id: string;
@@ -151,7 +156,7 @@ export type VerifiedGraphChange = {
 
 export interface NativeGraphDemoApi {
   confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
-  readChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | OperationLookupResult>;
+  readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
@@ -181,6 +186,40 @@ function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function parseVerifiedGraphChange(value: Record<string, unknown>, operation: NativePrepareRequest): VerifiedGraphChange | null {
+  if (value.status !== "committed" || value.operation_id !== operation.operation_id || value.graph !== undefined) return null;
+  const { change } = value;
+  const status = "verified_change" as const;
+  const operation_id = operation.operation_id;
+  if (change === null) return { status, operation_id, change };
+  if (!record(change) || change.kind !== operation.kind
+    || !nonEmptyString(change.expected_revision_id) || change.expected_revision_id !== operation.expected_revision_id
+    || !nonEmptyString(change.committed_revision_id) || !nonEmptyString(change.verified_revision_id)
+    || change.committed_revision_id === change.expected_revision_id
+    || change.verified_revision_id === change.expected_revision_id) return null;
+  const pins = {
+    expected_revision_id: change.expected_revision_id,
+    committed_revision_id: change.committed_revision_id,
+    verified_revision_id: change.verified_revision_id,
+  };
+  const { kind, created_node_id, assertion_id } = change;
+  if (kind === "create_object" && nonEmptyString(created_node_id) && assertion_id === undefined) {
+    return { status, operation_id, change: { ...pins, kind, created_node_id } };
+  }
+  if (kind === "connect" && nonEmptyString(assertion_id) && created_node_id === undefined) {
+    return { status, operation_id, change: { ...pins, kind, assertion_id } };
+  }
+  if (kind === "create_and_connect" && nonEmptyString(created_node_id) && nonEmptyString(assertion_id)
+    && operation.kind === kind && created_node_id !== operation.existing_id) {
+    return { status, operation_id, change: { ...pins, kind, created_node_id, assertion_id } };
+  }
+  return null;
+}
+
 function isPresentation(value: unknown): boolean {
   return record(value) && Array.isArray(value.recorded_names)
     && value.recorded_names.every((name) => typeof name === "string")
@@ -193,9 +232,11 @@ function isNativeGraph(value: unknown): value is NativeGraph {
     || typeof value.revision_id !== "string" || !value.revision_id
     || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
     || !Array.isArray(value.nodes) || !Array.isArray(value.edges) || !Array.isArray(value.limitations)
-    || !value.limitations.every((item) => typeof item === "string") || !record(value.capabilities)) return false;
+    || !value.limitations.every((item) => typeof item === "string") || !record(value.capabilities)
+    || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
   if (!value.nodes.every((node) => record(node) && typeof node.id === "string" && Boolean(node.id)
     && typeof node.name === "string" && typeof node.kind === "string"
+    && (node.name_sort_key === undefined || typeof node.name_sort_key === "string")
     && (node.presentation === undefined || isPresentation(node.presentation)))) return false;
   if (!value.edges.every((edge) => record(edge) && typeof edge.id === "string" && Boolean(edge.id)
     && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.predicate === "string")) return false;
@@ -259,7 +300,7 @@ export function parseGraphConfirmation(value: unknown, operationId: string): Con
   throw invalidResponse();
 }
 
-export function parseGraphOperation(value: unknown, operationId: string): OperationLookupResult {
+export function parseGraphOperation(value: unknown, operationId: string, checkDraft = false): OperationLookupResult {
   if (!record(value) || value.operation_id !== operationId) throw invalidResponse();
   if (value.status === "prepared" && (value.review === undefined || record(value.review) && typeof value.review.summary === "string")) {
     return value as unknown as OperationLookupResult;
@@ -270,7 +311,8 @@ export function parseGraphOperation(value: unknown, operationId: string): Operat
     return value as unknown as OperationLookupResult;
   }
   if (value.status === "not_found") return value as unknown as OperationLookupResult;
-  if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare")) {
+  if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare"
+    || checkDraft && value.recovery_action === "retry_confirm")) {
     return value as unknown as OperationLookupResult;
   }
   if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as OperationLookupResult;
@@ -281,6 +323,7 @@ export function createNativeGraphDemoApi(options: {
   readonly fetcher?: FetchLike;
   readonly readCapability?: CapabilityReader;
   readonly transport?: NativeGraphDemoTransport;
+  readonly guestReceipts?: boolean;
 } = {}): NativeGraphDemoApi {
   const fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
   const readCapability = options.readCapability ?? readCapabilityFromDocument;
@@ -328,9 +371,34 @@ export function createNativeGraphDemoApi(options: {
     return body as T;
   }
 
+  async function requestGuestChange<T>(
+    path: string, operation: NativePrepareRequest,
+    parse: (value: unknown, operationId: string) => T,
+  ): Promise<VerifiedGraphChange | T> {
+    const value = await request<unknown>(path, {
+      method: "POST", headers: { "X-Buddy-Graph-Response": "change-v1", "X-Buddy-Graph-Display": "name-keys-v1" },
+      body: JSON.stringify({ operation_id: operation.operation_id, draft: operation }),
+    });
+    if (record(value) && value.schema === "dmb_guest_graph_change_v1") {
+      const receipt = parseVerifiedGraphChange(value, operation);
+      if (!nonEmptyString(value.world_id) || !receipt?.change
+        || receipt.change.verified_revision_id !== receipt.change.committed_revision_id) throw invalidResponse();
+      return value.display_patch === undefined ? { ...receipt, world_id: value.world_id }
+        : { ...receipt, world_id: value.world_id, guest_display_patch: value.display_patch };
+    }
+    return parse(value, operation.operation_id);
+  }
+
   return {
+    ...(options.guestReceipts ? {
+      confirmChange: (operation: NativePrepareRequest) => requestGuestChange("/api/confirm", operation, parseGraphConfirmation),
+      readChange: (operation: NativePrepareRequest) => requestGuestChange(
+        "/api/operations/read", operation, parseGraphOperation,
+      ),
+    } : {}),
     async readGraph(signal) {
-      const value = await request<unknown>("/api/graph", { signal });
+      const headers = options.guestReceipts ? { "X-Buddy-Graph-Display": "name-keys-v1" } : undefined;
+      const value = await request<unknown>("/api/graph", { signal, headers });
       if (!isNativeGraph(value)) throw invalidResponse();
       return value;
     },

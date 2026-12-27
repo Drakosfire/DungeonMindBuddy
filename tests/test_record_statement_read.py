@@ -426,7 +426,6 @@ def test_plan_authored_statement_rechecks_guest_after_assertions_with_session_lo
 ):
     from types import SimpleNamespace
     from uuid import UUID
-    from application_state.agent_conversation.native_plan_assertions import NativeAuthoredTargetV1
     from application_state.engine import connect
     from apps.live_control_server.services import guest_build_access, native_graph_reads
     from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal
@@ -440,26 +439,22 @@ def test_plan_authored_statement_rechecks_guest_after_assertions_with_session_lo
     principal = HostedGuestGraphPrincipal(subject="hosted_guest", role="gm", auth_method="hosted_guest",
         managed_world_id=world, session_id=session_id, request=request)
     owner = dict(managed_world_id=world, native_world_id=lane.world.world_id, binding_version=1)
-    monkeypatch.setattr(reader.native, "binding", lambda _: owner.copy())
-    # Build a human target from the actual catalog. Guest World IDs are
-    # distinct from the native space. No second search is authorized here.
-    node = lane.ids["B"]
-    revision = ctx.query.authority.revision_id
-    matches, assertions, gaps, _ = native_graph_reads._entity_catalog(
-        (node,), ctx.pinned, space=lane.world.world_id, revision_id=revision, scope_mode="world", campaign_id=None,
-        read_entity=lambda rev, key, pinned: native_graph_reads.EntityReadService().get_complete_entity(pinned[0], key),
-        prefetch_entities=lambda *_: None, assertion_digest=native_graph_reads._wire_assertion_digest,
+    # Prepare an authored target at the saved record pin without a second search.
+    selected = references(lane)
+    ctx, query = native_graph_reads.prepare_query(
+        lane.world.world_id, ctx.query.question, GM, repository=lane.repo,
+        resolve_binding=ctx.resolve_binding, revision_id=ctx.query.authority.revision_id,
+        authored_references=selected, authored_only=True,
     )
-    target = NativeAuthoredTargetV1(
-        node_id=node, selection_revision_id=revision, matches=matches, assertion_matches=assertions,
-        status="partial" if gaps else "complete", gap_codes=tuple(gaps),
-    )
+    assert not query.discovered_entity_ids
+    target, = query.authored_targets
     assert target.matches and target.assertion_matches
-    authority = ctx.query.authority.model_copy(update={"managed_world_id": world})
-    query = ctx.query.model_copy(update={"authority": authority, "authored_targets": (target,)})
+    authority = query.authority.model_copy(update={"managed_world_id": world})
+    query = query.model_copy(update={"authority": authority})
+    monkeypatch.setattr(reader.native, "binding", lambda _: owner.copy())
     binding = SimpleNamespace(**owner)
     ctx = replace(ctx, query=query, binding=binding, resolve_binding=lambda _: binding)
-    grant = human_grant(ctx, references(lane))
+    grant = human_grant(ctx, selected)
     read = native_graph_reads._read_assertions
     checked = []
 

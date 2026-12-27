@@ -34,6 +34,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent, "get_world_container", lambda key: SimpleNamespace(world_id=key, name="Test World"))
     monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", "gpt-6-luna")
+    real_resolver = agent._work_resolver
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, lambda *a, **kw: pytest.fail("Unexpected workspace read"))
 
@@ -66,15 +67,20 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             wire = json.loads(request.content)
             if "requested_work" in wire["questions"]:
                 scenario.opening = wire["state"]
+                scenario.menu = wire["questions"]["requested_work"]["criteria"]
             fields = wire["questions"]
             calls.append(tuple(fields))
             assert doc not in str(wire) and unrelated not in str(wire)
             answers = {}
             for name, question in fields.items():
                 if name == "domain":
-                    vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
+                    vote = getattr(scenario, "domain", None)
+                    if vote is None:
+                        vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
                 elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
+                elif name == "requested_result":
+                    vote = "use_action"
                 elif name == "source_scope":
                     vote = "exclude"
                 elif name == "operation":
@@ -106,6 +112,15 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
+            if "combat_notes" in state:
+                scenario.combat_options = state["combat_notes"]
+                return validate(scenario.destination)[0]
+            if "chat_drafts" in state or "play_fields" in state:
+                scenario.offered = state.get("play_fields", state.get("chat_drafts"))
+                scenario.draft_choices = set(state.get("chat_drafts", {}))
+                return validate(dict(destination=scenario.destination))[0]
+            if "adventure" in state:
+                scenario.operations = kwargs["schema"]["properties"]["operation"]["enum"]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
@@ -153,10 +168,16 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     client_work_state="none", conversation_baseline=baseline, graph_selection=None,
                     graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
+                if surface == "play" and hasattr(scenario, "play_origin"):
+                    scenario.payload["origin_work"] = scenario.play_origin
+                if surface == "plan" and hasattr(scenario, "plan_origin"):
+                    scenario.payload["origin_work"] = scenario.plan_origin
                 if hasattr(scenario, "selection"):
                     scenario.payload["authored_references"] = scenario.selection
-            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status,
-                                    headers={"Prefer": "return=saved-turn"}))
+            headers = {"Prefer": "return=saved-turn"}
+            if getattr(scenario, "vote", None) == "loose_end_opportunities":
+                headers["X-Buddy-Loose-Ends"] = "1"
+            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status, headers=headers))
             return data["saved_turn"] if status == 200 else data["detail"]
 
         def undo(turn):
@@ -169,7 +190,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 async def handle_async_request(self, request):
                     questions = json.loads(request.content)["questions"]
                     scenario.discussion_calls.append(tuple(questions))
-                    if hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
+                    if getattr(scenario, "vote", None) == "editable_chat_drafts" or hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -182,6 +203,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             segments = [dict(kind="discussion", text=answer)]
             if getattr(scenario, "proposal_preview", False):
                 segments = [dict(kind="proposal", text=answer, label="invented_idea")]
+            if getattr(scenario, "vote", None) == "editable_chat_drafts":
+                segments = [dict(kind="proposal", text=value, label="invented_idea")
+                            for value in (answer, "Second option.")]
             if getattr(scenario, "cite_preview", False):
                 segments[:0] = [dict(kind="related_page_claim", text=text, passage_id="p1.1")
                                 for text in (NEW, "The courier arrived at dawn.")]
@@ -201,6 +225,20 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 app.state.agent_turn_runtime = original
 
         scenario.post, scenario.read, scenario.undo, scenario.discuss = post, read, undo, discuss
+        def location(turn, status=200):
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/turns/{turn['turn_id']}/saved-passage"
+            return asyncio.run(send("GET", path, status=status))
+
+        def exported_document(turn):
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/turns/{turn['turn_id']}/context-trace"
+            trace, = asyncio.run(send("GET", path))["attempts"]
+            bundle = asyncio.run(send("GET", f"{path}/{trace['trace_id']}/export"))
+            assert bundle["trace"]["turn_id"] == turn["turn_id"]
+            return bundle["trace"]["exchange"].get("saved_document")
+
+        scenario.exported_document = exported_document
+        scenario.location = location
+        scenario.stream = app, headers, real_resolver
         yield scenario
         assert read(unrelated).markdown == "Keep the lantern lit."
 
@@ -385,11 +423,13 @@ def test_document_creation(chat, surface):
     saved = chat.post(surface, "Save a new page called River. " + OLD)
     assert saved["assistant_text"] == "Created “River”."
     link = saved["saved_document"]
+    assert chat.exported_document(saved) == link
     assert chat.read(link["document_id"]).markdown == OLD
     assert chat.post(repeat=True)["saved_document"] == link
     assert library.read_active_messages(WORLD)["messages"][-1]["saved_document"] == link
     assert chat.undo(saved) == chat.undo(saved)
     assert chat.post(repeat=True)["saved_document"]["change"]["undo"]
+    assert chat.exported_document(saved) == chat.post(repeat=True)["saved_document"]
     assert len(pages.list_pages(world_id=WORLD)) == 2
     assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
 
@@ -413,6 +453,7 @@ def test_document_no_effect(chat, mode):
     saved = chat.post("workspace", "Show me a potential page.")
     assert saved["assistant_text"] not in ("I saved the recap.", "What would you like to explore next?")
     assert "saved_document" not in saved
+    assert chat.exported_document(saved) is None
     assert chat.read().markdown == OLD
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
@@ -2141,3 +2182,1114 @@ def test_chat_undo_after_nested_title_edit_and_discussion(chat):
     saved = next(row["saved_document"] for row in history if row["turn_id"] == changed["turn_id"])
     assert saved["change"]["undo"] == undone["document_reversal"]["inverse"]
     assert not history[0]["saved_document"]["change"].get("undo")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("message,operation", [
+    ("Add an encounter at the end of Encounters in Mirathorn.", "section_end"),
+    ("In Mirathorn, put another scene last under Encounters.", "section_end"),
+    ("Insert a scene at the start of Encounters in Mirathorn.", "section_start"),
+])
+def test_section_boundary_edit(chat, message, operation, tmp_path):
+    from tests.page_fixtures import page_text
+    first = "### First\n\nFog.\n\n"
+    prefix = "# Night\n\n## Encounters\n\n"
+    suffix = "## Notes\n\nKeep."
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation=operation, section_id="section2",
+                     first_id=None, last_id=None, replacement="### Storm\n\nThunder.")
+    saved = chat.post("workspace", message)
+    assert chat.input["document"]["sections"]["section2"] == ["Night", "Encounters"]
+    assert saved.get("saved_document"), saved["assistant_text"]
+    storm = chat.edit["replacement"] + "\n\n"
+    assert page_text(tmp_path, chat.doc) == prefix + (first + storm if operation == "section_end" else storm + first) + suffix
+    assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
+    location = chat.location(saved)
+    start = 5 if operation == "section_start" else 9
+    assert (location["start_line"], location["end_line"]) == (start, start + 2)
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source
+
+
+def test_section_boundary_followup(chat):
+    source = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="Fog", replacement="Rain",
+                     section_id=None)
+    prior = chat.post("workspace", "Replace Fog with Rain in Mirathorn.")
+    assert prior["saved_document"]
+    chat.edit = dict(target="previous", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Storm.")
+    result = chat.post("plan", "On that same page, add a storm at the end of Encounters.", previous=prior)
+    assert result.get("saved_document"), result["assistant_text"]
+    assert chat.read().markdown == source.replace("Fog.", "Rain.\n\nStorm.")
+    chat.undo(result)
+    assert chat.read().markdown == source.replace("Fog.", "Rain.")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("instruction", ["Move that above the first encounter.", "Put what you just added before Fog."])
+@pytest.mark.parametrize("final", [False, True])
+def test_move_previous_before(chat, instruction, tmp_path, final):
+    from tests.page_fixtures import page_text
+
+    prefix, first, suffix = "## Encounters\n\n", "### Fog\n\nMist.\n\n", "## Notes\n\nKeep."
+    if final:
+        first, suffix = first.rstrip(), ""
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    storm = "### Storm\n\nÉlan’s thunder. 🐦"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement=storm)
+    saved = chat.post("workspace", "In Mirathorn add a storm at the end of Encounters.")
+    assert saved["saved_document"]
+    added = storm + "\n\n"
+    inserted = source + "\n\n" + storm if final else prefix + first + added + suffix
+    assert page_text(tmp_path, chat.doc) == inserted
+    original = chat.location(saved)
+    assert (original["start_line"], original["end_line"]) == (7, 9)
+    chat.edit.update(operation="move_previous_before", target="previous", section_id="section2", replacement="")
+    moved = chat.post("plan", instruction, previous=saved)
+    assert chat.input["document"]["previous_insertion"] == (storm if final else added)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.post(repeat=True)["turn_id"] == moved["turn_id"]
+    assert page_text(tmp_path, chat.doc) == prefix + added + first + suffix
+    location = chat.location(moved)
+    assert (location["start_line"], location["end_line"]) == (3, 5)
+    assert location["document_id"] == str(chat.doc)
+    chat.location(saved, 409)
+    chat.undo(moved)
+    chat.location(moved, 409)
+    assert chat.location(saved) == original
+    assert page_text(tmp_path, chat.doc) == inserted
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source
+
+
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "source_race", "adventure", "build_collision",
+                                  "caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf",
+                                  "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
+def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
+    from hashlib import sha256
+    from tests.test_plan_jev_harness import _build_placement_reply
+    from tests.page_fixtures import page_text
+
+    app, headers, resolver = chat.stream
+    monkeypatch.setattr(agent, "_work_resolver", resolver)
+    source = "Alpha. Private other paragraph."
+    page = create_page_fixture(tmp_path, world_id=WORLD, campaign_id=WORLD, title="Source",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id, source)
+    if mode == "stale":
+        save_page(tmp_path, page.document_id, "Changed.")
+    target = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(target)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Alpha appears.")
+    key = str(uuid4())
+    payload = dict(schema="dmb_agent_turn_request_v1", client_thread_id=key, turn_id=key,
+        message="Use this as inspiration and add an encounter at the end of Encounters in Mirathorn.",
+        surface=dict(surface_id="build", instance_id="example"), owner_scope=dict(kind="world", world_id=WORLD),
+        origin_work=dict(text_selection=True, work=dict(kind="build", object_id=page.document_id,
+            expected_revision=saved.revision, expected_content_sha256=sha256(source.encode()).hexdigest())),
+        primary_work=None, working_text=None, client_work_state="none",
+        conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
+        graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
+                                                focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode.startswith("caret"):
+        from apps.live_control_server.services import conversation_document_edit as edits, conversation_placement
+        from application_state.agent_conversation.document_caret import InlineInsert
+
+        payload["origin_work"].pop("text_selection")
+        payload["message"] = "Insert 'Bird' at my cursor."
+
+        chat.edit = dict(target="cursor", title="", operation="insert_at_caret",
+                         first_id=None, last_id=None, replacement="Bird")
+        if mode == "caret_named":
+            payload["message"] = "On Source insert 'Bird' at my cursor."
+        if mode == "caret_competing":
+            payload["message"] = "Insert 'Bird' into Mirathorn."
+        if mode == "caret_mismatch":
+            chat.edit.update(title="Mirathorn")
+        if mode == "caret_unknown":
+            payload["message"] = "Insert 'Bird' in the missing destination."
+            chat.edit.update(target="unresolved", operation="clarify", replacement="")
+    if mode in ("caret", "caret_stale", "caret_structure", "caret_other_send", "caret_other_origin", "caret_changed"):
+        async def prepare(adapter, turn, *args):
+            pin = conversation_placement._basis(adapter, turn, intent=adapter.submitted_intent)
+            capture = await conversation_placement._capture(adapter, turn, pin)
+            with edits.checked_unit_of_work() as conn:
+                version = edits.journal.Version.locked(conn, WORLD, UUID(page.document_id))
+                token = edits.campaign(conn, version)
+                working = edits.repository.get_working_copy_revision(conn, version.document_id)
+            intent = adapter.submitted_intent
+            if mode == "caret_other_send":
+                capture = capture.model_copy(update={"idempotency_key": uuid4()})
+            if mode == "caret_other_origin":
+                intent = intent.model_copy(update={"surface_instance_id": "other"})
+            insertion = InlineInsert(intent, capture, "**Bird**" if mode == "caret_structure" else "Bird")
+            updated = f"Al{insertion.text}pha. Private other paragraph."
+            if mode == "caret_stale":
+                save_page(tmp_path, page.document_id, "Newer.")
+            if mode == "caret_changed":
+                updated += " Unexpected."
+            return edits.journal.answer(version.title), (
+                version, working, updated, None, "caret", None, token, None, None, insertion)
+
+        monkeypatch.setattr(edits, "_prepare", prepare)
+    if mode in ("adventure", "build_collision", "caret_plan", "caret_collision"):
+        from application_state.content import service
+        title = {"caret_plan": "Harbor", "caret_collision": "Source"}.get(mode, "Mirathorn")
+        plan = service.create_world_plan(title=title, world_id=WORLD)
+        plan_key = str(plan.work_object_id)
+        adventure = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Encounters\n\n"
+                     "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+        service.commit_plan(plan_key, adventure, expected_world_id=WORLD, expected_revision=plan.object_revision)
+        if mode in ("caret_plan", "caret_collision"):
+            if mode == "caret_plan":
+                edit = chat.edit
+                chat.edit = dict(destination="adventure", position="card1", card_title="Gull", target="named",
+                                 title=title, operation="insert_card", first_id=None, last_id=None, replacement="Fog.")
+                previous = chat.post("workspace", "Add Gull at the end of Encounters in Harbor Adventure.")
+                assert previous["saved_document"]["document_id"] == plan_key
+                adventure = service.snapshot_plan(plan_key).markdown
+                chat.edit = edit
+                payload["conversation_baseline"].update(expected_active_conversation_id=previous["conversation_id"],
+                    expected_pointer_revision=AgentConversationService().get_world_pointer(WORLD).revision,
+                    observed_reply_id=previous["turn_id"])
+            else:
+                payload["message"] = "On the Build page Source insert 'Bird' at my cursor."
+            chat.edit.update(destination="build", position="", card_title="")
+        elif mode == "adventure":
+            payload["message"] = "Use this as inspiration and add an encounter card at the end of Encounters in the Mirathorn adventure."
+            chat.edit.update(destination="adventure", position="card1", card_title="Bird", section_id=None,
+                             operation="insert_card")
+        else:
+            payload["message"] = "Add this to Encounters on the Mirathorn Build page."
+            chat.edit.update(destination="build", position="", card_title="")
+    if mode == "unknown_title":
+        payload["message"] = "Use this selection to add another encounter to my prep."
+    if mode in ("clarify", "source_race"):
+        chat.edit.update(operation="clarify", section_id=None, replacement="")
+    events = []
+    outcomes = []
+
+    async def channel(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] == "result":
+                outcomes.append(row["response"]["saved_turn"])
+            events.append(row if row["kind"] == "error" else row["kind"])
+            if row.pop("kind") != "draft_requested":
+                return
+            assert row.pop("world_id") == WORLD
+            row.pop("schema")
+            row.update(draft=None, build=_build_placement_reply(row, mode))
+            if mode.startswith("caret"):
+                prose = source + (" Unsaved." if mode == "caret_dirty_lf" else "")
+                if mode in {"caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf"}:
+                    draft = prose + ("\n\n" if mode == "caret_extra_lf" else "\n")
+                    row["build"]["draft_markdown"] = draft
+                    row["build"]["basis"]["draft_sha256"] = sha256(draft.encode()).hexdigest()
+                editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
+                    "content": [{"type": "text", "text": prose}]}]})
+                if mode == "caret_live_stale":
+                    save_page(tmp_path, page.document_id, "Newer.")
+                row["build"]["boundary_editor_json"] = editor
+                row["build"]["basis"].update(selection=None, caret=1 + len(source) if mode == "caret_eof" else 3,
+                                            editor_sha256=sha256(editor.encode()).hexdigest())
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
+                                         headers=headers) as client:
+                result = await client.post(f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply", json=row)
+                assert result.status_code == 204, result.text
+        await app(scope, receive, forward)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=channel), base_url=headers["Origin"],
+                                     headers=headers) as client:
+            response = await client.post("/api/live/agent/turn", json=payload, headers={"Prefer":"return=saved-turn",
+                "Accept":"text/event-stream", "X-Buddy-Draft-Stream":"1", "X-Buddy-Reply-Stream":"1",
+                "X-Buddy-Retrieval-Stream":"1"})
+            assert response.status_code == 200, response.text[:300]
+    asyncio.run(run())
+    if mode in ("caret_competing", "caret_mismatch"):
+        assert "draft_requested" not in events and not outcomes[0].get("saved_document")
+        assert page_text(tmp_path, page.document_id) == source and chat.read().markdown == target
+        return
+    if mode == "caret_unknown":
+        assert "draft_requested" not in events and outcomes[0]["user_question"]
+        assert page_text(tmp_path, page.document_id) == source
+        return
+    if mode.startswith("caret"):
+        assert events.count("draft_requested") == 1
+        if mode in ("caret_live", "caret_named", "caret_live_stale"):
+            assert chat.calls.count(("writer",)) == 1
+            assert "insert_at_caret" in chat.instructions
+        if mode in ("caret_plan", "caret_collision"):
+            assert service.snapshot_plan(plan_key).markdown == adventure
+            assert "insert_at_caret" in chat.instructions
+        if mode in ("caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
+            assert events[-1] == "result", events
+            expected = source + "Bird" if mode == "caret_eof" else "AlBirdpha. Private other paragraph."
+            assert page_text(tmp_path, page.document_id) == expected
+            assert outcomes[0]["saved_document"]["document_id"] == page.document_id
+            chat.undo(outcomes[0])
+        else:
+            assert events[-1] == "result" and len(outcomes) == 1
+            assert not outcomes[0].get("saved_document")
+        assert page_text(tmp_path, page.document_id) == ("Newer." if mode in ("caret_stale", "caret_live_stale") else source)
+        return
+    assert events[-1] == "result", (events, chat.calls)
+    assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
+    assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
+    if mode in ("clarify", "source_race"):
+        asked = outcomes[0]
+        assert asked["user_question"]["mode"] == "edit_location", asked
+        assert not asked.get("saved_document")
+        chat.answer = "place"
+        chat.edit.update(operation="section_end", section_id="section1", replacement="Alpha appears.")
+        if mode == "source_race":
+            patch = chat.edit
+            def race():
+                save_page(tmp_path, page.document_id, "Later source.")
+                return patch
+            chat.edit = race
+        reply = chat.post("workspace", "End of Encounters", previous=asked)
+        if mode == "source_race":
+            assert not reply.get("saved_document")
+            assert chat.read().markdown == target
+            assert page_text(tmp_path, page.document_id) == "Later source."
+            return
+        assert reply["saved_document"]["document_id"] == chat.doc
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert "Alpha appears." in chat.read().markdown
+        chat.undo(reply)
+        assert chat.read().markdown == target
+        return
+    if mode == "unknown_title":
+        assert outcomes[0]["assistant_text"].startswith("Select the passage again")
+        assert not outcomes[0].get("user_question")
+        assert not outcomes[0].get("saved_document")
+    if mode in ("adventure", "build_collision"):
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert chat.calls.count(("writer",)) == 1
+        if mode == "adventure":
+            assert chat.read().markdown == target
+            assert "Alpha appears." in service.snapshot_plan(plan_key).markdown
+            assert outcomes[0]["saved_document"]["document_id"] == plan_key
+        else:
+            assert service.snapshot_plan(plan_key).markdown == adventure
+            assert "Alpha appears." in chat.read().markdown
+        chat.undo(outcomes[0])
+        assert service.snapshot_plan(plan_key).markdown == adventure and chat.read().markdown == target
+    elif mode == "selection":
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert chat.read().markdown == target.replace("Fog.", "Fog.\n\nAlpha appears.")
+    else:
+        assert (("writer",) in chat.calls) == (mode == "clarify")
+        assert chat.read().markdown == target
+
+
+def test_edit_location_repeated_paragraph_and_stale_page(chat):
+    chat.save("First dusk.\n\nFirst dusk.")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace",
+                     first_id=5, last_id=5, replacement="dawn")
+    saved = chat.post("build", "Replace the second dusk with dawn in Mirathorn.")
+    location = chat.location(saved)
+    assert (location["start_line"], location["end_line"]) == (3, 3)
+    assert location["content_sha256"] == chat.read().content_sha256
+    chat.save("Author note.\n\nFirst dusk.\n\nFirst dawn.")
+    chat.location(saved, 409)
+
+
+@pytest.mark.parametrize("updated", ["A", "A\n\nB\n\nB"])
+def test_edit_location_no_false_final_line(chat, updated):
+    chat.save("A\n\nB")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="rewrite",
+                     first_id=None, last_id=None, replacement=updated)
+    saved = chat.post("build", "Rewrite the saved body of Mirathorn.")
+    assert saved["saved_document"] and chat.read().markdown == updated
+    chat.location(saved, 409)
+
+
+@pytest.mark.parametrize("mode", ["buttons", "chat", "tampered", "stale", "named", "collision", "competing", "discussion"])
+def test_scene_document_journal(chat, monkeypatch, mode):
+    """Control the resolved argument handoff, exercise the real turn and journal."""
+    from application_state.agent_conversation import scene_document as cards, document_journal as journal
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.content import service, repository
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import conversation_document_edit as editor
+
+    title = "Firelight" if mode == "named" else "Mirathorn"
+    plan = service.create_world_plan(title=title, world_id=WORLD)
+    key = plan.work_object_id
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    service.commit_plan(str(key), start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+
+    async def prepare(adapter, turn, *args):
+        observed = adapter.request._admission.observed_reply_id
+        actor = actor_key(adapter.native_principal.subject)
+        move = turn.user_text.startswith("Move")
+        selector = "previous" if move else "named"
+        edit = cards.Move("scene:gate") if move else cards.Insert("beat:coast", "Bird", "A seabird calls.")
+        with checked_unit_of_work() as conn:
+            target = cards.PlanVersion.locked(conn, WORLD, key)
+            working = repository.get_working_copy_revision(conn, key)
+            _, body = cards.resolve(conn, turn, actor, observed, selector, target, edit)
+        if mode == "tampered":
+            body += "extra"
+        if mode == "stale":
+            service.autosave_plan(str(key), "Local draft", expected_world_id=WORLD,
+                                  expected_revision=target.object_revision)
+        return journal.answer(target.title), (target, working, body, None, selector, observed, None, None, edit)
+
+    monkeypatch.setattr(editor, "_prepare", prepare)
+    chat.vote = "edit_document"
+    saved = chat.post("build", f"Add a card in {title} adventure.")
+    assert chat.read().markdown == OLD
+    def read():
+        return service.snapshot_plan(str(key)).markdown
+    if mode in ("tampered", "stale"):
+        assert "saved_document" not in saved
+        assert read() == ("Local draft" if mode == "stale" else start)
+        return
+    link = saved["saved_document"]
+    inserted = read()
+    assert inserted.startswith(start) and link["plan_scene_id"] in inserted
+    if mode in ("named", "collision", "competing", "discussion"):
+        service.create_world_plan(title="Tower", world_id=WORLD)
+        prior = chat.discuss(saved, "What could happen in Tower?") if mode == "discussion" else saved
+        chat.vote = "undo_document"
+        named = mode in ("named", "collision")
+        chat.reversal = dict(target="named", title=title) if named else dict(target="previous", title=None)
+        prompt = f"Undo the edit to {title}." if named else ("Undo that in Tower." if mode == "competing" else "Undo that.")
+        result = chat.post("workspace", prompt, previous=prior)
+        assert bool(result.get("document_reversal")) == (mode == "named")
+        assert read() == (start if mode == "named" else inserted)
+        return
+    moved = chat.post("workspace", "Move that before Gate.", previous=saved)
+    assert moved["saved_document"]["plan_scene_id"] == link["plan_scene_id"]
+    assert read().index("A seabird calls.") < read().index("A closed gate.")
+    assert chat.post(repeat=True)["saved_document"] == moved["saved_document"]
+    history = library.read_active_messages(WORLD)["messages"]
+    assert [row["saved_document"] for row in history] == [link, moved["saved_document"]]
+    if mode == "buttons":
+        assert chat.undo(moved) == chat.undo(moved)
+        assert read() == inserted
+        chat.undo(saved)
+    else:
+        chat.vote = "undo_document"
+        chat.reversal = dict(target="previous", title=None)
+        undone = chat.post("play", "Undo that.", previous=moved)
+        assert undone["document_reversal"]["original"] == moved["turn_id"]
+        assert read() == inserted
+        again = chat.post("workspace", "Undo the insertion too.", previous=undone)
+        assert again["document_reversal"]["original"] == saved["turn_id"]
+    assert read() == start and chat.read().markdown == OLD
+    assert all(row["saved_document"]["change"]["undo"] for row in library.read_active_messages(WORLD)["messages"][:2])
+
+
+@pytest.mark.parametrize("title", ["Mirathorn", "Harbor Prep"])
+def test_adventure_card_writer(chat, title):
+    from application_state.content import service
+    plan = service.create_world_plan(title=title, world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card1", card_title="Bird", target="named",
+                     title=title, operation="insert_card", first_id=None, last_id=None, replacement="A gull calls.")
+    saved = chat.post("build", f"Add a bird encounter card to the end of Coast in the {title} Adventure.")
+    assert saved.get("saved_document"), saved["assistant_text"]
+    assert "scene:gate" not in str(chat.input) and key not in str(chat.input)
+    inserted = service.snapshot_plan(key).markdown
+    assert inserted.startswith(start) and "A gull calls." in inserted
+    chat.edit.update(operation="move_card_before", position="card2", target="previous", card_title="", replacement="")
+    moved = chat.post("workspace", "Move that above the first encounter.", previous=saved)
+    assert "move_card_before" in chat.operations and "move_card_before" in chat.instructions
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.input["adventure"]["previous_card"] == "card3"
+    assert chat.exported_document(saved) == saved["saved_document"]
+    assert chat.exported_document(moved) == moved["saved_document"]
+    current = service.snapshot_plan(key).markdown
+    assert current.index("A gull calls.") < current.index("### Gate")
+    chat.undo(moved)
+    assert service.snapshot_plan(key).markdown == inserted
+    assert chat.exported_document(moved)["change"]["undo"]
+    assert chat.exported_document(saved) == saved["saved_document"]
+    chat.undo(saved)
+    assert service.snapshot_plan(key).markdown == start and chat.read().markdown == OLD
+
+
+
+def test_named_adventure_after_build_save(chat):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, "<!-- dmb-playable-element:v2 kind=beat id=beat:bay beat_kind=spine -->\n## Bay",
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    first = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert first["saved_document"]["document_id"] == str(chat.doc)
+    before = chat.read()
+    chat.edit = dict(destination="adventure", position="card1", card_title="Fog", target="named",
+                     title="Harbor", operation="insert_card", first_id=None, last_id=None, replacement="Mist rolls in.")
+    saved = chat.post("workspace", "Add a Fog card at the end of Bay in the Harbor adventure.", previous=first)
+    assert saved["saved_document"]["document_id"] == key and chat.read() == before
+    assert "document" not in chat.input
+
+
+def test_build_edit_with_composed_adventure(chat):
+    from application_state.content import service
+    from tests.application_state.test_authored_pages_postgres import _presentation, PLAN_PRESENTATION_MARKDOWN
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, PLAN_PRESENTATION_MARKDOWN, page_presentation=_presentation(PLAN_PRESENTATION_MARKDOWN),
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="build", position="", card_title="", target="named", title="Mirathorn",
+                     operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("workspace", "Replace dusk with dawn on the Mirathorn Build page.")
+    assert saved["saved_document"]["document_id"] == str(chat.doc)
+    assert service.snapshot_plan(key) == before and chat.input["adventure"]["cards"] == {}
+
+
+@pytest.mark.parametrize("mode", ["explicit", "topic", "cancel", "ambiguous", "stale", "during_write"])
+def test_location_answer(chat, mode):
+    source = "## Coast\n\n### Encounters\n\nFog.\n\n## Inland\n\n### Encounters\n\nRock."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_name="Encounters", section_id=None,
+                     first_id=None, last_id=None, replacement="")
+    original = "Add Rain at the end of Encounters in Mirathorn."
+    asked = chat.post("build", original)
+    assert asked["user_question"]["mode"] == "edit_location"
+    assert "Coast › Encounters or Inland › Encounters" in asked["user_question"]["prompt"]
+    assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == asked["user_question"]
+    chat.calls.clear()
+    if mode == "topic":
+        chat.answer = "new"
+        chat.discuss(asked)
+    elif mode == "cancel":
+        cancelled = chat.post("workspace", "Cancel request", previous=asked, answer=dict(action="cancel"))
+        assert not cancelled.get("saved_document") and not chat.calls
+    else:
+        chat.answer = "unresolved" if mode == "ambiguous" else "place"
+        patch = dict(chat.edit, section_name=None, operation="section_end", section_id="section2", replacement="Rain.")
+        def write():
+            if mode == "during_write":
+                chat.save("Other edit.")
+            return patch
+        chat.edit = write
+        if mode == "stale":
+            chat.save("Other edit.")
+        result = chat.post("workspace", "Under Coast" if mode != "ambiguous" else "Maybe",
+                           previous=asked, answer=dict(action="text"))
+        if mode == "explicit":
+            assert result.get("saved_document"), result["assistant_text"]
+            assert chat.input["pending_edit"] == original
+            assert chat.read().markdown == source.replace("Fog.", "Fog.\n\nRain.")
+            chat.undo(result)
+        else:
+            assert not result.get("saved_document")
+            assert bool(result.get("user_question")) == (mode == "ambiguous")
+            assert (("writer",) in chat.calls) == (mode == "during_write")
+    assert chat.read().markdown == ("Other edit." if mode in ("stale", "during_write") else source)
+
+
+def test_location_answer_cannot_convert_quoted_content_into_a_destination(chat):
+    source = "## Encounters\n\nFog."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_id=None,
+                     first_id=None, last_id=None, replacement="")
+    asked = chat.post("build", "Add the exact text ‘See Mirathorn.’ to the prep document.")
+    assert asked["user_question"]["mode"] == "edit_location"
+    chat.answer = "place"
+    chat.edit.update(operation="section_end", section_id="section1", replacement="See Mirathorn.")
+    result = chat.post("workspace", "End of Encounters", previous=asked)
+    assert not result.get("saved_document")
+    assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["direct", "follow", "duplicate", "escape", "root", "plain"])
+def test_create_peer(chat, mode):
+    source = "## Outline\n\n### Start\n\nFog.\n\n## Notes\n\nKeep."
+    if mode == "root":
+        source = "# Prep\n\n" + source
+    if mode == "plain":
+        source = "Keep."
+    if mode == "duplicate":
+        source += "\n\n## Encounters\n\nRain."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="create_section",
+                     section_name="Encounters", section_id=None, first_id=None, last_id=None,
+                     replacement="## Escape" if mode == "escape" else "### Storm\n\nThunder.")
+    if mode == "follow":
+        patch = chat.edit
+        chat.edit = dict(patch, operation="clarify", replacement="")
+        asked = chat.post("build", "Add Storm to Encounters in Mirathorn.")
+        assert "no “Encounters” section" in asked["user_question"]["prompt"]
+        chat.edit = patch
+        chat.answer = "place"
+        reply = chat.post("workspace", "Create it at page end", previous=asked)
+    else:
+        reply = chat.post("workspace", "Create Encounters at the end of Mirathorn and add Storm.")
+    if mode in ("duplicate", "escape"):
+        assert not reply.get("saved_document")
+    else:
+        assert reply.get("saved_document"), reply["assistant_text"]
+        assert chat.read().markdown == source + "\n\n## Encounters\n\n### Storm\n\nThunder."
+        chat.undo(reply)
+    assert chat.read().markdown == source
+
+
+def test_create_peer_normalized_heading_question():
+    from apps.live_control_server.services.conversation_document_edit import DocumentOutline, _location_prompt
+    text = "## Coast\n\n### Major  Beats\n\n## Plains\n\n### Major\tBeats"
+    outline = DocumentOutline.capture(uuid4(), 1, text)
+    prompt = _location_prompt("Prep", outline, "major beats", markdown=text, instruction="In Major Beats")
+    assert "Coast" in prompt and "Plains" in prompt and "create" not in prompt
+
+
+@pytest.mark.parametrize("mode", ["heading", "paragraph", "unrelated", "same_parent", "substring", "preamble"])
+def test_location_answer_without_model_label(chat, mode):
+    source = "## Coast\n\nFog.\n\n## Inland\n\nFog."
+    message = "Insert a clue after “Fog.” in Mirathorn."
+    if mode == "heading":
+        source = source.replace("Fog.", "### Encounters\n\nFog.")
+        message = "Add a clue to Encounters in Mirathorn."
+    if mode == "unrelated":
+        message = "Add a clue to Mirathorn."
+    if mode == "substring":
+        source = source.replace("Fog.", "### Act")
+        message = "Add a clue to Actors in Mirathorn."
+    if mode == "preamble":
+        source = "Fog.\n\n" + source
+    if mode == "same_parent":
+        source = "## Coast\n\nFog.\n\nFog."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_name=None,
+                     section_id=None, first_id=None, last_id=None, replacement="")
+    result = chat.post("build", message)
+    prompt = result["user_question"]["prompt"]
+    if mode == "heading":
+        assert "Coast › Encounters or Inland › Encounters" in prompt
+    elif mode == "paragraph":
+        assert "Coast or Inland" in prompt
+    else:
+        assert "Name the parent heading" in prompt
+    assert not result.get("saved_document") and chat.read().markdown == source
+
+
+def test_section_boundary_list_receipt(chat):
+    source = "## Coast\n\n### First\n\n- Gull\n- Tide\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section2",
+                     first_id=None, last_id=None, replacement="\n- **Clue**")
+    saved = chat.post("build", "Add a clue at the end of First in Mirathorn.")
+    assert saved.get("saved_document"), saved["assistant_text"]
+    inserted = source.replace("## Notes", "- **Clue**\n\n## Notes")
+    assert chat.read().markdown == inserted
+    location = chat.location(saved)
+    assert (location["start_line"], location["end_line"]) == (8, 8)
+    chat.edit.update(target="previous", operation="move_previous_before", section_id="section2", replacement="")
+    moved = chat.post("workspace", "Move that above First.", previous=saved)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.read().markdown == source.replace("### First", "- **Clue**\n\n### First")
+    chat.undo(moved)
+    assert chat.read().markdown == inserted
+    chat.undo(saved)
+    assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["before", "after", "follow", "stale", "unknown", "mixed", "heading"])
+def test_paragraph_destination(chat, mode):
+    prefix = "## Côte\nFog here.\n\n## Inland\n\n"
+    suffix = "1. Keep\n2. Stay"
+    paragraph = "Fog here.\n\n"
+    source = prefix + paragraph + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    side = "before" if mode == "before" else "after"
+    instruction = f"Insert a clue {side} ‘Fog here.’ in Mirathorn"
+    patch = dict(target="named", title="Mirathorn", operation=side, paragraph_id="paragraph2",
+                 section_id=None, section_name=None, first_id=None, last_id=None, replacement="Clue.")
+    asked = None
+    if mode in ("follow", "stale"):
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        asked = chat.post("build", instruction)
+        assert "Côte or Inland" in asked["user_question"]["prompt"]
+        assert chat.read().markdown == source
+        chat.answer = "place"
+        if mode == "stale":
+            chat.save("Different.")
+    if mode == "unknown":
+        patch.update(paragraph_id="paragraph3")
+    if mode == "mixed":
+        patch.update(section_id="section2")
+    if mode == "heading":
+        patch.update(replacement="## Hijacked")
+    chat.edit = patch
+    saved = chat.post("workspace", "Under Inland" if asked else instruction + " under Inland.", previous=asked)
+    if mode in ("unknown", "mixed", "stale", "heading"):
+        assert not saved.get("saved_document")
+        assert chat.read().markdown == ("Different." if mode == "stale" else source)
+        return
+    assert chat.input["document"]["paragraphs"] == {
+        "paragraph1": dict(text="Fog here.", heading_path=["Côte"]),
+        "paragraph2": dict(text="Fog here.", heading_path=["Inland"])}
+    assert saved.get("saved_document"), saved["assistant_text"]
+    clue = "Clue.\n\n"
+    assert chat.read().markdown == prefix + (clue + paragraph if side == "before" else paragraph + clue) + suffix
+    line = 6 if side == "before" else 8
+    assert chat.location(saved)["start_line"] == line
+    chat.undo(saved)
+    assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["title", "title_follow", "same_section", "same_path"])
+def test_paragraph_destination_requires_independent_proof(chat, mode):
+    title = mode.startswith("title")
+    text = "See Mirathorn." if title else "Fog."
+    second = {"same_section": "", "same_path": "## COAST\n\n"}.get(mode, "## Inland\n\n")
+    source = f"## Coast\n\n{text}\n\n{second}{text}"
+    chat.save(source)
+    chat.vote = "edit_document"
+    patch = dict(target="named", title="Mirathorn", operation="after", paragraph_id="paragraph2",
+                 section_id=None, first_id=None, last_id=None, replacement="Clue.")
+    instruction = f"Insert a clue after ‘{text}’ in " + ("my prep." if title else "Mirathorn.")
+    previous = None
+    if mode == "title_follow":
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        previous = chat.post("build", instruction)
+        assert previous["user_question"]["mode"] == "edit_location"
+        chat.answer = "place"
+    chat.edit = patch
+    reply = chat.post("workspace", "Under Inland" if previous else instruction, previous=previous)
+    assert "paragraph2" in chat.input["document"]["paragraphs"]
+    assert not reply.get("saved_document") and chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["same_title", "stale", "wrong_card", "repeat_title", "move_after_rename"])
+def test_adventure_card_writer_existing_fields(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:bay -->\n### Bay\n\nA closed gate.")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", card_title="Arch", target="named",
+                     title="Mirathorn", operation="rename_card", first_id=None, last_id=None, replacement="")
+    if mode == "repeat_title":
+        chat.edit["card_title"] = "Mirathorn"
+    saved = chat.post("build", f"In Mirathorn Adventure rename Gate under Coast to ‘{chat.edit['card_title']}’.")
+    assert saved["saved_document"]["plan_scene_id"] == "scene:gate"
+    first = start.replace("### Gate", "### " + chat.edit["card_title"])
+    if mode == "move_after_rename":
+        chat.edit.update(target="previous", operation="move_card_before", position="card3", card_title="")
+        refused = chat.post("workspace", "Move that before Bay.", previous=saved)
+        assert not refused.get("saved_document")
+        assert "move_card_before" not in chat.operations and "move_card_before" not in chat.instructions
+        assert "replace_card_body" in chat.operations
+        assert service.snapshot_plan(key).markdown == first
+        return
+    assert service.snapshot_plan(key).markdown == first
+    chat.edit.update(target="previous", operation="replace_card_body", card_title="", replacement="A gull calls.")
+    if mode == "stale":
+        first += " Peer edit."
+        service.commit_plan(key, first, expected_world_id=WORLD,
+                            expected_revision=service.snapshot_plan(key).work_object.object_revision)
+    if mode == "wrong_card":
+        chat.edit["position"] = "card3"
+    edited = chat.post("workspace", "Replace just its body with A gull calls.", previous=saved)
+    assert chat.read().markdown == OLD
+    if mode in ("stale", "wrong_card"):
+        assert not edited.get("saved_document")
+        assert service.snapshot_plan(key).markdown == first
+        return
+    assert edited["saved_document"]["plan_scene_id"] == "scene:gate"
+    assert service.snapshot_plan(key).markdown == first.replace("A closed gate.", "A gull calls.", 1)
+    assert chat.exported_document(edited) == edited["saved_document"]
+    chat.undo(edited)
+    assert service.snapshot_plan(key).markdown == first
+    chat.undo(saved)
+    assert service.snapshot_plan(key).markdown == start
+
+
+@pytest.mark.parametrize("mode", ["duplicate_path", "title", "body", "substring"])
+def test_adventure_card_writer_ambiguous(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    if mode == "substring":
+        start = start.replace("### Gate", "### Harbor Preppers Gate")
+    if mode == "duplicate_path":
+        start += "\n\n" + start.replace("beat:coast", "beat:bay").replace("scene:gate", "scene:arch")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", target="named", title="Harbor Prep",
+                     operation="rename_card", first_id=None, last_id=None, replacement="", card_title="Arch")
+    question = "Rename Gate under Coast in the Harbor Prep adventure to Arch."
+    if mode == "substring":
+        chat.edit.update(card_title="Harbor Prep")
+        question = "Rename Harbor Preppers Gate to ‘Harbor Prep’."
+    if mode == "title":
+        chat.edit.update(card_title="Return to Harbor Prep")
+        question = "Rename Gate to ‘Return to Harbor Prep’."
+    if mode == "body":
+        chat.edit.update(card_title="", operation="replace_card_body", replacement="Return to Harbor Prep")
+        question = "Replace Gate’s body with ‘Return to Harbor Prep’."
+    reply = chat.post("workspace", question)
+    assert not reply.get("saved_document")
+    assert service.snapshot_plan(key) == before and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("manual", [None, "fresh", "stale"])
+def test_draft_edit_journey(chat, manual):
+    from evals.buddy_benchmark.build_targeting import DRAFT_REQUESTS
+    service = AgentConversationService()
+    chat.vote = "editable_chat_drafts"
+    previous = chat.discuss(None, "Give me two editable drafts.")
+    scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                 turn_id=UUID(previous["turn_id"]), draft_number=2)
+    original = "## Encounters\n\n### Gate\n\nA bell."
+    service.edit_conversation_draft(**scope, expected_revision=2, markdown=original)
+    chat.vote = "edit_document"
+    chat.destination = "answer1_draft2"
+    paragraph = "The water drains. Who goes down first?"
+    def placement():
+        doc = chat.input["document"]
+        section, gate = doc["sections"]
+        moving = "previous_insertion" in doc
+        return dict(title="Draft 2", target="previous" if moving else "named",
+                    operation="move_previous_before" if moving else "section_end",
+                    first_id=None, last_id=None, section_name=None, section_id=gate if moving else section,
+                    replacement="" if moving else paragraph)
+    chat.edit = placement
+    first = chat.post("build", DRAFT_REQUESTS[0], previous=previous)
+    assert "numbered chat draft" in chat.menu["edit_document"]
+    assert first["saved_document"]["producer_turn_id"] == previous["turn_id"]
+    assert chat.input["document"]["markdown"] == original
+    inserted = original + "\n\n" + paragraph
+    assert service.open_conversation_draft(**scope)["markdown"] == inserted
+    chat.destination = "previous_edit"
+    if manual:
+        service.edit_conversation_draft(**scope, expected_revision=4, markdown=OLD)
+        if manual == "fresh":
+            chat.destination = "answer1_draft2"
+            chat.edit = dict(target="named", title="Draft 2", operation="replace", original="dusk", replacement="dawn")
+            fresh = chat.post("workspace", "Replace dusk with dawn in draft 2.", previous=first)
+            assert fresh["saved_document"]["revision"] == 6
+            assert service.open_conversation_draft(**scope)["markdown"] == NEW
+        else:
+            stale = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
+            assert not stale.get("saved_document")
+            assert service.open_conversation_draft(**scope)["markdown"] == OLD
+        assert chat.read().markdown == OLD
+        return
+    second = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
+    assert chat.offered[chat.destination]["previous_edit"]
+    assert second["saved_document"]["revision"] == 5
+    assert chat.exported_document(second) == second["saved_document"]
+    assert service.open_conversation_draft(**scope)["markdown"] == "## Encounters\n\n"+paragraph+"\n\n### Gate\n\nA bell."
+    chat.undo(second)
+    assert service.open_conversation_draft(**scope)["markdown"] == inserted
+    chat.undo(first)
+    assert service.open_conversation_draft(**scope)["markdown"] == original
+    assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("choice", ["unclear", "document", "answer1_draft2"])
+def test_draft_edit_distinct_sets(chat, choice):
+    service = AgentConversationService()
+    chat.vote = "editable_chat_drafts"
+    first = chat.discuss(None, "Give me two editable drafts.")
+    latest = chat.discuss(first, "Give me another two drafts.")
+    def read(turn):
+        return service.open_conversation_draft(world_id=WORLD, conversation_id=UUID(turn["conversation_id"]),
+                                               turn_id=UUID(turn["turn_id"]), draft_number=2)["markdown"]
+    service.edit_conversation_draft(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
+                                    turn_id=UUID(first["turn_id"]), draft_number=2, expected_revision=2, markdown=OLD)
+    sibling = read(latest)
+    chat.vote = "edit_document"
+    chat.destination = choice
+    title = "Draft 2" if choice == "answer1_draft2" else "Mirathorn"
+    chat.edit = dict(target="named", title=title, operation="replace", original="dusk", replacement="dawn")
+    question = {"unclear": "Change draft 3.", "document": "Replace dusk with dawn in Mirathorn.",
+                "answer1_draft2": "In the first set of drafts, replace dusk with dawn in draft 2."}
+    result = chat.post("workspace", question[choice], previous=latest)
+    assert set(chat.offered) == {f"answer{i}_draft{j}" for i in (1, 2) for j in (1, 2)}
+    assert bool(result.get("saved_document")) == (choice != "unclear"), result["assistant_text"]
+    assert read(first) == (NEW if choice == "answer1_draft2" else OLD)
+    assert read(latest) == sibling
+    assert chat.read().markdown == (NEW if choice == "document" else OLD)
+
+
+@pytest.mark.parametrize("field", ["scene_note", "closing_reflections"])
+@pytest.mark.parametrize("mode", ["edit", "stale", "page", "competing"])
+def test_play_field_edit(chat, field, mode):
+    from application_state.content import service
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.play.service import create_world_play_run
+    from application_state.play.session_review import commit_review, ReviewCommand
+    from application_state.unit_of_work import unit_of_work
+    from tests.application_state.session_encounter_helpers import session_request
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+    from evals.buddy_benchmark.play_targeting import REQUESTS, NOTE, CORRECTION
+
+    scene = field == "scene_note"
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    plan, rev = service.commit_plan(key, V2_SOURCE_MARKDOWN.replace("The Gate", "Immediate aftermath"),
+        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    run = uuid4()
+    request = session_request(world_id=WORLD, playable_artifact_id=plan.work_object_id,
+        expected_playable_revision=rev.revision_n, expected_playable_content_sha256=rev.content_sha256)
+    create_world_play_run(world_id=WORLD, run_id=run, request=request)
+    address = PlayField(world_id=WORLD, run_id=run, field=field, scene_id="scene:gate" if scene else None)
+    original = NOTE+" Earlier."
+    if scene:
+        with unit_of_work() as conn:
+            replace_field(conn, address.read(conn)[0], text=original, command_id=uuid4())
+    else:
+        commit_review(world_id=WORLD, run_id=str(run), command_id=str(uuid4()), request=ReviewCommand(
+            action="end", expected_revision=0, expected_run_revision=1,
+            expected_content_sha256=rev.content_sha256, final_thoughts=original))
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    before = current()
+    chat.play_origin = dict(work=dict(kind="run", object_id=str(run), expected_revision=before[0].run_revision,
+        play_content_basis=dict(edition_revision=0, content_sha256=before[0].content_sha256)),
+        play_target=dict(beat_id="beat:arrival", scene_id="scene:gate"),
+        play_field=dict(field=field, review_revision=before[0].review_revision + (mode=="stale")))
+    chat.vote = "edit_document"
+    chat.destination = "current_play"
+    title = "Scene notes" if scene else "Closing reflections"
+    chat.edit = dict(title=title, target="named", operation="append", replacement=NOTE, first_id=None, last_id=None)
+    if mode == "page":
+        chat.destination = "document"
+        chat.edit = dict(title="Mirathorn", target="named", operation="replace", original="dusk", replacement="dawn")
+        chat.post("play", "Replace dusk with dawn in Mirathorn.")
+        assert chat.read().markdown == NEW and current() == before
+        return
+    previous = None
+    if mode == "competing":
+        chat.vote = "editable_chat_drafts"
+        previous = chat.discuss(None, "Give me two editable drafts.")
+        chat.vote = "edit_document"
+        scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                     turn_id=UUID(previous["turn_id"]), draft_number=2)
+        drafts = AgentConversationService()
+        untouched = drafts.open_conversation_draft(**scope)
+    first = chat.post("play", REQUESTS[field][0], previous=previous)
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
+    assert chat.offered == {"current_play":field}
+    if mode == "stale":
+        assert not first.get("saved_document") and current() == before and "document" not in chat.input
+        return
+    assert chat.input["document"]["current_scene_title"] == ("Immediate aftermath" if scene else None)
+    assert first["saved_document"]["field"] == field
+    assert chat.exported_document(first) == first["saved_document"]
+    assert current()[1] == original+"\n"+NOTE
+    chat.destination = "previous_play"
+    def correct():
+        anchors = chat.input["document"]["anchors"]
+        first = max(int(i) for i, word in anchors.items() if word == "Ask")
+        return dict(title=title, target="previous", operation="replace", replacement=CORRECTION,
+                    first_id=first, last_id=len(anchors))
+    chat.edit = correct
+    if mode == "competing":
+        other = uuid4()
+        create_world_play_run(world_id=WORLD, run_id=other, request=request)
+        if not scene:
+            commit_review(world_id=WORLD, run_id=str(other), command_id=str(uuid4()), request=ReviewCommand(
+                action="end", expected_revision=0, expected_run_revision=1,
+                expected_content_sha256=rev.content_sha256, final_thoughts="Other session"))
+        sibling = address.model_copy(update={"run_id":other})
+        with unit_of_work() as conn:
+            protected = sibling.read(conn)
+        chat.play_origin["work"].update(object_id=str(other), expected_revision=1)
+    second = chat.post("play" if mode=="competing" else "workspace", REQUESTS[field][1], previous=first)
+    if mode == "competing":
+        assert chat.offered == {"current_play":field, "previous_play":field}
+        assert chat.draft_choices == {"answer1_draft1", "answer1_draft2"}
+        assert drafts.open_conversation_draft(**scope) == untouched
+        with unit_of_work() as conn:
+            assert sibling.read(conn) == protected
+    else:
+        assert chat.offered == {"previous_play":field}
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
+    assert current()[1] == original+"\n"+CORRECTION
+    assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
+    chat.undo(second)
+    assert current()[1] == original+"\n"+NOTE
+    chat.undo(first)
+    assert current()[1] == original and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title", "row_prefix", "title_prefix", "row_prefix_history", "title_prefix_history"])
+def test_combat_field_edit(chat, manual, mode):
+    with_history = mode.endswith("_history")
+    mode = mode.removesuffix("_history")
+    from tests.test_live_combat_encounters import _prepared_note
+    from application_state.unit_of_work import unit_of_work
+    from evals.buddy_benchmark.combat_targeting import requests, NOTE, FIX
+
+    _, field = _prepared_note(manual, WORLD, distinct=mode != "duplicate", title="O’Brien’s gate")
+    _, other = _prepared_note(manual, WORLD, distinct=True, title="Harbor")
+    def current(address=field):
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    protected = current(other)
+    before = current()
+    chat.vote = "edit_document"
+    if mode == "duplicate_title":
+        _prepared_note(manual, WORLD, distinct=True, title="O’Brien’s gate")
+    if mode in ("page", "competing_page"):
+        chat.destination = dict(destination="document", encounter=None, participant=None)
+        chat.edit = dict(title="Mirathorn", target="named", operation="replace", original="dusk", replacement="dawn")
+        chat.post("workspace", "Replace dusk with dawn in Mirathorn." +
+                  (" Leave Harbor alone." if mode == "competing_page" else ""))
+        assert hasattr(chat, "combat_options") == (mode == "competing_page")
+        assert chat.read().markdown == NEW and current() == before
+        return
+    name = "Guard" if mode == "duplicate" else "Guard 2"
+    message, correction = requests("O’Brien’s gate", name)
+    if mode == "alternate":
+        message = f'Give Guard 2 one more line in their O’Brien’s gate participant notes. “{NOTE}”'
+    if mode == "row_prefix":
+        message = requests("O’Brien’s gate", "Guard 20")[0]
+    if mode == "title_prefix":
+        message = requests("O’Brien’s gatehouse", name)[0]
+    chat.destination = dict(destination="combat_note", encounter="O’Brien’s gate",
+                            participant="Guard 1" if mode == "missing" else name)
+    chat.edit = dict(title="Participant notes", target="named", operation="append",
+                     replacement=NOTE, first_id=None, last_id=None)
+    previous = None
+    if with_history:
+        chat.vote = "discuss"
+        previous = chat.discuss(None, "What could Guard 2 at O’Brien’s gate notice?")
+        chat.vote = "edit_document"
+    first = chat.post("workspace", message, previous=previous)
+    assert "named prepared encounter" in chat.menu["edit_document"]
+    if mode in ("duplicate", "missing", "duplicate_title", "row_prefix", "title_prefix"):
+        assert not first.get("saved_document") and current() == before
+        assert "document" not in chat.input
+        return
+    assert first["saved_document"]["participant_id"] == "west"
+    assert chat.exported_document(first) == first["saved_document"]
+    assert current()[1] == "west\n" + NOTE
+    chat.destination = dict(destination="previous_combat", encounter=None, participant=None)
+    def correct():
+        anchors = chat.input["document"]["anchors"]
+        start = next(int(i) for i, word in anchors.items() if word == "Ask")
+        return dict(title="Participant notes", target="previous", operation="replace",
+                    replacement=FIX, first_id=start, last_id=len(anchors))
+    chat.edit = correct
+    second = chat.post("workspace", correction, previous=first)
+    assert "named prepared encounter" in chat.menu["edit_document"]
+    assert chat.combat_options["previous_edit"] and current()[1] == "west\n" + FIX
+    assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
+    chat.undo(second)
+    assert current()[1] == "west\n" + NOTE
+    chat.undo(first)
+    assert current()[0].equivalent(before[0]) and current(other) == protected and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("draft", [False, True])
+@pytest.mark.parametrize("mode", ["duplicate", "before", "after", "create_section"])
+@pytest.mark.parametrize("prefix", ["\n", "---\ntitle: Côte\n---\n\n"])
+def test_leading_gap_target_and_undo(chat, draft, mode, prefix):
+    service = AgentConversationService()
+    source = prefix + "Fog.\n\n" + ("Fog." if mode == "duplicate" else "## Notes\n\nFog.")
+    previous = None
+    if draft:
+        chat.vote = "editable_chat_drafts"
+        previous = chat.discuss(None, "Give me two editable drafts.")
+        scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                     turn_id=UUID(previous["turn_id"]), draft_number=2)
+        service.edit_conversation_draft(**scope, expected_revision=2, markdown=source)
+        chat.destination = "answer1_draft2"
+        def read():
+            assert chat.read().markdown == OLD
+            return service.open_conversation_draft(**scope)["markdown"]
+    else:
+        chat.save(source)
+        def read():
+            return chat.read().markdown
+
+    title = "Draft 2" if draft else "Mirathorn"
+    chat.vote = "edit_document"
+    creating = mode == "create_section"
+    side = "after" if mode == "duplicate" else mode
+    chat.edit = dict(target="named", title=title, operation=side, section_id=None,
+                     section_name="Encounters" if creating else None,
+                     first_id=None, last_id=None, replacement="Clue.")
+    if creating:
+        instruction = f"Add a new Encounters section to {title}."
+    else:
+        instruction = f"Insert a clue {side} the first ‘Fog.’ in {title}."
+        chat.edit["paragraph_id"] = "paragraph1"
+    saved = chat.post("workspace", instruction, previous=previous)
+    if not creating:
+        assert list(chat.input["document"]["paragraphs"]) == ["paragraph1", "paragraph2"]
+    if mode == "duplicate":
+        assert not saved.get("saved_document") and read() == source
+        return
+    assert saved.get("saved_document"), saved.get("assistant_text")
+    if creating:
+        assert read() == source + "\n\n## Encounters\n\nClue."
+    else:
+        addition = "Clue.\n\n"
+        position = len(prefix) + (0 if mode == "before" else len("Fog.\n\n"))
+        assert read() == source[:position] + addition + source[position:]
+    chat.undo(saved)
+    assert read() == source
+
+
+def test_edit_front_matter_guard():
+    from apps.live_control_server.services.conversation_document_edit import _unsafe_edit
+
+    prefix = "---\ntitle: Côte\n---\n\n"
+    original = prefix + "Fog."
+    assert not _unsafe_edit(original, prefix + "Mist.")
+    assert _unsafe_edit("Fog.", original)
+    assert _unsafe_edit(original, "Fog.")
+    assert _unsafe_edit(original, original.replace("Côte", "Lake"))
+    assert _unsafe_edit(original, original.replace("---", "----"))
+    assert _unsafe_edit(original, prefix + "Mist.\n\n---\n")
+    assert _unsafe_edit(original, prefix + "<b>Mist.</b>")

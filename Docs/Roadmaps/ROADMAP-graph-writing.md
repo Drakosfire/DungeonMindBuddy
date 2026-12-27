@@ -12,6 +12,65 @@ separate citations in a fresh conversation. Test conversation cleanup is
 verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
+## PostgreSQL document publication
+
+The automatic worker can register several exact passages under the saved
+page lock. It keeps a typed document proof and the whole operation in its
+existing candidate journal. On retry, it checks the original operation ID
+before attempting a new write. A withdrawn source permits historical
+settlement only. This result is internal and grants no current source access.
+The isolated checks cover converted and new documents, a lost journal reply
+and a mismatched candidate. This work has no live activation.
+
+On record storage, automatic ingestion nominates names through the word
+index and rechecks exact names and corroboration within the campaign.
+Relationship checks open the two endpoints and follow relevant precedence
+links for cycle detection. Observed events reuse the same session and
+passage witnesses. Placement requires a unique admitted timeline and a
+profile that declares the relationship. The worker still saves the observed
+event on a profile without that optional relationship.
+
+For a linked map, the worker checks the exact label against indexed
+candidates across campaigns. It holds ambiguous matches, rechecks the
+selected World place after admitting the label and publishes one supported
+summary. Removing the depiction removes access to the map evidence.
+
+If a save committed before storage conversion and the journal reply was
+lost, retry the original operation. Core reopens the sealed v1 result.
+WorldKeeper verifies the historical parent and child. This exceptional
+recovery can reconstruct those revisions. An unpublished snapshot packet
+needs fresh preparation on the current records.
+
+Connected pages use the same saved document support. Each authored
+declaration keeps its own byte interval. The signed review covers the
+specific record parent and prepared operations. A first save rechecks the
+operator, selected identities and current page under the page lock. After
+a lost reply, retry with the same operation to verify the saved child even
+if the author has continued writing. A stale unpublished review requires
+fresh confirmation. The HTTP response still carries the page, connection
+IDs and publication receipt.
+
+A creature draft with saved mechanics and no PDF regions uses the exact
+draft body as its evidence. The GM confirms a signed plan. Retry with the
+original token to recover a committed result after a lost reply. After
+storage conversion a saved snapshot review can recover, while an unsaved
+one needs fresh confirmation. Record storage still needs PDF region
+registration before activation. For now it refuses those drafts before
+admitting the body, so the PDF evidence cannot silently disappear.
+
+Manual World page and Recap review screens look up intervals for the
+selected admission only. They compare the exact saved source and each
+quote with Core’s verified digests. Only support passages are selectable.
+Context evidence and evidence from other sources stay out of the list.
+Opening the review does not create an admission or advance the graph.
+
+A manual save checks selected facts against the reviewed source and
+keeps the signed record parent with the original operation. Confirmation
+checks the current page before its first write. Recap chronology uses the
+selected events and admitted campaign timeline. Keep the original packet
+on lookup failure. Retry it to recover a verified child without publishing
+again. An unsaved pre-conversion packet requires fresh review.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.

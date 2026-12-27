@@ -3,6 +3,7 @@ import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
+import { advanceGuestDisplay } from "./graphDisplay";
 import type {
   LocalObjectId,
   LocalRelationshipId,
@@ -97,7 +98,7 @@ interface LayoutState {
   readonly revision: number;
 }
 
-type PendingStatus = "none" | "prepare_retry" | "not_sent" | "preparing" | "checking" | "not_found" | "rejected" | "unknown" | "prepared";
+type PendingStatus = "none" | "confirm_retry" | "prepare_retry" | "not_sent" | "preparing" | "checking" | "not_found" | "rejected" | "unknown" | "prepared";
 type NoticeKind = "success" | "info" | "warning" | "error";
 interface Notice { readonly kind: NoticeKind; readonly text: string; readonly accessDenied?: boolean }
 
@@ -902,9 +903,14 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setNotice(null);
   }, [setSavedRead]);
 
-  function lookupOperation(operation: PendingNativeOperation) {
-    return mode === "managed" && api.readChange
-      ? api.readChange(operation) : api.readOperation(operation.operation_id);
+  async function lookupOperation(operation: PendingNativeOperation) {
+    // An ID alone may belong to a different draft after an operation conflict.
+    if (api.readChange) return api.readChange(operation, mode === "managed");
+    const result = await api.readOperation(operation.operation_id);
+    if (mode === "managed" && result.status === "prepared") {
+      throw new Error("The saved review could not be matched to this draft.");
+    }
+    return result;
   }
 
   // A verified save survives a failed display read. Never turn this into
@@ -944,9 +950,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   async function finishChange(receipt: VerifiedGraphChange, operation: PendingNativeOperation, owner: number | null) {
     const current = graphRef.current;
-    if (!current || receipt.operation_id !== operation.operation_id) throw new Error("The graph operation changed.");
-    if (receipt.display?.base === current && receipt.change && ownsOperation(owner, operation.operation_id)) {
-      const next = receipt.display.next;
+    if (!current || receipt.operation_id !== operation.operation_id
+      || (receipt.world_id !== undefined && receipt.world_id !== current.world_id)) {
+      throw new Error("The graph operation changed.");
+    }
+    const next = receipt.display?.base === current ? receipt.display.next : advanceGuestDisplay(current, operation, receipt);
+    if (next && receipt.change && ownsOperation(owner, operation.operation_id)) {
       const nodeId = "created_node_id" in receipt.change ? receipt.change.created_node_id : null;
       installServerGraph(next);
       setLoading(false);
@@ -962,6 +971,15 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     try {
       const lookup = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
+      if (mode === "managed" && api.readChange && api.confirmChange
+        && pendingPhaseRef.current === "confirm" && lookup.status === "unknown"
+        && lookup.operation_id === operation.operation_id && lookup.recovery_action === "retry_confirm") {
+        setPendingStatus("confirm_retry");
+        setPendingErrorCode(null);
+        setReviewSummary(null);
+        setNotice(null);
+        return;
+      }
       await applyOperationLookup(lookup, operation, priorErrorCode, owner);
     } catch (error) {
       if (!ownsOperation(owner, operation.operation_id)) return;
@@ -1439,7 +1457,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("checking");
     setNotice({ kind: "info", text: mode === "managed" ? "Saving the graph change in DungeonMind…" : "Confirming the reviewed operation in DungeonMind…" });
     try {
-      const result = mode === "managed" && api.confirmChange
+      const result = api.confirmChange
         ? await api.confirmChange(operation) : await api.confirm(operation.operation_id);
       if (!ownsOperation(owner, operation.operation_id)) return;
       if (result.status === "verified_change") {
@@ -1896,7 +1914,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }
 
   if (!graph) {
-    if (renderGuestStart) return renderGuestStart(() => void refreshGraph(), refreshing);
+    if (renderGuestStart && !savedRead) return renderGuestStart(() => void refreshGraph(), refreshing);
     const accessDenied = mode === "managed" && notice?.accessDenied;
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
@@ -2100,7 +2118,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     <section className="native-demo-review-card" aria-labelledby="native-demo-review-title">
       <p className="native-demo-eyebrow">{managedSave ? "SAVE STATUS" : "EXPLICIT REVIEW"}</p>
       <h2 id="native-demo-review-title">{operationName(pendingOperation)}</h2>
-      {reviewSummary ? <p className="native-demo-review-summary">{reviewSummary}</p> : <p className="native-demo-copy">The saved form draft and stable operation ID are being reconciled with DungeonMind.</p>}
+      {pendingStatus === "confirm_retry" ? (
+        <p className="native-demo-copy" role="status">Your draft matches the saved review. Retry with the same ID or check again for a receipt.</p>
+      ) : reviewSummary ? <p className="native-demo-review-summary">{reviewSummary}</p> : <p className="native-demo-copy">The saved form draft and stable operation ID are being reconciled with DungeonMind.</p>}
       <p className="native-demo-operation-id">Operation <code>{pendingOperation.operation_id}</code></p>
       {pendingStatus === "prepared" && reviewSummary ? (
         <>
@@ -2108,8 +2128,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           {pendingPhase === "prepare" ? <button className="native-demo-button native-demo-button--quiet" type="button" onClick={() => void setAsidePreparedForEditing()}>Edit draft (keep review record)</button> : null}
         </>
       ) : null}
-      {pendingStatus === "unknown" || pendingStatus === "prepare_retry" || pendingStatus === "not_sent" || pendingStatus === "not_found" || pendingStatus === "rejected" ? (
+      {pendingStatus === "unknown" || pendingStatus === "confirm_retry" || pendingStatus === "prepare_retry" || pendingStatus === "not_sent" || pendingStatus === "not_found" || pendingStatus === "rejected" ? (
         <div className="native-demo-recovery-actions">
+          {pendingStatus === "confirm_retry" && pendingPhase === "confirm" && managedSave ? (
+            <button className="native-demo-button native-demo-button--confirm" type="button"
+              onClick={() => void commitPrepared(pendingOperation, mountedOwnerRef.current)}>Retry save</button>
+          ) : null}
           {pendingStatus !== "not_sent" ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => void checkPendingStatus()}>Check status</button> : null}
           {(pendingStatus === "not_found" && pendingPhase === "prepare" && !stalePrepareRejectionRef.current || pendingStatus === "prepare_retry" && pendingPhase === "prepare" || pendingStatus === "not_sent") ? <button className="native-demo-button native-demo-button--quiet" type="button" onClick={() => void retrySamePrepare()}>Retry same operation ID</button> : null}
           {(pendingStatus === "rejected" && pendingErrorCode === "stale_revision" || pendingStatus === "not_found" && pendingPhase === "prepare" && pendingErrorCode === "stale_revision" && stalePrepareRejectionRef.current)
@@ -2119,7 +2143,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       ) : null}
       {pendingStatus === "checking" ? <p className="native-demo-checking" role="status">Checking the exact operation ID…</p> : null}
       {pendingStatus === "preparing" ? <p className="native-demo-checking" role="status">Waiting for DungeonMind to accept this exact request. Status checks stay unavailable until the response settles.</p> : null}
-      <p className="native-demo-no-cancel">If the response was lost, this panel keeps the same ID. It will never create a replacement operation automatically. Setting aside a prepared review only releases this tab's pointer; it does not delete server-side source or review records.</p>
+      {pendingStatus !== "confirm_retry" && <p className="native-demo-no-cancel">If the response was lost, this panel keeps the same ID. It will never create a replacement operation automatically. Setting aside a prepared review only releases this tab's pointer; it does not delete server-side source or review records.</p>}
     </section>
   ) : null;
 
@@ -2348,6 +2372,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
           {embedded ? (
             <aside className="native-demo-side-panel native-demo-side-panel--embedded"
+              data-confirm-retry={pendingStatus === "confirm_retry" || undefined}
               aria-label={pendingOperation ? "Pending graph review" : chronologyOpen ? "Chronology" : authoringPanelOpen ? "Graph actions" : activePanel !== "info" && selectedNode ? "Selected object details" : "Graph information"}>
               {pendingOperation ? reviewPanel : <>
                 {api.readChronology && <nav className="native-demo-sidebar-switch" aria-label="Graph sidebar">

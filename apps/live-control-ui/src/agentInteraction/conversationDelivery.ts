@@ -3,7 +3,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isDocumentReversal,isSavedDocument,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
+import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isDocumentReversal,isSavedDocument,isSavedLooseEnd,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {authoredReferences,isAuthoredReferences} from "./authoredGraphReferences";
 import {isConversationLifecycle} from "../api/types";
@@ -68,10 +68,13 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   if (documentLink !== undefined && (saved.status !== "completed" || !isSavedDocument(documentLink,saved)))
     throw new Error("Invalid saved document.");
   const passage = saved.saved_passage;
+  const looseEnd = saved.saved_loose_end;
   const roster = saved.prepared_roster;
   const accent = accentPreview(saved);
   if (roster !== undefined && !isPreparedRoster(roster,saved))
     throw new Error("Invalid saved combat preparation.");
+  if (looseEnd !== undefined && !isSavedLooseEnd(looseEnd, saved))
+    throw new Error("Invalid saved Loose Ends action.");
   if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
     throw new Error("Unexpected operation identity.");
   if (graph !== undefined && (saved.status !== "completed" || direct !== true || passage !== undefined
@@ -83,7 +86,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
       || !validQuestion(question,saved.turn_id)))
     throw new Error("Invalid saved question.");
-  if (baseline.question_answer && (graph || question || passage || roster || documentLink) && previous === undefined)
+  if (baseline.question_answer && (graph || question || passage || roster || documentLink || looseEnd) && previous === undefined)
     throw new Error("Missing question transition.");
   if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
       || !uuid(previous) || previous === saved.turn_id
@@ -148,6 +151,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   return {
     ...retryDetails,
     ...(isAuthoredReferences(references,world) && {authored_references:references}),
+    ...(saved.build_chat_only===true && !documentLink && !passage && !reversal && !direct && !capability && saved.status==="completed" && !actions.length && {build_chat_only:true as const}),
     ...(accent && {accent_preview:accent}),
     ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),
@@ -163,6 +167,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     ...(documentLink && {saved_document:documentLink}),
     ...(reversal && {document_reversal:reversal}),
     ...(passage && {saved_passage:passage}),
+    ...(looseEnd && {saved_loose_end:looseEnd}),
     ...(roster && {prepared_roster:roster}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
     sequence:saved.sequence, revision:saved.revision, status:saved.status,

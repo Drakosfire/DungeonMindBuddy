@@ -903,6 +903,23 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             baseline=baseline.model_dump(), basis=basis, editor=AdventureCapture(capture=capture, catalog=catalog),
             dialogue=(), answers={"target":"selection"}, target_capture_sha256=capture.sha256)
 
+        history = [dict(role=role, content=str(i) + "x"*1250 + " left")
+                   for i in range(5) for role in ("user", "assistant")]
+        identity = dict(turn_id=turn.turn_id, attempt=turn.attempt, conversation_id=turn.conversation_id,
+                        idempotency_key=turn.idempotency_key)
+        for legacy in (True, False):
+            data = witness.model_dump(by_alias=True)
+            if legacy:
+                assert "history_format" not in data
+                data["dialogue"] = [dict(row, content=row["content"][:1200]) for row in history[-6:]]
+            else:
+                data.update(history_format="complete_v2", dialogue=history)
+            restored = AdventureReservation.model_validate(data)
+            restored.writer_work(turn.graph_context_execution, dialogue=history, **identity)
+            if not legacy:
+                with pytest.raises(ValueError, match="original request"):
+                    restored.writer_work(turn.graph_context_execution, dialogue=history[2:], **identity)
+
         def claim(value=witness, target=capture, authorize=lambda *_: True):
             return adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
                 expected_revision=turn.revision, adventure=value, authorize_current_access=authorize)
@@ -1308,8 +1325,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
-    domain = "imagine"
-    if placement or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
+    domain = "remember" if draft_choice in ("find", "list") else "imagine"
+    if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
         domain = "make"
@@ -1468,7 +1485,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
-                assert "editable_chat_drafts" in choices and draft_choice in choices
+                if domain == "remember":
+                    assert {"find", "list"} <= choices.keys()
+                    assert "editable_chat_drafts" not in choices
+                else:
+                    assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
@@ -1757,9 +1778,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 response_move = scripted_move if first_read else ("finish" if reconsider and not third_read else review_move)
                 detail = "Where is the bell?" if reconsider else "Which canal?"
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
+                # An explicit progress message may accompany the single native call.
+                progress = []
+                if recap and response_move == "read_source":
+                    progress.append(dict(type="message", id="msg_progress", role="assistant",
+                        phase="commentary", status="completed",
+                        content=[dict(type="output_text", text="Checking the record.", annotations=[])]))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
-                    output=[dict(type="function_call", id="fc_review", name="read_source",
+                    output=[*progress, dict(type="function_call", id="fc_review", name="read_source",
                         call_id="call_second" if reconsider else "call_first", status="completed",
                         arguments=json.dumps(dict(detail=detail))) if response_move == "read_source" else
                         dict(type="message",id="msg_review",role="assistant",status="completed",
@@ -2070,7 +2097,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         monkeypatch.setattr(agent, name, forbidden)
     if placement and placement not in {"chat", "split_source"}:
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
-        if build_placement:
+        if build_placement and not real_saved_page:
             _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
                                 placement == "stale", decisions, forbidden)
     if wants_saved:
@@ -2165,7 +2192,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 row.update(draft=None, authoring=_placement_reply(row, placement))
             else:
                 row.update(draft=snapshot)
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), **client_options) as client:
                 response = await client.post(f"/api/live/agent/worlds/{world}/conversation/draft-reply",
                                              json=row)
                 assert response.status_code == 204, response.text
@@ -2577,6 +2604,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.agent_conversation.library import read_active_messages
         from application_state.engine import connect
         from application_state.errors import ApplicationStateNotFoundError
+        if domain == "remember":
+            inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
+            assert inventory["action"] == draft_choice
+            assert inventory["pages"] == ["Example"]
+            assert inventory["statblocks"] == ["Example", "Example"]
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
         assert len(wire.calls) == len(decisions.calls) == 1
@@ -2604,6 +2636,57 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert service.open_conversation_draft(*scope, draft_number=number) == dict(revision=number, markdown=text)
         with pytest.raises(ApplicationStateNotFoundError):
             service.open_conversation_draft(*scope, draft_number=3 if expected else 1)
+        from application_state.agent_conversation.draft_destination import DraftTarget, resolve
+        from application_state.agent_conversation.repository import get_turn
+        from application_state.errors import ApplicationStateConflictError
+        with connect(application_state_dsn) as conn:
+            producer = get_turn(conn, world, scope[2])
+            following = producer.model_copy(update={"sequence": producer.sequence + 1, "turn_id": uuid4()})
+            target = DraftTarget(draft_number=2, answer_sequence=None)
+            admitted = (producer.turn_id,)
+            for send, ids, sequence, number in (
+                (producer, admitted, None, 2), (following, (), None, 2),
+                (following, admitted, following.sequence, 2), (following, admitted, None, 3),
+                (following.model_copy(update={"conversation_id": uuid4()}), admitted, None, 2),
+                (following.model_copy(update={"world_id": "elsewhere"}), admitted, None, 2),
+            ):
+                with pytest.raises(ApplicationStateConflictError):
+                    resolve(conn, send, ids, DraftTarget(draft_number=number, answer_sequence=sequence))
+            if expected:
+                version, body = resolve(conn, following, admitted, target)
+                assert version.address.turn_id == producer.turn_id and version.revision == 2
+                assert body == "A drowned singer wakes."
+                body_before_edit = body
+                assert resolve(conn, following, admitted, DraftTarget(
+                    draft_number=2, answer_sequence=producer.sequence)) == (version, body)
+                from application_state.agent_conversation.conversation_drafts import edit_draft
+                edit_draft(conn, **version.address.model_dump(), expected_revision=2, markdown="GM revision")
+                current, body = resolve(conn, following, admitted, target)
+                assert current.revision == 3 and body == "GM revision"
+            else:
+                from application_state.agent_conversation.conversation_drafts import create_drafts
+                create_drafts(conn, world_id=world, conversation_id=conversation, turn_id=producer.turn_id,
+                              passages=["Legacy", "Other"])
+                with pytest.raises(ApplicationStateConflictError, match="numbered World chat draft"):
+                    resolve(conn, following, admitted, target)
+            conn.rollback()
+        with pytest.raises(ValueError):
+            DraftTarget(draft_number=2, answer_sequence=2**63)
+        if expected and surface in ("build", "plan"):
+            _draft_transactions(monkeypatch, service, producer, version.address, paragraph=surface == "plan")
+        if expected and surface == "workspace":
+            from tests.application_state.test_conversation_drafts import _finish_draft
+            from application_state.agent_conversation.conversation_drafts import create_draft
+            newer = _finish_draft(service, world, conversation, "Newer", service.get_active_conversation(world).revision)
+            with connect(application_state_dsn) as conn:
+                create_draft(conn, **newer, markdown="Newer")
+                latest = get_turn(conn, world, newer["turn_id"])
+                both = (latest.turn_id, producer.turn_id)
+                send = following.model_copy(update={"sequence": latest.sequence + 1})
+                with pytest.raises(ApplicationStateConflictError):
+                    resolve(conn, send, both, target)
+                assert resolve(conn, send, both, DraftTarget(
+                    draft_number=2, answer_sequence=producer.sequence)) == (version, body_before_edit)
         return
     if placement:
         from apps.live_control_server.services.provider_transcript import read_transcript
@@ -2623,6 +2706,22 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
+        from application_state.agent_conversation.library import read_active_messages
+        reopened, = read_active_messages(world, retry_lineage=True)["messages"]
+        unavailable = build_placement and not proposed and not correction and placement not in {"chat", "split_source"}
+        for record in (saved, reopened):
+            assert record.get("build_chat_only") is (True if unavailable else None)
+        if proposed:
+            completed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            records = completed.graph_context_execution.events
+            if build_placement:
+                proof, = [row.build_suggestion.placement for row in records if getattr(row, "build_suggestion", None)]
+            else:
+                proof, = [row.adventure for row in records if getattr(row, "adventure", None)]
+            assert proof.history_format == "complete_v2"
+            location, = [json.loads(call.content) for call in decisions.calls
+                         if "target" in json.loads(call.content)["questions"]]
+            assert location["state"]["dialogue_reference"] == [row.model_dump() for row in proof.dialogue]
         assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
         if source:
@@ -4513,3 +4612,100 @@ def test_unread_recap_offer_survives_reclassification(application_state_dsn, mon
     claim, = restored.completion.answer_segments
     assert claim.read_id == read.read_id and claim.page == read.page
     assert str(read.page.document_id) == str(selected.document_id) and read.page.recap is None
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_plain_build_placement(application_state_dsn, monkeypatch, tmp_path, request, stale):
+    from hashlib import sha256
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.hosted_world_discussion import hosted_discussion
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Bell",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    body = "Saved harbor."
+    saved = save_page(tmp_path, page.document_id, body)
+    origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+        expected_revision=saved.revision, expected_content_sha256=sha256(body.encode()).hexdigest()))
+    if stale:
+        save_page(tmp_path, page.document_id, "Changed before capture.")
+    with hosted_discussion(monkeypatch) as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
+            message_override="Rewrite the selection.", hosted=boundary, real_saved_page=True,
+            saved_origin=origin, saved_markdown=body, placement="stale" if stale else "propose",
+            writer_segments=[dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
+
+
+def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.draft_command import DraftEdit, DraftTarget
+    from application_state.agent_conversation.document_patch import SectionInsert, MovePatch, InsertedBlocks, ParagraphInsert
+    from application_state.unit_of_work import unit_of_work
+    from application_state.errors import ApplicationStateConflictError as Conflict
+    from tests.application_state.test_document_journal import prepare
+
+    source = "## Encounters\n\n### Gate\n\nA bell.\n\nAn echo."
+    scope = address.model_dump()
+    service.edit_conversation_draft(**scope, expected_revision=2, markdown=source)
+    with unit_of_work() as conn:
+        before, text = address.read(conn)
+    outline = before.outline(text)
+    patch = SectionInsert(target="named", title="Draft 2", operation="section_end", section_id=outline.sections[0].key,
+                          outline=outline, original="", replacement="The water drains.")
+    added, _ = patch.apply(text, None)
+    previous = SimpleNamespace(conversation=producer.conversation_id, turn=producer.turn_id)
+    first = prepare(monkeypatch, producer.world_id, before, added, previous=previous,
+                    reply="Updated chat draft 2.", draft_text='Add at the end of Encounters in draft 2, after "An echo." instead of "A bell."')
+    admitted = (producer.turn_id,)
+    edit = DraftEdit(admitted, DraftTarget(draft_number=2, answer_sequence=None), patch)
+    fields = dict(selector="draft", observed=producer.turn_id, draft=edit)
+    for bad in [dict(observed=None), dict(markdown="Wrong"), dict(selector="named"),
+                dict(draft=DraftEdit((), edit.target, patch)), dict(working_copy_revision=1)]:
+        with pytest.raises(Conflict):
+            first.commit(**(fields | bad))
+    early, last = outline.paragraph_offers(text, 'After "An echo." instead of "A bell."').values()
+    misplaced = ParagraphInsert(target="named", title="Draft 2", operation="after", original=last.text,
+                                replacement=patch.replacement, boundary=early.end, outline=outline)
+    wrong, _ = misplaced.apply(text, None)
+    assert wrong != added
+    with pytest.raises(Conflict, match="Paragraph differs"):
+        first.commit(**(fields | dict(markdown=wrong, draft=DraftEdit(admitted, edit.target, misplaced))))
+    first.commit(**fields)
+    assert first.history()["revision"] == 4
+    with unit_of_work() as conn:
+        current, body = address.read(conn)
+    assert body == added
+    outline = current.outline(body)
+    insertion = InsertedBlocks.identify(outline, source, body)
+    move = MovePatch(target="previous", title="Draft 2", operation="move_previous_before",
+                     original="", replacement="", insertion=insertion,
+                     section_id=None if paragraph else outline.sections[1].key,
+                     move_paragraph_id="paragraph1" if paragraph else None)
+    moved, _ = move.apply(body, None)
+    if paragraph:
+        assert moved == source.replace("A bell.", "The water drains.\n\nA bell.")
+    followup = "Move that above the first paragraph." if paragraph else "Move that above the first encounter."
+    second = prepare(monkeypatch, producer.world_id, current, moved, previous=first,
+                     reply="Updated chat draft 2.", draft_text=followup)
+    second.commit(selector="draft", observed=first.turn, draft=DraftEdit(admitted, None, move))
+    assert second.history()["revision"] == 5
+    assert service.open_conversation_draft(**scope)["markdown"] == moved
+    second.undo()
+    assert service.open_conversation_draft(**scope)["markdown"] == added
+    first.undo()
+    assert service.open_conversation_draft(**scope)["markdown"] == source
+
+
+@pytest.mark.parametrize("choice", ["find", "list"])
+@pytest.mark.parametrize("hosted", [True, False])
+def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
+    from contextlib import nullcontext
+    from tests.hosted_world_discussion import hosted_discussion
+    from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    monkeypatch.setattr(build_related_pages, "discover", lambda request: [
+        dict(world_id=request.owner_scope.world_id, title="Example")])
+    monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
+                        lambda *a, **kw: [("Example", "a", None), ("Example", "b", None)])
+    with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                          hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
+                          writer_segments=[dict(kind="discussion", text="Example is listed.")])

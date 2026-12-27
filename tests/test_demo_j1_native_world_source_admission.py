@@ -83,7 +83,11 @@ def _admit(root: Path, document_id: str, *, expected_revision: int | None = None
 
 @pytest.fixture
 def memory_repository(monkeypatch: pytest.MonkeyPatch) -> InMemoryNativeSourceEvidenceRepository:
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(native, "_repository", lambda: repository)
     return repository
 
@@ -712,9 +716,9 @@ def test_existing_world_preserves_profile_and_original_receipt(
     assert snapshot.revision.semantic_profile_ref.profile_revision == profile_revision
     selected = []
     original = native._descriptors
-    def track(repository, space_id, revision_id):
+    def track(repository, space_id, revision_id, **options):
         selected.append(revision_id)
-        return original(repository, space_id, revision_id)
+        return original(repository, space_id, revision_id, **options)
     monkeypatch.setattr(native, "_descriptors", track)
     assert _admit(tmp_path, record.document_id) == first
     assert first.evidence_ref_id != second.evidence_ref_id

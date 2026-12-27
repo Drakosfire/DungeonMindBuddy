@@ -1,6 +1,8 @@
+import {ArmorProvider,ArmorValue} from '../../combat/DerivedArmor';
+import {useCombatOpening,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
-import {castDecision} from '../../combat/combatApi';
+import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
@@ -25,7 +27,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import {
   createWorldCombatEncounter,
   createManualCombatEncounter,
-  getAnyWorldCombatEncounter,
   listWorldCombatEncounterPicker,
   combatEncounterPickerRecord,
   type CombatEncounterPickerRecord,
@@ -212,8 +213,8 @@ function RosterRow({
         </div>
       </th>
       <td role="cell" className="combat-roster-defense" data-column="AC">
-        <input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
-          onChange={event => update({ac: manualStatValue(event.target.value)})}/>
+        <ArmorValue entity={entity}><input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
+          onChange={event => update({ac: manualStatValue(event.target.value)})}/></ArmorValue>
       </td>
       <td role="cell" className="combat-roster-health" data-column="HP">
         <div className="combat-inline-hp">
@@ -376,7 +377,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     }
     setLoading(true);
     if (scope) {
-      const opening=scope.initialRecord ? Promise.resolve(scope.initialRecord) : getAnyWorldCombatEncounter(worldId, scope.encounterId,...(scope.runScope?[scope.runScope] as const:[] as const));
+      const opening=scope.initialRecord ? Promise.resolve(scope.initialRecord) : openCombatSnapshot(worldId, scope.encounterId,...(scope.runScope?[scope.runScope] as const:[] as const));
       void opening.then(async opened => {
         if (!alive || generation !== worldRequestGeneration.current) return;
         await adoptRecord(opened,worldId,scope.encounterId,generation);
@@ -396,7 +397,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           if (!resumeLast) return;
           setBusy("open");
           try {
-            const opened = await getAnyWorldCombatEncounter(worldId, selected);
+            const opened = await openCombatSnapshot(worldId, selected);
             if (alive && generation === worldRequestGeneration.current) {
               await adoptRecord(opened, worldId, selected, generation);
             }
@@ -565,7 +566,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     setBusy("open");
     setError(null);
     try {
-      const opened = await getAnyWorldCombatEncounter(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
+      const opened = await openCombatSnapshot(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
       if (generation !== worldRequestGeneration.current) return;
       await adoptRecord(opened, requestedWorldId, requestedEncounterId, generation);
     } catch (caught) {
@@ -594,6 +595,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),
       inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
       async send(body){
         const generation=worldRequestGeneration.current;
@@ -689,6 +691,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
 
+  const {openCombatSnapshot,invalidated:openingChange}=useCombatOpening(worldId,visibleRecord??manualRecord);
+  // Adventure can load the template before this editor subscribes. Recheck
+  // only that opening snapshot through the clean-draft refresh guard.
+  const preparedOpening = scope?.runScope ? undefined : scope?.initialRecord;
+  const invalidated = preparedOpening && (preparedOpening === visibleRecord || preparedOpening === manualRecord)
+    ? preparedOpening : openingChange;
+  useCombatNoteRefresh(scope?.runScope ? null : visibleRecord,
+    dirty || operationsBlocked || !!availableRecovery || !!pendingSave.current || !!error || worldListLoading,
+    saved=>{
+      if(isManualCombatRecord(saved) || pendingSave.current || resourceLock.current===worldRequestGeneration.current ||
+         recordRef.current!==visibleRecord || draftRef.current!==visibleDraft)return;
+      recordRef.current=saved;draftRef.current=cloneDraft(saved.draft);
+      setRecord(saved);setDraft(draftRef.current);setDefeatUndo(null);
+      setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));
+    },setRecoveryMessage,invalidated);
+
+
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;
     const requestedWorldId = worldId;
@@ -697,7 +716,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     setBusy("reload");
     setError(null);
     try {
-      const opened = await getAnyWorldCombatEncounter(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
+      const opened = await openCombatSnapshot(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
       if (generation !== worldRequestGeneration.current) return;
       // Explicit reload discards only this owned local recovery after a verified read.
       if (opened.world_id !== requestedWorldId || opened.encounter_id !== requestedEncounterId) throw new Error('Combat response belongs to a different encounter.');
@@ -1022,7 +1041,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
               </aside>
             </section>
           ) : !toolbar && !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor onOpenError={resumeLast ? message => {
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor invalidated={invalidated} onOpenError={resumeLast ? message => {
             setManualRecord(null);
             setManualBlocked(false);
             setError(message);
@@ -1042,6 +1061,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
+                <ArmorProvider world={casting?worldId:null} id={visibleRecord.encounter_id} revision={visibleRecord.revision} draft={visibleDraft} dirty={dirty}>
                 <CombatRosterWorkspace casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
@@ -1095,6 +1115,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
+                </ArmorProvider>
               {error?.includes("changed since it was opened") ? (
                 <button type="button" disabled={operationsBlocked} onClick={() => void reloadEncounter()}>Reload latest revision</button>
               ) : null}

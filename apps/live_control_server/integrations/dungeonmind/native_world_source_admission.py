@@ -141,7 +141,7 @@ def workspace_admission_id(binding, world_id, document_id, revision, digest):
                       world_id, str(document_id), str(revision), digest)
 
 
-def _descriptors(repository, space_id, revision_id):
+def _descriptors(repository, space_id, revision_id, *, allow_snapshot=False):
     from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 
     try:
@@ -154,6 +154,10 @@ def _descriptors(repository, space_id, revision_id):
         raise _authority_failure(exc, default_code="native_revision_unavailable") from exc
     if head is not None:
         return _resolve_descriptors(head.domain_contract_ref, head.semantic_profile_ref)
+    if not allow_snapshot:
+        raise NativeWorldSourceAdmissionError(
+            "native_revision_missing", "Selected native World revision is unavailable as records"
+        )
     snapshot = repository.get_revision(space_id, revision_id)
     if snapshot is None:
         raise NativeWorldSourceAdmissionError("native_revision_missing", "Selected native World revision is missing")
@@ -335,7 +339,10 @@ def _verify_receipt_and_source(
     assert world_id is not None
     publication = receipt.publication_receipt
     revision = publication.published_revision_id
-    domain, profile = _descriptors(repository, native_world_id, revision)
+    record_receipt = isinstance(receipt, NativeSourceAdmissionReceiptV2)
+    domain, profile = _descriptors(
+        repository, native_world_id, revision, allow_snapshot=not record_receipt,
+    )
     expected_origin = _origin(snapshot)
     if (
         publication.space_id != native_world_id
@@ -349,7 +356,6 @@ def _verify_receipt_and_source(
         )
     binding = receipt.bindings[0]
     try:
-        record_receipt = isinstance(receipt, NativeSourceAdmissionReceiptV2)
         if record_receipt:
             request = _document_request(
                 snapshot, native_world_id, admission_id, publication.expected_parent_revision_id,
@@ -526,6 +532,15 @@ def _retain_bound_pdf(world_id, binding, command, raw):
     return revision
 
 
+def _genesis_repository(repository):
+    from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
+
+    database = records._database(repository)
+    if database is None:
+        raise RuntimeError("A direct record initialization repository is required.")
+    return PostgresRecordGenesisRepository(database)
+
+
 def _ensure_native_source_space(repository, world_id, native_world_id, *, authorize_world=None,
                                 genesis_guard=None):
     try:
@@ -544,7 +559,7 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
                 authorize_world(world_id)
             try:
                 initialize_empty_knowledge_space(
-                    repository=repository, space_id=native_world_id,
+                    repository=_genesis_repository(repository), space_id=native_world_id,
                     initialization_id=initialization_id, created_at=created_at,
                     domain_contract=domain, semantic_profile=profile,
                     graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
@@ -706,10 +721,26 @@ def admit_native_world_source(
             authorize_write()
 
         try:
-            receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
-            if receipt is None:
+            # Reserved sources can still be used by a signed initial import.
+            # Keep its exact source receipt while writing evidence intervals.
+            selected = repository
+            if (sealed_world_binding.provisioning_id is not None
+                    and get_world_container(world_id).native_graph_binding.status == "provisioning"
+                    and records.metadata(repository, native_world_id, head.head_revision_id) is not None):
+                from dungeonmind.infrastructure.postgres.record_first_publication import (
+                    InitialPublication, PostgresFirstPublicationRepository,
+                )
+                initial = PostgresFirstPublicationRepository(
+                    records._database(repository),
+                    InitialPublication(native_world_id, _stable_id("dmb-world-genesis", native_world_id), admission_id),
+                )
+                if initial.accepts_source(head.head_revision_id):
+                    selected = initial
+            if selected is repository:
+                receipt = records.publish(repository, request, domain, profile, check, fence)
+            else:
                 receipt = publish_native_text_source_evidence(
-                    repository=AuthorizedTextAdmissionRepository(repository, authorize_write, fence),
+                    repository=AuthorizedTextAdmissionRepository(selected, authorize_write, fence),
                     request=request,
                     domain_contract=domain,
                     semantic_profile=profile,

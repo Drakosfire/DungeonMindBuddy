@@ -114,3 +114,82 @@ def withdraw_link(record, identity, bound, principal, assertion_id):
         raise graph.NativeGraphExplorerError(
             "withdrawal_unverified", "Check Undo again.", 503
         ) from exc
+
+
+def _converted_head(repo, bound, principal, request, receipt, source):
+    """Recheck an older Connect on records. The caller fences withdrawal on this head."""
+    from dungeonmind.infrastructure.postgres.record_assertion import open_record_assertion_if_active
+    from dungeonmind.infrastructure.postgres.record_support import converted_support_is_exclusive
+
+    from ..models.native_graph_inspection import InspectionPin
+    from .native_graph_record_assertion import _options
+
+    space = bound["native_world_id"]
+    assertion_id = receipt["assertion_id"]
+    conflict = graph.NativeGraphExplorerError(
+        "connection_changed", "Undo unavailable. Open Graph to check the current connection.", 409
+    )
+    command = graph.NativeGraphExplorerConnectRequest.model_validate(request)
+    head, _, _, payload, view = admission._inspect_endpoints(
+        command, principal, bound, repo.record_database, resuming=True,
+        ids=frozenset((command.source_id, command.target_id)),
+    )
+    if not graph._existing_edge(payload, view, assertion_id=assertion_id):
+        raise conflict
+    pin = InspectionPin(
+        managed_world_id=command.managed_world_id,
+        native_world_id=space,
+        binding_version=command.binding_version,
+        revision_id=head.revision_id,
+    )
+    options = _options(bound, pin, principal, assertion_id, require_access=graph._require_access)
+    with open_record_assertion_if_active(
+        repo.record_database, assertion_id=assertion_id, **options,
+    ) as selected:
+        if selected is None:
+            raise conflict
+        result = selected.result
+        if (
+            not result.available or result.completeness.status != "complete"
+            or result.identity.space_id != space or result.identity.revision_id != pin.revision_id
+            or result.assertion is None or result.assertion.assertion_id != assertion_id
+        ):
+            raise conflict
+        graph._source_matches(repo, bound, request, principal.subject, selected.support, source)
+
+    def authorize(_conn, world, original, current):
+        graph._assert_binding(bound, principal)
+        return (world, original, current) == (space, receipt["child_revision_id"], pin.revision_id)
+
+    try:
+        exclusive = converted_support_is_exclusive(
+            repo.record_database,
+            space_id=space,
+            expected_head=pin.revision_id,
+            original_revision_id=receipt["child_revision_id"],
+            original_graph_sha256=receipt["graph_sha256"],
+            source_artifact_id=source.source_artifact_id,
+            source_revision_id=source.source_revision_id,
+            evidence_ref_id=source.bindings[0].evidence_ref_id,
+            assertion_id=assertion_id,
+            authorize=authorize,
+        )
+    except KnowledgeStaleParentRevisionError:
+        raise conflict from None
+    if not exclusive:
+        raise conflict
+    return pin.revision_id
+
+
+def converted_head(repo, bound, principal, request, receipt, source):
+    try:
+        try:
+            return _converted_head(repo, bound, principal, request, receipt, source)
+        finally:
+            graph._assert_binding(bound, principal, authorize_after_read=True)
+    except (HTTPException, graph.NativeGraphExplorerError):
+        raise
+    except Exception as exc:
+        raise graph.NativeGraphExplorerError(
+            "withdrawal_unverified", "Check Undo again.", 503
+        ) from exc

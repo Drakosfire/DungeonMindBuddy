@@ -50,3 +50,12 @@ export function preserveLeadingYamlFrontmatter(
   const split = splitLeadingYamlFrontmatter(sourceMarkdown);
   return `${split.frontmatter}${editableBodyMarkdown}`;
 }
+
+/** Build drafts use canonical editor bytes. Preserve the saved body's terminal
+ * newline convention only when materializing the plain page for persistence. */
+export function plainBuildMarkdown(source: string, canonicalBody: string): string {
+  const { frontmatter, markdown } = splitLeadingYamlFrontmatter(source);
+  const syntheticEnding = markdown.length > 0 && !markdown.endsWith("\n")
+    && canonicalBody.endsWith("\n") && !canonicalBody.endsWith("\n\n");
+  return frontmatter + (syntheticEnding ? canonicalBody.slice(0, -1) : canonicalBody);
+}

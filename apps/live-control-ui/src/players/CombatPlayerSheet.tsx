@@ -1,13 +1,11 @@
-import saveCatalog from '../combat/saveCatalog.json';
-import {AttackCast,type Casting} from '../combat/AttackCast';
-import catalogActions from '../combat/attackCatalog.json';
+import {AttackCast,type Casting,type Offer} from '../combat/AttackCast';
 import {StagedCast} from '../combat/StagedCast';
 import type {SaveCard,Spend} from '../combat/stagedSave';
 import {stagedOffer} from './api';
-import {Spells,occurrences} from './Spells';
+import {Spells} from './Spells';
 import {companion,readCharacter,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import type {CombatEntity} from "../combat/combatTypes";
 import {roster,type Catalog,type Snapshot} from "./api";
 import {SheetView} from "./SheetView";
@@ -60,32 +58,40 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
-  const attacks=new Map<string,{name:string;paid:boolean}>();
-  if(reading?.interpretation.review==='accepted'){
-    for(const row of occurrences(reading.evidence.spans)){
-      if(row.ambiguous||!row.source)continue;
-      const rule=[...catalogActions.rows,...saveCatalog.rows,...saveCatalog.recovery,...saveCatalog.temporary,...saveCatalog.timed].find(r=>r.name===row.name&&r.references.includes(row.source!)&&
-        r.grants.some(g=>g.caster===row.caster.toLowerCase()&&g.source===row.context&&
-          g.ability.slice(0,3).toLowerCase()===row.ability.toLowerCase()));
-      if(rule)attacks.set(row.id,{name:row.name,paid:'slots' in rule&&!!rule.slots});
-    }
-  }
+  const version=reading?.interpretation.review==='accepted'?reading.interpretation.version:undefined;
+  const key=JSON.stringify([props.casting?.key,props.actor.id,version]);
+  const [offers,setOffers]=useState<{key:string;rows:Offer[]|null}>();
+  const request=props.casting?.offers;
+  const ask=useRef(request);
+  ask.current=request;
+  useEffect(()=>{
+    let current=true;
+    if(version&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
+      if(current)setOffers({key,rows});
+    }).catch(()=>{if(current)setOffers({key,rows:null})});
+    return ()=>{current=false};
+  },[key,version,props.actor.id]);
+  const rows=offers?.key===key?offers.rows:undefined;
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
     {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
-        const row=attacks.get(id);
-        if(row&&props.casting&&reading)return {trigger:inspecting=><AttackCast inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
+        const row=rows?.find(r=>r.occurrence===id);
+        if(row?.state==='hold')return {note:<p>Check {row.reason}.</p>};
+        if(row&&row.state!=='facts'&&props.casting&&reading)return {trigger:inspecting=><AttackCast state={row.state} inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>};
         if(live&&live.occurrence===id&&props.spend)return {form:dismiss=>
           <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>};
-        if(!bound||bound.occurrence!==id)return;
+        if(!bound||bound.occurrence!==id){
+          if(rows&&props.casting)return {note:<p>{row?.reason??'Reference only · track manually.'}</p>};
+          return;
+        }
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
         return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
       }}/>}
-    {failed?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
-      result&&!bound&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
+    {failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
+      !version&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;
 }

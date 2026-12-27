@@ -229,6 +229,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
   const [confirmation, setConfirmation] = useState("");
+  const [scenePinCount, setScenePinCount] = useState(0);
   const [peerChange, setPeerChange] = useState(false);
   useEffect(() => watchPeerCatalog(() => setPeerChange(true)), []);
   useEffect(() => {
@@ -253,8 +254,12 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     const controller = new AbortController();
     const {signal} = controller;
     setNotice(`Checking ${name}…`);
-    void workspaceDeletion(target.world.world_id, removal.folder, removal.id, removal.revision, {signal}).then(token => {
-      if (!signal.aborted) { setConfirmation(token); setNotice(""); }
+    void workspaceDeletion(target.world.world_id, removal.folder, removal.id, removal.revision, {signal}).then(preview => {
+      if (!signal.aborted) {
+        setConfirmation(preview.confirmation);
+        setScenePinCount(preview.scenePinCount);
+        setNotice("");
+      }
     }).catch(() => {
       if (!signal.aborted) setNotice(`Cannot confirm this ${name}. Refresh and check for ${dependencies}.`);
     });
@@ -299,6 +304,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     setNotice("");
     setRetry(false);
     setConfirmation("");
+    setScenePinCount(0);
     setTarget(selection);
   }, []);
   function cancel() {
@@ -385,6 +391,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <p>{target.world.name} / {selectedType.folder}</p>
       <h3>Permanently delete “{target.item.name}”?</h3>
       <p>{selectedType.effects} This cannot be undone.</p>
+      {scenePinCount > 0 && <p>Deletes {scenePinCount} private card {scenePinCount === 1 ? "cue" : "cues"}.</p>}
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}

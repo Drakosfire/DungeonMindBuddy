@@ -72,6 +72,7 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
   const choiceId = useId()
   const previewing = askUser?.question.mode === 'preview_title'
   const editing = askUser?.question.mode === 'edit_title'
+  const locating = askUser?.question.mode === 'edit_location'
   const searching = askUser?.question.mode === 'search'
   return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !askUser)}>
     <legend>{question}</legend>
@@ -88,16 +89,16 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
       })}
     </div>
     {choiceUnavailable && !disabled && <p>{choiceUnavailable}</p>}
-    <WorkbookTextArea aria-label={editing || previewing ? "Document title" : searching ? "Search hint" : "Your answer"}
+    <WorkbookTextArea aria-label={locating ? "Edit location" : editing || previewing ? "Document title" : searching ? "Search hint" : "Your answer"}
       maxLength={searching ? 256 : undefined}
-      placeholder={editing || previewing ? "Exact title of the saved document" : searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
+      placeholder={locating ? "Describe where the change belongs" : editing || previewing ? "Exact title of the saved document" : searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
       onClick={()=>{
         if (!askUser) return onReply?.({answers:[answer.trim()]})
         const accepted=askUser.send(answer.trim(), {question_turn:askUser.question.question_turn, action:searching?'search':'text'})
         if (accepted===true) setAnswer('')
-      }}>{previewing?'Show preview':editing?'Apply edit':searching?'Search again':'Send answer'}</button>
+      }}>{previewing?'Show preview':editing || locating?'Apply edit':searching?'Search again':'Send answer'}</button>
     {askUser && <button type="button" onClick={()=>askUser.send('Cancel request',
       {question_turn:askUser.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>

@@ -11,13 +11,15 @@ from copy import deepcopy
 import pytest
 
 from tests.test_graph_document_source import case as source_case  # noqa: F401
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_record_statement_write import convert_lane
 from apps.live_control_server.services.workspace_document_registry import (list_workspace_documents, get_workspace_document_snapshot, discard_workspace_document)
 from apps.live_control_server.services import connected_page_authoring as owner
 from apps.live_control_server.models.connected_page import ConnectedPageIntent
 
 
 @pytest.fixture
-def case(request, monkeypatch):
+def draft_case(request, monkeypatch):
     c = request.getfixturevalue("source_case")
     from fastapi.testclient import TestClient
     token = 'synthetic-connected-page-operator-token-123456'
@@ -59,6 +61,9 @@ def case(request, monkeypatch):
     monkeypatch.setattr(native, 'binding', lambda world: deepcopy(c.bound) if world == c.record.world_id else (_ for _ in ()).throw(ValueError('Foreign World')))
     monkeypatch.setattr(native, 'repository', lambda: c.repo)
     monkeypatch.setattr(native, 'read_repository', lambda: c.repo)
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setattr(admission, '_repository', lambda: c.repo)
     monkeypatch.setattr(admission, '_source_world_binding', lambda root, world: c.native_binding)
     c.legacy_authority = c.authority
@@ -71,10 +76,58 @@ def case(request, monkeypatch):
 
 
 @pytest.fixture
-def legacy_case(case):
-    case.legacy_adoption = True
-    case.authority = case.legacy_authority
-    return case
+def snapshot_case(draft_case, native_core_dsn):
+    from application_state.world_catalog.service import get_world
+    from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
+    from dungeonmind.infrastructure.postgres.database import PostgresDatabase
+
+    from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+    from tests.application_state.world_catalog_fixtures import store_world
+
+    c = draft_case
+    space = c.bound["native_world_id"]
+    world = get_world(c.record.world_id).record
+    store_world(world.model_copy(update={"native_graph_binding": {
+        "native_world_id": space, "binding_version": 1, "status": "active",
+        "validated_at": "2026-10-14T00:00:00Z", "validated_head_revision_id": "rev:fixture",
+    }}))
+    original = c.repo.get_revision(space, c.repo.get_head(space).head_revision_id)
+    c.repo = native._GraphRepository(
+        PostgresDatabase(native_core_dsn), source_read_projection=native.project_current_document_sources,
+    )
+    c.repo.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=space, operation_ids=["fixture-genesis"], graph_schema=original.revision.graph_schema,
+        graph_payload=original.graph_payload, domain_contract_ref=original.revision.domain_contract_ref,
+        semantic_profile_ref=original.revision.semantic_profile_ref, created_at=original.revision.created_at,
+    ))
+    c.head = lambda: c.repo.get_head(space).head_revision_id
+
+    class NativePublicationCount:
+        @property
+        def publish_calls(self):
+            with c.repo.record_database.transaction() as conn:
+                return conn.execute(
+                    "SELECT count(*) AS publications FROM dungeonmind.knowledge_prospective_publication_results "
+                    "WHERE space_id = %s AND starts_with(publication_id, 'dmb-connected-page:')",
+                    (space,),
+                ).fetchone()["publications"]
+
+    c.authority = NativePublicationCount()
+    return c
+
+
+@pytest.fixture
+def case(snapshot_case):
+    c = snapshot_case
+    convert_lane(c.repo.record_database, c.bound["native_world_id"], c.head())
+    return c
+
+
+@pytest.fixture
+def legacy_case(draft_case):
+    draft_case.legacy_adoption = True
+    draft_case.authority = draft_case.legacy_authority
+    return draft_case
 
 
 def _legacy_prepare(c, request):
@@ -194,9 +247,11 @@ def test_utf16_selection_and_marks_are_verified(case):
 def test_response_loss_retries_one_reserved_page(case, monkeypatch, failure_point):
     c = case
     functions = {'before_create': 'create_workspace_document', 'create': 'create_workspace_document', 'save': 'commit_tiptap_markdown_write',
-        'evidence': 'publish_native_source_evidence_extension', 'prepare': 'prepare', 'publish': 'confirm'}
+        'evidence': 'register', 'prepare': 'prepare', 'publish': 'confirm'}
     name = functions[failure_point]
-    boundary = owner.native_graph if failure_point in ('evidence', 'prepare', 'publish') else owner
+    boundary = owner.native_graph if failure_point in ('prepare', 'publish') else owner
+    if failure_point == 'evidence':
+        boundary = owner.native_graph.document
     original = getattr(boundary, name)
     failed = False
     def lose_response(*args, **kwargs):
@@ -270,34 +325,39 @@ def test_discard_refuses_confirmation_without_native_write(case, target):
 
 
 def seed_existing(c):
-    from datetime import UTC, datetime
-    from dungeonmind.application.vnext import publish_native_source_evidence_extension
-    from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1
-    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as admission, native_registry_source as native
-    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+    from contextlib import nullcontext
+
+    from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
     from worldkeeper.application import contracts as wk
-    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as admission
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+
+    document = owner.native_graph.document
+    space = c.bound["native_world_id"]
     snapshot = get_workspace_document_snapshot(c.root, c.record.document_id)
-    a = admission.admit_native_world_source(c.root, c.record.document_id,
+    admitted = admission.admit_native_world_source(c.root, c.record.document_id,
         expected_revision=snapshot.loaded_revision, expected_body_sha256=snapshot.content_sha256)
-    context, _ = native.access_context(c.repo, c.binding.native_world_id)
-    domain, profile = native.descriptors(c.repo, c.binding.native_world_id, context['revision_id'])
-    raw=snapshot.markdown.encode(); quote=raw.rstrip(b'\n')
-    extension=publish_native_source_evidence_extension(repository=c.repo,
-        request=NativeSourceEvidenceExtensionV1(space_id=c.binding.native_world_id, extension_id='fixture:identities',
-            original_admission_id=a.admission_id, source_artifact_id=a.source_artifact_id, source_revision_id=a.source_revision_id,
-            expected_body_sha256=a.body_sha256, expected_parent_revision_id=context['revision_id'],
-            expected_source_authority_epoch=context['source_epoch'], created_at=datetime.now(UTC),
-            spans=[dict(client_ref='statement',evidence_role='support',start_byte=0,end_byte=len(quote),expected_slice_sha256=hashlib.sha256(quote).hexdigest())]),
-        domain_contract=domain,semantic_profile=profile,audience_labels=(GM_LABEL,PLAYER_LABEL))
-    meta=wk.AssertionMetadata(scope=(),visibility=wk.Visibility('labels_any',(GM_LABEL,)),epistemic_basis='asserted',
-        claim_mode='dungeonbuddy.claim:fact',standing='established',evidence_ref_ids=(extension.bindings[0].evidence_ref_id,),temporal_scope=wk.TemporalScope(kind='unknown'))
-    ops=tuple(wk.CreateObject(key,(
-        wk.CreateFact(key+'.name','dnd5e:name',wk.LiteralFactValue(label),meta),
-        wk.CreateFact(key+'.kind','dnd5e:classification',wk.TermRefFactValue(kind),meta)))
-        for key,label,kind in [('person','Brin','dungeonbuddy:character'),('place','Brin’s Blacksmithy','dnd5e:location')])
-    runtime=transport.runtime(c.repo,domain,profile,now=datetime.now(UTC),operation_id='fixture:existing-identities')
-    result=runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(c.binding.native_world_id,'fixture',ops)),confirmed_by='fixture')
+    quote = snapshot.markdown.encode().rstrip(b'\n')
+    span = NativeTextEvidenceSpanRequestV1(
+        client_ref="statement", evidence_role="support", start_byte=0, end_byte=len(quote),
+        expected_slice_sha256=hashlib.sha256(quote).hexdigest(),
+    )
+    head = document.current(c.repo, c.bound)
+    context, evidence_ids = document.register(c.repo, admitted, (span,), c.bound, head)
+    meta = wk.AssertionMetadata(scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+        epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact", standing="established",
+        evidence_ref_ids=tuple(evidence_ids), temporal_scope=wk.TemporalScope(kind="unknown"))
+    ops = tuple(wk.CreateObject(key, (
+        wk.CreateFact(key+".name", "dnd5e:name", wk.LiteralFactValue(label), meta),
+        wk.CreateFact(key+".kind", "dnd5e:classification", wk.TermRefFactValue(kind), meta)))
+        for key, label, kind in [
+            ("person", "Brin", "dungeonbuddy:character"),
+            ("place", "Brin’s Blacksmithy", "dnd5e:location"),
+        ])
+    operation = "fixture:existing-identities"
+    prepared = document.prepare(c.repo, c.bound, context, operation, wk.WorldChangeIntent(space, "fixture", ops), evidence_ids)
+    result = document.commit(c.repo, c.bound, context, prepared, nullcontext, "fixture", operation)
     return {r.client_op_id:r.durable_object_id for r in result.object_results}
 
 
@@ -598,9 +658,20 @@ def _delete_operation(c):
         conn.execute('DELETE FROM content.connected_page_operation WHERE operation_id=%s', (c.request['operation_id'],))
 
 
-def test_operation_files_are_not_live_recovery_authority(legacy_case):
+def test_operation_files_are_not_live_recovery_authority(legacy_case, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import historical_manual_recovery
+
     case = legacy_case
     operation = confirm(case, prepare(case)).json()
+    (published,) = case.authority.published_requests
+
+    def recover_fixture_receipt(request, *, intent, assertions, actor, authorize_world):
+        assert intent["authority_operation_id"] == published.authority_operation_id
+        assert intent["expected_parent_revision_id"] == published.expected_parent_revision_id
+        assert request.document_source.document_id == operation["page"]["document_id"]
+        return case.authority.recover(published.world_id, published.authority_operation_id)
+
+    monkeypatch.setattr(historical_manual_recovery, "recover_original_receipt", recover_fixture_receipt)
     path, _ = _export_operation(case)
     historical = case.root / 'out/registries/connected_pages' / path.name
     historical.parent.mkdir(parents=True)
@@ -745,9 +816,15 @@ def test_native_confirmation_requires_the_reviewing_principal(case):
 
 
 def test_native_denied_source_cannot_publish(case,monkeypatch):
-    from types import SimpleNamespace
-    operation=prepare(case)
-    monkeypatch.setattr(owner.native_graph,'open_admitted_native_text',lambda *_:SimpleNamespace(status='unavailable'))
+    from application_state.content.connected_pages import locked_operation
+
+    operation = prepare(case)
+    with locked_operation(operation["operation_id"]) as journal:
+        source = journal.read()["prepared"]["native_prepared"]["document"]["document_selection"]
+    case.repo.withdraw_native_source(
+        space_id=case.bound["native_world_id"], source_artifact_id=source["source_artifact_id"],
+        source_revision_id=source["source_revision_id"],
+    )
     response=confirm(case,operation)
     assert response.status_code==409
     assert case.authority.publish_calls==0
@@ -823,15 +900,16 @@ def test_hosted_http_prepares_confirms_and_recovers_connected_page(case, hosted,
     owner_record = hosted.records[world]
     space = case.bound["native_world_id"]
     before = case.repo.get_head(space)
-    original_descriptors = native.descriptors
+    document = owner.native_graph.document
+    select_source = document._source
 
-    def transfer_during_descriptors(*args):
-        result = original_descriptors(*args)
+    def transfer_during_source_selection(*args):
+        result = select_source(*args)
         hosted.records[world] = owner_record.model_copy(update={"owner_subject": OTHER_OWNER})
         return result
 
     with monkeypatch.context() as transfer:
-        transfer.setattr(native, "descriptors", transfer_during_descriptors)
+        transfer.setattr(document, "_source", transfer_during_source_selection)
         denied = hosted.client.request("POST", f"{base}/confirm", json=confirm_body)
     assert denied.status_code == 403, denied.text
     assert case.repo.get_head(space) == before

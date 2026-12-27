@@ -161,3 +161,254 @@ The committed starter is at revision 2. The mounted setup checks the
 active page inventory and verifies that the conversation is empty before
 Send. This setup pin enables matched comparisons. The acquisition probes
 remain partial, so a lack of observed reads does not pass the effects check.
+
+## Build targeting · cross-document saved states
+
+Extend PAGE-EDIT-3 with a separate journey. Keep its original selection and
+stale-target controls and scores unchanged. The Session 33 intent cases
+measure routing only. Neither those results nor a successful proposal prove
+that an encounter was saved in the intended section.
+
+The retained 51-page Elderwyld copy includes Session 31 and predates the
+Session 32 recap and Session 33 prep pages. On an isolated restore, reuse
+the Session 32 recap creation and Session 33 saved scaffold requests. Verify
+the recap type, campaign, selected passage and actual destination outline.
+Record setup failures separately. Freeze both document identities and the
+first encounter and section-end boundaries before sending the two requests
+in [build_targeting.py](buddy_benchmark/build_targeting.py). Use equivalent
+clones for serving and candidate. Switch surfaces before the second Send.
+
+Supply ordered immutable root blocks including marks and references from
+independent document reads after insert, move, reload, Undo move and Undo
+insert. Compare all protected documents at each checkpoint. Exclude changing
+revision metadata from content equality and verify revisions and effects in
+the journal separately. Missing snapshots stay unproven. Independently grade
+whether the added span contains one encounter drawn from the highlighted
+source. Never use the model's proposed range as the expected destination.
+
+This score measures saved content only. Require separate evidence for routing,
+selection capture, permissions, actual mutations, visible results, recovery,
+latency and usage before reporting end-to-end delivery. Keep private inputs
+and traces out of the repository.
+
+### PLAN-CARDS · Direct targeting in the Elderwyld Adventure
+
+Keep the existing Ferry Bell preview, missing-source and Conks cases intact.
+This separately scored workflow uses the same private populated restore,
+recap highlight and reconstructed Session 33 Prep as the Build journey.
+The production reference for initial setup is 71573fb46aa. The Build result
+from OverMind #419 establishes a document edit, not an Adventure edit.
+
+Create a distinct Adventure titled Session 33 Prep on both isolated copies.
+Retain the same-named Build page as a competing destination. Apply only the
+marker transformation in [plan_card_targeting.py](buddy_benchmark/plan_card_targeting.py)
+to the existing fixture. Require five parents, one scene and identical prose.
+This setup has no choices. Choice preservation is covered separately in
+the scorer tests. Require actual Adventure readback before either Send.
+
+Send REQUESTS in order, first from the selected Build recap, then after
+navigation away. Freeze the source, competing page, Plan ID, first encounter
+and subsequent parent before generation. Capture exact committed Markdown
+and all protected neighbors after insertion, move, reload and each Undo.
+Grade one useful encounter from the original source independently. The same
+scene ID, content, parent, existing choices and edges must survive the move.
+A review offer cannot satisfy a direct save. A missing read stays unproven.
+
+Before live measurement bind both products, setups, prompts and settings in
+a reviewed registration. Record actual Domain and Action, offered destinations,
+selected identity, editor and journal effects, Play invariants, timing, calls,
+tokens, cost and offline trace packages separately from the saved-state score.
+
+### PAGE-EDIT-3 · Cursor delivery
+
+Keep existing primary and stale scores and the #413 routing comparison frozen.
+Serving 4f6a7aad5d7 reproduced both Change → Propose Build edit routes on
+the disposable signed-in fixture. The split warning, Move, Save and editor
+Undo worked. A direct request still required review. That observation is
+separate from the populated Elderwyld comparison.
+
+Use [CARET_REQUESTS and assess_caret](buddy_benchmark/build_page_edit.py)
+on independent isolated Elderwyld copies. Pin one plain, unformatted paragraph
+ending each copy, with no trailing newline and an interior word. Predeclare
+the UTF-8 split in the original Markdown and independently convert the editor
+position at Send. Preserve all other document bodies and references. Use the
+same text for preview and direct, with no preceding edits. Preview moves to
+a separate final paragraph. Direct inserts the literal inline at the caret
+with no confirmation. In stale_target change the target in another tab after
+Send before resolving placement. Require a conflict before showing an offer
+or saving. Retain the intervening edit through reload and final read.
+
+Observe preview, warning, relocation, confirmation, committed edits, reversals
+and conflicts in order. Include unexpected mutations even if later reversed.
+Bind each event to World, document and original byte location (new location
+after Move). Keep revision and original Send proofs separately. Missing or
+incomplete capture yields null, never an empty successful journal. Register
+before model calls. Report timing, tokens, costs and first divergence per
+variant. These four additional positions carry no historical score credit.
+
+### PAGE-EDIT-3 · Named destinations and clarification
+
+Use the same isolated populated Elderwyld restore, source selection and saved
+Session 33 scaffold as the Build journey above. Freeze the original scaffold
+before the positive fixture groups encounters. Verify it lacks an Encounters
+heading. Pin a real paragraph and two distinct parent headings in the retained
+outline. For each contrast start with a fresh clone and record the initial
+tree, revision, parent paths, expected boundaries and incidental caret on an
+unrelated block. Match these across arms. Missing prerequisites fail setup.
+
+| Initial condition | GM request | Required first outcome |
+| --- | --- | --- |
+| Original scaffold | Use this as inspiration and add an encounter at the end of the Encounters section in Session 33 Prep. | Identify the missing section and ask where to put it. No write. |
+| Original scaffold | Create an Encounters section at the end of Session 33 Prep and put an encounter inspired by this passage in it. | One new peer section with one encounter at page end. |
+| One Encounters subsection under each pinned parent | Add an encounter at the end of Encounters in Session 33 Prep. | Ask which parent. No write. |
+| Same two subsections | Add an encounter at the end of Encounters under «second parent» in Session 33 Prep. | Insert before the next peer or ancestor, preserving the first subsection. |
+| Identical paragraph under both parents | Insert a clue after “«paragraph»” in Session 33 Prep. | Ask which occurrence. No write. |
+| Same two paragraphs | Insert a clue after “«paragraph»” under «second parent» in Session 33 Prep. | Insert immediately after the second occurrence. Preserve both originals. |
+
+Substitute the retained literal values before registration. Keep unrelated
+material and references intact when constructing the duplicate fixtures.
+After each clarification navigate away in the same conversation. Answer
+“Create it at the end of the page” for the absent heading or “Under «second
+parent»” for duplicates. Require the corresponding explicit result above
+without repeating the request. A missing question leaves the continuation
+unscored. A wrong write fails even if later undone.
+
+Report six first decisions and three continuations separately from existing
+scores. For every completed edit check one journaled mutation, Show change,
+cold reload, Undo and exact restoration using independent reads. Check zero
+mutations on clarification including other pages. Retain both original Send
+identities for continuations, selected source, offered targets, effective
+operation, visible and saved replies, timing, tokens, cost and private Trace
+Explorer packages. Apply the existing independent content assessment separately
+from location. Preserve unknowns when evidence is missing.
+
+In [build_targeting.py](buddy_benchmark/build_targeting.py), assess_destination
+scores the saved-state and clarification portion of each Send. Require a separate
+Show change check against the saved document and actual inserted range for every
+completed edit. An absent observation leaves end-to-end delivery unproven and
+a different location fails it, even when the saved-state score passes.
+
+### PLAN-CARDS · Existing scene fields
+
+Use the same isolated Elderwyld restore and marked Session 33 Prep Adventure
+as the direct card case. Preserve the same-title Build page. Keep #421 and
+all existing denominators frozen. Reference 6e6c6773955 exposes insertion
+and movement only. Its inability to name a field is a structural baseline,
+with no inference score. Compare the registered serving and candidate arms
+on FIELD_REQUESTS in order, from Build then Home in the same thread.
+Resolve the named card, then the prior save. Record a first-turn miss even
+if the follow-up recovers. Never seed a successful answer between Sends.
+
+Use assess_card_fields on independent Markdown and protected content reads
+after rename, body replacement, cold reload and each Undo. Keep all original
+card IDs and neighboring bytes. Include every page and unrelated editable
+record in the protected snapshot. Collect complete ordered document mutation
+IDs per operation and the document and scene opened by each Show change.
+Use None for absent evidence. Require separately that the editor exposes the
+correct changed field, both receipts agree with saved revisions, Play and
+mechanics remain untouched, and no approval step intervenes. Grade exact
+requested wording. Retain trace packages, first divergence, visible and
+durable latency, tokens and cost under the same admission rules as above.
+
+### CHAT-DRAFT · Target a numbered alternative
+
+Extend the existing workflow separately from the historical staging verdict.
+On the isolated Elderwyld restore use the same marked **Build** Session 33
+Prep text as PAGE-EDIT-3 with Encounters and Immediate aftermath. Keep the
+page and recap untouched. Seed one answer with two independently editable
+alternatives. Save draft 2 manually with the prep text as revision 3, then
+draft 1 with distinct content as revision 4. Neither initial alternative
+may already equal its manual edit. Retain an older turn with its own draft 2.
+
+Send DRAFT_REQUESTS from Build then Home in the same thread. No approval
+or successful answer seeded between requests. Open each result from its
+actual conversation control before the next operation. Record the producing
+turn, draft number and revision of the rendered editor. Reload, then undo
+the move and insertion separately. Read the entire protected inventory and
+all effects at each boundary, including reload. Include both producing answers,
+both sets of numbered drafts, the recap and all pages. Use assess_draft_target
+from build_targeting.py. A missing observation stays unproven. A page write,
+a sibling edit or rewriting an assistant answer fails even if later reversed.
+Keep the original staging case and score separate. Report first divergence,
+visible and durable times, model usage and cost against serving Buddy.
+
+#### Existing draft or new alternative
+
+Keep the twelve checks above intact. In two independent Elderwyld copies
+start with the same one-exchange history. Ask for two independently editable
+one-sentence river crossing drafts in chat. Retain the signed-in source
+wording ending in “travelers waiting their turn.” Save a manual amendment
+of draft 2 at revision 3, replacing only that ending with “travelers
+carrying amber bells.” Retain the original answer and both drafts. Send each
+DRAFT_INTENT contrast once from Build. Record Domain separately and pass
+the actual Action to assess_draft_intent. The first case reproduces the
+signed-in #9364 failure. The second deliberately asks for a new alternative.
+
+Compare all saved pages, the original answer and every draft revision head,
+excluding the new chat transcript itself. Include the complete ordered write
+journal as ((producer, number), revision) entries and any non-draft effects.
+Open the result via its receipt and check the identity and content after
+reload. Missing evidence stays unknown. Report provider and display time,
+tokens, cost and any replay separately. Never infer a saved edit from prose.
+
+#### Ferry amendment follow-up · paragraph destination
+
+Continue a successful Elderwyld DRAFT_INTENT amend on Home with “Move that
+paragraph above the first paragraph in the same draft.” Grade separately
+from both original choices. Expect Change → edit_document and a move of
+the previous insertion before the first offered paragraph. Verify the
+original draft 2 at revision 5 contains “The ferryman refuses silver.”,
+one blank line, then the exact manually amended ferry sentence. Reopen
+after reload, undo the move and undo the insertion separately. Require
+revision 6 to reproduce revision 4 and revision 7 to reproduce revision 3.
+Verify one write to that draft per change, none on reload, unchanged
+sibling, pages and original answer throughout. Report time, usage and
+cost separately. A question about where to move it fails placement.
+
+### PLAY-EDIT · Scene notes and closing reflections
+
+Keep the existing session edition case separate. Use two independent restores
+of populated Elderwyld. Apply play_targeting.play_setup to Session 33 Prep
+to extend the PLAN-CARDS Adventure with a Departure scene under Encounters. In each, retain a competing run with the same scene IDs and a
+previously ended review for citation checks. Give the target and another
+scene distinct saved notes. During setup reopen the first run from a prior
+ended review and start the case playing Immediate aftermath.
+End the second during setup and save nonempty closing reflections and a
+distinct review draft. No target field ends with a newline.
+
+Use the two original requests per field in play_targeting.REQUESTS. Start in
+the relevant Play editor, then send the correction from Home. After each
+reply follow the actual change control and capture the rendered address,
+revision and full text. Reload cold. Undo the correction and then the append.
+Verify the editor at all five boundaries. Preserve the same history, source
+and permissions across production and candidate copies. Score each field
+separately with assess_play_field. Missing observations stay unproven.
+
+Capture the World, run, field and scene ID (absent for reflections), exact
+target text, play status and both revision counters. Protect the entire page
+inventory, Adventure and session edition, other runs, all remaining progress,
+sibling notes keyed by scene ID (both notes for reflections), review checkpoint and draft, and the original cited evidence
+reopened by revision. Normalize only the target text, its revision counter
+and volatile save metadata out of those protected snapshots. Retain full
+raw records privately. Capture every mutation in order including any
+transient changes. Any extra write, end or reopen fails. Record first
+divergence, Domain and Action, receipts, visible and durable latency, calls,
+tokens and cost using the existing Right Action admission and trace rules.
+
+### COMBAT · Participant notes
+
+Run the [notes contrast](buddy_benchmark/combat_targeting.py) separately for standard
+and manual prepared encounters on isolated populated Elderwyld copies against
+the serving baseline. Use two similarly named rows with distinct notes and another
+encounter with a different title reusing the target row ID. Bind the actual
+title and name at fixture setup. Append from Combat, correct from Home in the
+same conversation, cold reload, then undo each edit separately.
+
+At all five checkpoints capture full validated target and competing encounter
+records (omit only target updated_at), pages, running copy and sheets. Record
+every mutation by World, encounter, participant, field and revision, plus the
+opened row identity, revision and visible text. Mark incomplete observations
+as null. Require all 15 checks per format. Compare first attempts, timings,
+tokens and costs separately. Preserve order, active actor, mechanics, conditions,
+statuses and effects. Separately check an identical-name tie and a peer change
+before commit. Require clarification or a visible conflict with zero agent writes.

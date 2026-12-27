@@ -109,6 +109,18 @@ describe('Page layout authoring boundary',()=>{
   expect(requiresManualSave(editor)).toBe(false);
   reopened.unmount();
  });
+ it('keeps a plain Build page unterminated through draft projection and Save',async()=>{
+  vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue({...snap(),markdown:source.slice(0,-1),page_presentation:null,page_presentation_sha256:null});
+  vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({writer_ok:false,warnings:[],diagnostics:[]} as never);
+  const h=mount();await waitFor(()=>expect(h.result.current.phase).toBe('ready_clean'));
+  const edited=structuredClone(plain);edited.content![0].content=[{type:'text',text:'Ordinary edit.'}];
+  const editor={getJSON:()=>edited} as Editor;
+  act(()=>{h.result.current.setEditor(editor);h.result.current.handleEditorUpdate(edited,editor,{programmatic:false});});
+  await waitFor(()=>expect(h.result.current.saveDisabled).toBe(false));await act(()=>h.result.current.saveMarkdown());
+  expect(vi.mocked(prepareTiptapMarkdownWrite).mock.calls[0][0].markdown).toBe('Ordinary edit.\n\nSecond paragraph.');
+  expect(vi.mocked(prepareTiptapMarkdownWrite).mock.calls[0][0].page_presentation ?? null).toBeNull();
+  h.unmount();
+ });
  it('does not enroll a legacy plain page during ordinary Save',async()=>{
   vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue({...snap(),page_presentation:null,page_presentation_sha256:null});
   vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({writer_ok:false,warnings:[],diagnostics:[]} as never);

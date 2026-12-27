@@ -11,7 +11,30 @@ def source_block_spans(text: str) -> tuple[tuple[int, int], ...]:
     return _partition(text)[0]
 
 
-def _partition(text):
+def placement_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """Root blocks and whole sibling list items, only for editing and moves.
+
+    Markdown merges adjacent lists of the same kind even across a blank
+    line. A direct child of a root list still starts an independent item.
+    Leave nested items, callouts and source citation blocks intact.
+    """
+    protected = set()
+    # Preserve the first real block boundary for insertion and move proofs.
+    # Source citations still attach leading blank lines to the first block.
+    spans, offsets, tokens = _partition(text, protected_lines=protected, keep_leading_gap=True)
+    if not spans:
+        return ()
+    starts = {a for a, _ in spans}
+    for token in tokens:
+        if token.type == "list_item_open" and token.level == 1 and token.map:
+            line = token.map[0]
+            if line not in protected:
+                starts.add(offsets[line])
+    boundaries = sorted(starts) + [spans[-1][1]]
+    return tuple(zip(boundaries, boundaries[1:]))
+
+
+def _partition(text, *, protected_lines=None, keep_leading_gap=False):
     if not isinstance(text, str):
         raise ValueError("Authored body must be exact text")
     if not text:
@@ -46,8 +69,12 @@ def _partition(text):
             start = stack.pop()
             if not stack:
                 spans.append((start, index + 1))
+                if protected_lines is not None:
+                    protected_lines.update(range(start, index + 1))
     if stack:
         spans.append((stack[0], len(raw_lines)))
+        if protected_lines is not None:
+            protected_lines.update(range(stack[0], len(raw_lines)))
     starts = {0, len(raw_lines)} | {start for start, _ in spans}
     starts = sorted(
         start
@@ -55,7 +82,7 @@ def _partition(text):
         if not any(left < start < right for left, right in spans)
     )
     encoded = text.encode("utf-8")
-    if len(starts) > 2 and not encoded[: offsets[starts[1]]].strip():
+    if not keep_leading_gap and len(starts) > 2 and not encoded[: offsets[starts[1]]].strip():
         starts.pop(1)
     result = tuple(
         (offsets[first], offsets[last])

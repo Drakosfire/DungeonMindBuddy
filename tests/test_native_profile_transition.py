@@ -989,3 +989,63 @@ def test_migrated_profile_transition_reviews_and_replays_exact_payload(monkeypat
     replay = service.confirm(packet, principal)
     assert replay == {**committed, "recovered": True}
     assert repo.get_head(space).head_revision_id == child.revision.revision_id
+
+
+def _append_source(case, profile, key):
+    from hashlib import sha256
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+
+    text = "The traveller revisits the tower. " + key
+    digest = sha256(text.encode()).hexdigest()
+    request = NativeTextSourceAdmissionV1(
+        space_id=case.space, admission_id=key,
+        expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+        created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
+        source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
+        visibility={"kind": "public"},
+        spans=[dict(client_ref="support", evidence_role="support", start_byte=0,
+                    end_byte=len(text.encode()), expected_slice_sha256=digest)],
+    )
+    writer = RecordSourceCommand(request, dungeonbuddy_world_domain_contract(), profile, lambda *_: True)
+    db = case.repo._database
+    pin = writer.prepare(db)
+    writer.dispatch(db, pin)
+    return writer.read(db, pin).publication_receipt.published_revision_id
+
+
+@pytest.mark.parametrize("sql_case", ["1", "3"], indirect=True)
+@pytest.mark.parametrize("edited", [False, True])
+def test_profile_on_records_preserves_exact_receipt_after_later_edit(sql_case, edited):
+    from dungeonmind.infrastructure.postgres.record_export import export_record_graph
+    from tests.test_record_statement_write import convert_lane
+
+    case = sql_case
+    db = case.repo._database
+    parent = case.body["expectedParentRevisionId"]
+    convert_lane(db, case.space, parent)
+    if edited:
+        parent = _append_source(case, case.profile, "before")
+        case.body["expectedParentRevisionId"] = parent
+
+    def export(pin):
+        return export_record_graph(db, space_id=case.space, revision_id=pin)
+
+    original = export(parent)
+    assert original is not None
+    before = sql_counts(case)
+    packet = prepare(case)
+    assert sql_counts(case) == before
+    saved = confirm(case, packet)
+    assert saved.status_code == 200, saved.text
+    receipt = saved.json()["receipt"]
+    assert receipt["expected_parent_revision_id"] == parent
+    assert export(receipt["published_revision_id"]) == original
+    assert sql_counts(case)["knowledge_record_versions"] == before["knowledge_record_versions"]
+    latest = _append_source(case, dungeonbuddy_dnd5e_manual_profile(), "after")
+    after = sql_counts(case)
+    recovered = confirm(case, packet)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["recovered"] and recovered.json()["receipt"] == receipt
+    assert case.repo.get_head(case.space).head_revision_id == latest
+    assert export(parent) == original and export(latest) != original
+    assert sql_counts(case) == after

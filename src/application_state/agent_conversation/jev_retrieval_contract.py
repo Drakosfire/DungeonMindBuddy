@@ -134,7 +134,7 @@ class OpeningPresentation(_Frozen):
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
-    domain_menu: Literal["segmented_v1", "make_v2", "change_v3", "document_v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    domain_menu: Literal["segmented_v1", "make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6"] | None = Field(default=None, exclude_if=lambda value: value is None)
     world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
     reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
         default=(), exclude_if=lambda values: not values)
@@ -142,7 +142,11 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    authoring_intent: Literal["destination_v1", "request_v1", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -155,6 +159,9 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.inventory_menu and (self.world_opening_version != "v4" or not self.source_scope
+                                    or self.revision_objective or self.reference_kinds):
+            raise ValueError("Inventory requires an ordinary authorized World opening")
         if self.focus_scope and (
                 self.world_opening_version != "v4" or not self.saved_origin
                 or self.revision_objective or self.reference_kinds):
@@ -164,12 +171,24 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 or self.revision_objective or self.reference_kinds or not self.authoring_intent
                 or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
             raise ValueError("Named document reading requires an ordinary World opening with both edit choices")
+        if self.combat_note_wording and (
+                self.world_opening_version != "v4" or "edit_document" not in self.capabilities
+                or self.revision_objective or self.reference_kinds):
+            raise ValueError("Participant note wording requires an ordinary World edit offer")
+        if self.play_field_wording and (
+                self.world_opening_version != "v4" or "edit_document" not in self.capabilities
+                or self.revision_objective or self.reference_kinds):
+            raise ValueError("Play field wording requires an ordinary World edit offer")
+        if self.draft_action_wording and (
+                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
+                or self.authoring_intent != "request_v2" or "edit_document" not in self.capabilities):
+            raise ValueError("Draft action wording requires an ordinary World follow-up with both document actions")
         if self.authoring_intent == "initial_destination_v1":
             if (self.dialogue or self.source_scope != "optional_v1"
                     or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
                 raise ValueError("Initial destination criteria require both edit choices on a fresh World question")
         elif self.authoring_intent:
-            required = "write_document" if self.authoring_intent == "request_v1" else "edit_document"
+            required = "write_document" if self.authoring_intent in ("request_v1", "request_v2") else "edit_document"
             if self.history_format != "complete_v2" or required not in self.capabilities:
                 raise ValueError("Document criteria require a follow-up with the matching capability")
         if self.presentation is not None and (
@@ -183,6 +202,9 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
             raise ValueError("Completed dialogue belongs to a World follow-up")
         if self.source_scope and (self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds):
             raise ValueError("Optional research requires a fresh World discussion")
+        if self.domain_menu in ("placement_v5", "caret_v6") and (
+                self.suggestion_origin != "build" or not {"write_document", "edit_document"}.issubset(self.capabilities)):
+            raise ValueError("Placement wording requires a Build suggestion and document menu")
         if self.result_format and not self.suggestion_origin:
             raise ValueError("A proposal check requires an offered suggestion")
         if self.suggestion_origin and (
@@ -223,7 +245,8 @@ class WorldEvidenceReview(_Frozen):
 
     @model_validator(mode="after")
     def bounded(self):
-        if (self.detail != self.detail.strip() or "\x00" in self.detail
+        # Preserve provider argument bytes for replay. Padding is not an empty question.
+        if ((self.detail and not self.detail.strip()) or "\x00" in self.detail
                 or (self.move == "finish") != (not self.detail)):
             raise ValueError("Only a missing fact or clarification may carry detail")
         self.detail.encode("utf-8")
@@ -768,6 +791,10 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
+        if work in ("find", "list"):
+            if not request.inventory_menu or not request.domain_menu:
+                raise ValueError("Inventory was not offered")
+            return RetrievalSelection(operation="finish_retrieval", selected_handles=())
         if work not in opening_action_menu("world", capabilities=request.opening_menu,
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                            suggestion_origin=request.suggestion_origin,
@@ -836,6 +863,8 @@ def selected_world_action(request, result):
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
+        if choice in ("find", "list"):
+            return choice if request.inventory_menu and request.domain_menu else None
         if choice in ACCENT_PREVIEWS:
             if request.world_opening_version != "v4":
                 return None

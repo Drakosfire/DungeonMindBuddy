@@ -14,6 +14,7 @@ import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
+import {DraftEditors,draftKey as numberedDraftKey} from "./DraftEditors";
 import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRosterResult";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
@@ -322,7 +323,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       references?:import("../api/types").AuthoredReferenceInput|null;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"build_chat_only"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"saved_loose_end"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -358,7 +359,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       const prior=saved.get(undo.original);
       const link=prior?.result.saved_document;
       if (!prior || prior.conversation!==reply.conversation || prior.sequence>=reply.sequence ||
-          !link || link.document_id!==undo.document_id || link.change.undo) continue;
+          !link || !("document_id" in link) || link.document_id!==undo.document_id || link.change.undo) continue;
       prior.result={...prior.result,saved_document:{...link,change:{...link.change,undo:undo.inverse}}};
     }
     // A live retry can postdate the page. Join its exact receipt to the
@@ -467,6 +468,18 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     });
   },[]);
   const [pickerSlot,setPickerSlot]=useState<string>();
+  const draftRevisions=useMemo(()=>{
+    const revisions=new Map<string,number>();
+    for(const [id,item] of transcript){
+      const link=item.result.saved_document;
+      if(item.status!=="completed" || !item.conversation || !link || !("kind" in link)
+          || link.kind!=="chat_draft" || link.turn_id!==id || link.change.undo) continue;
+      const key=numberedDraftKey({worldId:world,conversationId:item.conversation,
+        turnId:link.producer_turn_id,draftNumber:link.draft_number});
+      revisions.set(key,Math.max(revisions.get(key)??0,link.revision));
+    }
+    return revisions;
+  },[world,transcript]);
   const pickerOpen=expanded && pickerSlot===draftKey;
   useLayoutEffect(()=>{setPickerSlot(undefined);},[draftKey,expanded]);
   const setPickerOpen=(open:boolean)=>setPickerSlot(open ? draftKey : undefined);
@@ -510,7 +523,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
       {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
     </button>}
-    <ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
+    <DraftEditors revisions={draftRevisions}><ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>
@@ -544,13 +557,17 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             </a>
             {expanded && sheet.pdf_sources && <StatblockEvidence sources={sheet.pdf_sources}/>}
           </div>)}
+        {item.status === "completed" && item.result.build_chat_only &&
+          <p role="note">Chat only. Buddy couldn’t place the suggestion on the original Build page. The page was left unchanged.</p>}
         {item.status === "completed" && item.result.accent_preview &&
           <AppearanceControl proposedAccent={item.result.accent_preview} route={origin.surface+":"+origin.instance}/>}
         {item.status === "completed" && item.result.prepared_roster &&
           <PreparedRosterResult receipt={item.result.prepared_roster}/>}
-        {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage || item.result.saved_document) &&
+        {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage || item.result.saved_document
+          || item.result.saved_loose_end) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
-            graph={item.result.graph_write_receipt} passage={item.result.saved_passage} documentLink={item.result.saved_document}/>}
+            graph={item.result.graph_write_receipt} passage={item.result.saved_passage} documentLink={item.result.saved_document}
+            looseEnd={item.result.saved_loose_end} edits={edits} onDraft={onDraft}/>}
         {item.status === "completed" && observedReply && pointer?.expected_active_conversation_id === item.conversation
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
@@ -578,7 +595,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         <div data-conversation-reply=""><WorldPlanAgentAnswer answer={row.preview ?? ""}/></div>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
-    </ol>
+    </ol></DraftEditors>
     </div>
     {earlier.paused && <button type="button" onClick={earlier.check}>Check earlier replies</button>}
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}

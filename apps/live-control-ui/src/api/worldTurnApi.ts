@@ -70,7 +70,7 @@ async function postWorldConversationTurn(
   signal?: AbortSignal,
   saved = false,
 ): Promise<WorldPlanAgentTurnResponse> {
-  const preference = saved ? {Prefer:"return=saved-turn"} : undefined;
+  const preference = saved ? {Prefer:"return=saved-turn", "X-Buddy-Loose-Ends":"1"} : undefined;
   if ((!onRetrieval && !(saved && onReply) && request.primary_work?.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"

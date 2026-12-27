@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from hashlib import sha256
 from itertools import chain, islice, pairwise
 import re
@@ -9,11 +10,13 @@ import re
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
-    publish_native_text_source_evidence,
 )
+from dungeonmind.contracts.semantic_profile import SemanticProfileRef
+from dungeonmind.contracts.vnext import DomainContractRef
 from dungeonmind.contracts.vnext.common import DomainMetadataEntry, LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES,
+    NativeSourceAdmissionReceiptV2,
     MAX_NATIVE_TEXT_PASSAGE_BYTES,
     MAX_NATIVE_TEXT_SPANS,
     NativeTextEvidenceSpanRequestV1,
@@ -32,7 +35,9 @@ from application_state.agent_conversation.native_source_catalog import (
     iter_section_ranges,
     recap_coverage_limit,
 )
+from application_state.world_catalog.purge import world_publication_guard
 from apps.live_control_server import config
+from . import record_document_source as records
 from apps.live_control_server.services.managed_world_graph_projection import (
     resolve_managed_source_identity,
 )
@@ -242,7 +247,8 @@ class NativeRecapError(RuntimeError):
 
 
 class NativeRecapAuthority:
-    def __init__(self, managed_root, repository=None):
+    def __init__(self, managed_root, repository=None, *, accept_record=False):
+        self.accept_record = accept_record
         self.managed_root = managed_root
         self.repository = repository or PostgresNativeSourceEvidenceRepository(
             PostgresDatabase(config.world_graph_authority_database_url())
@@ -258,20 +264,27 @@ class NativeRecapAuthority:
         ):
             raise NativeRecapError("native_recap_binding_changed")
 
+    def require_compatible_writer(self, record):
+        if self.accept_record:
+            return
+        self.check_binding(record)
+        raise NativeRecapError("native_recap_record_receipt_required", status_code=406)
+
+    def _source_refs(self, space_id, revision_id):
+        selected = records.metadata(self.repository, space_id, revision_id)
+        if selected is None:
+            raise NativeRecapError("native_recap_revision_unavailable", status_code=503)
+        return (
+            DomainContractRef(**asdict(selected.domain_contract_ref)),
+            SemanticProfileRef(**asdict(selected.semantic_profile_ref)),
+        )
+
     def prepare(self, record, markdown):
         self.check_binding(record)
         head = self.repository.get_head(record.native_world_id)
         if head is None:
             raise NativeRecapError("native_recap_head_unavailable", status_code=503)
-        snapshot = self.repository.get_revision(
-            record.native_world_id, head.head_revision_id
-        )
-        if snapshot is None:
-            raise NativeRecapError("native_recap_revision_unavailable", status_code=503)
-        domain_ref, profile_ref = (
-            snapshot.revision.domain_contract_ref,
-            snapshot.revision.semantic_profile_ref,
-        )
+        domain_ref, profile_ref = self._source_refs(record.native_world_id, head.head_revision_id)
         resolve_dungeonbuddy_descriptors(domain_ref=domain_ref, profile_ref=profile_ref)
         body = markdown.encode()
         request = NativeTextSourceAdmissionV1(
@@ -307,21 +320,21 @@ class NativeRecapAuthority:
         )
 
     def receipt(self, record):
-        return self.repository.get_native_source_admission_receipt(
-            record.native_world_id, record.admission_id
+        return records.receipt(
+            self.repository, record.native_world_id, record.admission_id, lambda: self.check_binding(record),
         )
 
     def dispatch(self, record, markdown):
+        self.require_compatible_writer(record)
         self.check_binding(record)
         command = record.command
         domain, profile = resolve_dungeonbuddy_descriptors(
             domain_ref=command.domain_ref, profile_ref=command.profile_ref
         )
-        return publish_native_text_source_evidence(
-            repository=self.repository,
-            request=command.resolve(markdown),
-            domain_contract=domain,
-            semantic_profile=profile,
+        return records.publish(
+            self.repository, command.resolve(markdown), domain, profile,
+            lambda: self.check_binding(record),
+            lambda: world_publication_guard(record.managed_world_id, record.native_world_id),
         )
 
     def verify(self, record, markdown, receipt):
@@ -338,8 +351,8 @@ class NativeRecapAuthority:
             == receipt.publication_receipt.expected_parent_revision_id
         ]
         if (
-            receipt.admission_id != record.admission_id
-            or receipt.space_id != record.native_world_id
+            receipt.publication_receipt.publication_id != record.admission_id
+            or receipt.publication_receipt.space_id != record.native_world_id
             or receipt.origin is None
             or receipt.origin.model_dump() != origin
             or len(commands) != 1
@@ -351,16 +364,41 @@ class NativeRecapAuthority:
             binding.client_ref for binding in receipt.bindings
         ] != [span.client_ref for span in requested.spans]:
             raise NativeRecapError("native_recap_receipt_mismatch")
-        domain, _ = resolve_dungeonbuddy_descriptors(
+        domain, profile = resolve_dungeonbuddy_descriptors(
             domain_ref=command.domain_ref, profile_ref=command.profile_ref
         )
-        context = open_native_text_source_access_context(
-            repository=self.repository,
-            space_id=record.native_world_id,
-            revision_id=receipt.published_revision_id,
-            domain_contract=domain,
-            audience_labels=[GM_LABEL],
+        revision = receipt.publication_receipt.published_revision_id
+        if isinstance(receipt, NativeSourceAdmissionReceiptV2):
+            whole = requested.spans[0]
+            if (requested.visibility != LabelsAllVisibility(labels=[GM_LABEL])
+                    or requested.source_classification != CLASSIFICATION
+                    or requested.authority != "primary"
+                    or (whole.start_byte, whole.end_byte, whole.expected_slice_sha256)
+                    != (0, len(markdown.encode()), record.app_body_sha256)):
+                raise NativeRecapError("native_recap_opening_mismatch")
+            if not records.verify(
+                self.repository, requested, domain, profile, lambda: self.check_binding(record), receipt,
+            ):
+                return Opening(state="unavailable", read_revision_id=revision)
+            self.check_binding(record)
+            return Opening(
+                state="verified", body_sha256=record.app_body_sha256,
+                span_start_byte=0, span_end_byte=whole.end_byte,
+                span_sha256=whole.expected_slice_sha256, read_revision_id=revision,
+                acquisition_epoch=receipt.source_authority_epoch,
+            )
+        context = records.converted_access(
+            self.repository, record.native_world_id, revision, domain, GM_LABEL,
+            lambda: self.check_binding(record),
         )
+        if context is None:
+            context = open_native_text_source_access_context(
+                repository=self.repository,
+                space_id=record.native_world_id,
+                revision_id=revision,
+                domain_contract=domain,
+                audience_labels=[GM_LABEL],
+            )
         binding = receipt.bindings[0]
         opened = open_admitted_native_text(context, binding.evidence_ref_id)
         if opened.status != "available":

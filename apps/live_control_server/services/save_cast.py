@@ -6,7 +6,7 @@ from hashlib import sha256
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_attacks import digest
 
-from . import attack_worker
+from . import attack_worker, roll_cast
 
 
 def catalog():
@@ -17,7 +17,7 @@ def catalog():
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
-    return data["rows"] + data["recovery"] + data["temporary"] + data["timed"]
+    return data["rows"] + data["recovery"] + data["temporary"] + data["timed"] + roll_cast.catalog()
 
 
 def resolve(base, attempt, spec, grant, eligible):

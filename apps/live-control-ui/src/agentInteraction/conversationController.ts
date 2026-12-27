@@ -51,11 +51,13 @@ export type SavedReply = Readonly<{
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   authored_references?: import("../api/types").AuthoredReferenceInput;
+  build_chat_only?: true;
   accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   document_reversal?: import("../api/conversationLibraryApi").DocumentReversal;
   saved_document?: import("../api/types").SavedDocumentLink;
   saved_passage?: import("../api/types").SavedPassageLink;
+  saved_loose_end?: import("../api/types").SavedLooseEnd;
   retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
   retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
   saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];

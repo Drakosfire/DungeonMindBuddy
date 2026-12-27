@@ -95,8 +95,12 @@ class AtomicEffect:
     command_type: type
     commit: Callable
     read_receipts: Callable
-    receipt_type: type
+    receipt_type: type | tuple[type, ...]
     history_field: str
+
+    def accepts(self, value):
+        allowed = self.receipt_type
+        return type(value) in allowed if isinstance(allowed, tuple) else type(value) is allowed
 
     def load(self, conn, world, conversation, answers):
         """One batch of authorized turn IDs. The domain verifies each historical binding."""
@@ -105,8 +109,8 @@ class AtomicEffect:
 
         saved = self.read_receipts(conn, world, conversation, MappingProxyType(answers))
         if not isinstance(saved, dict) or saved.keys() != answers.keys() or any(
-            type(item) is not self.receipt_type or item.turn_id != key or type(item.change) is not VerifiedChange
-            or self.receipt_type.model_validate(item.model_dump()) != item
+            not self.accepts(item) or item.turn_id != key or type(item.change) is not VerifiedChange
+            or type(item).model_validate(item.model_dump()) != item
             for key, item in saved.items()
         ):
             raise ApplicationStateIntegrityError("Stored action receipts differ from the admitted turns")
@@ -207,7 +211,7 @@ DOCUMENT = Capability(
     None, "Save one new standalone document in this World.", DocumentQuestion, DocumentReply, document_journal.verified_change,
     ("workspace", "build", "plan", "play"),
     atomic=AtomicEffect(document_journal.Write, document_journal.commit, document_journal.read_receipts,
-                        document_journal.SavedDocument, "saved_document"),
+                        (document_journal.SavedDocument, document_journal.SavedDraftEdit, document_journal.SavedPlayEdit, document_journal.SavedCombatEdit), "saved_document"),
 )
 
 EDIT_DOCUMENT = Capability(
@@ -246,7 +250,22 @@ UNDO_DOCUMENT = Capability(
                         document_undo.Receipt, "document_reversal"),
 )
 
-PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
+from . import loose_end_action as loose_end_choices
+from .action_change import SavedLooseEnd
+
+LOOSE_END_OPPORTUNITIES = Capability(
+    loose_end_choices.KEY,
+    "Find opportunities for this Adventure or saved scene using previous events or private loose ends. "
+    "Choose for a requested shortlist of callbacks, unfinished business, or opportunities to use old details now. "
+    "Do not choose for an ordinary lore question, a recap summary, planning prose alone, or a request to change canon.",
+    None, "Find evidence-backed prep opportunities and offer private pin or track actions.",
+    loose_end_choices.PendingOpportunity, loose_end_choices.OpportunityReply, loose_end_choices.verified_change,
+    ("workspace", "plan", "play"),
+    atomic=AtomicEffect(loose_end_choices.ApplyOpportunity, loose_end_choices.commit, loose_end_choices.read_receipts,
+                        SavedLooseEnd, "saved_loose_end"),
+)
+
+PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED, LOOSE_END_OPPORTUNITIES)
 CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT, UNDO_DOCUMENT)})
 
 
@@ -261,6 +280,7 @@ def unavailable_reply(capability, *, preview):
         DOCUMENT.key: "Document creation",
         EDIT_DOCUMENT.key: "Document editing",
         UNDO_DOCUMENT.key: "Undoing a document change",
+        LOOSE_END_OPPORTUNITIES.key: "Finding Loose Ends opportunities",
     }[capability.key]
     if preview:
         task = {
@@ -546,6 +566,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "to a previous save. Use this for any part of that document, including headings and prose, "
             "even when the change was described earlier. No change for advice, preview or deferred work."
         )
+        if authoring_intent == "request_v2":
+            from .change_action import DRAFT_DESCRIPTION
+            menu[EDIT_DOCUMENT.key] += DRAFT_DESCRIPTION
+            if EDITABLE_CHAT in menu:
+                menu[EDITABLE_CHAT] += " Create new alternatives only. Updating an existing draft uses edit_document."
         if PASSAGE.key in menu:
             menu[PASSAGE.key] = (
                 "The author asks to find and correct the original source of a fact now. "
@@ -597,7 +622,7 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
-        if authoring_intent == "request_v1" and DOCUMENT.key in menu:
+        if authoring_intent in ("request_v1", "request_v2") and DOCUMENT.key in menu:
             question = (
                 "Choose the user's requested action, not the kind of content they supplied. "
                 "The help category does not request a save. If the user is providing information without an instruction, "

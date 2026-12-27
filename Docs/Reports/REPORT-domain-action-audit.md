@@ -217,6 +217,32 @@ Paths below are relative to [services](../../apps/live_control_server/services/)
 | 16 Keep · Execution and recovery | `surface_action_catalog.py:AtomicEffect, CAPABILITIES`, `conversation_opening.py:recovery` and `pi_world_loop.py:729–828` bind effects, settlement and resumption. | Compare actual command, saved turn, visible reply, reopened state and receipt. Test acknowledgement loss and access change without duplicating the effect. |
 | 17 Inspect · Other entry paths | `surface_action_catalog.py:opening_action_menu`, `build_intentional_response.py`, `native_plan_opening.py` and [ordinary dispatch](../Design/DESIGN-jev-first-pi.md#ordinary-conversation-dispatch) distinguish fresh World, active Play, specialized Build/Plan menus and older readers. | Trace Home, Build, Adventure, active Play, Graph, Players and Combat separately. Identify live bypasses before migration. Keep bound answers, replay and manual UI commands distinct from fresh conversation. |
 
+### Current migration check
+
+Reviewed Buddy main `c4a335fa0b4` after [#9589](https://github.com/Drakosfire/DungeonMindBuddy/pull/9589). The serving comparison uses `1aa567301ce` and the session-menu port `bc7da4fd7ee`. Its two receipts are [517](https://github.com/Drakosfire/DungeonOverMind/pull/517) and [518](https://github.com/Drakosfire/DungeonOverMind/pull/518). The first stopped during navigation. The second excludes every earlier submission. These are diagnostic observations only. Case references below identify private groups without publishing campaign material.
+
+At the fresh World opening, `domain_menu.segment_action` intersects the authorized menu with the domain. All seven allow discussion, clarification and scoped reads when available. Remember also permits loose ends. Understand adds connection guidance. Imagine includes chat drafts and loose ends. Decide can offer guidance, document previews and loose ends. Make can create drafts, documents, Graph entries and combat preparation. Change includes edits, proposals, connection, Undo and previews. Run includes connection, preparation, Undo, guidance and previews. An allowed label alone grants no access.
+
+| ID | Current decision and owner | Evidence and remaining check |
+| --- | --- | --- |
+| 01 | Keep the split-vote boundary in `conversation_work` and its explanation in `_record_action_resolution`. | `test_action_resolution_trace` covers split and retained reads. In B01 the serving Graph Add vote crossed half and failed binding. The other vote stayed below half. No Graph change. The mistaken offer remains a routing concern. |
+| 02 | Keep the projection from `selected_world_action` to the effective operation. | `test_no_false_split_and_retained_read` separates a retained source read from permission to edit. Check actual downstream sources and state on each new proposal path. |
+| 03 | Creation now binds `Creation.mode` to compose, copy, blank or specific missing material. | [Creation writer boundary](#creation-writer-boundary) and [delivery](#composition-and-hosted-verification) cover the former second intent decision. Preserve exact copy and discussion controls. |
+| 04 | Inspect destination resolution. `_discussion` uses contiguous observed dialogue. `_session_supported` and `_campaign_supported` still check extracted references. | [Recap qualifiers](#recap-qualifiers-from-earlier-conversation) cover prior GM wording. Check unsupported metadata separately from inability to create a document. |
+| 05 | Edit resolution and placement are separate in `_resolve_edit` and `_place`. | [Shared targeting](REPORT-shared-document-targeting.md) records selection, cursor, follow-up and delivery. Recheck stale revisions when changing placement. |
+| 06 | Undo resolves previous, named or unresolved against an observed reply. | [Reversal boundary](#reversal-boundary) and [Session 32](#session-32-edit-and-reversal). Keep exact receipt identity and intervening-write protections. |
+| 07 | Original passage resolution binds the pending question and exact original instruction before resolving a title. | [Plain Build page](#original-passage-on-a-plain-build-page) covers preview and Apply. Check ambiguous matches independently. |
+| 08 | Graph Add uses typed arguments. Check legacy Graph alternatives against the actual bound decision before retiring them. | [Typed Graph arguments](#typed-graph-arguments), B01 and `test_shared_opening_split_vote_never_creates_another_effect`. A blocked mistaken selection still costs a turn. |
+| 09 | Keep identity and access checks in `pi_connect_evidence`. | Both competing-name variants in `test_short_exact_name_competing_with_full_name_never_dispatches` passed with the worker installed. An unresolved relationship must not create an entity by substitution. |
+| 10 | `conversation_roster_action` owns preparation. Reading the historical roster is a separate source operation. | [Manual edits](#reducing-a-linked-roster-with-manual-edits) cover preserving changes. Score R02 against the actual prepared roster and R03 against play evidence. Ambiguous sheets and follow-ups across surfaces remain open. |
+| 11 | Keep proposal permission separate from placement. `conversation_placement` resolves where a suggestion goes. | [Editor suggestion resolution](#editor-suggestion-resolution). Candidate B10 split in blind review. No credit or inference of save permission. |
+| 12 | Keep chat alternatives, explicit variant persistence and accent previews separate. | `test_preview_never_grants_an_effect_and_run_has_no_connect` covers capability scope. B02 cannot establish saved variant or accent behavior. Verify those separately. |
+| 13 | `optional_research` may offer a read. An offer does not prove a source was selected or delivered. | Check R02 ballot, actual roster passage, writer input and citation separately. A catalog match supplies no roster facts. |
+| 14 | Evidence review may narrow an outstanding gap under the selected action. | Group 27 R03 returned 503 after a completed commentary message and one native read. Offline replay reproduced rejection in the shared decoder. [Provider fix](https://github.com/Drakosfire/GenerationEngine/pull/49) requires separate integration evidence. |
+| 15 | Keep `conversation_opening.resolve_question` for a bound reply. Check new topics against fresh admission. | `test_preparation_never_sends_a_redundant_opening` and `test_lost_owner_keeps_only_unbound_conversation` cover continuity and loss of access. |
+| 16 | Keep recovery bound to the original owner and attempt in `conversation_opening.recovery` and `pi_world_loop.resume`. | A retained answer, a committed command and a recovered display are separate observations. Fresh sends do not prove post-commit recovery. Recheck the persisted Graph cases with a disposable App owner. |
+| 17 | Keep bound Build and Plan entry separate from fresh World admission. | [Entry audit](#row-17--fresh-world-and-legacy-index) and #9589 cover the admitted pointer and callback. A missing pointer cannot create a replacement conversation. Hosted parity across all surfaces remains open. |
+
 ## Coverage and closure
 
 The register covers the opening catalog, all eight registered atomic capabilities and their supporting paths at the pinned revision. It is not a call-by-call proof of every prompt, generated fallback, historical reader or hosted entry. In particular the isolated follow-ups do not prove signed-in parity, Graph behavior, active Play, access failures or long dialogue. Reconcile new menu entries and unclassified trace branches at each release.
@@ -414,6 +440,35 @@ Keep the #9198 hold. The revised prompt lost to serving on append. This
 single observation per position cannot isolate the effect of one sentence
 or establish a latency trend. Keep attribution and editor placement as
 separate acceptance checks. No release or routing credit.
+
+### Signed-in insertion routing
+
+Build #9208 shipped first. [Undo #9209](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51891149514)
+activated at `3fd22563cfa`, then [citation continuity #9215](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51891602139/attempts/2)
+at `c73d74d511d` after an SSH connection timeout. Each returned 200 for
+readiness and 401 for signed-out identity. The focused checks passed
+52/52 and 56/56 respectively after correcting stale test inputs.
+The citation change removes the 50-turn cutoff for tracing back to an
+original offer. Tests cover 51 and 102 turns.
+
+In the signed-in disposable Domain Action 8921 World on December 26,
+the caret was inside “herons”. Two consecutive requests missed placement.
+
+1. “[TEST] Build insertion 9208. Insert a short sentence about a sparrow
+   at my cursor as a Build suggestion.” Jev chose Make. Its 11 actions
+   omitted Build placement. Discuss won (46%), ahead of write_document
+   (33%) and editable_chat_drafts (18%). Requested result was Use action.
+   The first divergence is Domain. See
+   [domain menus](../../src/application_state/agent_conversation/domain_menu.py).
+2. “Edit this existing Build page. Insert ‘A sparrow calls.’ at the cursor.”
+   Change reached Edit document and requested an exact saved title.
+   The first divergence is Action. No title was submitted.
+
+Keep the test conversation for review. Neither turn exercised the warning,
+Move, Save or Undo. Compare the existing Right Action cases for cursor
+placement, saved page edits and chat-only drafting with these two requests.
+Check original caret availability separately. Do not redirect downstream
+or credit this session as an Elderwyld benchmark.
 
 ### Insertion position and follow-up identity
 

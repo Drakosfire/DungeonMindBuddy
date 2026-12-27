@@ -657,3 +657,59 @@ it('keeps a granted sense through reload and expires on the source cycle',()=>{
   expect(atAnchor.effects!.active[0].sense).toMatchObject({feet:150,awaiting_source:true});
   expect(step(atAnchor).effects!.active).toHaveLength(0);
 });
+it('keeps a concentrating roll grant through reload and expires on the source cycle',()=>{
+  const grant:OngoingEffect={...focus,id:'vision',source_id:'wolf',concentration:true,summon_ids:[],target_ids:['target'],
+    roll_grant:{action:'vision',program:'b'.repeat(64),remaining_cycles:1,awaiting_source:false}};
+  const cast=beginEffect(step(encounter()),grant);
+  const atAnchor=checkpoint(JSON.parse(JSON.stringify(step(step(cast)))));
+  expect(atAnchor.effects!.active[0].roll_grant).toMatchObject({awaiting_source:true});
+  expect(step(atAnchor).effects!.active).toHaveLength(0);
+});
+
+it('separates the concentrating caster from their own roll grant membership',()=>{
+  const grant:OngoingEffect={...focus,id:'bonus',summon_ids:[],target_ids:['caster','wolf','target'],
+    roll_grant:{action:'bonus',program:'b'.repeat(64),remaining_cycles:10,awaiting_source:false}};
+  const cast=beginEffect(encounter(),grant);
+  const left=releaseRecipient(cast,grant.id,'caster');
+  expect(left.effects!.active[0].target_ids).toEqual(['wolf','target']);
+  const one=endFromRow(left,grant.id,'wolf');
+  expect(one.effects!.active[0].target_ids).toEqual(['target']);
+  expect(endFromRow(one,grant.id,'caster').effects!.active).toHaveLength(0);
+  expect(endFromRow(cast,grant.id,'caster').effects!.active).toHaveLength(0);
+});
+
+it('holds each recipient at departure, survives reload and retains only failed saves',()=>{
+  const grant:OngoingEffect={...focus,id:'hold',summon_ids:[],target_ids:['wolf','target'],
+    roll_grant:{action:'grant',program:'a'.repeat(64),remaining_cycles:10,awaiting_source:false,
+      retry:{condition:'Paralyzed',ability:'Wisdom',dc:15,bonuses:{wolf:1,target:2}}},
+    instructions:[{action:'save',timing:'end',whose:'target',amount:'',instruction:'Wisdom save',dc:15,ends_on_success:'recipient'}]};
+  const cast=beginEffect(encounter(),grant);
+  const exit=(d:CombatEncounterDraft)=>prepareTurn(d,stepCombatTurn(d,'next'));
+  expect(exit(cast)).toBeNull();
+  const held=exit(step(cast))!;
+  const wolf=held.effects!.pending[0];
+  expect(wolf.actor_id).toBe('wolf');
+  const done=resolvePrompt(JSON.parse(JSON.stringify(held)) as CombatEncounterDraft,wolf.id,{result:'success'});
+  expect(done.effects!.active[0].target_ids).toEqual(['target']);
+  expect(exit(done)).toBeNull();
+  const other=exit(step(done))!;
+  const check=other.effects!.pending[0];
+  expect(check.actor_id).toBe('target');
+  const remains=resolvePrompt(other,check.id,{result:'failure'});
+  expect(exit(remains)).toBeNull();
+  const repeat=exit(step(step(step(remains))))!;
+  expect(repeat.effects!.pending[0].id).not.toBe(check.id);
+  expect(endEffect(repeat,'hold').effects!.pending).toEqual([]);
+});
+
+it.each(['maintained','elapsed'] as const)('restores and expires %s armor without changing recorded AC',armor=>{
+ const grant:OngoingEffect={...focus,id:'armor',source_id:'wolf',concentration:armor==='maintained',summon_ids:[],target_ids:['target'],
+   roll_grant:{armor,action:'ac',program:'c'.repeat(64),remaining_cycles:1,awaiting_source:false}};
+ const initial=step(encounter());
+ const cast=beginEffect(initial,grant);
+ const restored=checkpoint(JSON.parse(JSON.stringify(step(step(cast)))));
+ expect(restored.effects!.active[0].roll_grant?.armor).toBe(armor);
+ const expired=step(restored);
+ expect(expired.effects!.active).toHaveLength(0);
+ expect(expired.entities.map(e=>e.ac)).toEqual(initial.entities.map(e=>e.ac));
+});

@@ -99,13 +99,14 @@ def setup_world(out):
 
     upgrade_to_head(dsn=os.environ[APP_DSN])
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+    from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
 
     from application_state.world_catalog.service import (
         NativeGraphBindingRecord,
         create_world,
         save_world,
     )
-    from apps.live_control_server.services import native_graph_explorer as g
     from graph_memory.vnext.domain_runtime import (
         dungeonbuddy_dnd5e_custom_predicate_profile,
         dungeonbuddy_world_domain_contract,
@@ -116,7 +117,7 @@ def setup_world(out):
     world = record.world_id
     space = record.native_graph_binding.native_world_id
     init = initialize_empty_knowledge_space(
-        repository=g.native.repository(),
+        repository=PostgresRecordGenesisRepository(PostgresDatabase(os.environ[CORE_DSN])),
         space_id=space,
         initialization_id="test:init",
         created_at=datetime.now(UTC),

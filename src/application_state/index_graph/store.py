@@ -40,9 +40,6 @@ class IndexGraphStoreUnavailable(RuntimeError):
 class IndexGraphStore:
     """Synchronous journal bound to exactly one server-owned session UUID."""
 
-    _locks_guard = threading.Lock()
-    _locks: dict[str, threading.RLock] = {}
-
     def __init__(
         self,
         session_id: str,
@@ -62,7 +59,7 @@ class IndexGraphStore:
             raise ValueError("allocation_id must be a server-owned index graph id")
         self.allocation_id = allocation_id
         self.max_operations = max_operations
-        self._lock = self._process_lock(self.session_id)
+        self._lock = threading.RLock()
         try:
             self._connection = connect()
             self._connection.autocommit = True
@@ -73,11 +70,6 @@ class IndexGraphStore:
             ) from exc
         self._transaction_depth = 0
         self._session_lock_held = False
-
-    @classmethod
-    def _process_lock(cls, session_id: str) -> threading.RLock:
-        with cls._locks_guard:
-            return cls._locks.setdefault(session_id, threading.RLock())
 
     def _advisory_key(self) -> tuple[int, int]:
         digest = hashlib.sha256(self.session_id.encode("ascii")).digest()
@@ -186,22 +178,38 @@ class IndexGraphStore:
                         ) from exc
 
     def get_metadata(self, key: str) -> str | None:
+        return self.get_metadata_values(key).get(key)
+
+    def get_metadata_values(self, *keys: str) -> dict[str, str]:
         with self._lock:
-            row = self._execute(
-                "SELECT value FROM application_state.index_graph_bindings "
-                "WHERE session_id = %s::uuid AND key = %s",
-                (self.session_id, key),
-            ).fetchone()
-            return None if row is None else str(row["value"])
+            rows = self._execute(
+                "SELECT key, value FROM application_state.index_graph_bindings "
+                "WHERE session_id = %s::uuid AND key = ANY(%s::text[])",
+                (self.session_id, list(keys)),
+            ).fetchall()
+            return {row["key"]: str(row["value"]) for row in rows}
 
     def set_metadata(self, key: str, value: str) -> None:
         with self._lock:
             self._execute(
                 "INSERT INTO application_state.index_graph_bindings(session_id, key, value) "
                 "VALUES (%s::uuid, %s, %s) ON CONFLICT (session_id, key) "
-                "DO UPDATE SET value = EXCLUDED.value",
+                "DO UPDATE SET value = EXCLUDED.value "
+                "WHERE index_graph_bindings.value IS DISTINCT FROM EXCLUDED.value",
                 (self.session_id, key, value),
             )
+
+    def optional_metadata(self, key: str, value: str | None = None) -> str | None:
+        """Access derived metadata without aborting the required journal transaction."""
+        with self._lock:
+            try:
+                with self._connection.transaction():
+                    if value is None:
+                        return self.get_metadata(key)
+                    self.set_metadata(key, value)
+            except (IndexGraphStoreUnavailable, psycopg.Error):
+                return None
+        return None
 
     def operation_count(self) -> int:
         with self._lock:

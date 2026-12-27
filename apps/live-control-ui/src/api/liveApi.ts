@@ -579,7 +579,9 @@ export function getWorldTurnOutcome(world: string, turn: string, conversation: s
   const query = new URLSearchParams({client_turn_id: turn});
   if (conversation) query.set("expected_conversation_id", conversation);
   if (options?.statusOnly) query.set("view", "status");
-  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`, {signal:options?.signal});
+  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`, {
+    signal:options?.signal, headers:{"X-Buddy-Loose-Ends":"1"},
+  });
 }
 
 export async function getWorldAgentTurnContextTrace(worldId: string, turnId: string, signal?: AbortSignal) {
@@ -2013,8 +2015,11 @@ export async function workspaceDeletion(world: string, folder: "sessions" | "adv
     ? result.run_id !== id || result.run_revision !== revision
     : result.document_id !== id || result.revision !== revision))
     throw new Error("Selected item changed");
-  if (!preview && result.deleted === true) return "";
-  if (preview && typeof result.confirmation === "string" && /^[0-9a-f]{64}$/.test(result.confirmation))
-    return result.confirmation;
+  const pinCount = result.scene_pin_count ?? 0;
+  if (!preview && result.deleted === true) return { confirmation: "", scenePinCount: 0 };
+  if (preview && typeof result.confirmation === "string" && /^[0-9a-f]{64}$/.test(result.confirmation)
+      && typeof pinCount === "number" && Number.isSafeInteger(pinCount) && pinCount >= 0) {
+    return { confirmation: result.confirmation, scenePinCount: pinCount };
+  }
   throw new Error("Unexpected workspace deletion response");
 }

@@ -1,4 +1,5 @@
 """Bind one selected World suggestion to its actual Adventure editor and owner."""
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -6,7 +7,8 @@ from pydantic import Field
 from application_state.errors import ApplicationStateValidationError
 from . import types as t
 from .adventure_placement import AdventureCapture, Placement
-from .jev_retrieval_contract import RetrievalDialogue, _recent_pairs
+from .jev_retrieval_contract import RetrievalDialogue
+from .placement_history import placement_history
 from .plan_authoring import Frozen, PlanAuthoringBasisV1, digest
 from .surface_action_catalog import ADVENTURE_SUGGESTIONS
 
@@ -40,7 +42,8 @@ class AdventureReservation(Frozen):
     baseline: t.ConversationBaseline
     basis: PlanAuthoringBasisV1
     editor: AdventureCapture
-    dialogue: tuple[RetrievalDialogue, ...] = Field(max_length=6)
+    history_format: Literal["complete_v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    dialogue: tuple[RetrievalDialogue, ...]
     answers: dict[str, str]
     target_capture_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -61,7 +64,7 @@ class AdventureReservation(Frozen):
                     basis.world_id, basis.document_id, basis.object_revision, basis.revision_n, basis.content_sha256)
                 or (original.world_id, original.document_id, original.base_revision, original.base_content_sha256)
                 != (basis.world_id, basis.document_id, basis.object_revision, basis.content_sha256)
-                or _recent_pairs(self.dialogue) != [row.model_dump() for row in self.dialogue]):
+                or placement_history(self.dialogue, legacy=self.history_format is None) != [row.model_dump() for row in self.dialogue]):
             raise ApplicationStateValidationError("Adventure placement differs from its submitted origin")
         placement = Placement(opening, self.editor, question=intent.message, dialogue=self.dialogue)
         outcome, target = placement.resolve(self.answers)
@@ -74,7 +77,7 @@ class AdventureReservation(Frozen):
         _, target = self.resolve(execution)
         if ((turn_id, attempt, conversation_id, idempotency_key)
                 != (self.turn_id, self.attempt, target.conversation_id, target.idempotency_key)
-                or _recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue))
+                or placement_history(dialogue, legacy=self.history_format is None)
                 != [row.model_dump() for row in self.dialogue]):
             raise ValueError("Adventure writer differs from its original request")
         return _fragment_work(self.editor, target)

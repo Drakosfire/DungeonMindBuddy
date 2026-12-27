@@ -2,7 +2,11 @@
 
 **Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
-Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
+**Current work · [Finish Domain → Action, starting with Remember](#remember-and-the-prepared-roster).** The two decisions and segmented menus are live. Downstream migration remains open. Preserve the [contract](../Design/DESIGN-domain-action-contract.md) and reconcile the [17 audit findings](../Reports/REPORT-domain-action-audit.md#current-migration-check) against current behavior.
+
+**Shipped · [Shared document targeting](#shared-document-targeting).** See the [delivery record](../Reports/REPORT-shared-document-targeting.md) for production checks, Elderwyld comparisons and scope limits.
+
+Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
 
 **Passage discovery.** [Visible titles and tied Domain votes](../Reports/REPORT-domain-action-audit.md#formatted-titles-and-tied-domain-votes) shipped. Two signed-in paths previewed the correction without saving. [Original passage discovery and editor refresh](../Reports/REPORT-domain-action-audit.md#original-passage-on-a-plain-build-page) shipped and passed signed-in Apply and Undo. The controlled HTTP test `test_passage_search_clarification` distinguishes incomplete discovery from an empty search. A title-only answer in Build carries the previous Home correction and original paragraph into a preview without saving. [Typed page-title continuation](../Reports/REPORT-domain-action-audit.md#a-page-title-after-a-passage-clarification) shipped in #9164. Signed-in Home → Build preserved the action through a title-only answer, excerpt selection, preview, Apply and Undo. Verified #9170 removed the single-excerpt preview choice. [Recovery and draft ownership](../Reports/REPORT-domain-action-audit.md#undo-and-build-draft-ownership) now cover an uncertain Undo response and typing during Build startup. The cause of the original response interruption is unknown.
 
@@ -22,20 +26,197 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Editor suggestions.** [Action resolution](../Reports/REPORT-domain-action-audit.md#editor-suggestion-resolution) now explains declined proposals in the trace. Routing rules are unchanged.
 
-**Context and entry paths.** [Rows 11 and 17](../Reports/REPORT-domain-action-audit.md#editor-context-and-legacy-entry) distinguish history from editor text and the current dock from older API clients. Placement history is staged. [Build insertion #9198 is held](../Reports/REPORT-domain-action-audit.md#full-draft-insertion-quality-hold) after both blind reviewers preferred serving twice. [Insertion guidance](../Reports/REPORT-domain-action-audit.md#insertion-guidance-after-the-action) improved both positions over #9198 but lost to serving on append. Preserve who knew what and when. [Build #9205 and follow-up targeting #9206](../Reports/REPORT-domain-action-audit.md#insertion-position-and-follow-up-identity) can advance independently of #9198. Verify the split-word warning and movement before Save, then verify that discussing a page with a shorter title nested inside its name preserves the correct edit and Undo after reload. Verify each compatible reader before activating its writer, then measure Elderwyld follow-ups and signed-in delivery. The [Index reader and activation](../Reports/REPORT-domain-action-audit.md#row-17--fresh-world-and-legacy-index) passed local integration. Land #9201 before retargeting #9202 to main. Verify clients, graphless legacy scope and release compatibility before rollout.
+**Context and entry paths.** [Rows 11 and 17](../Reports/REPORT-domain-action-audit.md#editor-context-and-legacy-entry) distinguish history from editor text and the current dock from older API clients. Placement history is staged. [Build insertion #9198 is held](../Reports/REPORT-domain-action-audit.md#full-draft-insertion-quality-hold) after both blind reviewers preferred serving twice. [Insertion guidance](../Reports/REPORT-domain-action-audit.md#insertion-guidance-after-the-action) improved both positions over #9198 but lost to serving on append. Preserve who knew what and when. [Build #9205 and follow-up targeting #9206](../Reports/REPORT-domain-action-audit.md#insertion-position-and-follow-up-identity) can advance independently of #9198. The [signed-in insertion check](../Reports/REPORT-domain-action-audit.md#signed-in-insertion-routing) missed placement twice on the live release. Resolve Domain and Action selection for cursor requests, verify the split-word warning and movement before Save, then verify that discussing a page with a shorter title nested inside its name preserves the correct edit and Undo after reload. Verify each compatible reader before activating its writer, then measure Elderwyld follow-ups and signed-in delivery. The [Index reader and activation](../Reports/REPORT-domain-action-audit.md#row-17--fresh-world-and-legacy-index) passed local integration. Reader #9201 landed. Activation #9202 remains pending. Verify clients, graphless legacy scope and release compatibility before rollout.
 
 **Combat preparation.** [The signed-in comparison](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-no-saved-sheets) verified two card passages by ID, no speculative reinforcement and no redundant count question after #8964. With no saved sheets the path now takes three provider calls. [Signed-in preparation](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-a-saved-sheet) created, reused and updated the same linked encounter, retaining a manual note after reload. [Reduction with two manual edits](../Reports/REPORT-domain-action-audit.md#reducing-a-linked-roster-with-manual-edits) explained the conflict and preserved the roster. Ambiguous sheets and cross-surface follow-up remain open.
 
+## Remember and the prepared roster
+
+**First acceptance journey.** Ask which enemies were prepared for the encounter and how many of each. From every existing Elderwyld R02 origin, Buddy should read the authorized preparation record and cite the exact composition. A catalog of available creatures cannot answer who was placed in an encounter. Keep the plan, prepared roster and events during play distinct. Use a recap for what happened when it supplies that evidence. Never infer participation from preparation.
+
+[Comparison 488](https://github.com/Drakosfire/DungeonOverMind/pull/488) used isolated Elderwyld copies with reconstructed sessions and no saved statblock inventory. All 30 R02 positions chose Remember. The first observed divergence was Action across nine entry surfaces and a cross-surface case. Production chose read_source ten times. Both B8 builds chose search_inventory ten times. An empty catalog answered the wrong question. Inspect the three production misses separately before treating routing as sufficient.
+
+| Historical build | R02 | Fresh recall | Attribution | Overall | Completion median / p95 | Estimated USD |
+| --- | --- | --- | --- | --- | --- | --- |
+| Production 0a31d12ae58 | 7/10 | 5/12 | 4/4 | 56/79 | 3.837 / 5.344 s | 0.11611 |
+| B8 b08e289909a | 0/10 | 12/12 | 4/4 | 55/79 | 3.834 / 6.873 s | 0.27616 |
+| Scoped B8 cd050f3d7d6 | 0/10 | 12/12 | 2/4 | 55/79 | 4.376 / 7.346 s | 0.07587 |
+
+Timing and cost cover each full 79-turn build. These historical whole-build results do not isolate a model or naming effect. Keep the hold. [Draft #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447) proposes search_corpus_catalog. Verify the renamed menu independently against current main and serving Buddy. Jev owns Domain and Action by default. Flash remains an experiment.
+
+### Roster comparison on populated copies
+
+[Comparison 515](https://github.com/Drakosfire/DungeonOverMind/pull/515) used isolated Elderwyld copies with restored pages, reconstructed sessions and a simulated hosted GM. Both builds ran Jev 1.14.0 for Domain and Action and Luna for answers. Preserve private artifacts under receipt `f44a3dc8f7a7f2e2db0a1fd1`.
+
+**Hold [#9575](https://github.com/Drakosfire/DungeonMindBuddy/pull/9575).** All 20 roster questions chose Remember → read_source. On eight misses the older build excluded the offered roster twice and supplied the plan without the roster. Only Build and Statblock selected it there. The candidate selected the roster on the first ballot every time, supplied it to the writer and cited it in the answer. Main already includes [#8512](https://github.com/Drakosfire/DungeonMindBuddy/pull/8512) with different source descriptions. Passage selection occurs later. The comparison cannot isolate either change.
+
+The [isolated comparison](#isolated-session-description-comparison) tested the existing session descriptions on the serving branch. Preserve fresh recall and attribution, check played corrections and measure the cost of additional reads. [Experiment 512](https://github.com/Drakosfire/DungeonOverMind/pull/512) lost a planned-source selection on Adventure Prep and remains held.
+
+| Measure | Production build 6644bd2 | Candidate bebdf72 |
+|---|---:|---:|
+| Agreement passes | 51/79 | 68/79 |
+| Paired creative and action cases | 18/20 | 18/20 |
+| Recall | 27/52 | 43/52 |
+| Fresh recall and controls | 5/12 | 12/12 |
+| Planned threats | 10/10 | 10/10 |
+| Prepared roster | 2/10 | 10/10 |
+| Played events after correction | 10/10 | 8/10 |
+| Reuse with uncertainty about prior use | 0/10 | 3/10 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Sent / saved / SQL and reload observed | 79 / 79 / 79 | 78 / 77 / 75 |
+| First prose median / p95 | 2.863 / 5.036 s | 3.071 / 6.011 s |
+| Completed display median / p95 | 3.834 / 6.347 s | 3.868 / 6.871 s |
+| Roster first prose median / p95 | 2.726 / 3.134 s | 2.525 / 2.753 s |
+| Roster completed median / p95 | 3.577 / 3.838 s | 2.829 / 3.332 s |
+| Provider calls (Jev + Luna) | 267 + 101 | 301 + 109 |
+| Input / output tokens | 1,300,460 / 255,778 | 1,792,089 / 288,564 |
+| Luna inputs | 256,959 | 396,788 |
+| Estimated USD | 0.11874 | 0.16136 |
+| Roster estimated USD | 0.01811 | 0.01839 |
+
+The 40 paired positions ran first. Candidate supplemental groups preceded control supplemental groups, so latency can include timing effects. Times cover saved answers, with terminal display as the browser completion measure. SQL was verified after the conversation, without a separate commit clock. Costs combine Jev gateway prices and Luna rate estimates. Where stream endings were incomplete (31 control, 28 candidate), trace counts were priced without cache adjustments. Two readers graded opposite orders. Two control splits and one candidate split receive no credit. Both arms returned chat drafts on B02 and a plan suggestion on B10.
+
+**Home failure.** After the saved roster reply, the next question about actual play ended in a 503. The last successful provider response requested another read with a trailing space. The prior validator rejected that exact argument offline. #9579 accepted it unchanged. No live retry. The following question was unsent. The earlier two answers in that group lack final reload verification. Combat Tracker also missed the played-event question. A correct roster does not establish participation.
+
+**Display checks.** Immediate and reloaded prose matched saved text under the existing citation-marker check on 72 control and 68 candidate positions. Seven per arm need further reconciliation. In 47 and 49 respectively the reload snapshot still showed Loading sources. Roster prose matched for all 10 observed control and 9 observed candidate reloads. Citation loading completion is unverified there. Scores above are answer judgments, separate from delivery.
+
+
+### Isolated session description comparison
+
+**Hold [#9585](https://github.com/Drakosfire/DungeonMindBuddy/pull/9585).** The descriptions fixed all six roster misses. Actual-play delivery fell by one. Protect that distinction and check the shared [native response fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/9591) independently before another release assessment. Fresh recall still trails the prior 12/12 and reuse still lacks explicit uncertainty. Keep Flash and the broader passage change separate.
+
+The [first receipt](https://github.com/Drakosfire/DungeonOverMind/pull/517) stopped at initial navigation with 30 saved answers. The [continuation](https://github.com/Drakosfire/DungeonOverMind/pull/518) excluded those positions. No repeat. This diagnostic spans both receipts and gives no qualification credit. Two independent readers graded opposite orders. Disagreements and missing answers earn no credit.
+
+| Elderwyld measure | Serving 1aa567301ce | Port bc7da4fd7ee |
+|---|---:|---:|
+| Agreement | 54/79 | 62/79 |
+| Creative and action | 17/20 | 19/20 |
+| Planned, prepared, played, reuse (each /10) | 10, 4, 10, 1 | 10, 10, 9, 0 |
+| Fresh recall and controls | 6/12 | 7/12 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Sent / saved / checked against SQL | 79 / 79 / 79 | 78 / 77 / 75 |
+| All calls, input and output tokens | 373, 1,323,655, 261,663 | 360, 1,266,297, 250,622 |
+| Estimated USD including failure | 0.11172 | 0.11509 |
+| Same 77 saved positions, first prose median / p95 | 2.860 / 5.051 s | 2.808 / 4.678 s |
+| Same 77, saved response frame median / p95 | 3.677 / 5.622 s | 3.529 / 5.356 s |
+| Same 77, browser completion median / p95 | 3.837 / 5.872 s | 3.839 / 5.373 s |
+| Same 77, calls / tokens / estimated USD | 361 / 1,525,867 / 0.10667 | 356 / 1,500,282 / 0.11371 |
+| Roster first prose median / p95 | 2.625 / 3.200 s | 2.531 / 3.012 s |
+| Roster saved response frame median / p95 | 3.278 / 3.798 s | 2.817 / 3.394 s |
+| Roster calls / estimated USD | 50 / 0.01803 | 50 / 0.01743 |
+
+All 20 R02 traces chose Remember → read_source. Home, Build, Adventure Run, Graph, Players and Combat Tracker first diverged on roster inclusion. Serving excluded it twice on each. Adventure Prep, Ingest, Statblock and the transfer to Build succeeded on both. The port included preparation on the first ballot everywhere (0.97–0.99). Actual writer passages, citations and grades agreed on all twenty. Never infer participation from this read.
+
+Adventure Prep R03 failed during evidence review. The provider sent explicit commentary and a single function call. GenerationEngine rejected the pair. The subsequent R04 was unsent. The first two answers in that group have exports but no final SQL or reload proof. Other immediate versus reload differences occurred during citation loading. Both arms produced draft and proposal attachments in B02 and B10. No actual roster change was requested.
+
+The saved frame bounds persistence without measuring the commit clock. Prices use gateway costs and Luna rate estimates with trace usage where stream tails were incomplete. Private traces cover 156 answers with 729 matching request bodies and 669 byte-matched responses. Preserve the interrupted exchange separately.
+
+### Session selection after the delivery repair
+
+[GenerationEngine #49](https://github.com/Drakosfire/GenerationEngine/pull/49) accepts explicit commentary before one validated tool call. The original failure passed offline replay. Buddy served it through [#9593](https://github.com/Drakosfire/DungeonMindBuddy/pull/9593). Signed-in Home reopened the saved answer and preparation passage in a test World. This did not demonstrate that the hosted reply included commentary.
+
+**Hold [#9597](https://github.com/Drakosfire/DungeonMindBuddy/pull/9597).** [Registration #525](https://github.com/Drakosfire/DungeonOverMind/pull/525) compared isolated Elderwyld copies from serving 1afafd52fa2 and port 02c4bcb726e. Both had the decoder fix. The subsequent Graph refresh is outside the pair. Independent readers graded opposite orders. Disagreement and missing evidence received no credit. All 158 Sends ran once. Receipt 3b5ae0e30120813c318684d7 remains separate from #517 and #518.
+
+| Measure | Serving | Port |
+|---|---:|---:|
+| Agreement | 58/79 | 62/79 |
+| Creative and contrast | 19/20 | 18/20 |
+| Plan, roster, played, reuse (each /10) | 10, 3, 10, 3 | 10, 10, 10, 2 |
+| Fresh recall and controls | 7/12 | 5/12 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Visible median / p95, ms | 2891 / 4874 | 2680 / 4575 |
+| Saved frame median / p95, ms | 3485 / 5641 | 3198 / 5406 |
+| Completed display median / p95, ms | 3830 / 5864 | 3364 / 5845 |
+| Roster visible median / p95, ms | 2799.5 / 2937 | 2416.5 / 2704 |
+| Roster saved frame median / p95, ms | 3389.5 / 3709 | 2702.5 / 2988 |
+| Calls, input and output tokens | 376, 1336104, 264672 | 366, 1298802, 256714 |
+| Estimated USD | 0.113688 | 0.115788 |
+
+All roster positions used Remember → read_source. Seven controls rejected the roster twice. Home, Adventure Prep and Combat Tracker included it. The port included it first on all ten (0.95–0.99), with the actual roster in the writer and cited in the answer. On fresh recall the port lost Build, Adventure Prep and Players. Jev excluded session notes twice on each and the writer lacked the played fact. Adventure Run gained a pass. Test roster wording alone while retaining serving descriptions of play and plans. Require preserved fresh recall, attribution and played corrections.
+
+Both arms returned chat drafts and a plan proposal at B02 and B10. A10 omitted settled constraints despite receiving the messages. Creative answers already diverged on identical A01 requests. The Adventure Prep correction completed without commentary. Chromium lost the Combat Tracker R04 trace fetch after delivery on a network change. Its saved frame and usage remain. Four candidate SQL and reload checks are missing. Immediate and reloaded strings matched on 70/79 and 68/75 observed positions. Citation loading explains some differences. Private exports covered 157 turns and 737 matched requests. Only 682 responses matched byte for byte. Saved-frame time bounds persistence. Costs include gateway charges and estimated writer usage.
+
+**Catalog work stays independent.** [#9598](https://github.com/Drakosfire/DungeonMindBuddy/pull/9598) preserves Jev Find and List, binds only records and terms and returns names and counts locally. Right Action and mounted delivery evidence must distinguish routing from actual results. A name match cannot establish participation.
+
 ## Delivery order
 
-Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
+Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
 
-1. **Establish the decision boundary.** Record both votes, effective action, open instruction and first divergence. Reuse Right Action and the two Session 32 follow-ups. The same notes after a refresh must stay in chat and after an outstanding creation instruction must produce a populated recap. Require correct routing and correct effects independently.
-2. **Migrate document creation.** Once the contrast passes at Action, remove the writer's duplicate intent election. Keep content selection, editable defaults, evidence, access, real ambiguity handling and receipt verification. Close audit rows 01–04 for creation.
-3. **Migrate editing and Undo.** Complete 4D and 4E below. Verify corrections, proposals, direct edits, passage targeting and reversal across surfaces. Close rows 05–07 and the applicable parts of 11–17.
-4. **Migrate the remaining capabilities individually.** Cover Graph, combat preparation, drafts, previews, evidence gathering and specialist entry paths. For each, reconcile the shared resolver and pending flow, demonstrate both action and restraint, and close the remaining audit rows with trace evidence.
+1. **Remember.** Reconstruct all ten R02 paths from the original turns. Compare actual menus, selected action, typed arguments, executed reads, evidence reaching the writer, citations and reopened reply. Distinguish catalog counts and names from facts inside records. Buddy executes typed catalog queries and presents deterministic results. Keep evidence scoped to authorized passages. Target 10/10 grounded roster answers, retain 12/12 fresh recall and recover 4/4 attribution. Report every loss separately. No prompt-specific routing.
+2. **Close downstream conflicts.** Recheck rows 01–07 against shipped creation, editing and Undo. Preserve the Session 32 refresh versus open creation contrast. Check Graph and Combat rows 08–10 including ambiguous sheets and cross-page follow-ups. Resolve rows 11–17 across proposals, drafts, previews, read scope, pending instructions, recovery and specialist entry paths. Retain justified safeguards with proof. A later component may resolve arguments, access or missing information but cannot silently elect a different intent.
+3. **Verify all seven domains.** For Remember, Understand, Imagine, Decide, Make, Change and Run, record offered and effective actions, correct execution and restraint. Link each audit disposition to code, an existing case and a replayable private Trace Explorer export. Keep compound planning deferred.
+4. **Ship and verify.** Compare with serving Buddy using matched histories, settings and World snapshots. Report first divergence, independent answer grades, unintended effects, first visible and durable latency (median and p95), calls, input/output tokens and cost including pricing gaps. Keep routing scores separate from delivered outcomes. Verify signed-in on isolated data including reload and appropriate Undo.
 
-**Done** when every conflict is removed or resolved with a documented boundary and verified behavior. Publish comparable quality, effects, first useful response, total latency, tokens and available cost. Ship reviewed changes and verify signed-in production, including saved and reopened results and appropriate Undo. Update the audit with each release. A routing gain cannot excuse a wrong durable change.
+**Done** when each conflict is removed or justified with tested boundaries, the audit reflects the shipped behavior and the user-visible journeys pass. Record unresolved regressions and explicit release decisions. A faster wrong answer or a better aggregate cannot erase a failed action.
+
+## Shared document targeting
+
+**Numbered drafts.** Serving #9364 passed the twelve isolated Elderwyld
+checks with one replayed Domain decision (#437). #435 stopped before the
+control writer. Signed-in Build selected Change but chose a new draft
+(53%) over editing (46%) and reused old wording. The later [signed-in checks](../Reports/REPORT-shared-document-targeting.md) covered amendment, movement, reload and both reversals. Keep [both draft intents](../../evals/right-action-coverage.md#existing-draft-or-new-alternative) as regression controls.
+
+The draft_action_wording v1 candidate changes two descriptions under Change.
+It keeps both choices available and preserves replay when the marker is absent.
+Retain compatible readers after new writes.
+[Right Action 496](https://github.com/Drakosfire/DungeonOverMind/pull/496)
+passed four candidate choices. On the reconstructed amendment, Jev chose
+edit_document at 99% versus 54% on the original control. Both chose a new
+alternative at 98%. Insert and move retained edit_document. The two section
+controls were reused. Six fresh Action calls took 158–703 ms each and used
+9,865 input and 1,521 output tokens ($0.00041433). This checks choices only.
+Keep the earlier signed-in failure in the historical record.
+
+Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
+
+### Delivered evidence and remaining scope
+
+- Build [419](https://github.com/Drakosfire/DungeonOverMind/pull/419) moved the inserted encounter to the requested position. Serving Buddy appended outside the section. The positive fixture grouped the retained scaffold under Encounters. The original scaffold lacks that heading, so it remains the missing-section control.
+- Adventure [421](https://github.com/Drakosfire/DungeonOverMind/pull/421) passed 12 placement checks against six passes, five failures and one unscored move on serving Buddy. The signed-in card journey verified two reversals without an intervening reload. Keep cold reload separate.
+- After 423, #9289 added the stale placement notice. #9295–#9298 fixed keyboard focus transfer and showed the exact insertion point. [Production verification](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51935565741) used a disposable World. The marker and direct insertion landed before the final period, dismissal preserved the page and Undo survived reload. This checks the later release independently of the four conflict positions.
+
+### Authored surface inventory
+
+| Surface | Target boundary and remaining verification |
+| --- | --- |
+| Build pages including recaps and prep | Address document, heading path, paragraph, selection or caret. Test the original missing heading, explicit section creation, duplicate headings and repeated prose with follow-up resolution. |
+| Adventure outline, cards and Markdown | Address the same saved plan across representations. Check field-level placement, sibling preservation and cold reload before reversal. |
+| Play scene notes and closing reflections | Separate authored fields keyed by run and scene or review revision. Verify each field and its Undo independently. Editing text must never finish or reopen play. |
+| Conversation drafts | Numbered Markdown has a draft revision. Keep draft edits distinct from applying to a page. Test sibling drafts and placement separately. |
+| Combat notes | Bind prose to the owning row and field. Keep mechanics, conditions, turn order and effects under their own operations. |
+| Statblocks and character sheets | Structured editors and import review own these fields. No general document target is exposed. |
+| Graph, ingestion, media and party registry | Object facts, extraction decisions, assets and roster identifiers have no page coordinates. Preserve their dedicated operations. An embedded image or reference belongs to the containing document for placement. |
+| Home, lookup and read-only previews | Entry points or evidence only. Resolve an explicit destination or prior edit across navigation. Never infer a writable document from the screen. |
+
+For each pending prose field verify identity, revision, unrelated content, visible location, reload and Undo. Record each unsupported field explicitly. Keep entry-surface coverage distinct from destination coverage.
+
+### Delivery goal
+
+Ship one document targeting system downstream of Domain → Action. Start in Build, then use the same contract in Adventure and the remaining authored editors. From any Buddy page, a GM can tell Buddy what to change and where, refer to earlier work, inspect the result and undo it without restating the conversation or positioning a cursor first. Expand the existing Elderwyld benchmarks before changing behavior. Keep this work within 4D and 4E.
+
+**First acceptance journey.** On an isolated Elderwyld copy, highlight a passage from the Session 32 recap. Ask “Use this as inspiration and add an encounter at the end of the Encounters section in Session 33 Prep.” Use an actual saved prep page and record its outline before the run. If absent, establish it through the existing Session 33 creation case. Verify the new encounter appears inside the section before the next peer heading. The selection, recap, unrelated sections and their references must survive unchanged. Navigate away and say “Move that above the first encounter.” Reopen in Build, reload, undo the move, then undo the insertion. Compare each saved revision with its expected state. Preserve intervening author edits.
+
+### Contract
+
+- Jev owns Domain and Action. Resolve the document, location and operation as typed arguments within that action. A missing target stays an unresolved edit. Never silently switch to discussion, creation or the last cursor.
+- Capture the original World, actor, Send, document, revision, draft, selection and last meaningful caret before chat takes focus. Keep the full conversation and prior edit receipts available. Selection can supply content without authorizing replacement. An explicit destination takes precedence over incidental focus.
+- Expose an authorized outline with addressable sections, blocks, cards and passages. Allow inspection of relevant content. Record identity, parent path and revision separately from display text. A model can nominate an offered identity or request a new section. The editor resolves exact coordinates. Avoid freehand model offsets and regex extraction from the request.
+- Distinguish inline insertion, before or after a block, section start or end, page append, replacement, creation of a section and moving existing content. Define section end at the next heading of equal or higher rank or page end. Preserve nested content. A move binds both ends and commits once.
+- Use a captured caret for “here”, a selection for “rewrite this” and a previous result for “move that”. For open-ended placement choose a sensible reversible location and show it. Never substitute an incidental caret for a missing named anchor. Ask one focused question for material ambiguity and resume the same action on the answer.
+- Revalidate access, draft ownership, revision and target identity at execution. Rebase only when the original target remains demonstrably intact. Otherwise preserve work and identify the conflict. Respect explicit preview, dismissal and chat-only requests. Apply authorized reversible edits directly with Undo. Keep processing, publication and Play separate.
+- Show the document and section path with Show change, Move and Undo as applicable. Trace offered targets, selected identity, evidence, resolved range, operation, actual diff, saved revision and inverse. Distinguish proposal, commit, conflict and recovery.
+
+### Serial delivery and verification
+
+1. **Baseline on serving Buddy.** Extend [Right Action](../../evals/right-action-coverage.md), both [PAGE-EDIT-3](../../evals/buddy_benchmark/build_page_edit.py) variants and the existing Elderwyld edit and Undo journeys. Keep original cases, denominators and historical results separate from additions. Use isolated copies of populated Elderwyld. Keep the [signed-in cursor failures](../Reports/REPORT-domain-action-audit.md#signed-in-insertion-routing) as separate regression evidence. A correct routing vote earns no delivery credit.
+2. **Build targeting.** Unify [placement](../../src/application_state/agent_conversation/build_placement.py), [paragraph discovery](../../src/application_state/build_proposal/prose_catalog.py) and the [editor bridge](../../apps/live-control-ui/src/buildSurface/buildComposeBridge.ts) behind the contract. Include plain pages without processing, inline and named locations, selected context with a different destination, duplicate headings, repeated paragraphs and missing targets. Verify explicit cursor placement inside a word and preview relocation. Compare resolver choices on the same inputs before picking a model.
+3. **Build delivery.** Exercise the acceptance journey, including a second tab changing the draft, navigation during generation, permission loss, interrupted acknowledgment and a repeated Send identity. Require one intended effect or a clear non-write, no duplicate or wrong-target write, reload fidelity and safe reversal. Preserve Session 32 refresh versus creation, Session 33 saved scaffold versus chat, B04 heading replacement and the existing stale-edit controls.
+4. **Reuse and ship.** Map Adventure cards and fields through the same contract. Inventory remaining authored surfaces and migrate each with its own parity tests or document why it has no editable target. Verify from each conversation entry surface on desktop and narrow layouts. Ship reviewed slices and prove signed-in behavior on disposable copies. Keep live campaign content untouched.
+
+For each slice compare against the serving revision with the same World snapshot, histories and settings. Predeclare acceptable destinations for discretionary placement and exact invariants for explicit edits. Grade content usefulness independently. Report the first divergence across Domain, Action, document, location, operation, generation, execution, display and Undo. Publish counts, unintended changes, clarifications, first visible and durable latency, calls, tokens and cost. Retain private replayable Trace Explorer packages and link redacted evidence here. Close only on verified user-visible delivery.
 
 ## First capability · Conversational documents
 

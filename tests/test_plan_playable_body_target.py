@@ -105,3 +105,172 @@ def test_option_paragraph_limit_precedes_markup_error():
     source = "<!-- dmb-playable-element:v2 kind=option id=option:first -->\n- First\n\n  Second <b>detail</b>\n"
     with pytest.raises(PlayableBodyTargetError, match="multiple paragraphs"):
         resolve_playable_body_target(source, PlayableTarget("option", "option:first"))
+
+
+_CARDS = """<!-- dmb-playable-element:v2 kind=beat id=beat:bay beat_kind=spine -->
+## Bay 🐦
+
+<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->
+### Tide
+
+Keep this.
+
+<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:gate -->
+### Which way?
+
+<!-- dmb-playable-element:v2 kind=option id=option:west -->
+- West
+
+<!-- dmb-playable-element:v2 kind=option id=option:east -->
+- East
+
+<!-- dmb-playable-element:v2 kind=beat id=beat:hill beat_kind=spine -->
+## Bay 🐦
+
+<!-- dmb-playable-element:v2 kind=scene id=scene:ridge -->
+### Tide
+
+Other card."""
+
+
+def _insert(source=_CARDS, beat="beat:bay", title="Night", prose="A gull cries."):
+    from uuid import UUID
+
+    from apps.live_control_server.services.plan_scene_location import SceneInsertion
+
+    return SceneInsertion(source, beat, UUID(int=8), title, prose)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_scene_insertion_and_relocation_preserve_siblings(newline):
+    from apps.live_control_server.services.plan_scene_location import outline
+
+    original = _CARDS.replace("\n", newline)
+    edit = _insert(original)
+    first = edit.render()
+    card = next(c for c in outline(first) if c.identity == edit.scene)
+    chunk = first[card.start:card.end]
+    assert chunk.splitlines()[1:] == ["### Night", "", "A gull cries.", ""]
+    hill = original.index("<!-- dmb-playable-element:v2 kind=beat id=beat:hill")
+    assert first == original[:hill] + chunk + original[hill:]
+    moved = edit.move_before(first, "scene:gate")
+    gate = original.index("<!-- dmb-playable-element:v2 kind=scene id=scene:gate")
+    assert moved == original[:gate] + chunk + original[gate:]
+    with pytest.raises(ValueError, match="changed"):
+        edit.move_before(first + "!", "scene:gate")
+    with pytest.raises(ValueError, match="sibling"):
+        edit.move_before(first, "scene:ridge")
+
+
+def test_scene_insert_at_eof_and_move():
+    edit = _insert(beat="beat:hill")
+    saved = edit.render()
+    assert saved.startswith(_CARDS + "\n<!--")
+    assert edit.move_before(saved, "scene:ridge").endswith("Other card.")
+
+
+@pytest.mark.parametrize("change", [
+    {"beat": "scene:gate"}, {"beat": "beat:lost"}, {"title": "Line\nBreak"},
+    {"prose": "## Another beat"}, {"prose": "~~~\nopen"},
+    {"prose": "<!-- dmb-playable-element:v2 kind=scene id=scene:extra -->\n### Extra"},
+])
+def test_scene_rejects_invalid_parent_or_structure(change):
+    with pytest.raises(ValueError):
+        _insert(**change).render()
+
+
+def test_scene_range_stops_at_choice():
+    from apps.live_control_server.services.plan_scene_location import outline
+
+    gate = next(c for c in outline(_CARDS) if c.identity == "scene:gate")
+    assert _CARDS[gate.end:].startswith("<!-- dmb-playable-element:v2 kind=choice")
+
+
+@pytest.mark.parametrize("change", [
+    {"title": "#"}, {"prose": "#### Details"}, {"prose": "<!-- invisible -->"}, {"prose": "Text\n\n~~~\nopen"},
+])
+def test_scene_rejects_empty_or_unclosed_content_at_eof(change):
+    with pytest.raises(ValueError):
+        _insert(beat="beat:hill", **change).render()
+
+
+def test_imported_subheadings_remain_scene_content():
+    from apps.live_control_server.services.plan_scene_location import outline
+
+    body = "### The Toll Keeper\n\nA ferryman asks for a story.\n\n### Bell Tower\n\nBells ring."
+    source = _CARDS.replace("Keep this.", body)
+    assert outline(source)[1].title == "Tide"
+    assert len(outline(source)) == len(outline(_CARDS))
+    edit = _insert(source)
+    saved = edit.render()
+    moved = edit.move_before(saved, "scene:gate")
+    for version in (saved, moved):
+        assert version.count(body) == 1
+    assert moved.index(edit.scene) < moved.index("scene:gate")
+    with pytest.raises(ValueError):
+        _insert(source, prose=body).render()
+    with pytest.raises(ValueError):
+        outline(source.replace("### Bell Tower", "## Bell Tower"))
+
+
+def test_move_preserves_previously_supported_detail_headings():
+    edit = _insert(prose="A gull cries.\n\n#### Details\n\nA feather falls.")
+    moved = edit.move_before(edit.render(), "scene:gate")
+    assert moved.count(edit.prose) == 1
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_field_edit_preserves_duplicate_title_choice_and_offsets(newline):
+    from apps.live_control_server.services.plan_scene_location import replace_field
+
+    original = _CARDS.replace("\n", newline)
+    renamed = replace_field(original, "scene:gate", title=True, value="Sparrow’s nest")
+    assert renamed == original.replace("### Tide", "### Sparrow’s nest", 1)
+    edited = replace_field(renamed, "scene:gate", title=False, value="First.\n\nSecond.")
+    assert edited == renamed.replace("Keep this.", f"First.{newline}{newline}Second.")
+    for scene, title, value in (("beat:bay", True, "X"), ("scene:missing", True, "X"),
+                                ("scene:gate", True, "X\nY"), ("scene:gate", False, ""),
+                                ("scene:gate", False, "dmb-playable-element:"),
+                                ("scene:gate", False, "Keep this.")):
+        with pytest.raises(ValueError):
+            replace_field(original, scene, title=title, value=value)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_recover_card_insertion_for_next_edit(newline):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from uuid import uuid4, uuid5
+
+    from application_state.agent_conversation.scene_document import insertion
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.plan_scene_location import replace_field
+
+    def version(text):
+        return SimpleNamespace(history=lambda conn: (SimpleNamespace(markdown=text), None))
+
+    turn = uuid4()
+    original = _CARDS.replace("\n", newline)
+    edit = replace(_insert(original), identity=uuid5(turn, "adventure-card"))
+    current = edit.render()
+    saved = SimpleNamespace(before=version(original), after=version(current),
+                            plan_scene_id=edit.scene, turn_id=turn)
+    recovered = insertion(None, saved)
+    assert recovered.render(before="scene:gate") == edit.render(before="scene:gate")
+    renamed = replace_field(current, recovered.scene, title=True, value="Dawn")
+    assert renamed == current.replace("### Night", "### Dawn")
+    saved.after = version(current + "!")
+    with pytest.raises(ApplicationStateConflictError):
+        insertion(None, saved)
+
+
+def test_field_change_has_no_insertion_identity():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.scene_document import insertion
+    from application_state.errors import ApplicationStateConflictError
+
+    # Reject before loading or parsing any version of the renamed card.
+    saved = SimpleNamespace(turn_id=uuid4(), plan_scene_id="scene:gate")
+    with pytest.raises(ApplicationStateConflictError, match="not a card insertion"):
+        insertion(None, saved)

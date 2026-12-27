@@ -630,3 +630,41 @@ it('opens the inspector with technical details folded', () => {
   expect(screen.getByText(/Provider and runtime events/).closest('details')).not.toHaveAttribute('open')
   expect(screen.queryByText(/could not finalize the writer/)).toBeNull()
 })
+
+it('copies a historical save and its subsequent Undo from the resolved export', () => {
+  const t = trace([])
+  const saved_document = {turn_id:t.turn_id,document_id:'page',title:'River',work_revision_id:'r1',
+    change:{before:null,after:'River · revision 1',undo:{operation_id:'undo',receipt:'discarded'}}}
+  const bundle: exportApi.TraceExport = {schema:'buddy_trace_export_v1',
+    trace:{...t,exchange:{user_text:'Save',assistant_text:'Created',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]}
+  const text = buddyTraceText(t,bundle)
+  expect(text).toContain('Created → River · revision 1')
+  expect(text).toContain('Undone before this export.')
+  expect(text).toContain('"work_revision_id": "r1"')
+  expect(buddyTraceText(t)).not.toContain('## Saved document')
+})
+
+it('exports the Play field location and revision change',()=>{
+  const t=trace([])
+  const saved_document={kind:'play_field' as const,turn_id:t.turn_id,run_id:'run-a',field:'scene_note' as const,
+    scene_id:'scene:gate',run_revision:2,review_revision:0,change:{before:'Notes 1',after:'Notes 2'}}
+  const text=buddyTraceText(t,{schema:'buddy_trace_export_v1',trace:{...t,
+    exchange:{user_text:'Add',assistant_text:'Updated',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]})
+  expect(text).toContain('## Saved Play field')
+  expect(text).toContain('run-a · scene:gate')
+  expect(text).toContain('Notes 1 → Notes 2')
+})
+
+it('exports Combat note location and revisions',()=>{
+  const t=trace([])
+  const saved_document={kind:'combat_note' as const,turn_id:t.turn_id,encounter_id:'gate',field:'notes' as const,
+    participant_id:'east',revision:2,change:{before:'Notes 1',after:'Notes 2'}}
+  const text=buddyTraceText(t,{schema:'buddy_trace_export_v1',trace:{...t,
+    exchange:{user_text:'Add',assistant_text:'Updated',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]})
+  expect(text).toContain('## Saved Combat note')
+  expect(text).toContain('gate · east')
+  expect(text).toContain('Notes 1 → Notes 2')
+})

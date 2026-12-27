@@ -73,7 +73,8 @@ async function request(input: RecapSourceTarget, body: Record<string, unknown>, 
   if (previous && (!matchesTarget(previous as unknown as Record<string, unknown>, target)
     || !uuid(previous.run_id) || !positive(previous.run_revision))) invalid();
   const { response } = await authenticatedApiFetch("/api/live/recap-ingest", {
-    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json",
+      Accept: "application/json;profile=dm_native_source_admission_receipt_v2, application/json" },
     body: JSON.stringify({ ...selectedScope, ...body }),
   });
   let value: unknown;

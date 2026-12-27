@@ -1,4 +1,4 @@
-import { advanceDisplay, openDisplay } from "./managedGraphDisplay";
+import { advanceDisplay, openDisplay } from "./graphDisplay";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -7,6 +7,7 @@ import {
   NativeGraphDemoApiError,
   parseGraphConfirmation,
   parseGraphOperation,
+  parseVerifiedGraphChange,
   type VerifiedGraphChange,
   type NativeGraph,
   type NativeGraphDemoApi,
@@ -18,6 +19,7 @@ import {
 
 const BASE = "/api/live/native-graph-explorer";
 const GRAPH_PATH = `${BASE}/graph`;
+const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
 const MENTION_SEARCH_PATH = `${BASE}/mentions/search`;
 const PREPARE_PATH = `${BASE}/prepare`;
 const CONFIRM_PATH = `${BASE}/confirm`;
@@ -41,7 +43,7 @@ interface GraphEnvelope {
 }
 
 export interface GraphProjectionReuse {
-  entry?: { readonly validator: string; readonly envelope: GraphEnvelope };
+  entry?: { readonly validator: string; readonly envelope: GraphEnvelope; readonly revalidation?: string };
 }
 
 export interface ManagedNativeGraphApiClient {
@@ -231,36 +233,6 @@ function operationIdentityMatches(
   return candidate.managedWorldId === managedWorldId && binding !== null && sameBinding(candidate, binding);
 }
 
-function verifiedChange(value: Record<string, unknown>, operation: NativePrepareRequest): VerifiedGraphChange | null {
-  if (value.status !== "committed" || value.graph !== undefined) return null;
-  const { change } = value;
-  const status = "verified_change" as const;
-  const operation_id = operation.operation_id;
-  if (change === null) return { status, operation_id, change };
-  if (!isRecord(change) || change.kind !== operation.kind
-    || !nonEmptyString(change.expected_revision_id) || change.expected_revision_id !== operation.expected_revision_id
-    || !nonEmptyString(change.committed_revision_id) || !nonEmptyString(change.verified_revision_id)
-    || change.committed_revision_id === change.expected_revision_id
-    || change.verified_revision_id === change.expected_revision_id) return null;
-  const pins = {
-    expected_revision_id: change.expected_revision_id,
-    committed_revision_id: change.committed_revision_id,
-    verified_revision_id: change.verified_revision_id,
-  };
-  const { kind, created_node_id, assertion_id } = change;
-  if (kind === "create_object" && nonEmptyString(created_node_id) && assertion_id === undefined) {
-    return { status, operation_id, change: { ...pins, kind, created_node_id } };
-  }
-  if (kind === "connect" && nonEmptyString(assertion_id) && created_node_id === undefined) {
-    return { status, operation_id, change: { ...pins, kind, assertion_id } };
-  }
-  if (kind === "create_and_connect" && nonEmptyString(created_node_id) && nonEmptyString(assertion_id)
-    && operation.kind === kind && created_node_id !== operation.existing_id) {
-    return { status, operation_id, change: { ...pins, kind, created_node_id, assertion_id } };
-  }
-  return null;
-}
-
 function withGraph(value: Record<string, unknown>, managedWorldId: string, binding: ManagedBinding | null): Record<string, unknown> | null {
   if (!operationIdentityMatches(value, managedWorldId, binding)) return null;
   const envelope = graphEnvelope(value.graph, managedWorldId);
@@ -444,6 +416,7 @@ export function createManagedNativeGraphApi(
           ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
           "X-Buddy-Graph-Projection": retained?.validator ?? "1",
           "X-Buddy-Graph-Display": "1",
+          ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
         },
         body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
         signal: init.signal,
@@ -464,7 +437,11 @@ export function createManagedNativeGraphApi(
       if (key) displayKeys.set(envelope.graph, key);
       else displayKeys.delete(envelope.graph);
       if (options.projectionReuse && validator && /^[a-f0-9]{64}$/.test(validator)) {
-        projectionEntries.set(envelope.graph, { validator, envelope });
+        const proof = headers?.get(REVALIDATION_HEADER);
+        projectionEntries.set(envelope.graph, {
+          validator, envelope,
+          ...(proof && /^[a-f0-9]{64}$/.test(proof) ? { revalidation: proof } : {}),
+        });
       }
       return decodedResponse(envelope.graph);
     }
@@ -565,6 +542,7 @@ export function createManagedNativeGraphApi(
     path: typeof CONFIRM_PATH | typeof OPERATIONS_READ_PATH,
     input: NativePrepareRequest,
     parse: (value: unknown, operationId: string) => T,
+    checkDraft = false,
   ): Promise<VerifiedGraphChange | T> {
     if (!binding || !nonEmptyString(input.operation_id) || !nonEmptyString(input.expected_revision_id)) {
       throw invalidManagedGraph("The selected World is not verified for this operation.");
@@ -581,7 +559,10 @@ export function createManagedNativeGraphApi(
           Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1",
           ...(base ? { "X-Buddy-Graph-Display": base.key } : {}),
         },
-        body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
+        body: JSON.stringify(checkDraft && path === OPERATIONS_READ_PATH
+          ? { ...operation, managed_world_id: managedWorldId, native_world_id: binding.nativeWorldId,
+              binding_version: binding.bindingVersion }
+          : { managed_world_id: managedWorldId, operation_id: operation.operation_id }),
       }, started);
     } catch (error) {
       if (invalidated || started !== generation) {
@@ -600,7 +581,7 @@ export function createManagedNativeGraphApi(
       throw invalidManagedGraph("The saved operation could not be verified.");
     }
     if (operationIdentityMatches(body, managedWorldId, binding, "dmb_native_graph_change_v1")) {
-      const verified = verifiedChange(body, operation);
+      const verified = parseVerifiedGraphChange(body, operation);
       if (!verified) throw invalidManagedGraph("The change does not match the requested operation.");
       if (base && display === base && lastSnapshot === base.graph) {
         display = advanceDisplay(base, operation, verified, body.display);
@@ -631,7 +612,8 @@ export function createManagedNativeGraphApi(
   const baseApi = createNativeGraphDemoApi({ transport });
   const api: NativeGraphDemoApi = {
     confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
-    readChange: input => requestChange(OPERATIONS_READ_PATH, input, parseGraphOperation),
+    readChange: (input, checkDraft = false) => requestChange(OPERATIONS_READ_PATH, input,
+      (value, id) => parseGraphOperation(value, id, checkDraft), checkDraft),
     async searchMentions(query, signal) {
       const { response, body } = await send(MENTION_SEARCH_PATH, {
         method: "POST",
@@ -657,7 +639,7 @@ export function createManagedNativeGraphApi(
       if (options.projectionReuse) {
         const entry = projectionEntries.get(graph);
         options.projectionReuse.entry = entry && snapshot !== graph
-          ? { validator: entry.validator, envelope: { ...entry.envelope, graph: snapshot } }
+          ? { ...entry, envelope: { ...entry.envelope, graph: snapshot } }
           : entry;
       }
       markGraphStartup("snapshot validated");

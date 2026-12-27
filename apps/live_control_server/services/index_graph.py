@@ -11,10 +11,13 @@ from application_state.index_graph.sessions import (
 )
 from application_state.index_graph.store import IndexGraphStore
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import (
+    allows_direct_record_metadata,
     repository,
 )
-from apps.live_control_server.native_graph_demo import NativeGraphDemoService
+from apps.live_control_server.native_graph_demo.service import GraphCapacityCache, NativeGraphDemoService
 from dungeonmind.domain.errors import PersistenceUnavailableError
+
+_graph_capacity = GraphCapacityCache()
 
 
 @contextmanager
@@ -33,13 +36,16 @@ def open_index_graph_service(
             if not source_space or not source_revision:
                 raise PersistenceUnavailableError("Guest World snapshot is not configured")
             snapshot = (source_space, source_revision, session.expires_at - SESSION_TTL)
+        source_repo = repository()
         service = NativeGraphDemoService(
-            repository(),
+            source_repo,
             storage_label="postgres",
             store=store,
             allocation_id=session.allocation_id,
             source_snapshot=snapshot,
             require_audience_snapshot=hosted,
+            capacity_cache=_graph_capacity,
+            read_source_record_metadata=allows_direct_record_metadata(source_repo),
         )
         yield service
     finally:
@@ -58,5 +64,5 @@ def ensure_guest_managed_world(session: IndexGraphSession):
     from application_state.index_graph.managed_world import bind_initialized_guest_world
 
     with open_index_graph_service(session) as service:
-        service.graph()
+        service.initialize_world_binding()
     return bind_initialized_guest_world(session)

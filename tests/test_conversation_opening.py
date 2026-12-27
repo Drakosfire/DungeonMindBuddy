@@ -691,13 +691,13 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
 
 
 @pytest.mark.parametrize("menu,followup,expected", [
-    (("write_document", "edit_document"), True, "request_v1"),
+    (("write_document", "edit_document"), True, "request_v2"),
     (("write_document",), True, "request_v1"),
     (("edit_document",), True, "destination_v1"),
     (("write_document", "edit_document"), False, None),
     (("revise_passage", "edit_document"), False, "initial_destination_v1"),
     (("revise_passage", "edit_document"), True, "destination_v1"),
-    (("revise_passage", "write_document", "edit_document"), True, "request_v1"),
+    (("revise_passage", "write_document", "edit_document"), True, "request_v2"),
     (("revise_passage",), False, None),
     ((), True, None),
 ])
@@ -718,8 +718,21 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+    assert dispatch.parent.draft_action_wording == ("v1" if expected == "request_v2" else None)
+    assert dispatch.parent.combat_note_wording == ("v1" if "edit_document" in menu else None)
+    assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
     both = {"edit_document", "revise_passage"}.issubset(menu)
     assert dispatch.parent.document_read == ("named_v2" if both else None)
+    if expected == "request_v2" and not both:
+        from application_state.agent_conversation.jev_retrieval_contract import OpeningPresentation
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        profile = SimpleNamespace(opening=OpeningPresentation(optional_lookup=False))
+        adapter.trace = SimpleNamespace(world_experiment=SimpleNamespace(profile=profile))
+        local = PlanJevDispatch(adapter, (), dialogue=history,
+                                allowed_operations=("discover_more", "finish_retrieval"))
+        assert local.parent.source_scope is None
+        assert local.parent.draft_action_wording == "v1"
 
 @pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "unadmitted"])
 def test_workspace_graph_creation_requires_authorized_world(access):

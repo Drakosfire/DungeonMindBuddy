@@ -2332,3 +2332,143 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
   expect(await sent([[display, token], [display, token], [response, "change-v1"]]))
     .toEqual([null, saved ? "change-v1" : null]);
 });
+
+it.each(routes)("scopes hosted Graph revalidation to the graph read for %s", async (name, path, body) => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const proof = "X-Buddy-Graph-Revalidation";
+  const token = "c".repeat(64);
+
+  async function sent(headers: HeadersInit) {
+    await api.authenticatedApiFetch(path, { method: "POST", body: JSON.stringify(body), headers });
+    return new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get(proof);
+  }
+
+  expect(await sent({ [proof]: token })).toBe(name === "graph" ? token : null);
+  expect(await sent({ [proof]: "invalid" })).toBeNull();
+  expect(await sent([[proof, token], [proof, token]])).toBeNull();
+});
+
+it("opens and saves a specific chat alternative over hosted HTTPS", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const { openConversationDraft, saveConversationDraft } = await import("./conversationDraftApi");
+  const id = "11111111-1111-4111-8111-111111111111";
+  const scope = {worldId: "managed", conversationId: id, turnId: id, draftNumber: 2};
+  const path = `/api/live/agent/worlds/managed/conversations/${id}/drafts/${id}`;
+  const fetch = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({revision: 2, markdown: "Original"}))
+    .mockResolvedValueOnce(Response.json({revision: 3, markdown: "Edited"}));
+  expect(await openConversationDraft(scope)).toEqual({revision: 2, markdown: "Original"});
+  expect(await saveConversationDraft(scope, 2, "Edited")).toEqual({revision: 3, markdown: "Edited"});
+  for (const [url, init] of fetch.mock.calls) {
+    expect(url).toBe(path + "?draft_number=2");
+    expect(init).toMatchObject({credentials: "same-origin", mode: "same-origin"});
+  }
+  for (const suffix of ["0","02","129","2.0","%32","2&draft_number=1","2#other","2&extra=1"]) {
+    await expect(api.authenticatedApiFetch(path + "?draft_number=" + suffix)).rejects.toThrow(/exact same-origin/);
+  }
+  await expect(api.authenticatedApiFetch(path + "?draft_number=2", {method:"POST"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])("uses the exact private recap review transport (hosted=%s)", async hosted => {
+  const api = await setup();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+    String(url).endsWith("/agent/local-session")
+      ? Response.json({ status: "active", csrf_token: "local-review-csrf" })
+      : Response.json({ enabled: true, recaps: [] }));
+  if (hosted) {
+    await api.ensureNativeGraphSession();
+    api.setNativeGraphAccessToken("local-bearer");
+    hostedOrigin();
+  }
+  const { readRecapInbox, retryRecapReview, setRecapReview, submitRecapReview } =
+    await import("../adventure/looseEnds/recapReviewApi");
+  const { signal } = new AbortController();
+  const base = "/api/live/worlds/lantern-harbor/loose-ends/recaps";
+
+  await readRecapInbox("lantern-harbor", signal);
+  await setRecapReview("lantern-harbor", true, signal);
+  await retryRecapReview("lantern-harbor", 3, signal);
+  await submitRecapReview("lantern-harbor", 3, 2, 1, { action: "dismiss", reason: "Corrected." }, signal);
+
+  const sends = fetch.mock.calls.filter(([url]) => String(url).startsWith(base));
+  expect(sends.map(([url]) => url)).toEqual([
+    base + "/reviews", base + "/setting", base + "/reviews/3/retry", base + "/reviews/3/versions/2/suggestions/1",
+  ]);
+  for (const [, init] of sends) {
+    expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store", redirect: "error" });
+    const headers = new Headers(init?.headers);
+    expect(headers.has("Authorization")).toBe(false);
+    if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "local-review-csrf");
+  }
+  if (hosted) {
+    await expect(api.authenticatedApiFetch(base + "/reviews?world=other")).rejects.toThrow(/exact same-origin/);
+    await expect(api.authenticatedApiFetch(base + "/reviews/3/retry", { method: "POST", body: "{}" }))
+      .rejects.toThrow(/exact same-origin/);
+  }
+});
+
+it("opens only an exact saved loose ends scan over hosted HTTPS", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const { readHistoryScan } = await import("../adventure/looseEnds/historyScopeApi");
+  const scanId = "11111111-1111-4111-8111-111111111111";
+  const path = `/api/live/worlds/lantern-harbor/loose-ends/history/scans/${scanId}`;
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ scan_id: scanId }));
+  expect(await readHistoryScan("lantern-harbor", scanId, new AbortController().signal)).toEqual({ scan_id: scanId });
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({ credentials: "same-origin", cache: "no-store" }));
+  await expect(api.authenticatedApiFetch(path + "?world=another")).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method: "POST"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method: "GET", body: "{}"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("watches a background historical scan with one bodyless command and retryable reads", async () => {
+  await setup();
+  hostedOrigin();
+  const { advanceHistoryScan } = await import("../adventure/looseEnds/historyScopeApi");
+  const scanId = "11111111-1111-4111-8111-111111111111";
+  const path = "/api/live/worlds/lantern-harbor/loose-ends/history/scans/" + scanId;
+  const headers = { "content-type": "application/vnd.buddy.history-run+json" };
+  const partial = {
+    scan_id: scanId, findings: null, scope: { campaigns: [] }, progress: { read: 1, total: 1 },
+  };
+  const scan = { ...partial, findings: [] };
+  const fetch = vi.spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new TypeError("Dispatch connection dropped"))
+    .mockResolvedValueOnce(Response.json({ scan: partial, state: "idle", error: null }, { headers }))
+    .mockResolvedValueOnce(Response.json({ scan: partial, state: "running", error: null }, { headers }))
+    .mockRejectedValueOnce(new TypeError("Read connection dropped"))
+    .mockResolvedValueOnce(Response.json({ scan, state: "idle", error: null }, { headers }));
+  const { signal } = new AbortController();
+  const onProgress = vi.fn();
+  vi.useFakeTimers();
+  try {
+    const pending = advanceHistoryScan("lantern-harbor", scanId, signal, onProgress);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await pending).toEqual(scan);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(onProgress).toHaveBeenCalledOnce();
+  expect(onProgress).toHaveBeenCalledWith(partial);
+  expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+    [path + "/advance", "POST"], [path, "GET"], [path, "GET"], [path, "GET"], [path, "GET"],
+  ]);
+  for (const [, init] of fetch.mock.calls) {
+    expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store", signal });
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).get("Accept")).toBe(headers["content-type"]);
+  }
+  for (const invalid of [{ ...scan, scan_id: "elsewhere" }, { scan_id: scanId }]) {
+    fetch.mockResolvedValueOnce(Response.json({ scan: invalid, state: "idle", error: null }, { headers }));
+    await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow(/Could not read the saved scan/);
+  }
+  fetch.mockResolvedValueOnce(Response.json({
+    scan: partial, state: "failed", error: "Scope changed.",
+  }, { headers }));
+  await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow("Scope changed.");
+});

@@ -8,7 +8,6 @@ from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.infrastructure.postgres.record_connected import ConnectedCreation
-from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_link_strings import (
     read_admitted_connected_strings,
     read_admitted_link_strings,
@@ -26,8 +25,7 @@ from dungeonmind.infrastructure.postgres.record_object import (
     read_admitted_record_relationship,
 )
 from fastapi import HTTPException
-from worldkeeper.application.commit import WorldChangeCommitter
-from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
+from worldkeeper.application.commit import PreparedChangeStale, WorldChangeCommitter
 from worldkeeper.integrations.dungeonmind.record_commit import (
     DungeonMindRecordCommitAuthority,
     RecordLinkRefused,
@@ -45,30 +43,11 @@ from . import native_graph_record_prepare as preparation
 from . import native_graph_record_recovery as recovery
 
 
-def try_prepare_change(
+def prepare_change(
     request, bound, principal, store, dispatch, *, receipt_only=False
 ):
-    """None means use the snapshot route. Read errors never permit fallback."""
-    repo = graph.native.read_repository()
-    if not isinstance(repo, graph.native.GraphReadRepository):
-        return None
-    space = bound["native_world_id"]
-
-    def authorize(connection, selected, revision):
-        graph._assert_binding(bound, principal)
-        return selected == space and revision is None
-
+    """Prepare a new Graph review against the record authority."""
     try:
-        head = read_record_head_if_active(
-            repo.record_database,
-            space_id=space,
-            expected_revision_id=None,
-            authorize=authorize,
-        )
-        if head is None:
-            return None
-        if head.space_id != space:
-            raise ValueError("storage selector returned a different World")
         response = preparation.prepare_record_change(
             request,
             principal,
@@ -153,20 +132,13 @@ def _link_admission(payload, review, context, bound, principal):
 
 
 def _writer(database, source, review, bound, principal, *, link_admission=None):
-    # Only authorize the exact contribution compiled from the reopened review.
-    plan = compile_prepared_change_to_dungeonmind(review)
-    expected = plan.prospective_contribution.model_dump_json()
-
     def authorize(connection, contribution):
         graph._require_gm(principal)
         graph._assert_binding(bound, principal)
-        return (
-            contribution.space_id == bound["native_world_id"]
-            and contribution.model_dump_json() == expected
-        )
+        return contribution.space_id == bound["native_world_id"]
 
     return DungeonMindRecordCommitAuthority(
-        database, source, authorize, link_admission=link_admission
+        database, source, authorize, link_admission=link_admission, expected_review=review,
     )
 
 
@@ -640,9 +612,9 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
             else graph.NativeGraphExplorerCreateAndConnectRequest
         )
     else:
-        model = graph.NativeGraphExplorerCreateRequest
-    has_endpoint = model is not graph.NativeGraphExplorerCreateRequest
+        model = graph.saved_create_model(record["request"])
     request = model.model_validate(record["request"])
+    has_endpoint = request.kind != "create_object"
     if (store.principal_subject, store.managed_world_id) != (
         principal.subject,
         identity.managed_world_id,
@@ -749,7 +721,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
                 updated_at=graph._now(),
             )
             return graph._rejected(store.get_operation(operation))
-        except graph.PreparedChangeStale:
+        except PreparedChangeStale:
             store.mark_rejected(
                 operation,
                 code="stale_revision",

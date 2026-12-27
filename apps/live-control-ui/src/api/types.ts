@@ -1761,7 +1761,40 @@ export interface ConversationGraphWriteReceipt {
   assertion_id: string | null;
 }
 
-export interface SavedDocumentLink {
+export interface SavedDraftEdit {
+  kind: "chat_draft";
+  turn_id: string;
+  producer_turn_id: string;
+  draft_number: number;
+  revision: number;
+  change: VerifiedChange;
+}
+
+export interface SavedPlayEdit {
+  kind:"play_field";
+  turn_id:string;
+  run_id:string;
+  field:"scene_note"|"closing_reflections";
+  scene_id:string|null;
+  run_revision:number;
+  review_revision:number;
+  change:VerifiedChange;
+}
+
+export interface SavedCombatEdit {
+  kind:"combat_note";
+  turn_id:string;
+  encounter_id:string;
+  participant_id:string;
+  field:"notes";
+  revision:number;
+  change:SavedPlayEdit["change"];
+}
+
+export type SavedDocumentLink = SavedCombatEdit | SavedPlayEdit | SavedDraftEdit | SavedPageLink;
+
+export interface SavedPageLink {
+  plan_scene_id?: string;
   turn_id: string;
   document_id: string;
   work_revision_id: string;
@@ -1776,10 +1809,21 @@ export interface SavedPassageLink {
   title: string;
 }
 
+export interface SavedLooseEnd {
+  turn_id: string;
+  effect_id: string;
+  action: "pin" | "track";
+  title: string;
+  playable_id: string | null;
+  scene_id: string | null;
+  change: VerifiedChange;
+}
+
 export interface WorldAgentConversationHistoryTurnV1 {
   saved_plan_reply?: true;
   saved_document?: SavedDocumentLink;
   saved_passage?: SavedPassageLink;
+  saved_loose_end?: SavedLooseEnd;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;

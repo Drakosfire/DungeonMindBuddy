@@ -734,3 +734,85 @@ median provider time was 176.86 ms historically and 166.86 ms for the
 candidate. These single observations cannot establish a speedup.
 Offline validation reproduced all 34 pairs of Domain inputs and every
 Action branch. No document was written by this benchmark.
+
+### Placement in an open Build editor
+
+The signed-in [two-turn miss](../Docs/Reports/REPORT-domain-action-audit.md#signed-in-insertion-routing)
+motivates a dormant placement_v5 comparison with serving document_v4.
+Both requests target Change then propose_build_edit. Preserve their order,
+the original reply between them and the cursor at Send. Score each first
+divergence separately. Compare with a named saved edit, a grounded insertion,
+a new saved page and a chat-only request. Keep the 27 Elderwyld and five
+authoring positions from #407 separate from this test World. Require both
+placement routes, no lost correct decisions and no extra writes before
+activation. Record latency, tokens and cost. A model vote alone cannot
+demonstrate that the editor received the right position.
+
+Only the Change domain description and three Change action descriptions
+vary on eligible Build openings. Preserve all menus, result votes, full
+history, target checks, permissions, effects and historical replay.
+
+#### Placement comparison and activation
+
+[OverMind #413](https://github.com/Drakosfire/DungeonOverMind/pull/413)
+at `d78861f5`, receipt `029678187e6ced512f0562e5`, compared the
+serving document_v4 menu with #9219. Adopt placement_v5 only for fresh
+Build suggestion menus offering both document creation and editing.
+Read older decisions with their recorded version. Deploy compatible
+readers first and retain them if disabling activation after new writes.
+
+* The two hosted misses moved from Make → Discuss and Change → Edit
+  document to Change → Build suggestion. Domain, Action and use_action
+  weights were 96/97/88% and 100/84/99%. The second input preserved
+  the original first reply. Hosted controls are observations checked
+  against request lengths and checksums, not a fresh paired run.
+* Session 33 scored 3/3 in both versions. Only these three of the 34
+  retained positions changed Domain wording. All three retained Make
+  and reused identical Action requests. Carry forward 27/27 and 5/5
+  on Elderwyld and the separate 2/2 Home reconstruction. No fresh
+  inference for the other 31 positions.
+* Three additional comparisons preserved saved editing, insertion with
+  sources and chat-only discussion. No new write choice outside placement.
+* The 18 fresh Jev decisions used 21,300 input and 2,559 output tokens,
+  estimated USD 0.0008946. Median summed provider times across the eight
+  positions were 418 ms and 377 ms. Mixed historical and fresh timings
+  cannot establish a speedup. Replay reproduced the votes and usage.
+
+These are routing observations only. Verify caret preservation, warning,
+Move, Save and Undo separately. This change does not enable #9198.
+
+## Remember inventory extension
+
+Keep the frozen B04 matrix and earlier Right Action verdicts intact. Append these
+contrasts to the Elderwyld domain comparison. Preserve the original multi-turn
+question, prior messages and authority on both arms. Score exact Action choices
+and record Domain separately. Measure paired Action time independently of full
+visible latency. Never infer delivery from a vote.
+
+| Action ID | Direct | Contrast | Workflow |
+| --- | --- | --- | --- |
+| FIND | Check for an imported statblock or dedicated page after prep discussion. | Find a named sheet without treating mentions as dedicated pages. | Preserve distinct record identities for duplicate names. |
+| LIST | Enumerate saved statblocks by name. | List sheet titles without reading contents. | Follow a lookup with a filtered list in the same World. |
+
+Retain a source question asking about recorded facts as a negative control.
+
+### Inventory comparison result
+
+On serving revision 616b6e49 versus the Remember menu at bb64d921, the existing
+27 Elderwyld positions scored 27/27 on both arms. Four of five additional cases
+changed from source reading to the intended Find or List. The content question
+stayed on source reading. Exact Action scores were 28/32 and 32/32. Requiring a
+strict majority gave 27/32 and 31/32. Domain was shared once per position and
+the order of the two Action calls alternated. Median summed decision time was
+329 and 338 ms, with Action alone at 169 and 171 ms. Three auxiliary source
+scope votes changed on otherwise unchanged menus. This small single run does
+not establish a speed improvement. Receipt 1d3d82ca963f20ef42bd6e34 in the
+private OverMind #444 checkout retains the original comparison. No live writer
+or retrieval was timed. Mounted tests exercise the separate read-only path.
+
+On a fresh GM World opening without attachments or a pending revision the
+inventory action supplies accessible committed Build titles and saved mechanics
+names, keeping duplicates. An unavailable collection is null. This does not
+verify import provenance or prove absence outside these collections. Historical
+requests omit the inventory marker. Use readers aware of the new inventory
+field after writing new turns.

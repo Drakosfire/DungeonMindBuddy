@@ -3,6 +3,7 @@
 from collections import OrderedDict
 from threading import Lock
 from hashlib import sha256
+import re
 from time import perf_counter
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from fastapi.responses import JSONResponse
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
+    NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
@@ -87,11 +89,28 @@ class _ConditionalGraph:
         self.matched = False
         self.provenance_checked = False
         self.display_requested = False
+        self.revalidation = None
         self.display_base = None
         self.display_token = None
 
     def finish_display(self):
         self.display_token = display.finish(self.display_base)
+
+    def revalidate_display(self, base):
+        if base is None or display.projection_proof(base, self.validator) != self.revalidation:
+            return False
+        self.display_base = base
+        self.finish_display()
+        self.matched = self.display_token is not None
+        return self.matched
+
+    def display_headers(self, digest):
+        if self.display_token is None:
+            return {}
+        return {
+            "x-buddy-graph-display": self.display_token,
+            "x-buddy-graph-revalidation": display.projection_proof(self.display_base, digest),
+        }
 
     def matches(self, basis, reader):
         with self._lock:
@@ -128,6 +147,13 @@ def graph(
     conditional = _ConditionalGraph(principal, body.managed_world_id, validator) if validator else None
     if conditional is not None:
         conditional.display_requested = request.headers.get("x-buddy-graph-display") == "1"
+        offered_proof = request.headers.get("x-buddy-graph-revalidation", "")
+        if (
+            conditional.display_requested
+            and re.fullmatch(r"[a-f0-9]{64}", validator)
+            and re.fullmatch(r"[a-f0-9]{64}", offered_proof)
+        ):
+            conditional.revalidation = offered_proof
     options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
         result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
@@ -162,19 +188,19 @@ def graph(
 
 
 def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
-    display_headers = {}
-    if conditional is not None and conditional.display_token:
-        display_headers["x-buddy-graph-display"] = conditional.display_token
     if conditional is not None and conditional.matched:
         return Response(status_code=204, headers={
-            **display_headers, "x-buddy-graph-projection": validator, "cache-control": "private, no-store",
+            **conditional.display_headers(validator),
+            "x-buddy-graph-projection": validator,
+            "cache-control": "private, no-store",
         })
     if validator is None:
         return result
-    representation = JSONResponse(result, headers=display_headers)
+    representation = JSONResponse(result)
     digest = sha256(representation.body).hexdigest()
     if conditional is not None:
         conditional.remember(digest)
+        representation.headers.update(conditional.display_headers(digest))
     for key, value in response.headers.items():
         representation.headers[key] = value
     representation.headers["x-buddy-graph-projection"] = digest
@@ -263,11 +289,23 @@ def confirm(
 
 @router.post("/operations/read")
 def read_operation(
-    body: NativeGraphExplorerOperationRequest,
+    body: NativeGraphExplorerLookupRequest,
     principal: Annotated[
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
     representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
     display_token: Annotated[str | None, Header(alias="X-Buddy-Graph-Display")] = None,
 ):
-    return _operation_response(service.operation, body, principal, representation, display_token)
+    if isinstance(body, NativeGraphExplorerOperationRequest):
+        return _operation_response(service.operation, body, principal, representation, display_token)
+
+    # The journal comparison and receipt lookup share one lock. Never dispatch
+    # a write from a status request, even if a matching review can be resumed.
+    key = NativeGraphExplorerOperationRequest(
+        managed_world_id=body.managed_world_id, operation_id=body.operation_id,
+    )
+
+    def check_draft(request, actor, **options):
+        return service.operation(request, actor, resume=True, expected_request=body, **options)
+
+    return _operation_response(check_draft, key, principal, representation, display_token)

@@ -52,8 +52,9 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { WorkspaceToolbox, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { RulesToolbox } from "../chrome/RulesToolbox";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
@@ -61,7 +62,7 @@ import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
 import { PlayCurrentMomentCockpit } from "./currentMoment/PlayCurrentMomentCockpit";
 import { buildPlaySurfaceAgentContext } from "./playSurfaceAgentContext";
 import {SessionEvidenceViewer} from "./review/SessionEvidenceViewer";
-import { SessionReviewPanel } from "./review/SessionReviewPanel";
+import { SessionReviewPanel, type SettledPlayField } from "./review/SessionReviewPanel";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
@@ -277,6 +278,7 @@ function PlaySurfacePublisher({
   runQuery,
   currentMoment,
   inspectedSceneId,
+  settledField,
   sessionCopy = false,
   contentBasis = null,
   preparedTables = null,
@@ -290,6 +292,7 @@ function PlaySurfacePublisher({
   runQuery: string | null;
   currentMoment: { beatId: string; beatTitle: string; sceneId: string | null; sceneTitle: string | null } | null;
   inspectedSceneId?: string;
+  settledField: SettledPlayField | null;
 }) {
   const activeForkId = admittedRun?.progress.active_fork_id;
   const conversationBlocked = sessionCopy || Boolean(activeForkId);
@@ -330,6 +333,8 @@ function PlaySurfacePublisher({
       runId: admittedRun.run_id,
       parentPlanId: admittedRun.playable_artifact_id,
       runRevision: admittedRun.run_revision,
+      ...(settledField?.runId===admittedRun.run_id && settledField.worldId===admittedRun.world_id
+        && {playField:settledField.pin}),
       ...(contentBasis ? { contentBasis } : {}),
       surfaceInstanceId: publication.identity.instanceKey,
       beatTitle: currentMoment?.beatTitle ?? null,
@@ -618,7 +623,10 @@ export function RunWorkspace() {
   const revision = params.get("evidence_revision");
   const run = params.get("run");
   if (revision !== null && run && world.kind === "managed") {
-    return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)} />;
+    return <>
+      <WorkspaceToolbox><RulesToolbox requireManagedWorld /></WorkspaceToolbox>
+      <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)} />
+    </>;
   }
   return <PlayRuntimePage />;
 }
@@ -662,6 +670,7 @@ function PlayRuntimePage() {
   const admissionRef = useRef<NativeRunbookAdmission | null>(null);
   admissionRef.current = admission;
   const [sessionDraftState, setSessionDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
+  const [settledField,setSettledField] = useState<SettledPlayField|null>(null);
   const collapseNotes = useRef<(() => void) | null>(null);
   const [noteDraftState, setNoteDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
   const [pendingWorldRebase, setPendingWorldRebase] = useState<{
@@ -1295,7 +1304,7 @@ function PlayRuntimePage() {
           }}
           /> : null}
       </PlaySurfaceContext> : null}
-      <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
+      <PlaySurfacePublisher settledField={settledField} admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
         inspectedSceneId={inspectedSceneId}
         onImagesSlot={v2Deck?.effectiveContent && !admittedRun?.progress.active_fork_id ? setImagesSlot : undefined}
         sessionCopy={sessionCopyBlocked}
@@ -1332,7 +1341,7 @@ function PlayRuntimePage() {
         >
 
           {selectedWorldId && adventureRun && v2Deck.effectiveContent ? (
-            <SessionReviewPanel collapseNotes={collapseNotes} key={`review:${adventureRun.run_id}`}
+            <SessionReviewPanel onSettledField={setSettledField} collapseNotes={collapseNotes} key={`review:${adventureRun.run_id}`}
               runId={adventureRun.run_id} worldId={selectedWorldId} runRevision={adventureRun.run_revision}
               content={v2Deck.effectiveContent} blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
               beats={v2Deck.beats} forks={adventureRun.progress.session_forks} />

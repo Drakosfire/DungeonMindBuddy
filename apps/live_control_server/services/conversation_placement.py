@@ -7,7 +7,8 @@ from uuid import UUID
 
 from application_state.agent_conversation.adventure_placement import AdventureCapture, Placement
 from application_state.agent_conversation.adventure_reservation import AdventureReservation, require_card_origin, suggestion_opening
-from application_state.agent_conversation.jev_retrieval_contract import RetrievalDialogue, _recent_pairs
+from application_state.agent_conversation.jev_retrieval_contract import RetrievalDialogue
+from application_state.agent_conversation.placement_history import placement_history
 from application_state.agent_conversation.plan_authoring import PlanAuthoringBasisV1
 from .action_arguments import decide_arguments
 from application_state.agent_conversation.build_placement import BuildPlacement
@@ -29,12 +30,18 @@ def available(adapter):
         and callable(getattr(adapter, "authorize_saved_context", None)))
 
 
-def _basis(adapter, turn):
-    intent = turn.graph_context_execution.policy.action.intent
+def _basis(adapter, turn, *, intent=None):
+    if intent is None:
+        intent = turn.graph_context_execution.policy.action.intent
     if (intent.origin_work != adapter.request.origin_work or intent.surface_instance_id != adapter.request.surface.instance_id
             or adapter.authorize_saved_context(turn.world_id) is not None):
         raise ValueError("Suggestion origin unavailable")
-    work = adapter.resolve_saved_context(adapter.request, {"kind":"world", "id":turn.world_id})
+    # Placement reads the same pinned page as discussion. A plain page
+    # need not be enrolled for processing to receive an editor suggestion.
+    resolve = adapter.resolve_saved_context
+    if intent.surface_id == "build":
+        resolve = getattr(adapter, "resolve_discussion_page", resolve)
+    work = resolve(adapter.request, {"kind":"world", "id":turn.world_id})
     if intent.surface_id == "build":
         page = work.build_source
         pin = intent.origin_work.work
@@ -81,6 +88,27 @@ async def _capture(adapter, turn, basis):
     return editor
 
 
+async def build_selection(adapter, turn):
+    """Private reference for an edit, never a destination or write capability."""
+    if not available(adapter) or turn.provenance.surface_id != "build":
+        return None
+    from application_state.agent_conversation.types import (
+        WorldQuestionIntentV1, submitted_turn_intent_fingerprint_v2,
+    )
+    intent = adapter.submitted_intent
+    if (not isinstance(intent, WorldQuestionIntentV1) or intent.surface_id != "build"
+            or intent.world_id != turn.world_id or not intent.origin_work or not intent.origin_work.text_selection
+            or submitted_turn_intent_fingerprint_v2(intent) != turn.submitted_intent_fingerprint_v2):
+        return None
+    page = _basis(adapter, turn, intent=intent)
+    editor = await _capture(adapter, turn, page)
+    if editor is None or not editor.basis.selection:
+        return None
+    if _basis(adapter, turn, intent=intent) != page:
+        return None
+    return editor.basis.selection.text
+
+
 async def prepare(adapter, driver, rules, proof, *, transport, api_key):
     fence = adapter.fence
     turn = fence.turn
@@ -105,7 +133,8 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
         build = type(editor) is BuildWriteCapability
         if build:
             client_id = UUID(adapter.request.turn_id)
-            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=dialogue, title=basis.title[:512])
+            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=dialogue, title=basis.title[:512],
+                                       explicit_caret=True)
         else:
             require_card_origin(turn.graph_context_execution.policy.action.intent, editor)
             placement = Placement(opening, editor, question=turn.user_text, dialogue=dialogue)
@@ -118,7 +147,8 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
                 return
             bound = BuildReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
                 client_turn_id=client_id, baseline=adapter.request.conversation_baseline.model_dump(),
-                editor=editor, title=basis.title[:512], dialogue=_recent_pairs(dialogue), answers=answers,
+                editor=editor, title=basis.title[:512], placement_format="explicit_caret_v1",
+                history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers,
                 arguments_sha256=argument_digest(placement, editor, answers))
             # Keep unusable placement out of writer authorization. Chat still proceeds.
             bound.writer_work(turn.graph_context_execution, turn_id=turn.turn_id, attempt=turn.attempt,
@@ -130,7 +160,7 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
             return
         witness = AdventureReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
             baseline=adapter.request.conversation_baseline.model_dump(), basis=basis, editor=editor,
-            dialogue=_recent_pairs(dialogue), answers=answers, target_capture_sha256=target.sha256)
+            history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers, target_capture_sha256=target.sha256)
         action, _ = adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
             expected_revision=fence.turn.revision, adventure=witness, authorize_current_access=access)
     except Exception as exc:

@@ -112,7 +112,7 @@ it("settles JSON without a second read", async () => {
   vi.mocked(apiFetch).mockResolvedValue(fixture());
   const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
   expect(reply.turn).toBe(turn);
-  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn"});
+  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn","X-Buddy-Loose-Ends":"1"});
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
 });
 
@@ -209,6 +209,36 @@ it("rejects indistinguishable, mixed or incomplete saved sheet choices",()=>{
 
 const roster={turn_id:turn,document_id:conversation,scene_id:"scene:gate",encounter_id:key,
   revision:1,roster_count:8,outcome:"created"};
+
+it("accepts distinct Pin and Track choices for the same Loose Ends opportunity", () => {
+  const {saved_turn: saved} = fixture();
+  const choice = {key, name:"Lantern at the gate", kind:"Pin to card", detail:"", view:null};
+  const question = {
+    question_turn:turn, mode:"choose", surfaces:["plan","play","workspace"],
+    prompt:"Keep an idea?", preview:"The Gate", consequence:"Pin a private cue or track a ledger record.",
+    choices:[choice, {...choice, key:conversation, kind:"Track in ledger"}],
+  };
+  const owner = {...saved, provenance:{...saved.provenance, capability_reply:true}};
+  expect(decodeDiscussion(delivery, {...owner, user_question:question}).user_question).toEqual(question);
+  expect(() => decodeDiscussion(delivery, {...owner, user_question:{...question,
+    choices:[choice, {...choice, key:conversation}],
+  }})).toThrow("Invalid saved question");
+});
+
+it("retains the exact Loose Ends action for Undo and rejects an unrelated result", () => {
+  const {saved_turn: saved} = fixture();
+  const owner = {...saved, assistant_text:"Pinned the lantern.", provenance:{...saved.provenance, capability_reply:true}};
+  const effect = {turn_id:turn, effect_id:turn, title:"Lantern", action:"pin", playable_id:conversation,
+    scene_id:"scene:gate", change:{before:null, after:owner.assistant_text}};
+  const answered = {...delivery, baseline:{...baseline, question_answer:{question_turn:key, action:"select" as const,
+    key:conversation}}};
+  const reply = {...owner, saved_loose_end:effect, previous_question:key};
+  expect(decodeDiscussion(answered, reply).saved_loose_end).toEqual(effect);
+  expect(() => decodeDiscussion(answered, {...reply, previous_question:undefined})).toThrow("Missing question transition");
+  for (const bad of [{effect_id:key}, {scene_id:null}, {action:"track"}, {change:{before:null,after:"Changed"}}]) {
+    expect(() => decodeDiscussion(answered, {...reply,saved_loose_end:{...effect,...bad}})).toThrow("Invalid saved Loose Ends action");
+  }
+});
 
 it("rejects wrong-turn, malformed and conflicting roster results",()=>{
   const {saved_turn:s}=fixture();
@@ -668,4 +698,38 @@ it("rejects a mismatched chat Undo before editor notification",()=>{
   for (const patch of [{original:turn},{turn_id:key},{inverse:{}},{document_id:""},{unexpected:true}])
     expect(()=>decodeDiscussion(delivery,{...saved,document_reversal:{...reversal,...patch}})).toThrow();
   expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{}})).toThrow();
+});
+
+it("accepts draft edits only with separate producer and edit identities",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"chat_draft",turn_id:turn,producer_turn_id:key,draft_number:2,revision:5,
+    change:{before:"Draft 2 · revision 3",after:"Draft 2 · revision 5"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  for(const patch of [{turn_id:key},{producer_turn_id:turn},{draft_number:0},{revision:2},{kind:"page"},
+    {document_id:conversation},{change:{before:null,after:"New"}}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+});
+
+it("binds saved Play fields to the original completed turn without private restoration text",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"play_field",turn_id:turn,run_id:key,field:"scene_note",scene_id:"scene:gate",
+    run_revision:2,review_revision:0,change:{before:"Notes 1",after:"Notes 2"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  const review={...link,field:"closing_reflections",scene_id:null,review_revision:2};
+  expect(decodeDiscussion(delivery,{...saved,saved_document:review}).saved_document).toEqual(review);
+  for(const patch of [{turn_id:key},{scene_id:null},{run_revision:0},{review_revision:-1},{original:"Private"},
+    {field:"closing_reflections"},{...review,review_revision:1},{scene_id:"beat:gate"}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+});
+
+it("accepts only the Combat note coordinates from the completed turn",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"combat_note",turn_id:turn,encounter_id:key,participant_id:"east",field:"notes",
+    revision:2,change:{before:"Notes 1",after:"Notes 2"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  for(const patch of [{turn_id:key},{participant_id:""},{revision:1},{field:"hp"},{original:"Private"},{encounter_id:"x"}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
 });

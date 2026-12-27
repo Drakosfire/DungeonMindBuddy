@@ -157,4 +157,112 @@ try {
    assert.match(await display.innerText(),/Response unavailable/)
   }
  }
+ const doc={title:'Prep',sections:{s:['Encounters','Bridge']},anchors:{1:'River'}}
+ let choice={operation:'move_previous_before',section_id:'s'}
+ const edit={provider_attempt_id:'write',model:'writer',request:JSON.stringify({
+  text:{format:{name:'edit_document'}},input:[{content:JSON.stringify({document:doc,selected_source:'Source only'})}]
+ })}
+ const editReceipt={title:'Prep',turn_id:'t',work_revision_id:'r'}
+ async function inspectEdit(){
+  await page.locator('#load').click()
+  const response={output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(choice)}]}]}
+  edit.response='data: '+JSON.stringify({type:'response.completed',response})+'\n\ndata: [DONE]'
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[edit],
+   trace:{schema:'dmb_turn_context_trace_v1',turn_id:'t',observations:[]},gaps:[],
+   benchmark_saved_document:editReceipt,benchmark_diff:'+ added'}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  return display.innerText()
+ }
+ assert.match(await inspectEdit(),/Move previous insertion before heading\s+Encounters › Bridge/)
+ assert.doesNotMatch(await display.innerText(),/Saved document/)
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Saved document · Prep[\s\S]*\+ added/)
+ editReceipt.turn_id='another'
+ choice.section_id='missing'
+ assert.match(await inspectEdit(),/Section unavailable/)
+ await page.locator('#next').click()
+ assert.doesNotMatch(await display.innerText(),/Saved document|added/)
+ Object.assign(choice,{operation:'replace',first_id:1,last_id:1})
+ assert.match(await inspectEdit(),/Anchor 1 “River”/)
+ const frame=JSON.parse(edit.request)
+ const adventure={previous_card:null,title:'Adventure prep',cards:{parent:{title:'Encounters',parent:null},
+  a:{title:'Bridge',parent:'parent'},b:{title:'Gate',parent:'parent'}}}
+ const input=data=>{frame.input[0].content=JSON.stringify(data);edit.request=JSON.stringify(frame)}
+ input({document:{...doc,move_paragraphs:{paragraph1:{text:'The ferry waits.',heading_path:['Ford']}}}})
+ choice={operation:'move_previous_before',title:'Prep',target:'previous',move_paragraph_id:'paragraph1',replacement:''}
+ assert.match(await inspectEdit(),/Move previous insertion before paragraph\s+Ford\s+The ferry waits/)
+ choice.section_id='s'
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ input({adventure,document:doc})
+ const common={first_id:null,last_id:null,section_id:null,requires_recap:false,campaign:null,session:null,session_literal:null,background_campaigns:[]}
+ choice={...common,title:adventure.title,target:'named',operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate',replacement:'A bell rings.'}
+ assert.match(await inspectEdit(),/Adventure · Adventure prep\s+Insert “Gate” at the end of\s+Encounters/)
+ const insert=choice
+ choice={...insert,operation:'rename_card',position:'b',card_title:'Arch',replacement:''}
+ assert.match(await inspectEdit(),/Proposed title change\s+Encounters › Gate\s+New title · Arch/)
+ choice=insert
+ adventure.previous_card='b'
+ input({adventure})
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ choice={...common,title:adventure.title,target:'previous',operation:'move_card_before',destination:'adventure',position:'a',card_title:'',replacement:''}
+ assert.match(await inspectEdit(),/Move “Gate” before\s+Encounters › Bridge/)
+ for(const conflict of [{title:'Other'},{target:'named'},{section_id:'s'},{paragraph_id:'p'}]){
+  const prior=choice
+  choice={...prior,...conflict}
+  assert.match(await inspectEdit(),/Card destination unavailable/)
+  choice=prior
+ }
+ choice.position='b'
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ const move=choice
+ choice={...move,operation:'replace_card_body',replacement:'New prose.'}
+ await page.setViewportSize({width:390,height:844})
+ assert.match(await inspectEdit(),/Proposed body replacement\s+Encounters › Gate/)
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ choice.position='a'
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ await page.setViewportSize({width:1280,height:720})
+ choice=move
+ doc.paragraphs={p:{text:'Same words',heading_path:['Prep','Beats']}}
+ input({document:doc})
+ choice={...common,title:doc.title,target:'named',operation:'after',paragraph_id:'p',replacement:'A bell rings.'}
+ assert.match(await inspectEdit(),/Insert after\s+Prep › Beats\s+Same words/)
+ for(const conflict of [{title:'Other'},{target:'unresolved'}]){
+  const prior=choice
+  choice={...prior,...conflict}
+  assert.match(await inspectEdit(),/Paragraph unavailable/)
+  choice=prior
+ }
+ choice.first_id=1
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ choice.first_id=null
+ doc.paragraphs.other={text:'Same words',heading_path:['prep',' BEATS ']}
+ input({document:doc})
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ choice.paragraph_id='constructor'
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ choice={...common,title:doc.title,target:'named',operation:'create_section',section_name:'Scenes',replacement:'Opening scene'}
+ assert.match(await inspectEdit(),/Create section\s+Scenes/)
+ async function savedEffect(status,turn_id,undo,revision,legacy=false){
+  await page.locator('#load').click()
+  const saved_document={turn_id,document_id:'page',title:'River',work_revision_id:'r2',
+   change:{before:'River · revision 1',after:'River · revision 2',undo}}
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[],
+   trace:{schema:'dmb_turn_context_trace_v1',turn_id:'t',terminal_status:status,observations:[],
+    exchange:{user_text:'Edit',assistant_text:'Done',saved_document:legacy?undefined:saved_document}},gaps:[],
+   benchmark_saved_document:{...saved_document,work_revision_id:revision},benchmark_diff:'+ exact diff'}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  return display.innerText()
+ }
+ assert.match(await savedEffect('completed','t'),/Saved document · River\s+River · revision 1 → River · revision 2/)
+ assert.match(await savedEffect('completed','t',{operation_id:'u',receipt:'r3'}),/Undone before this export/)
+ await page.locator('#view').selectOption({label:'Tools & effects'})
+ assert.match(await display.innerText(),/Saved document · River/)
+ assert.doesNotMatch(await savedEffect('completed','other'),/Saved document/)
+ assert.doesNotMatch(await savedEffect('interrupted','t'),/Saved document/)
+ assert.doesNotMatch(await savedEffect('interrupted','t',null,'r2',true),/Saved document/)
+ assert.match(await savedEffect('completed','t',null,'r2'),/exact diff/)
+ assert.doesNotMatch(await savedEffect('completed','t',null,'other'),/exact diff/)
 }finally{await browser.close()}

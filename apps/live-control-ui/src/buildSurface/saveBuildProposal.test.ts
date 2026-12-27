@@ -36,8 +36,8 @@ it('uses the page owner and requires exact committed readback, preserving frontm
  expect(x.saveMarkdown.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(getCommittedPageSnapshot).mock.invocationCallOrder[0]);
 });
 
-it.each(['exact','omitted','corrupted'] as const)('checks actual retained sidecar bytes on %s Build prose Save readback',async mode=>{
- const beforeMarkdown='Old page.\n';
+it.each(['exact','unterminated','omitted','corrupted'] as const)('checks actual retained sidecar bytes on %s Build prose Save readback',async mode=>{
+ const beforeMarkdown=mode==='unterminated'?'Old page.':'Old page.\n';
  const afterMarkdown='Old page.\n\nSaved insertion.\n';
  const layout=async(markdown:string):Promise<PagePresentation>=>({
   schema_version:'dmb_page_presentation_v1',markdown_sha256:await digest(markdown),
@@ -58,7 +58,7 @@ it.each(['exact','omitted','corrupted'] as const)('checks actual retained sideca
  const target:BuildProseBoundaryTarget={schema:'dmb_build_prose_boundary_target_v1',catalog_sha256:'a'.repeat(64),
   alias:'passage1:insert_after',operation:'insert_after',from:11,to:11,before_text_sha256:'b'.repeat(64)};
  const attempt=saveBuildProposal(()=>x.owner,...x.args,undefined,target);
- if(mode==='exact')await expect(attempt).resolves.toBeUndefined();
+ if(mode==='exact'||mode==='unterminated')await expect(attempt).resolves.toBeUndefined();
  else await expect(attempt).rejects.toThrow('The saved layout differs');
  expect(x.saveMarkdown).toHaveBeenCalledOnce();
 });
@@ -130,4 +130,16 @@ it.each(['editor','snapshot','admission','document'] as const)('refuses %s chang
  if(failure==='document')x.owner.documentId='another-page';
  const rejected=expect(pending).rejects.toThrow();release(x.saved);await rejected;
  expect(x.saveMarkdown).not.toHaveBeenCalled();
+});
+
+it('keeps the canonical editor digest but verifies the exact unterminated saved body',async()=>{
+ const x=await setup('---\nname: Original\n---\n');
+ const markdown=x.saved.markdown.slice(0,-1);
+ x.before.markdown=x.before.markdown.slice(0,-1);
+ x.before.content_sha256=await digest(x.before.markdown);
+ vi.mocked(getCommittedPageSnapshot).mockResolvedValue({...x.saved,markdown,content_sha256:await digest(markdown)});
+ await saveBuildProposal(()=>x.owner,...x.args);
+ expect(x.saveMarkdown).toHaveBeenCalledTimes(1);
+ vi.mocked(getCommittedPageSnapshot).mockResolvedValue(x.saved);
+ await expect(saveBuildProposal(()=>x.owner,...x.args)).rejects.toThrow('not verified');
 });

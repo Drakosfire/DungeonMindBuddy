@@ -1131,7 +1131,19 @@ def test_world_evidence_review_only_narrows_navigation():
             NativeSchedulerStopV1(**stop, reason="exhausted", review=closed)
         with pytest.raises(ValidationError):
             NativeSchedulerStopV1(**{**stop, "basis_event_id": uuid4()}, reason="reviewed", review=closed)
-    for move, detail in [("finish", "anything"), ("read_source", ""), ("clarify", " "),
+    from application_state.agent_conversation.first_read import FirstRead
+    import json
+    detail = " Which threats did they actually encounter? "
+    arguments = json.dumps({"detail": detail})
+    first = FirstRead(provider_attempt_id=uuid4(), name="read_source", call_id="call_source", arguments=arguments)
+    assert first.detail == detail and first.wire()["arguments"] == arguments
+    for move in ("read_source", "clarify"):
+        assert c.WorldEvidenceReview(**proof, move=move, detail=detail).detail == detail
+    for bad in ("  ", "\x00", "x"*321):
+        with pytest.raises(ValidationError):
+            FirstRead(provider_attempt_id=uuid4(), name="read_source", call_id="call_source",
+                      arguments=json.dumps({"detail": bad}))
+    for move, detail in [("finish", " "), ("read_source", " "), ("finish", "anything"), ("read_source", ""), ("clarify", " "),
                          ("read_source", "x" * 321), ("clarify", "\x00"), ("save", "unsafe")]:
         with pytest.raises(ValidationError):
             c.WorldEvidenceReview(**proof, move=move, detail=detail)
@@ -1653,10 +1665,16 @@ class ToolArgumentOwnership(unittest.TestCase):
         # Review additions against AGENTS.md. Shrink the legacy set as the
         # exceptions in REPORT-typed-arguments.md are migrated.
         typed = {"graph_add", "graph_create_and_connect", "write_document", "edit_document"}
-        structured = {"undo_document", "prepare_combat", "revise_passage"}
+        structured = {"undo_document", "prepare_combat", "revise_passage", "loose_end_opportunities"}
         # Connect resolves settings and catalog facts by ID. Audit the remaining legacy entry points.
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
+
+    def test_combat_note_destination_has_typed_coordinates(self):
+        from apps.live_control_server.services.conversation_combat_edit import Destination
+        self.assertEqual(set(Destination.model_fields), {"destination", "encounter", "participant"})
+        with self.assertRaises(ValueError):
+            Destination(destination="combat_note", encounter="Watch", participant="Guard", hp=8)
 
     def test_resolved_recap_qualifiers_have_a_typed_source(self):
         from apps.live_control_server.services.conversation_document_edit import RecapEditArguments, _schema
@@ -1676,6 +1694,21 @@ class ToolArgumentOwnership(unittest.TestCase):
         self.assertEqual(fields["target"]["enum"], ["named", "unresolved"])
         self.assertEqual(fields["first_id"]["type"], "null")
         self.assertEqual(fields["last_id"]["type"], "null")
+
+    def test_move_previous_before_requires_an_offer(self):
+        from apps.live_control_server.services.conversation_document_edit import MoveArguments, SectionArguments, _schema
+        for contract, allowed in ((MoveArguments, True), (SectionArguments, False)):
+            operations = _schema(contract)["properties"]["operation"]["enum"]
+            self.assertEqual("move_previous_before" in operations, allowed)
+
+    def test_section_boundary_contract(self):
+        from apps.live_control_server.services.conversation_document_edit import SectionArguments, RecapSectionArguments, _schema
+        for model in (SectionArguments, RecapSectionArguments):
+            schema = _schema(model)
+            self.assertIn("section_id", schema["required"])
+            self.assertIn("section_end", schema["properties"]["operation"]["enum"])
+            self.assertNotIn("at_byte", schema["properties"])
+        self.assertNotIn("section_id", _schema()["properties"])
 
     def test_document_positions_are_resolved_by_buddy(self):
         from apps.live_control_server.services.conversation_document_edit import _schema
@@ -1892,3 +1925,191 @@ def test_domain_ballot_limits_document_wording_to_world_creation(session, availa
     assert ballot.parent.domain_menu == expected
     question, = ballot._world_request.questions
     assert ("new document" in question.option_descriptions["make"]) == (expected == "document_v4")
+
+
+@pytest.mark.parametrize("domain", ["make", "change", "imagine"])
+def test_cursor_menu_preserves_authority_history_and_replay(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    source = source.model_copy(update=dict(
+        saved_origin="build", draft_origin="build", suggestion_origin="build",
+        question="Insert this at my cursor.", capabilities=("write_document", "edit_document")))
+    def ballot(version):
+        parent = source.model_copy(update={"domain_menu": version})
+        parent = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        decision = prepare_domain_v1(prepare_decision(parent), menu=version)
+        q, = decision.questions
+        wire = json.dumps(dict(model=decision.model, state=decision.state, questions={
+            "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+        vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+        response = result(answers={"domain": vote}).model_dump_json()
+        link = bind_domain_v1(parent, wire, response)
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return parent, decision, wire, response, prepare_action_v1(action, link)
+
+    old, original, previous, response, before = ballot("document_v4")
+    new, revised, current, _, after = ballot("placement_v5")
+    direct, _, direct_wire, _, enabled = ballot("caret_v6")
+    assert current == direct_wire
+    assert direct.digest != new.digest
+    assert enabled.state == after.state and enabled.questions[1:] == after.questions[1:]
+    legacy, active = after.questions[0], enabled.questions[0]
+    assert legacy.options == active.options
+    if domain == "change":
+        assert {k for k in active.options if active.option_descriptions[k] != legacy.option_descriptions[k]} == {
+            "edit_document", "propose_build_edit"}
+        assert "use a Build suggestion instead" in legacy.option_descriptions["edit_document"]
+        assert "saved immediately" in active.option_descriptions["edit_document"]
+        assert "review before saving" in active.option_descriptions["propose_build_edit"]
+    else:
+        assert enabled == after
+    with pytest.raises(ValueError, match="Placement wording"):
+        type(direct).model_validate_json(direct.model_copy(update={"suggestion_origin": "plan"}).model_dump_json())
+    assert original.state == revised.state and before.state == after.state
+    a, b = original.questions[0], revised.questions[0]
+    assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {"change"}
+    assert "cursor" in b.option_descriptions["change"]
+    assert before.questions[1:] == after.questions[1:]
+    x, y = before.questions[0], after.questions[0]
+    assert x.options == y.options
+    if domain == "change":
+        assert {k for k in x.options if x.option_descriptions[k] != y.option_descriptions[k]} == {
+            "edit_document", "propose_build_edit", "propose_build_edit_with_source"}
+    else:
+        assert before == after
+    with pytest.raises(ValueError):
+        bind_domain_v1(old, current, response)
+    with pytest.raises(ValueError):
+        bind_domain_v1(new, previous, response)
+    with pytest.raises(ValueError, match="Placement wording"):
+        type(new).model_validate_json(new.model_copy(update={"suggestion_origin": "plan"}).model_dump_json())
+    for menu in (new, direct):
+        for only in ("write_document", "edit_document"):
+            with pytest.raises(ValueError, match="Placement wording"):
+                type(menu).model_validate_json(menu.model_copy(update={"capabilities": (only,)}).model_dump_json())
+
+
+@pytest.mark.parametrize("origin,caps,expected", [
+    ("build", ("write_document", "edit_document"), "caret_v6"),
+    ("plan", ("write_document", "edit_document"), "document_v4"),
+    (None, ("write_document", "edit_document"), "document_v4"),
+    ("build", ("write_document",), "document_v4"),
+    ("build", ("edit_document",), "change_v3"),
+])
+def test_domain_placement_only_on_eligible_build_openings(origin, caps, expected):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    source, _, _ = _domain_pair()
+    parent = source.model_copy(update=dict(
+        saved_origin="build" if origin != "plan" else "plan",
+        draft_origin="build" if origin != "plan" else "plan",
+        capabilities=caps, suggestion_origin=origin, result_format="proposal_v1" if origin else None))
+    opening = prepare_decision(parent)
+    dispatch = SimpleNamespace(parent=parent, prepared=None, domain_step=None,
+                               _world_request=opening, session_opening=False)
+    ballot = PlanJevDispatch.domain_ballot(dispatch)
+    assert ballot.parent.domain_menu == expected
+    assert ballot._world_request.state == opening.state
+    assert ("cursor" in ballot._world_request.questions[0].option_descriptions["change"]) == (
+        expected == "caret_v6")
+
+
+@pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
+def test_play_field_criteria_preserve_domain_and_archived_action(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update=dict(domain_menu="document_v4", authoring_intent="request_v2",
+        capabilities=("write_document", "edit_document")))
+    assert "play_field_wording" not in base.model_dump()
+    current = base.model_copy(update=dict(play_field_wording="v1"))
+    assert current.digest != base.digest
+    question = prepare_domain_v1(prepare_decision(base), menu=base.domain_menu)
+    q, = question.questions
+    wire = json.dumps(dict(model=question.model, state=question.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+    def replay(parent):
+        restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        link = bind_domain_v1(restored, wire, response)
+        action = restored.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link)
+    old, new = replay(base), replay(current)
+    for archived in (base, current):
+        assert "combat_note_wording" not in archived.model_dump()
+        updated = archived.model_copy(update={"combat_note_wording": "v1"})
+        assert updated.digest != archived.digest
+        left, right = replay(archived), replay(updated)
+        assert left.state == right.state and left.questions[1:] == right.questions[1:]
+        before_work, after_work = left.questions[0], right.questions[0]
+        assert before_work.options == after_work.options
+        if domain == "change":
+            descriptions = before_work.option_descriptions
+            revised = after_work.option_descriptions
+            assert {key for key in descriptions if descriptions[key] != revised[key]} == {"edit_document"}
+            assert "prepared encounter" not in descriptions["edit_document"]
+            assert revised["edit_document"].startswith(descriptions["edit_document"])
+            assert "named prepared encounter" in revised["edit_document"]
+        else:
+            assert before_work == after_work
+        with pytest.raises(ValueError, match="Participant note wording"):
+            type(updated).model_validate_json(updated.model_copy(update={"capabilities": ("write_document",)}).model_dump_json())
+    assert old.state == new.state and old.questions[1:] == new.questions[1:]
+    before, after = old.questions[0], new.questions[0]
+    assert before.options == after.options
+    if domain == "change":
+        assert {k for k in before.options if before.option_descriptions[k] != after.option_descriptions[k]} == {"edit_document"}
+        original = before.option_descriptions["edit_document"]
+        assert "numbered chat draft" in original and "closing reflections" not in original
+        assert after.option_descriptions["edit_document"].startswith(original)
+        assert "closing reflections" in after.option_descriptions["edit_document"]
+    else:
+        assert before == after
+    with pytest.raises(ValueError, match="Play field wording"):
+        type(current).model_validate_json(current.model_copy(update={"capabilities":("write_document",)}).model_dump_json())
+
+
+@pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
+@pytest.mark.parametrize("inventory_menu", [None, "v1"])
+def test_draft_action_wording_changes_only_the_change_contrast(domain, inventory_menu):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update=dict(inventory_menu=inventory_menu, domain_menu="document_v4", authoring_intent="request_v2",
+                                         capabilities=("write_document", "edit_document")))
+    assert "draft_action_wording" not in base.model_dump()
+    current = base.model_copy(update={"draft_action_wording": "v1"})
+    assert current.digest != base.digest
+    question = prepare_domain_v1(prepare_decision(base), menu=base.domain_menu)
+    q, = question.questions
+    wire = json.dumps(dict(model=question.model, state=question.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+
+    def replay(parent):
+        restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        link = bind_domain_v1(restored, wire, response)
+        action = restored.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link)
+
+    old, new = replay(base), replay(current)
+    assert old.state == new.state and old.questions[1:] == new.questions[1:]
+    before, after = old.questions[0], new.questions[0]
+    assert before.options == after.options and before.question == after.question
+    if domain == "change":
+        prev, now = before.option_descriptions, after.option_descriptions
+        assert {k for k in prev if prev[k] != now[k]} == {"editable_chat_drafts", "edit_document"}
+        assert "Create new alternatives only" in prev["editable_chat_drafts"]
+        assert "separate new editable alternative" in now["editable_chat_drafts"]
+        assert now["edit_document"].startswith("Edit an existing item in place.")
+    else:
+        assert before == after
+    with pytest.raises(ValueError, match="Draft action wording"):
+        type(current).model_validate_json(current.model_copy(update={"capabilities": ("write_document",)}).model_dump_json())

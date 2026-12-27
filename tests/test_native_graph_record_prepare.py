@@ -1,11 +1,13 @@
 """Buddy reservation, scoped evidence admission and interruption boundaries."""
 
 from dataclasses import replace
+from importlib import reload
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+from worldkeeper.application.commit import PreparedChangeStale
 
 from apps.live_control_server.services import (
     native_graph_explorer as graph,
@@ -84,11 +86,11 @@ def flow(request, monkeypatch):
         if case.lost:
             raise TimeoutError
 
-    def review(db, source, pin, receipt, payload, *args):
-        assert receipt is case.receipt
+    def review(db, source, pin, payload, *args):
+        assert case.receipt is not None
         assert payload["name"] == "Écho"
         seen.append("review")
-        return {"review": "one"}
+        return {"review": "one"}, case.receipt
 
     case.run = run
     monkeypatch.setattr(store, "bind_turn", seen.append, raising=False)
@@ -117,9 +119,8 @@ def test_prepare_binds_turn_before_evidence_and_verifies_reply(flow, lost):
         "turn",
         "checkpoint",
         "pin",
-        "read",
         "publish",
-        "read",
+        *(["read"] if lost else []),
         "review",
     ]
     with pytest.raises(ValueError, match="pre-review"):
@@ -149,9 +150,13 @@ def test_resume_after_admission_uses_original_reservation(flow, monkeypatch):
 
     monkeypatch.setattr(service.admission, "_read_head", current)
     monkeypatch.setattr(service, "_review", review)
+    before_retry = len(flow.seen)
     assert flow.run()["status"] == "prepared"
     assert len(flow.commands) == 2 and flow.commands[0] == flow.commands[1]
     assert flow.seen.count("publish") == flow.seen.count("turn") == 1
+    assert [x for x in flow.seen[before_retry:] if x in {"read", "publish", "review"}] == [
+        "read", "review",
+    ]
 
 
 def test_new_head_without_source_cannot_rebase_a_retry(flow, monkeypatch):
@@ -174,26 +179,23 @@ def test_worldkeeper_lookup_is_limited_to_the_admitted_source(flow, monkeypatch)
         source,
         source_intent,
         authorize,
-        space_id,
-        expected_parent_revision_id,
         entity_ids,
-        evidence_ref_ids,
     ):
         exact = service.AddLookup(
             "space:A", "rev:source", frozenset(), frozenset(), frozenset({"ref"})
         )
-        assert authorize(None, exact)
-        assert not authorize(None, replace(exact, revision_id="other"))
-        assert not authorize(None, replace(exact, evidence_ids=frozenset({"other"})))
-        assert not authorize(None, replace(exact, entity_ids=frozenset({"hidden"})))
+        assert authorize(None, exact, flow.receipt)
+        assert not authorize(None, replace(exact, revision_id="other"), flow.receipt)
+        assert not authorize(None, replace(exact, evidence_ids=frozenset({"other"})), flow.receipt)
+        assert not authorize(None, replace(exact, entity_ids=frozenset({"hidden"})), flow.receipt)
         raise service.KnowledgeStaleParentRevisionError(
-            space_id=space_id,
-            expected_parent_revision_id=expected_parent_revision_id,
+            space_id=exact.space_id,
+            expected_parent_revision_id=exact.revision_id,
             actual_head_revision_id="other",
         )
 
     monkeypatch.setattr(service, "_review", flow.real_review)
-    monkeypatch.setattr(service, "read_record_preparation", select)
+    monkeypatch.setattr(service, "read_native_source_preparation", select)
     assert flow.run()["status"] == "rejected"
     assert flow.saved()["prepared"] is None
 
@@ -215,14 +217,6 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
 def _public_record_route(flow, monkeypatch):
     from contextlib import nullcontext
 
-    from apps.live_control_server.services import native_graph_record_commit as commit
-
-    def select(db, *, space_id, expected_revision_id, authorize):
-        assert authorize(None, flow.head.space_id, None) and not authorize(
-            None, "foreign", None
-        )
-        return flow.head
-
     monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
     monkeypatch.setattr(
         graph.native,
@@ -230,7 +224,6 @@ def _public_record_route(flow, monkeypatch):
         lambda: graph.native.GraphReadRepository("database"),
     )
     monkeypatch.setattr(graph.native, "record_database", lambda: "database")
-    monkeypatch.setattr(commit, "read_record_head_if_active", select)
 
 
 def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
@@ -309,38 +302,35 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
         source,
         source_intent,
         authorize,
-        space_id,
-        expected_parent_revision_id,
         entity_ids,
-        evidence_ref_ids,
     ):
         selected = service.AddLookup(
-            space_id,
-            expected_parent_revision_id,
+            source_intent.space_id,
+            flow.child.revision_id,
             entity_ids,
             frozenset(),
-            evidence_ref_ids,
+            frozenset(binding.evidence_ref_id for binding in flow.receipt.bindings),
         )
         if connected:
             assert entity_ids == {"entity:A"}
-            assert not authorize(None, replace(selected, entity_ids=frozenset()))
+            assert not authorize(None, replace(selected, entity_ids=frozenset()), flow.receipt)
             assert not authorize(
-                None, replace(selected, entity_ids=entity_ids | {"entity:B"})
+                None, replace(selected, entity_ids=entity_ids | {"entity:B"}), flow.receipt,
             )
-        assert authorize(None, selected) and source.authorize(None, source.request)
+        assert authorize(None, selected, flow.receipt) and source.authorize(None, source.request)
         return RecordPreparation(
             flow.child,
             source_intent,
             AddDependencies(
                 selected, entity_ids, frozenset(), tuple(flow.parts.evidence)
             ),
-        )
+        ), flow.receipt
 
     monkeypatch.setattr(service.admission, "_read_head", read)
     monkeypatch.setattr(service, "_review", flow.real_review)
     monkeypatch.setattr(RecordSourceCommand, "prepare", prepare)
     monkeypatch.setattr(RecordSourceCommand, "dispatch", dispatch)
-    monkeypatch.setattr(service, "read_record_preparation", lookup)
+    monkeypatch.setattr(service, "read_native_source_preparation", lookup)
     identity = graph.NativeGraphExplorerOperationRequest(
         managed_world_id="example", operation_id=request.operation_id
     )
@@ -389,6 +379,12 @@ def test_never_save_a_review_after_a_failed_boundary(flow, monkeypatch, issue):
             flow.run()
     else:
         monkeypatch.setattr(RecordSourceCommand, "dispatch", publish)
+        monkeypatch.setattr(service, "_review", flow.real_review)
+
+        def missing(*args, **kwargs):
+            raise service.NativeSourceReceiptUnavailable
+
+        monkeypatch.setattr(service, "read_native_source_preparation", missing)
         with pytest.raises(graph.NativeGraphExplorerError) as error:
             flow.run()
         assert error.value.code == (
@@ -460,11 +456,10 @@ def _reviewed_creation(flow, monkeypatch, *, connected=False):
             assert gate.intent.new_object_end == flow.request.new_object_end
             assert gate.authorize(None, frozenset({"entity:A"}), gate.request)
             assert not gate.authorize(None, frozenset({"ent:1"}), gate.request)
-        exact = commit.compile_prepared_change_to_dungeonmind(
-            prepared
-        ).prospective_contribution
-        assert writer.authorize(None, exact)
-        assert not writer.authorize(None, exact.model_copy(update={"items": []}))
+        assert writer.expected_review == prepared
+        command = writer._command(prepared)
+        assert command.authorize(None, command.contribution.model_copy(deep=True))
+        assert not command.authorize(None, command.contribution.model_copy(update={"items": []}))
         flow.seen.append("commit")
         flow.published = commit.WorldChangeCommitter.verified_change_from_witness(
             prepared, witness
@@ -562,7 +557,7 @@ def test_missing_receipt_does_not_dispatch_on_read(reviewed):
 
 def test_stale_confirmation_is_terminal(reviewed, monkeypatch):
     def stale(*args):
-        raise graph.PreparedChangeStale("moved")
+        raise PreparedChangeStale("moved")
 
     monkeypatch.setattr(reviewed.authority, "commit_and_verify", stale)
     result = reviewed.confirm()
@@ -605,21 +600,15 @@ def test_managed_http_routes_keep_canvas_and_operation_contract(reviewed):
         assert client.post(prefix + "operations/read", json=key).json() == result
 
 
-def test_failed_selector_does_not_fall_back_to_snapshot(flow, monkeypatch):
+def test_failed_record_head_does_not_reserve_an_operation(flow, monkeypatch):
     from contextlib import nullcontext
-
-    from apps.live_control_server.services import native_graph_record_commit as commit
 
     def fail(*args, **kwargs):
         raise TimeoutError
 
     monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
-    monkeypatch.setattr(
-        graph.native,
-        "read_repository",
-        lambda: graph.native.GraphReadRepository("database"),
-    )
-    monkeypatch.setattr(commit, "read_record_head_if_active", fail)
+    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
+    monkeypatch.setattr(service.admission, "_read_head", fail)
     with pytest.raises(graph.NativeGraphExplorerError) as error:
         graph.prepare(
             flow.request, graph.NativeGraphPrincipal("editor", "gm", "local_operator")
@@ -857,11 +846,11 @@ def link(flow, monkeypatch):
         flow.seen.append("select")
         return flow.endpoints
 
-    def review(db, source, pin, receipt, payload, *args):
+    def review(db, source, pin, payload, *args):
         assert payload["predicate"] == "visited"
         assert (payload["source_id"], payload["target_id"]) == ("entity:A", "entity:B")
         flow.seen.append("review")
-        return {"review": "link"}
+        return {"review": "link"}, flow.receipt
 
     monkeypatch.setattr(service.admission, "_read_endpoints", select)
     monkeypatch.setattr(service, "_review", review)
@@ -965,12 +954,12 @@ def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
 def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
     link, monkeypatch
 ):
-    def select(db, *, entity_ids, evidence_ref_ids, authorize, **kwargs):
-        assert entity_ids == {"entity:A", "entity:B"} and evidence_ref_ids == {"ref"}
+    def select(db, *, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A", "entity:B"}
         exact = service.AddLookup(
-            "space:A", "rev:source", entity_ids, frozenset(), evidence_ref_ids
+            "space:A", "rev:source", entity_ids, frozenset(), frozenset({"ref"})
         )
-        assert authorize(None, exact)
+        assert authorize(None, exact, link.receipt)
         for edits in (
             {"entity_ids": entity_ids | {"extra"}},
             {"entity_ids": frozenset({"entity:A"})},
@@ -978,7 +967,7 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
             {"assertion_ids": frozenset({"edge:one"})},
             {"revision_id": "rev:1"},
         ):
-            assert not authorize(None, replace(exact, **edits))
+            assert not authorize(None, replace(exact, **edits), link.receipt)
         raise service.KnowledgeStaleParentRevisionError(
             space_id="space:A",
             expected_parent_revision_id="rev:source",
@@ -986,7 +975,7 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
         )
 
     monkeypatch.setattr(service, "_review", link.real_review)
-    monkeypatch.setattr(service, "read_record_preparation", select)
+    monkeypatch.setattr(service, "read_native_source_preparation", select)
     assert link.run(link.link)["code"] == "stale_revision"
     assert link.saved()["prepared"] is None
 
@@ -1029,19 +1018,12 @@ def withdraw(reviewed, monkeypatch):
 
         def history(writer, candidate, *, source_receipt):
             assert candidate == reviewed.review and source_receipt == receipt
-            assert writer.authorize(
-                None,
-                service_commit.compile_prepared_change_to_dungeonmind(
-                    candidate
-                ).prospective_contribution,
-            )
+            assert writer.expected_review == candidate
+            command = writer._command(candidate)
+            assert command.authorize(None, command.contribution.model_copy(deep=True))
             reviewed.seen.append("history")
             if reviewed.published is not None:
                 return SimpleNamespace(committed=reviewed.published, withdrawal_epoch=5)
-
-        from apps.live_control_server.services import (
-            native_graph_record_commit as service_commit,
-        )
 
         monkeypatch.setattr(RecordSourceCommand, "read", lambda *a: None)
         monkeypatch.setattr(reviewed.authority, "read_withdrawn_change", history)
@@ -1497,11 +1479,11 @@ def connected(link, monkeypatch):
         link.seen.append(request.revision_id)
         return link.endpoints
 
-    def review(db, source, pin, receipt, payload, *args):
+    def review(db, source, pin, payload, *args):
         assert payload["existing_id"] == "entity:A"
         assert payload["predicate"] == "visited"
         link.seen.append("review")
-        return {"review": "combined"}
+        return {"review": "combined"}, link.receipt
 
     monkeypatch.setattr(service.admission, "_read_endpoints", select)
     monkeypatch.setattr(service, "_review", review)
@@ -1881,6 +1863,41 @@ def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
 
 
 @pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
+def test_confirmation_retry_matches_saved_draft_and_never_dispatches_on_read(request, fixture):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import native_graph_explorer as routes
+    from apps.live_control_server.services.hosted_native_graph_access import _REQUESTS
+
+    case = request.getfixturevalue(fixture)
+    case.narrow = True
+    key = case.identity.model_dump()
+    draft = case.saved()["request"]
+    case.store.mark_unknown(key["operation_id"], updated_at=graph._now())
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
+    prefix = "/api/live/native-graph-explorer/"
+    path = prefix + "operations/read"
+    assert _REQUESTS[path].validate_python(draft).operation_id == key["operation_id"]
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        plain = client.post(path, json=key).json()
+        assert plain["status"] == "unknown" and "recovery_action" not in plain
+        changed = {"name": "Other"} if fixture == "reviewed" else {"predicate": "other"}
+        for edit in (changed, {"expected_revision_id": "other"}, {"binding_version": 42}):
+            conflict = client.post(path, json=draft | edit)
+            assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "operation_id_conflict"
+        assert client.post(prefix + "confirm", json=draft).status_code == 422
+        result = client.post(path, json=draft).json()
+        assert result["status"] == "unknown" and result["recovery_action"] == "retry_confirm"
+        assert "commit" not in case.seen
+        committed = client.post(prefix + "confirm", json=key).json()
+        assert committed["status"] == "committed"
+        assert client.post(path, json=draft).json() == committed
+        assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
 def test_managed_change_response_as_of_verification(request, fixture, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -1954,9 +1971,11 @@ def test_managed_change_response_as_of_verification(request, fixture, monkeypatc
         assert conflict["status"] == "unknown" and "change" not in conflict
 
 
-def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed, monkeypatch):
+def test_display_survives_worker_restart_and_falls_back_on_replay(reviewed, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
+    from application_state.graph_support import GraphSupportGeneration
 
     from apps.live_control_server.routes import native_graph_explorer as routes
     from apps.live_control_server.services import native_graph_display as display
@@ -1965,8 +1984,16 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
     case = reviewed
     case.narrow = True
     epoch = case.receipt.source_authority_epoch
-    support = object()
     head = case.head
+    original_support = GraphSupportGeneration(
+        case.request.managed_world_id, head.space_id, case.request.binding_version, uuid4(), uuid4()
+    )
+    support = original_support
+    reads = []
+
+    def current_support(*binding):
+        reads.append(binding)
+        return support
 
     def admitted(*args, **kwargs):
         visible = case.read_object(*args, **kwargs)
@@ -1981,7 +2008,7 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
 
     monkeypatch.setattr(commit, "read_admitted_record_object", admitted)
     monkeypatch.setattr(graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas"))
-    monkeypatch.setattr(display, "_support", lambda *_: support)
+    monkeypatch.setattr(display, "_support", current_support)
     base = display.DisplayBase(
         case.principal, case.request.managed_world_id, head.space_id,
         case.request.binding_version, head.revision_id, epoch - 1,
@@ -1991,6 +2018,8 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
     app.include_router(routes.router)
     app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
     token = display.finish(base)
+    reload(display)
+    monkeypatch.setattr(display, "_support", current_support)
     with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
         def call(key, path="operations/read"):
             response = client.post(
@@ -2000,7 +2029,9 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
             assert response.status_code == 200, response.text
             return response.json()
 
+        reads.clear()
         saved = call(token, "confirm")
+        assert reads == [(base.world, base.native, base.version)]
         update = saved.pop("display")
         assert set(update) == {"node", "edge", "token"} and update["edge"] is None
         assert update["node"] == {
@@ -2023,7 +2054,10 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
         assert call(token) == saved
         assert call(overlap) == saved
         epoch -= 1
-        support = object()
+        for change in ({"local": uuid4()}, {"shared": uuid4()}):
+            support = replace(original_support, **change)
+            assert call(token) == saved
+        support = None
         assert call(token) == saved
         case.visible = False
         assert call(token) == {**saved, "change": None}

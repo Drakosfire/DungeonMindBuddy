@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Find and List under Remember.** Use the private Elderwyld character inventory trace for FIND-1 with its preceding exchanges intact. Require Find for identity, List for enumeration and read_source for questions about the contents. Compare the same Domain vote and authorized Action menu with and without the new choices. Report routing accuracy and time separately from delivered answers. Verify actual results against independently counted accessible records. Distinguish matching titles, saved mechanics and verified imports. A missing title in a partial catalog cannot establish absence across the World. Require no writes.
+
 **Read a named record or the work in focus.** [Right Action](right-action-intent.md#named-record-versus-focused-work) distinguishes a document identified by title, topic or session from a reference to the current page, plan or scene. Keep both reads for explicit comparisons. No source text or title is needed to offer these choices. Historical requests retain their original descriptions. Recover forward with a reader that understands reference_v1 after any new saved opening.
 
 **Verify the actual model exchange.** For the Elderwyld Session 32 discussion following the Sessions 29–31 refresh, compare each outbound provider attempt to the privately retained request, prior exchanges, model result and saved response. Count a host fallback separately from a model answer. Never infer a missing prompt from the current history. The [mounted SDK exercise](../tests/application_state/test_conversation_passage.py) checks the opening and document writer on disposable data, including rejected output. The private transcript shares conversation erasure. Partial responses, failed storage and withheld HTTP error bodies cannot receive complete capture credit.
@@ -505,6 +507,13 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+For the [PLAN-CARDS direct variant](right-action-coverage.md), the same action
+can insert a playable scene at the end of a named Adventure parent and move
+the saved insertion before a sibling. Inspect the offered card aliases,
+the selected destination and the saved identity across both edits. Exercise
+the same-title Build competitor in both directions. A selected Build passage
+supplies inspiration independently of the destination. Keep explicit previews
+on the review path. No new Jev menu or additional writer call is required.
 For an append that mentions another page in the body, bind the named destination
 and exact replacement separately. Exercise quoted text and a separate unquoted block with both plain and quoted
 destination titles. Check

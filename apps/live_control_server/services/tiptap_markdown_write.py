@@ -955,6 +955,24 @@ def _page_layout(request, saved, content, mode):
     return layout
 
 
+def _page_content(request, mode, saved):
+    """Bind prepare, commit and replay to the same plain Page bytes."""
+    from application_state.content.types import normalize_markdown
+
+    content = _content_for_write_mode(request.markdown, mode)
+    if (
+        mode == "authoring"
+        and saved.presentation is None
+        and request.page_presentation is None
+        and saved.revision and saved.revision.markdown
+        and not saved.revision.markdown.endswith("\n")
+        and not request.markdown.endswith(("\r", "\n"))
+    ):
+        # The editor explicitly retained the existing unterminated ending.
+        content = request.markdown
+    return normalize_markdown(content)
+
+
 def _prepare_page(request, mode, state):
     saved = _page_write_basis(request, state)
     if mode == "source_import" and request.page_presentation is not None:
@@ -968,9 +986,7 @@ def _prepare_page(request, mode, state):
         raise TiptapMarkdownWriteConflictError("authored Page revision changed")
     if mode == "source_import":
         _page_import_eligible(saved)
-    from application_state.content.types import normalize_markdown
-
-    content = normalize_markdown(_content_for_write_mode(request.markdown, mode))
+    content = _page_content(request, mode, saved)
     layout = _page_layout(request, saved, content, mode)
     original = saved.revision.markdown if saved.revision else ""
     blocking = (
@@ -1028,9 +1044,7 @@ def _commit_page(request, mode, state, *, authorize_world=None, authorize_commit
         raise TiptapMarkdownWriteError(
             "import source bytes first; compose only admitted authoring content"
         )
-    from application_state.content.types import normalize_markdown
-
-    content = normalize_markdown(_content_for_write_mode(request.markdown, mode))
+    content = _page_content(request, mode, saved)
     layout = _page_layout(request, saved, content, mode)
     revision = saved.page.object_revision
     copy_revision = saved.working_copy_revision

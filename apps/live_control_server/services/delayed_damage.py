@@ -85,6 +85,10 @@ def settle(saved, request):
     ):
         raise Conflict("Check the pending roll.")
     target = prompt.actor_id
+    parent=next((e for e in state.active if e.id==prompt.effect_id),None)
+    if parent and parent.roll_grant and parent.roll_grant.retry:
+        from .roll_cast import retry_save
+        return retry_save(saved,request,parent,prompt)
     due = next((e.delayed for e in state.active if e.id == prompt.effect_id), None)
     if not due or not due.turn_started or due.target != target:
         raise Conflict("No later damage due here.")

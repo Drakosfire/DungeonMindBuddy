@@ -1,3 +1,4 @@
+import {retainBuildSelection} from "./retainBuildSelection";
 import {useLayoutEffect} from "react";
 import {watchDocumentReceipts} from "../agentInteraction/documentReceipt";
 import {resumeImageLibrary, useImageLibraryTarget} from "../media/useToolboxImages";
@@ -149,7 +150,7 @@ function BuildPresentableSourceView({
 
   return <div className="build-surface-shell" data-testid="build-surface-shell">
     {navigationTarget.status !== "none" || graphTag ? <details className="build-source-evidence" open>
-      <summary>{graphTag ? "Saved document tag" : "Saved evidence passage"}</summary>
+      <summary>{graphTag ? "Saved document tag" : "Saved passage"}</summary>
       <BuildSourceReader showOutline={false} title={session.record!.title}
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty}
         navigationTarget={navigationTarget} graphTag={graphTag} />
@@ -430,7 +431,8 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
     const draft = () => { composeGeneration.current.draft++; if (composeCurrent.current?.editor === editor) composeCurrent.current.draftGeneration = composeGeneration.current.draft; };
     const selection = () => { composeGeneration.current.selection++; if (composeCurrent.current?.editor === editor) composeCurrent.current.selectionGeneration = composeGeneration.current.selection; };
     editor.on("update", draft); editor.on("selectionUpdate", selection);
-    return () => { editor.off("update", draft); editor.off("selectionUpdate", selection); };
+    const releaseSelection = retainBuildSelection(editor);
+    return () => { releaseSelection(); editor.off("update", draft); editor.off("selectionUpdate", selection); };
   }, [session.editor]);
   const readWorkingTarget = useWorkingTarget({
     editor: session.editor, title: session.record?.title ?? "", surface: "build", worldId: conversationContext?.worldId ?? null,

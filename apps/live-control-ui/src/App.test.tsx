@@ -485,7 +485,9 @@ describe("App inspector integration", () => {
     expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
 
     const user = userEvent.setup();
+    expect(screen.queryByRole("button", { name: "Loose ends" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Toolbox" }));
+    expect(screen.getByRole("button", { name: "Loose ends" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Link existing node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();

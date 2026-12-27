@@ -182,3 +182,17 @@ it('accepts a preview title without offering to apply an edit',()=>{
   fireEvent.click(preview)
   expect(send).toHaveBeenCalledWith('Riverglass',{action:'text',question_turn:'new'})
 })
+
+it('keeps the destination visible and accepts a location without asking for a title',()=>{
+  const send=vi.fn()
+  const question={question_turn:'new',choices:[],surfaces:['workspace'],mode:'edit_location',
+    prompt:'Which Encounters section?',preview:'Session Prep',consequence:''}
+  expect(validQuestion(question,'new')).toBe(true)
+  expect(validQuestion({...question,consequence:'Save now'},'new')).toBe(false)
+  mount(vi.fn(),{askUser:{question,world:'world',send}})
+  expect(screen.getByText('Session Prep')).toBeVisible()
+  expect(screen.queryByLabelText('Document title')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Edit location'),{target:{value:' Under Major beats '}})
+  fireEvent.click(screen.getByRole('button',{name:'Apply edit'}))
+  expect(send).toHaveBeenCalledWith('Under Major beats',{action:'text',question_turn:'new'})
+})

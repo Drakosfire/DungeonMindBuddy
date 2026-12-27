@@ -24,10 +24,12 @@
 /* The host keeps its close button and any real tool switcher. */
 .rules-toolbox[open]:has(> .lawyer) {
   display:flex;
+  flex-direction:column;
   height:min(46rem,95dvh);
   padding:0;
   overflow:hidden;
 }
+.rules-toolbox > .lawyer { flex:1; }
 .surface-projection-drawer > .surface-projection-body:not([hidden]):has(> .lawyer) {
   display:flex;
   min-height:0;

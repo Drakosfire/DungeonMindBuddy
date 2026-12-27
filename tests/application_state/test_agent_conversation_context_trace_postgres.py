@@ -636,7 +636,7 @@ def test_trace_session_reuses_connection_with_independent_commits(application_st
         assert service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id) == [saved]
 
 
-def test_trace_exchange_matches_the_completed_attempt_only(application_state_dsn):
+def test_trace_exchange_matches_the_completed_attempt_only(application_state_dsn, monkeypatch):
     from apps.live_control_server.models.agent_turn import AgentTurnContextTraceResponseV1
 
     service, turn, identity, _ = _setup_turn()
@@ -654,6 +654,19 @@ def test_trace_exchange_matches_the_completed_attempt_only(application_state_dsn
     assert before["trace_id"] == str(identity["trace_id"])
     assert before["exchange"] == {"user_text": "question", "assistant_text": None}
     assert after["exchange"] == {"user_text": "question", "assistant_text": "Recovered."}
+    # Keep the two genuine attempts and isolate the journal projection from the writer.
+    from application_state.agent_conversation import document_journal
+    from apps.live_control_server.services.trace_export import export_attempt
+
+    link = document_journal.SavedDocument(
+        turn_id=turn.turn_id, document_id=uuid4(), title="River", work_revision_id=uuid4(),
+        change=document_journal.VerifiedChange(before=None, after="River · revision 1"),
+    )
+    monkeypatch.setattr(document_journal, "read_receipts", lambda *_: {turn.turn_id: link})
+    attempts = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id, include_exchange=True)
+    failed, completed = [export_attempt(t, service)["trace"]["exchange"] for t in attempts]
+    assert "saved_document" not in failed
+    assert completed["saved_document"] == link.model_dump(mode="json")
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute(
             "SELECT COUNT(*) FROM agent.turn_context_trace WHERE turn_id=%s AND payload ? 'exchange'",

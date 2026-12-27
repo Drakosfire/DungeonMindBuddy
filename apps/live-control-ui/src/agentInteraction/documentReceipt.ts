@@ -42,3 +42,5 @@ export function watchDocumentReceipts(world:string, documentId:string, refresh:(
     peer?.close();
   };
 }
+
+export const combatNoteKey = (encounter:string) => JSON.stringify(["combat", encounter]);

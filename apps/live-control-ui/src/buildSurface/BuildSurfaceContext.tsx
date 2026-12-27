@@ -1,4 +1,5 @@
 import { WorkspaceToolbox } from "../chrome/WorkspacePrimaryNavigation";
+import { LOOSE_ENDS_TOOLBOX_ITEM, useLooseEndsToolbox } from "../adventure/looseEnds/useLooseEndsToolbox";
 import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { createPortal } from "react-dom";
@@ -157,6 +158,7 @@ export function BuildSurfaceContext({
   const toolbox = useRef<HTMLButtonElement>(null);
   const compact = compactBuild() && Boolean(extractionTargetRef || draftActionsRef);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const { openLedger, ledger } = useLooseEndsToolbox();
   useEffect(() => setToolsOpen(false), [documentWorldId, activeDocumentId]);
   const content = useMemo(
     () => {
@@ -295,7 +297,7 @@ export function BuildSurfaceContext({
               markdown={savedPage.committed_markdown}
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
-          {(rulesAvailable || statblocksAvailable || activeDocumentId) &&
+          {(rulesAvailable || statblocksAvailable || activeDocumentId || openLedger) &&
             <WorkspaceToolbox><SurfaceContextPopover open={toolsOpen} onOpenChange={setToolsOpen}
               align="end" className="build-command-menu" title="Toolbox"
               trigger={<SurfaceNavbarIconButton ref={toolbox} icon="toolbox" label="Toolbox" aria-haspopup="dialog"
@@ -304,6 +306,8 @@ export function BuildSurfaceContext({
                 onClick={() => { closeToolbox(); openReferenceTool?.(RULES_LOOKUP_TOOL.id); }} />}
               {statblocksAvailable && <SurfaceNavbarIconButton icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
                 onClick={() => { closeToolbox(); openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id); }} />}
+              {openLedger && <SurfaceNavbarIconButton icon="outline" label={LOOSE_ENDS_TOOLBOX_ITEM.label}
+                showLabel aria-haspopup="dialog" onClick={() => { closeToolbox(); openLedger(); }} />}
               {activeDocumentId ? <>
                 <SurfaceNavbarIconButton icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
                   onClick={() => { closeToolbox(); if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
@@ -337,6 +341,7 @@ export function BuildSurfaceContext({
     [
       compact,
       toolsOpen,
+      openLedger,
       openReferenceTool,
       linkAvailable,
       rulesAvailable,
@@ -393,5 +398,8 @@ export function BuildSurfaceContext({
     content,
   });
 
-  return guest ? null : <BuildConnectedPageControl selectDocument={selectDocument} refreshDocuments={refreshDocuments} relationshipsHost={relationshipsHost}/>;
+  return <>
+    {!guest && <BuildConnectedPageControl selectDocument={selectDocument} refreshDocuments={refreshDocuments} relationshipsHost={relationshipsHost} />}
+    {ledger}
+  </>;
 }

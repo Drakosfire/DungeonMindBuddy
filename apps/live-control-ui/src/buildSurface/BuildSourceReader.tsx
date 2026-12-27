@@ -44,7 +44,7 @@ export interface BuildSourceReaderProps {
 function navigationStatusMessage(target: BuildSourceNavigationTarget): string | null {
   switch (target.status) {
     case "pending":
-      return "Resolving cited source passage…";
+      return "Locating the saved passage…";
     case "stale":
       return target.message
         ?? "Source has changed since this evidence was admitted. The cited line range cannot be highlighted exactly.";
@@ -130,7 +130,7 @@ export function BuildSourceReader({
             role="status"
             data-testid="build-source-reader-navigation-dirty-notice"
           >
-            Graph evidence refers to the last saved source.
+            Highlights refer to the last saved source.
           </p>
         ) : null}
         {statusMessage ? (

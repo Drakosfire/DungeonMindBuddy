@@ -1,3 +1,4 @@
+import { watchDocumentReceipts } from "../agentInteraction/documentReceipt";
 import {CardCombatLink} from '../combat/CardCombatLink';
 import { useToolboxImages } from "../media/useToolboxImages";
 import { useDraftAccount, watchEditorExcerpt, useWorkingTarget } from "../agentInteraction/workingTarget";
@@ -6,6 +7,7 @@ import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
+import { SceneLooseEndPins } from "../adventure/looseEnds/SceneLooseEndPins";
 import { planContextEntries, worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
 import { SceneWorldReferencePicker } from "./components/SceneWorldReferencePicker";
 import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
@@ -27,6 +29,7 @@ import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import { readPlanScenePosition, writePlanScenePosition } from "./planScenePosition";
 import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { RulesToolbox } from "../chrome/RulesToolbox";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, readFocusedCardDraft, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
@@ -81,7 +84,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { AdventureTransport, WorkspaceToolbox, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -1514,6 +1517,55 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     titleRef.current !== serverTitleRef.current || markdownRef.current !== serverMarkdownRef.current
     || presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current)
   ));
+
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const pendingRefresh = useRef<string | null>(null);
+  const receiptTarget = status === "ready" ? documentId
+    : retryTarget?.kind === "document" ? retryTarget.documentId : initialDocumentId;
+  useLayoutEffect(() => {
+    if (!receiptTarget) return;
+    setRefreshNotice(null);
+    if (pendingRefresh.current !== receiptTarget) pendingRefresh.current = null;
+    if (status !== "ready") {
+      return watchDocumentReceipts(worldId, receiptTarget, () => { pendingRefresh.current = receiptTarget; });
+    }
+
+    if (!documentId) return;
+    let current = true;
+    let latest = 0;
+    const refresh = () => {
+      const request = ++latest;
+      const epoch = selectionEpochRef.current;
+      const generation = editGenerationRef.current;
+      const revision = revisionRef.current;
+      const active = () => current && request === latest && selectedViewIsCurrent(epoch, documentId)
+        && statusRef.current === "ready" && !switchingDocumentRef.current;
+      void getWorldOwnedPlanSnapshot(documentId).then(snapshot => {
+        if (!active() || !matchesActivePlan(snapshot, worldId, documentId)) return;
+        setRefreshNotice(null);
+        if (snapshot.loaded_revision <= (revisionRef.current ?? 0)) return;
+        const draft = readDocumentDraft(worldId, draftScope, documentId);
+        if (revision !== revisionRef.current || generation !== editGenerationRef.current
+            || structureProtectionRef.current || savingRef.current || pendingWriteRef.current
+            || visualRef.current || authoringHoldRef.current || readPlanApplicationHold(worldId, documentId)
+            || hasUnsavedPlan() || (draft && (!draft.clean || draft.pending_write))
+            || snapshot.record.content_status !== "committed") {
+          setRefreshNotice("A newer Adventure is available. Your draft is still here.");
+          return;
+        }
+        adoptPlan(snapshot, draft);
+        retainInventoryRecord(snapshot.record);
+      }).catch(() => {
+        if (active()) setRefreshNotice("Could not refresh the Adventure. Reopen it to check the saved changes.");
+      });
+    };
+    const unsubscribe = watchDocumentReceipts(worldId, documentId, refresh);
+    if (pendingRefresh.current === documentId) {
+      pendingRefresh.current = null;
+      refresh();
+    }
+    return () => { current = false; unsubscribe(); };
+  }, [worldId, documentId, draftScope, status, receiptTarget]);
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
@@ -3311,6 +3363,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Adventure controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
+        {status === "error" && <WorkspaceToolbox><RulesToolbox requireManagedWorld /></WorkspaceToolbox>}
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation noun="card"
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           {status === "ready" && <PlanDocumentNavbarControls
@@ -3514,7 +3567,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         <h1 id="world-owned-plan-title" className="sr-only">
           {documentId ? title || "Untitled Adventure" : "New Adventure"}
         </h1>
-        {sceneNavigationNotice?.identity === navigationIdentity && currentCardProjection.status === "ready"
+        {cardHint && !handedOffSceneId && currentCardProjection.status === "ready"
+          ? <p role="status">The linked card is unavailable in this draft.{cardsViewActive && navigationSceneId
+            ? ` Showing ${navigationSceneTitle}.` : ""}</p>
+          : sceneNavigationNotice?.identity === navigationIdentity && currentCardProjection.status === "ready"
           && !navigationScenes.some(scene => scene.id === sceneNavigationNotice.sceneId)
           ? <p role="status">The previous card is no longer in this draft.{cardsViewActive && navigationSceneId
             ? ` Showing ${navigationSceneTitle}.` : ""}</p> : null}
@@ -3881,6 +3937,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               }} />
             ) : undefined} />
           ))}
+          {status === "ready" && !sourceEditing && worldId && documentId && navigationSceneId &&
+            savedBasis.status === "verified" && savedTargetKeys?.has(worldPlanCardTargetKey({kind: "scene", id: navigationSceneId})) &&
+            <SceneLooseEndPins worldId={worldId} surface="prep" workId={documentId} sceneId={navigationSceneId}
+              sourceRevision={savedBasis.revision} />}
           </div>
           </div>
         </div>
@@ -3903,6 +3963,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           </div>
         </div>
         {cardEditNotice ? <p role="status">{cardEditNotice}</p> : null}
+        {refreshNotice && <p role="status">{refreshNotice}</p>}
         {message ? <p role="status">{message}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         {status === "error" ? <button type="button" onClick={retryPlanLoad}>Retry Plan load</button> : null}

@@ -16,6 +16,7 @@ from application_state.index_graph.sessions import lookup_session
 from apps.live_control_server.routes import index_graph
 from apps.live_control_server.services import index_graph as index_graph_service
 from apps.live_control_server.native_graph_demo import NativeGraphDemoService
+from apps.live_control_server.native_graph_demo.service import GUEST_NAME_ORDER_VERSION
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
 )
@@ -70,6 +71,18 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
 ) -> None:
     repository = InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(index_graph_service, "repository", lambda: repository)
+    receipt_requests: list[tuple[str, bool]] = []
+
+    class ObservedService(NativeGraphDemoService):
+        def confirm(self, operation_id, *, record_receipt_only=False, draft=None):
+            receipt_requests.append(("confirm", record_receipt_only))
+            return super().confirm(operation_id, record_receipt_only=record_receipt_only, draft=draft)
+
+        def operation(self, operation_id, *, record_receipt_only=False, draft=None):
+            receipt_requests.append(("operation", record_receipt_only))
+            return super().operation(operation_id, record_receipt_only=record_receipt_only, draft=draft)
+
+    monkeypatch.setattr(index_graph_service, "NativeGraphDemoService", ObservedService)
     first = local_client
     second = TestClient(
         first.app,
@@ -100,6 +113,14 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
     second_graph = second.get("/api/live/index-graph/graph").json()
     assert first_graph["world_id"] != second_graph["world_id"]
     assert first_graph["storage"] == second_graph["storage"] == "postgres"
+    ordered = first.get(
+        "/api/live/index-graph/graph", headers={"X-Buddy-Graph-Display": "name-keys-v1"},
+    ).json()
+    assert ordered == {
+        **first_graph,
+        "name_order_version": GUEST_NAME_ORDER_VERSION,
+        "nodes": [{**node, "name_sort_key": node["name"].casefold()} for node in first_graph["nodes"]],
+    }
 
     operation_id = str(uuid.uuid4())
     first_prepare = first.post(
@@ -122,14 +143,31 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
         headers={"X-DMB-Index-Graph-CSRF": first_csrf},
         json={"operation_id": operation_id},
     )
-    second_confirm = second.post(
-        "/api/live/index-graph/confirm",
-        headers={"X-DMB-Index-Graph-CSRF": second_csrf},
-        json={"operation_id": operation_id},
-    )
+    receipt_headers = {"X-DMB-Index-Graph-CSRF": second_csrf, "X-Buddy-Graph-Response": "change-v1"}
+    second_draft = _operation(second_graph, operation_id, "Zed")
+
+    def negotiated(route, draft):
+        return second.post(
+            f"/api/live/index-graph/{route}", headers=receipt_headers,
+            json={"operation_id": operation_id, "draft": draft},
+        )
+
+    for route in ("confirm", "operations/read"):
+        conflict = negotiated(route, {**second_draft, "name": "Different draft"})
+        assert (conflict.status_code, conflict.json()["code"]) == (409, "operation_id_conflict")
+    assert negotiated("operations/read", second_draft).json()["status"] == "prepared"
+    assert second.get("/api/live/index-graph/graph").json()["nodes"] == second_graph["nodes"]
+    second_confirm = negotiated("confirm", second_draft)
     assert (
         first_confirm.json()["status"] == second_confirm.json()["status"] == "committed"
     )
+    recovered = negotiated("operations/read", second_draft)
+    assert receipt_requests == [
+        ("confirm", False), ("confirm", True), ("operation", True),
+        ("operation", True), ("confirm", True), ("operation", True),
+    ]
+    # A legacy operation still falls back to the full response on either route.
+    assert recovered.json() == second_confirm.json()
     first_after = first.get("/api/live/index-graph/graph").json()
     second_after = second.get("/api/live/index-graph/graph").json()
     assert any(node["name"] == "Lira" for node in first_after["nodes"])
@@ -537,7 +575,23 @@ def test_hosted_guest_world_bootstrap_is_session_bound_and_resettable(
     second_world = second.post("/api/live/index-graph/world", headers={"X-DMB-Index-Graph-CSRF": second_token})
     assert first_world.status_code == second_world.status_code == 200
     assert first_world.json()["world_id"] != second_world.json()["world_id"]
-    assert first.get("/api/live/index-graph/graph").json()["world_id"] != source_graph["world_id"]
+    guest_graph = first.get("/api/live/index-graph/graph").json()
+    assert guest_graph["world_id"] != source_graph["world_id"]
+
+    lookup_path = "/api/live/index-graph/operations/read"
+    operation_id = str(uuid.uuid4())
+    lookup = {"operation_id": operation_id, "draft": _operation(guest_graph, operation_id, "Lira")}
+    lookup_headers = {"X-DMB-Index-Graph-CSRF": token, "X-Buddy-Graph-Response": "change-v1"}
+    assert first.post(lookup_path, json=lookup).status_code == 403
+    resolved = first.post(lookup_path, headers=lookup_headers, json=lookup)
+    assert resolved.status_code == 200
+    assert resolved.headers["Cache-Control"] == "no-store"
+    assert resolved.json() == {"operation_id": operation_id, "status": "not_found"}
+    assert first.get(lookup_path).status_code == 401
+    with monkeypatch.context() as disabled:
+        disabled.setenv("DMB_HOSTED_GUEST_GRAPH_ENABLED", "0")
+        assert first.post(lookup_path, headers=lookup_headers, json=lookup).status_code == 401
+
     reset = first.post("/api/live/index-graph/reset", headers={"X-DMB-Index-Graph-CSRF": token})
     assert reset.status_code == 200
     assert first.post("/api/live/index-graph/world", headers={"X-DMB-Index-Graph-CSRF": token}).status_code == 403

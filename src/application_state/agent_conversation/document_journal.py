@@ -14,11 +14,18 @@ from application_state.content import pages, repository
 from application_state.content.types import sha256_utf8
 from application_state.errors import ApplicationStateConflictError as Conflict
 
-from .action_change import InverseReceipt, SavedDocument, VerifiedChange
+from .action_change import InverseReceipt, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit, VerifiedChange
 from . import document_creation as creation
-from .document_receipt import Change, Version, prove_restored, verify_undo
+from . import plan_document_edit, scene_document, draft_journal, field_journal
+from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
+    from .draft_command import DraftEdit
+    from .document_patch import Patch
+    from application_state.play.authored_field import FieldVersion
+    from application_state.combat_encounters.authored_field import NoteVersion
+    from .conversation_drafts import DraftVersion
+    from .document_caret import InlineInsert
     from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
 
@@ -32,7 +39,7 @@ class Write:
     dispatch: "Dispatch"
     principal: object
     pointer_revision: int
-    target: Version | creation.NewPage
+    target: "Version | PlanVersion | creation.NewPage | DraftVersion | FieldVersion | NoteVersion"
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
@@ -40,6 +47,11 @@ class Write:
     observed: UUID | None = None
     campaign_token: str | None = None
     literal: "LiteralAppend | None" = None
+    card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
+    caret: "InlineInsert | None" = None
+    draft: "DraftEdit | None" = None
+    play: "Patch | None" = None
+    combat: "Patch | None" = None
 
 
 def verified_change(turn):
@@ -60,6 +72,7 @@ def answer(title, *, created=False):
 def _link(saved, inverse=None):
     before, after = saved.before, saved.after
     return SavedDocument(
+        plan_scene_id=getattr(saved, "plan_scene_id", None),
         turn_id=saved.turn_id, document_id=after.document_id, title=after.title,
         work_revision_id=after.work_revision_id,
         change=VerifiedChange(before=f"{before.title} · revision {before.revision_n}" if before else None,
@@ -85,7 +98,7 @@ def _require_edit(change):
         raise Conflict("Document properties changed during edit")
 
 
-def _records(conn, world, conversation, *, turns=None, document=None):
+def _records(conn, world, conversation, *, turns=None, document=None, include_drafts=False, include_fields=False):
     """Bind each immutable forward/inverse pair to a committed instruction."""
     if (turns is None) == (document is None):
         raise ValueError("Select turns or one document")
@@ -103,7 +116,20 @@ def _records(conn, world, conversation, *, turns=None, document=None):
               AND c.grant_basis='instruction' AND {scope}""",
             (world, conversation, WRITE, EDIT, list(turns) if turns is not None else str(document))).fetchall()
     for capability, turn, actor, text, payload, key, reversal in rows:
-        saved = Change.model_validate(payload)
+        if {"run_id", "encounter_id"}.intersection(payload.get("after", {}).get("address", {})):
+            if not include_fields or capability != EDIT:
+                raise Conflict("Authored field is not a page or chat draft")
+            saved, undo = field_journal.verified_pair(world, conversation, turn, actor, payload, key, reversal)
+            yield saved, undo, text
+            continue
+        if "address" in payload.get("after", {}):
+            if not include_drafts or capability != EDIT:
+                raise Conflict("Chat draft is not a page")
+            saved, undo = draft_journal.verified_pair(conn, world, conversation, turn, actor, payload, key, reversal)
+            yield saved, undo, text
+            continue
+        model = scene_document.SceneChange if "plan_scene_id" in payload else Change
+        saved = model.model_validate(payload)
         if (saved.before is None) != (capability == WRITE):
             raise Conflict("Document action differs from its receipt")
         if saved.before is None:
@@ -123,7 +149,9 @@ def _records(conn, world, conversation, *, turns=None, document=None):
                     or undo.discarded_revision != undo.before.object_revision + 1):
                 raise Conflict("Document archive differs from its instruction")
         elif key is not None:
-            undo = Change.model_validate(reversal)
+            undo = model.model_validate(reversal)
+            if getattr(undo, "plan_scene_id", None) != getattr(saved, "plan_scene_id", None):
+                raise Conflict("Adventure reversal refers to a different card")
             if (key != uuid5(turn, f"undo:{EDIT}") or not undo.inverse or undo.turn_id != turn
                     or undo.actor_key != actor or undo.conversation_id != conversation
                     or not undo.before or undo.before.object_revision < saved.after.object_revision
@@ -143,7 +171,17 @@ def _inverse(undo):
 def read_receipts(conn, world, conversation, answers):
     """AtomicEffect supplies the pending answer during commit and saved answers on reload."""
     links = {}
-    for saved, undo, _ in _records(conn, world, conversation, turns=answers):
+    for saved, undo, _ in _records(conn, world, conversation, turns=answers, include_drafts=True, include_fields=True):
+        if isinstance(saved, field_journal.CHANGES):
+            if answers[saved.turn_id] != field_journal.answer(saved.after.address):
+                raise Conflict("Authored field differs from the saved answer")
+            links[saved.turn_id] = field_journal.link(saved, undo)
+            continue
+        if isinstance(saved, draft_journal.DraftChange):
+            if answers[saved.turn_id] != draft_journal.answer(saved):
+                raise Conflict("Draft differs from the saved answer")
+            links[saved.turn_id] = draft_journal.link(saved, undo)
+            continue
         if answers[saved.turn_id] != answer(saved.after.title, created=saved.before is None):
             raise Conflict("Document differs from the saved answer")
         links[saved.turn_id] = _link(saved, _inverse(undo) if undo else None)
@@ -171,15 +209,53 @@ def commit(conn, turn, command, subject, reply):
 
     actor = actor_key(subject)
     target = command.target
+    from .conversation_drafts import DraftVersion
+    from application_state.play.authored_field import FieldVersion
+    from application_state.combat_encounters.authored_field import NoteVersion
+    if isinstance(target, (FieldVersion, NoteVersion)):
+        from .field_command import commit as commit_field
+        return commit_field(conn, turn, command, actor, reply)
+    if command.play is not None or command.combat is not None:
+        raise Conflict("Expected an authored field target")
+    if isinstance(target, DraftVersion):
+        from .draft_command import commit as commit_draft
+        return commit_draft(conn, turn, command, actor, reply)
+    if command.draft is not None:
+        raise Conflict("Chat draft cannot edit a page")
     creating = isinstance(target, creation.NewPage)
     from .document_question import verify_selection
-    verify_selection(conn, turn, command, actor)
+    location = verify_selection(conn, turn, command, actor)
     pointer = get_world_state(conn, turn.world_id)
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or target.world_id != turn.world_id
             or command.dispatch.capability != (WRITE if creating else EDIT) or reply != answer(target.title, created=creating)):
         raise Conflict("Document lost its original conversation or reply")
     conn.execute("SET LOCAL lock_timeout = '500ms'")
+    if command.caret is not None and (not isinstance(target, Version) or command.selector != "caret"
+            or command.literal is not None or command.presentation is not None):
+        raise Conflict("Incompatible Build caret target")
+    if isinstance(target, PlanVersion):
+        if (command.campaign_token or command.literal or command.presentation is not None
+                or command.card is None):
+            raise Conflict("Invalid Adventure edit")
+        _authorize(command.principal, turn.world_id, actor)
+        try:
+            scene, markdown = scene_document.resolve(conn, turn, actor, command.observed,
+                                                      command.selector, target, command.card)
+        except ValueError as exc:
+            raise Conflict("Adventure placement changed") from exc
+        if markdown != command.markdown:
+            raise Conflict("Card differs from resolved placement")
+        _authorize(command.principal, turn.world_id, actor)
+        change = plan_document_edit.apply(conn, target, working_copy_revision=command.working_copy_revision,
+            markdown=markdown, presentation=None, turn_id=turn.turn_id, conversation_id=turn.conversation_id,
+            actor_key=actor)
+        saved = scene_document.SceneChange(**change.model_dump(), plan_scene_id=scene)
+        _require_edit(saved)
+        _store(conn, saved, turn.turn_id)
+        return _link(saved)
+    if command.card is not None:
+        raise Conflict("Card edit requires an Adventure")
     if creating:
         if command.working_copy_revision is not None or command.presentation is not None:
             raise Conflict("New document cannot carry an editor revision")
@@ -188,9 +264,20 @@ def commit(conn, turn, command, subject, reply):
         _authorize(command.principal, turn.world_id, actor)
     else:
         from .document_destination import campaign, locate
-        if (locate(conn, turn, actor, command.observed, selector=command.selector,
-                   literal=command.literal) != (command.selector, target)
-                or campaign(conn, target) != command.campaign_token):
+        if command.caret is not None:
+            _authorize(command.principal, turn.world_id, actor)
+            located = Version.locked(conn, turn.world_id, target.document_id)
+            source, _ = located.history(conn)
+            if (located != target or command.caret.apply(turn, located, command.pointer_revision,
+                                                       source.markdown) != command.markdown):
+                raise Conflict("Build caret insertion changed")
+        elif location is not None:
+            _authorize(command.principal, turn.world_id, actor)
+            location.locked(conn, turn.world_id)
+        elif locate(conn, turn, actor, command.observed, selector=command.selector,
+                    literal=command.literal) != (command.selector, target):
+            raise Conflict("The selected document has changed")
+        if campaign(conn, target) != command.campaign_token:
             raise Conflict("The selected document has changed")
         _authorize(command.principal, turn.world_id, actor)
         source, layout = target.history(conn)
@@ -233,13 +320,21 @@ def undo(conn, world, turn, root, principal, key):
     if not row:
         raise Conflict("Missing document turn")
     conversation, = row
-    record = next(_records(conn, world, conversation, turns=[turn]), None)
+    record = next(_records(conn, world, conversation, turns=[turn], include_drafts=True, include_fields=True), None)
     if not record:
         raise Conflict("Missing document receipt")
     saved, prior, text = record
     capability = WRITE if saved.before is None else EDIT
     if key != uuid5(turn, f"undo:{capability}"):
         raise Conflict("Wrong document inverse")
+    if isinstance(saved, field_journal.CHANGES):
+        if text != field_journal.answer(saved.after.address):
+            raise Conflict("Missing Authored field answer")
+        return field_journal.undo_edit(conn, saved, prior, principal, key)
+    if isinstance(saved, draft_journal.DraftChange):
+        if text != draft_journal.answer(saved):
+            raise Conflict("Missing draft answer")
+        return draft_journal.undo_edit(conn, saved, prior, principal, key)
     if text != answer(saved.after.title, created=saved.before is None):
         raise Conflict("Missing document answer")
     _authorize(principal, world, saved.actor_key)
@@ -255,6 +350,13 @@ def undo(conn, world, turn, root, principal, key):
             saved.before.history(conn)
             prior.after.history(conn)
         return _inverse(prior)
+    if isinstance(saved, scene_document.SceneChange):
+        current = PlanVersion.locked(conn, world, doc)
+        chain = tuple(_intervening(conn, saved, current))
+        _authorize(principal, world, saved.actor_key)
+        inverse = plan_document_edit.reverse(conn, saved, chain)
+        _store(conn, inverse, key)
+        return _inverse(inverse)
     current = Version.locked(conn, world, doc)
     original = verify_undo(conn, saved, _intervening(conn, saved, current))
     _authorize(principal, world, saved.actor_key)

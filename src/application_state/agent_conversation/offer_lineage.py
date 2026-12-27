@@ -6,7 +6,7 @@ from uuid import UUID
 
 from .revision_offer import RevisionOffer
 
-# The World opening admits at most this many prior turn slots.
+# Repository page size and legacy projection default, never a citation age limit.
 WORLD_HISTORY_LIMIT = 50
 BUILD_HISTORY_LIMIT = 6
 
@@ -120,8 +120,7 @@ def offered_revisions(turns, *, world_id, conversation_id):
             # A passage behind a paraphrase belongs only to its producing offer.
             matches = dict.fromkeys(
                 ref for position, text, ref in claims
-                if position >= sequence - WORLD_HISTORY_LIMIT
-                and (matches_account(prior, text, ref, card.basis_quote) if position == sequence
+                if (matches_account(prior, text, ref, card.basis_quote) if position == sequence
                      else card.basis_quote in text)
             )
             # A typed amendment may quote the whole pending question instead of

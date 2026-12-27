@@ -1,3 +1,5 @@
+import {CombatRecoverySession} from "../../combat/combatRecovery";
+import {combatNoteKey,observeDocumentReceipt} from "../../agentInteraction/documentReceipt";
 import * as playersApi from '../../players/api';
 import {fromFields} from '../../players/importSheet';
 import {playerActor} from '../../players/CombatPlayers';
@@ -94,6 +96,40 @@ describe("CombatRosterModule", () => {
   beforeEach(() => {vi.spyOn(combatApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[],nextOffset:null});tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
   afterEach(() => vi.restoreAllMocks());
 
+  it.each([false,true])('checks a receipt while recovery is opening (manual=%s)',async manual=>{
+    const initial=manual?{...manualCombatRecord(),world_id:'elderwyld'}:record();
+    const next=structuredClone(initial);
+    next.revision++;
+    next.draft.entities[0].notes='Arrived during recovery';
+    const lock=deferred<void>();
+    const open=vi.spyOn(CombatRecoverySession.prototype,'open').mockImplementationOnce(async()=>{
+      await lock.promise;
+      return {committedMatch:false,recovery:null};
+    });
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    const get=vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(initial).mockResolvedValue(next);
+    mount(undefined,true);
+    await waitFor(()=>expect(open).toHaveBeenCalled());
+    observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:'edit',undone:false});
+    lock.resolve();
+    expect(await screen.findByDisplayValue('Arrived during recovery')).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([false,true])("rechecks a delayed Adventure template after subscribing (manual=%s)",async manual=>{
+    vi.spyOn(selectedWorld,"useSelectedWorld").mockReturnValue({kind:"managed",worldId:"elderwyld",name:"Elderwyld",documentId:null});
+    const initial=manual?{...manualCombatRecord(),world_id:"elderwyld"}:record();
+    const next=structuredClone(initial);
+    next.revision++;
+    next.draft.entities[0].notes="Edited while opening";
+    const get=vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(next);
+    observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:"earlier",undone:true});
+    render(<CombatRosterModule scope={{worldId:initial.world_id,encounterId:initial.encounter_id,label:"Prepared",initialRecord:initial}}/>);
+    expect(await screen.findByDisplayValue("Edited while opening")).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   function mockActorDialogs() {
     const prototype = HTMLDialogElement.prototype;
     const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
@@ -151,6 +187,7 @@ describe("CombatRosterModule", () => {
     vi.spyOn(playersApi,'stagedOffer').mockResolvedValue(null);
     vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
       evidence:{spans:(paid?[spell,'SRD 5.2.1 159','Wizard','Wizard','INT']:[spell,'PHB-2024 274','Eldritch Invocations','Warlock','CHA']).map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1','spellCastingClass0','spellCastingAbility0'][i]}}))}}} as playersApi.SavedReading);
+    vi.spyOn(combatApi,"castOffers").mockResolvedValue([{occurrence:"0",name:spell,paid}]);
     const cast=vi.spyOn(combatApi,'castDecision').mockImplementation(async(_w,_e,revision,x:any):Promise<any>=>{
       if(paid&&x.undo)throw Error('Slots changed after this cast.');
       if(paid&&!x.slot)return {status:'ask',decision:{kind:'slot',options:[2]},pools:[{level:2,sequence:7,remaining:1,capacity:3}]};

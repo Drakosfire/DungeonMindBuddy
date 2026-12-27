@@ -4,6 +4,10 @@
 
 ## H5 resume
 
+See the [standing goal and latest verification](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells).
+
+### Historical H5.1–H5.3 handoff
+
 - **Workstream** — H5.1–H5.3, live casting from the pinned Combat sheet.
 - **Settled decisions** — Use a reviewed occurrence, an explicit SRD ruling and the pinned RulesEngine worker. Buddy owns the encounter revision, commit, retry and undo. Keep manual play available.
 - **Verified result** — [Signed-in verification](../Reports/REPORT-H5-casting.md#signed-in-verification) on serving commit `729d6fbc9abc` covered Eldritch Blast resuming at beam two after reload and Fire Bolt using a single attack with two damage dice. Each cast committed once and Undo restored the starting HP. This proof covers two cantrips in a disposable standard encounter.
@@ -91,7 +95,7 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
-| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [339-spell audit](https://github.com/Drakosfire/RulesIngestion/blob/f89f610ee95e8891463bec8b424d9b67a319bfd4/evals/semantic_lifting/srd_effects/spell_coverage/FINDINGS.md) found three initial saves and two pinned lifecycle programs. These are partial offline proofs | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) has 77 complete offline spells, two partial and 260 held. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
 | Deferred · RB9 | Hex | Wait for the shared execution path. Verify cost, chosen target and concentration before enabling it. |
 | Deferred · RB10 | Contextual triggers | Use recorded fictional ticks and subscriptions. Resolve a qualifying event once per affected actor. |
 | Deferred · RB11 | Duration across encounters | Establish elapsed World time, publication dependencies and recovery before carrying active grants between encounters. |
@@ -270,21 +274,496 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
-### H4 · Dynamic spell construction
+### H4 · Dynamic spell construction at the original baseline
 
 [Whole-graph audit](https://github.com/Drakosfire/RulesIngestion/pull/133) · [Goal](https://github.com/Drakosfire/DungeonOverMind/pull/267)
 
 Seven of 339 Spell nodes produced reviewed interactions without a supplied spell list. Three attacks, three damage saves and one staged save replayed offline. Two more stopped after partial compilation. Of 330 holds, 18 failed root evidence checks and 312 lacked a usable entry. No new spell qualified.
 
-Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
+At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
 **[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Frozen transfer across 259 holds
+
+[Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held259.md).
+[Verified comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+
+**No complete promotions.** All 259 received a native area reader test.
+Six received detailed graph treatments. Incendiary Cloud and Cloudkill
+each passed 18 stationary diagnostic cases. Neither can move or trigger
+a save by sweeping over a stationary actor. The compiler and engine
+stayed frozen. All 79 prior records and 195 earlier cases matched.
+
+The next shared question is how to bind source movement at caster turn
+start and observe crossings. Keep one save per creature per turn across
+all triggers. Preserve direction choice on Incendiary Cloud and slot
+growth on Cloudkill. The host can supply observed crossings. Neither
+diagnostic qualifies for live Cast.
+
+#### H4 · Generic area composition
+
+[Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-area-composition.md) · [Results and reproduction](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/README.md)
+
+**Verified offline.** Insect Plague keeps a fixed sphere while damage
+grows with the slot. Appearance, first entry and turn end share one
+save per creature per turn. A sight-based Wisdom (Perception) check
+takes disadvantage when the subject is in the lightly obscured area.
+Hearing and attacks are unchanged.
+
+With both consumers frozen, twelve existing areas preserved execution
+after graph-only owner splits. All 78 prior program records and 164 prior
+cases matched. One new complete spell passed 31 cases. The host supplies
+spatial observations. H5 admission and live scheduling remain separate.
+
+#### H4 · Frozen transfer across 260 held spells
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held260.md).
+[Frozen comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/transfer/README.md)
+rechecked all 260 holds, with six detailed area trials. No new Cast
+actions qualified. That earlier trial isolated the three assembly gaps
+addressed above. For eventual admission, preserve the same turn limit,
+separate observer and subject, and stop future exposures on concentration
+loss or expiry.
+
+#### H4 · Current offline coverage
+
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md)
+
+Use the same catalog for each H4 update. Filter by spell to see 78 complete,
+two partial and 259 held across 339. Other rows identify actions, abilities
+and related rules. Their standalone execution is unassessed. Historical
+counts below describe earlier commits. H5 requires its own admission.
+
+Wall of Thorns and Wall of Fire now resolve offline. One cast owns
+membership, concentration and expiry. Thorns limits its later save to
+once per creature per turn. Fire can damage on both entry and turn end.
+A future Combat adapter must supply observed crossings, side, distance,
+turn identity and rolls. The engine decides which consequences are due.
+Weird remains held for source-relative fear and distinct retry damage.
+
+Keep Cast availability tied to the admitted runtime, accepted character
+grant and funding. This H4 work changes no deployed actions.
+
+#### H4 · Common action programs verified offline
+
+[spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+· [Receipt comparison and limits](https://github.com/Drakosfire/RulesIngestion/blob/e84ba4ea/evals/semantic_lifting/srd_effects/composition/common/README.md)
+· [RulesEngine contract](https://github.com/Drakosfire/RulesEngine/blob/6d0f99b4/contracts/action-factory.md)
+
+All 55 previously constructed spells now compile on one reviewed Gold
+revision. The worker comparison reproduced all 46 existing contracts.
+45 actions reached proposals in 202 isolated Buddy tests. Sleep reproduced
+its 14 staged traces separately. The other nine have offline evidence.
+Six actions have both actor and adjudicated controls. Count them once.
+
+**H5 remains unchanged.** No new live Cast buttons, release or World
+writes. Accepted actor facts, permission, spatial rulings, persistence
+and undo still belong to Combat. For a future promotion, compare the
+selected actor grants, funding, target choices, later events and undo
+against the pinned worker before changing live admission. Use the common
+program and current evidence above when extending H4.
+
+#### H4 · Save-triggered ongoing conditions · offline proof complete
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/blob/414e2e1e/Research/preflight/srd-save-grants.md)
+· [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundation/save_grants.md)
+
+Blindness/Deafness transferred with the compiler and evaluator frozen.
+One paid cast grants independent sensory conditions for up to ten rounds.
+The ruling permits a choice per target before dice. Each target retries
+at its own turn end. No concentration required. Six control artifacts
+and 63 checks survived both arms. Only one of the 35 was retested.
+H5 remains gated. Combat needs to persist the chosen definition, cast,
+recipient and original DC, and supply current facts at each boundary.
+
+#### H4 · Remaining 35 · offline review complete
+
+[Gate](https://github.com/Drakosfire/DungeonOverMind/blob/b2bec4d1/Research/preflight/srd-remaining.md)
+· [Per-spell findings](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/remaining)
+
+Zero complete transfers across all three arms. Six controls kept identical
+programs and proofs. All 63 replay checks passed in each arm. The enriched
+graph increased valid target ceilings from one to six across 47 spell and slot combinations.
+All seven physical anchors matched. Eleven spells changed rejection category
+between the earlier roles and enrichment. All 35 were held in that comparison.
+
+A ceiling alone never enables Cast. Combat still supplies actor, visibility and membership facts. No live catalog or encounter change. H5 stays gated.
+
+#### H4 · Shared semantic graph · four offline gates passed
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-foundation.md)
+· [Evidence and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundation)
+
+The portable v1 contract retained the World fixture, 5,579 Gold nodes,
+28,372 native edges and 32 qualified parallel triples. Reopening the rules
+revision reproduced five programs with proof and 42 replay checks.
+After separating grant clauses and freezing code, one reviewed owner
+binding transferred Greater Invisibility's grant to Invisibility. All 21
+scenarios passed under original and opaque IDs. All 21 mutations failed
+closed. The cast ends after a recipient triggers it, under the documented
+cast-wide reading. This was a known hold. Keep the prior 0/36 study intact.
+
+Combat still supplies legal actors, touch, sight, event order and slot state. This proof adds no Cast button and changes no saved encounter. H5 remains gated.
+
+#### H4 · Generic mechanical composition · offline qualification complete
+
+[Control evidence](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition)
+· [Audit and findings](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/spell_coverage/COMPOSITION.md)
+
+Five development controls passed with 42 replay checks and 34 invalid
+variants rejected. All 46 prior constructions reproduced. Frozen graph
+transfer on 55 owners yielded **0/36**. None reached the evaluator.
+That frozen audit recorded 51 constructed, one partial and 287 held.
+The leading stops were field contracts (11), timing (7) and range
+checks (10). A first compiler stop cannot diagnose missing Rust behavior.
+
+**Original goal** · Derive eligibility, participant bindings, sequence, branches,
+lifetimes and event timing from reviewed Gold. Exercise Spare the Dying,
+Ice Knife, Greater Invisibility, Death Ward and Hellish Rebuke. Freeze
+compiler, schema, evaluator and scoring before attempting all 36 other
+composition leads with graph changes alone. Keep all 46 prior programs,
+measure complete deterministic replays only and account for all 339.
+No H5 admission, Buddy implementation, geometry or automatic ingestion.
+
+#### H4/H5 · Mechanical closure audit · reviewed
+
+[RulesIngestion #225](https://github.com/Drakosfire/RulesIngestion/pull/225)
+recorded the original closure review. Saved evidence
+reproduced 46 constructed, one partial and 292 held. First investigation
+by review puts 41 in composition, 180 in capability, 67 in world and four
+unresolved. Graph flags (72) and judgment flags (74) overlap these groups.
+A field name or clean inventory cannot prove execution. Only four prior
+held roots received paired graph interventions. No new unlock claimed.
+
+**Historical proposal, since tested** · Spare the Dying has HP and life predicates
+and the engine tracks stability. Test a direct transition with no HP
+award or synthetic death save, then verify renewed risk on damage.
+Keep H5 gated on full replay. Ice Knife tests sequencing independently.
+
+
+**Goal** · Decide where graph work alone is plausible before extending
+the evaluator again. Review every one of the 292 holds at the derived AC
+baseline against the existing source inventory, compiler evidence and Rust
+contracts. Record at least one concrete unmet obligation or uncertainty
+per spell, distinguish graph, composition, execution and judgment, and
+keep partial evidence separate from proven unlocks. Publish reproducible
+evidence in the shared RulesIngestion catalog. Preserve 46
+constructed programs and one partial. Saved evidence review only. No new
+benchmark, inference, runtime change or live admission.
+
+#### H4/H5 · Derived Armor Class · deployed
+
+**Result** · 46 constructed, one partial and 292 held across 339 roots.
+All 44 prior programs retained their hashes. Each AC root compiled in
+isolation and with opaque IDs. See DungeonOverMind #449, RulesIngestion
+#221 and #222, RulesEngine #54 and #55, Buddy #9384 and #9387.
+
+**Lessons** · Preserve the recorded value. Query the same pinned evaluator
+for a revision-bound display and for each individual attack. Drop ended
+grants between attacks. A second cast of the same spell can outlive the
+first without stacking. Admission must check the complete worker bundle
+since the route count bound is separate from the release pin.
+
+**Limits** · Cleric and Druid sheet occurrences respectively, standard
+saved combat, GM-supplied range and components. Base AC replacement,
+equipment and reaction timing remain open. A bonus action is shown but
+the slot ledger alone cannot adjudicate all bonus actions.
+
+**Live proof** · Buddy run 51999718578 attempt 4 activated 695fe921.
+The first public probe returned 502 and rolled back. Two SSH connections
+timed out before the same image activated. In disposable Rays through rev 57,
+a paid Cleric level 1 cast (undo and recast) and Druid level 2 cast
+survived reload together at AC 17 on recorded 15. Editing to 16 yielded
+18 in Combat, targeting and all three Scorching Ray prompts. Three totals
+of 17 missed, zero damage, 36 HP unchanged. Undid the rays. Ending
+concentration left 17, ending Barkskin restored 16. Reset to 15 and reloaded.
+Audit receipts 8d833ca3645f3155235662a1 and 7ca51d3bb779931905059ea8.
+
+
+**Goal** · Project the same effective AC into Combat rows, targeting
+and attack resolution while leaving recorded AC editable. Compile
+Shield of Faith and Barkskin independently from reviewed Gold through
+one frozen implementation. Add distinct bonuses before enforcing the
+highest floor. Record this ordering as a reviewed interpretation.
+Keep duplicate sources and use the existing same-spell precedence.
+
+1. Bind the source-backed bonus and floor, Bonus Action, range, willingness,
+   duration and concentration. Use no runtime spell registry.
+2. Prove attack thresholds, overlap, expiry, concentration interruption,
+   base edits and removal in RulesEngine and Combat.
+3. Verify paid Cleric and Druid statblock casts, reload, undo and attacks
+   in disposable production combat. Keep geometry GM-supplied.
+4. Replay 339 roots, preserve all 44 prior programs and refresh both
+   catalog tables. Defer base replacements, equipment and reactions.
+
+#### H4/H5 · Recipient end-of-turn saves · deployed
+
+**Result** · Hold Monster established the mechanic. Hold Person added
+a Humanoid constraint through Gold alone on frozen implementation code.
+The release changed generated data and trust pins. Two seeded replays
+preserved 42 prior programs and produced 44 constructed, one partial
+and 294 held across 339 spells. Ten remaining end-save roots need other
+mechanics. See RulesIngestion #218 for the catalog, evidence and replay.
+
+**Live scope** · Accepted Wizard occurrences with tracked slots.
+The GM supplies spatial and eligibility facts. A successful retry releases
+one recipient. Concentration loss clears the cast. Check graph membership
+uniqueness during export even when program hashes agree.
+
+**Production** · Buddy 4766422a6b5, release run 51992913247.
+Disposable Wizard, Rays revisions 19–39. Both level-five casts used
+DC 16. Hold Monster failed on 3, persisted after a retry of 4 and reload,
+then ended on 19. Next turn blocked and advanced after each decision.
+Hold Person required both Humanoid confirmations. Rolls 2 and 5 held
+both targets. An 18 released just the first. Ending concentration cleared
+the second with no stale prompt after advancing and reloading.
+The earlier writer activation briefly returned 502. Check the roster
+after ambiguous saves before creating another record.
+
+
+**Goal** · Construct Hold Monster from source-backed Gold. Freeze the
+generic compiler, evaluator and Buddy code before transferring Hold Person
+through data alone. Preserve the 42 prior programs. Rerun the 339-root
+audit and revise the mechanic inventory using measured outcomes.
+
+1. Qualify split-page evidence, targeting, slot scaling, duration,
+   paralysis consequences and per-recipient retry and release roles.
+2. Prove independent saves, active roll modifiers, failed retries,
+   immunity, concentration interruption and expiry in RulesEngine.
+3. Connect the existing statblock, tracker selection, slot transaction,
+   fictional turn boundary and resolution modal. Reject stale or duplicate
+   decisions and verify reload, cleanup and automatic advancement.
+4. Check both casts in disposable combat after deployment. Keep geometry
+   GM-supplied. Damage-triggered retries and other save families stay separate.
+
+#### H4 · Gold-only transfer across the 296 held spells
+
+**Measured** · [Replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/gold_only)
+preserved 42 constructions, one partial and 296 holds. Four ranged attacks
+received five missing relationships in a disposable graph. All four reached
+the scaling gate. Zero new constructions demonstrated. No changes to the 41
+live catalog actions or engine. The [spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+separates observed holds from estimated mechanic reach.
+
+**Recommended next H4 proof** · 12 of 23 repeated-save candidates use
+target turn end. Test Hold Monster and Hold Person for paralysis,
+recipient eligibility, independent release on success and concentration
+cleanup. Keep H5 admission separate. Zone behavior touches 32 holds but
+requires further mechanics and spatial inputs.
+
+**Goal** · Measure complete new constructions from source-backed Gold
+alone. Freeze RulesIngestion d3e33266, RulesEngine c4551112 and Buddy
+9cff57c1 (roadmap edits only). Start from DungeonOverMind 21084b99.
+Reconcile 339 roots with the saved roll replay. Probe every hold, review
+plausible matches against full spell obligations and test justified graph
+changes without new adapters, spell registration or inference. Require
+the same 42 programs, keep the partial separate and report each remaining
+blocker. Count construction, engine execution and live admission separately.
+Rank remaining mechanics by reach and independent completion potential. A measured zero is valid. No deployment or catalog changes in H5.
+
+#### Persistent roll modifiers · H4 proven, H5 live
+
+**339-spell audit** · 40 → 42 constructed, one partial (Hideous
+Laughter), 298 → 296 held. Two deterministic replays preserved all
+40 previous programs. Live catalog actions rose from 39 to 41. Count
+distinct action IDs across catalog rows, saves (rows, recovery,
+temporary and timed) and roll_grants rows at the two deployment SHAs.
+Only Bless and Bane were added. Sleep uses a separate path.
+
+**Production proof** · After the App 0295 and Core 0052 transition,
+[reader 3bcba3dd](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51979976380)
+and [writer 1ff319a1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51980941047)
+activated in order. Both returned readiness 200 and signed-out 401.
+In the disposable Rays encounter, the accepted level-six Cleric cast
+level-two Bless on three of four allowed targets for one slot. Reload
+preserved focus and recipients. Level-one Bane asked for two unmodified
+Charisma saves against DC 13. Only the 5 failed, the 18 passed. After
+reload only the failed recipient had the penalty and Fire Bolt requested
+Bane −d4. A fresh Bless changed 9 + 5 into a hit against AC 15 with
+a rolled +1. Cancelled before damage. Undo restored 4/4, 3/3 and 3/3
+slots and cleared the grants. Check the roster after a save timeout
+before retrying. Distinguish equal names by level and pinned revision.
+
+[Gold](https://github.com/Drakosfire/DungeonOverMind/pull/432) owns
+recipient activation on the cast. Adding it to the modifier would change
+ten existing attack proofs. Keep the general material policy with the
+price evidence. [Replay and reproduce](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/roll_grants)
+with 41 rejection checks, opaque IDs and both header layouts.
+[Export](https://github.com/Drakosfire/RulesIngestion/pull/210) retains all
+30 prior factory routes and reaches the current limit of 32.
+
+[RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/51) uses
+the same operation for both signs. Resolve each acquisition save before
+installing the grant. Exclude replaced concentration. Rank copies per
+recipient without deleting the suppressed cast. Opposing dice both roll.
+[Combat tests](https://github.com/Drakosfire/DungeonMindBuddy/pull/9351)
+exercise the accepted Cleric occurrence, paid transaction, later attacks,
+Acid Splash and concentration saves, reload, Undo and refunds.
+Staged incapacitation lives outside the ordinary conditions list. Check
+both before payment. No new inference or automatic spatial checks.
+
+**Reproduction** · Build the pinned RulesEngine attacks binary with
+controls, set BUDDY_ATTACK_WORKER to its absolute path and run
+tests/test_roll_cast.py alongside tests/test_paid_attack.py and
+tests/test_live_attack.py. Run the AttackCast, SummonAction and
+ongoingEffects Vitest suites. The focused backend suite passed 230,
+one skipped. UI passed 119 and typecheck. Additional synthetic checks
+extended the two-person fixture to eleven distinct actors with a
+level-nine slot, replayed all failures and all successes, and checked
+a single debit and refund. The engine overlap probe lives in
+RulesEngine tests/roll_cast.py.
+
+**Release lesson** · Check both the configured serving tip and any
+in-flight publication immediately before merging. The original reader
+port #9348 moved the tip during World Graph publication. The owner
+isolated #9350. Only after the protected transition completed did we
+ship #9353 then #9354. The reader activation briefly returned 502 and
+timed out. Wait for the exact live receipt before another dispatch.
+
+**Original selection and verification criteria**
+
+**Why now** · Of 72 held spells involving modifiers, 23 have at most
+three audit codes and no movement, zone or judgment flag. The sets
+overlap. Target two complete casts. [Prior target counts](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/target_scaling)
+and [roll interactions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/Plans/RulesGraph/srd-interactions.md)
+already exist independently.
+
+- **H4 dependency** · Derive one signed-die contribution from Gold.
+  RulesEngine selects active recipients and eligible rolls. Preserve
+  suppressed memberships and reject incomplete authority.
+- **H5 casting** · Use the statblock and tracker. Select up to three
+  targets plus one per higher slot. Apply Bless directly and Bane only
+  on failed Charisma saves. Spend once. Persist the cast, recipients,
+  concentration and one-minute duration against mechanical time.
+- **H5 consumption** · On supported attacks and saves show the source
+  and request each applicable d4 alongside the roll. Add for Bless,
+  subtract for Bane. Never ask again what a generated effect means.
+  Preserve manual rulings for untyped effects. Avoid double counting.
+
+Verify mixed saves, upcasting, duplicate suppression and resumption,
+opposing dice, individual removal, expiry and concentration loss.
+Replay signed-in disposable casts through reload and Undo, including
+slot refunds and subsequent rolls. Preserve all 40 constructions and
+report live admissions separately. Defer ability checks, AC changes,
+damage resistance grants, weapons, spatial automation and inference.
+
+#### Actor applicability · delivery goal
+
+**Delivery evidence** · Seven additional actor/action pairs verified on
+disposable equivalents of three party profiles. Still 339 roots, 40
+constructions and 39 live definitions. Grants measure eligibility, not
+spell coverage. A real pinned reading still needs explicit acceptance.
+
+| Source | Signed-in Combat evidence | Release |
+| --- | --- | --- |
+| Sorcerer 6 | Ray of Frost and Shocking Grasp each dealt 6 with their distinct riders. Thunderwave dealt 6. Lightning Bolt dealt 12 after a save at DC 14. | [Class](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51899667949) |
+| Ranger 6 | Fiendish Legacy Fire Bolt hit at +5 for 6 from two d10s. Class Cure Wounds restored 8 with +2. | [Origin](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51901840786) |
+| Bard 5 / Fighter 1 | Healing Word restored 10 with +4 and spent one first-level slot. Capacities were 4/3/2. | [Rank](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51902646197) |
+
+The last two profiles were exercised together on the rank release.
+Reload preserved outcomes and Undo restored HP and paid slots.
+The original encounter remained at revision 289. No private sheets in Git.
+
+**Trace the implementation** · DungeonOverMind #416–418 → RulesIngestion
+#204–206 → RulesEngine #48–50 → Buddy #9234, #9238, #9242 and #9245.
+The class export added 25 Sorcerer, 10 Bard and 4 Ranger permissions.
+The origin export covers three legacy cantrips. Other sources still need
+evidence. Verify actual printed attack dice before prompting for a tied
+ability. Compare class ranks to accepted evidence even when the summary
+claims a single class. Total level governs proficiency. Granting rank
+governs this pool. Limit the mixed case to a supported caster with one
+or two Fighter levels. Do not infer combined caster progression.
+
+**Transfer** · Reverse the order to Fighter 2 / Bard 4 at the same
+total level. Live capacities fall to 4/3, with no third tier. The same
+action restored 10 HP, persisted after reload and refunded on Undo.
+This eighth control changes only sheet facts. No extra spell admission.
+
+**Where to look next** · In Buddy, combat_cast.bind checks the accepted
+occurrence and installed permissions. The server uses applicability for
+both offers and attempts. An offer reserves nothing. Recompute with the
+locked pin, current turn and latest balances. A nonempty pool can still
+be unavailable after a spend. Quote the worker before asking the GM to
+interpret manual labels. Keep a typed prevention separate from manual
+text. A recovery ruling binds only the caster’s labels to this revision,
+occurrence and cast. Keep unknown target labels and unsupported effects
+manual. Existing staged and summon actions retain their dedicated paths.
+
+**[Live gate](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51904302090)**
+· Buddy #9245 / #9247. Signed-in recovery with a manual label required
+an explicit ruling. After payment and reload the statblock showed the
+turn limit first. Undo preserved the label and restored 4/4 slots.
+A new attempt asked again. Off turn, a paid action explained the hold
+alongside a castable cantrip. Removed the test label and restored test HP
+and turn. The focused run passed 211 backend checks and 60 UI checks
+plus typecheck. Private PDF replay excluded. The real party still needs
+review in Players. Unknown mechanics remain manual.
+
+**Acceptance contract**
+
+Make already compiled actions available from the exact statblock loaded
+in standard Combat. Measure usable actor and action pairs separately from
+the 339 roots, 40 constructions and 39 live definitions. A new grant must
+leave the underlying action intact. No inference or special cases by PC,
+spell title or World. Deliver in order with regression checks at each step.
+
+1. Derive ordinary class grants across the catalog from supported list and
+   ability relationships. Bind to accepted occurrences. Prove Sorcerer 6
+   with Ray of Frost, Shocking Grasp, Thunderwave and Lightning Bolt.
+2. Distinguish Ranger Cure Wounds from Fiendish Legacy Fire Bolt on one
+   sheet. Require the selected legacy and ability. Scale by character level.
+3. Prove Healing Word on Bard 5 / Fighter 1. Separate total level, granting
+   class level and payment. Check the shared slot balance, retry and Undo.
+4. Use the same server decision for availability and execution. Distinguish
+   review, missing facts, exhausted slots and inspection only. Test relevant,
+   unrelated and unresolved conditions. Never discard an unknown modifier.
+
+Require all seven occurrences from the Old Bath House party and transfer
+to another compatible actor from sheet facts alone. Keep private fixtures
+out of Git. Test duplicate, revoked and stale readings, wrong sources and
+changed turns. Verify signed-in disposable casts, reload and undo before
+claiming delivery. Keep the real encounter unchanged. Record actual holds.
+
+Gold owns semantics. Rules Ingestion exports supported grants. RulesEngine
+evaluates applicability. Players owns accepted facts and choices. Combat
+owns encounter state, target selection and transactional payment. Keep
+manual play, existing special casts and prior grants available. Weapon
+construction, new spell mechanics and unrestricted multiclass progression
+remain separate.
+
+#### Prior release evidence
+
+**H4/H5 · Sight verified in standard Combat.** Of 339 SRD roots, 40
+construct (38 retained and two new), one is partial and 298 remain held.
+The live generated catalog contains 39 actions across 10 attacks, 19
+saves, six recovery, one temporary HP and three timed grants. Count
+admission separately from complete automation.
+
+[Paired replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/sense_grants)
+used one compiler. Both spells already linked to a sense. Darkvision
+worked first. Adding the willing recipient, range, consumed material and
+Truesight consequences to Gold unlocked True Seeing. The 65 negative
+checks and retained programs held. Both examples were known in advance.
+
+After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51407758768),
+signed-in disposable casts survived reload with a slot receipt each.
+Darkvision (8 hours) changed light interpretation at 150 feet and stopped
+at 151. True Seeing (1 hour) required confirmation of 25+ GP material,
+reported all six consequences at 120 feet and stopped at 121. Undo removed
+each grant and restored the level 2 and 6 pools to 3/3 and 1/1.
+
+The GM supplies distance, willingness, reach and material use. The sight
+query explains automatic visual illusion saves. Roll interception,
+inventory reconciliation and cross-encounter time remain outside this
+proof. Durations were inspected without waiting for expiry.
+
+
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
-· [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/reaction_eligibility)
+· [spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/sense_grants)
 
 **H5 · Immediate cast damage receipts.** Buddy [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8768)
 then [writer](https://github.com/Drakosfire/DungeonMindBuddy/pull/8771)
@@ -318,7 +797,7 @@ The local 360px fixture verified caster and recipient removal and expiry.
 Signed-in production reloaded the unchanged disposable encounter at
 revision 234, round five. No production increase was written.
 
-Next bind the typed touch contribution, slot ceiling, components and
+Original acceptance criteria — bind the typed touch contribution, slot ceiling, components and
 cost through the factory. Wizard list membership alone cannot prove
 preparation. Check the accepted sheet. The current cast request caps
 targets at seven while this scale reaches nine. Keep save and attack

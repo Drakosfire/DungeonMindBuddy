@@ -20,12 +20,13 @@ import {PlanConnectedPageContinuation} from "../shared/PlanConnectedPageContinua
 import type {ConnectedPageOperation} from "../api/connectedPageApi";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
-import {StrictMode,useMemo} from "react";
+import {StrictMode,useLayoutEffect,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../BuddyApp";
 import {WorldConversationHost} from "./WorldConversationHost";
+import {ConversationWorldAccess} from "./ConversationWorldAccess";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldRegistrationProvider,
@@ -92,7 +93,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
+let effect:"editFirst"|"editSecond"|"unplaced"|"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -169,6 +170,11 @@ beforeEach(()=>{
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{prepared_roster:{turn_id,document_id:thread,scene_id:"scene:gate",
         encounter_id:choiceKey,revision:1,roster_count:8,outcome:"created"}});
+    } else if (effect==="editFirst" || effect==="editSecond") {
+      const n=effect==="editFirst"?1:2;
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{saved_document:{kind:"chat_draft",turn_id,producer_turn_id:saved[0].turn_id,
+        draft_number:n,revision:n+2,change:{before:"Earlier",after:"Later"}}});
     } else if (effect==="undoDocument") {
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{document_reversal:{turn_id,original:saved[0].turn_id,document_id:thread,
@@ -195,6 +201,7 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
+    if (effect==="unplaced" || effect==="document" || effect==="passage") Object.assign(row,{build_chat_only:true});
     if (effect==="accent" || effect==="bad-accent")
       Object.assign(row,{accent_preview:effect==="accent"?"sky":"invalid"});
     const chatDrafts=effect==="drafts";
@@ -699,6 +706,24 @@ it("shows the original message selections across workspaces without reading or f
   expect(JSON.stringify(requests[1])).not.toContain("Map notes");
   expect(requests[1]).not.toHaveProperty("authored_references");
   expect(screen.getAllByRole("region",{name:"Message references"})).toHaveLength(1);
+});
+
+it.each([false,true])("keeps an unplaced suggestion notice outside prose across reload (lost terminal %s)",async lost=>{
+  const view=render(shell("build"));
+  effect="unplaced";
+  loseTerminal=lost;
+  send("Preview this at the cursor.",true);
+  const check=async()=>{
+    await screen.findByText("Reply 1");
+    const notice=await screen.findByText(/^Chat only[.]/);
+    expect(notice).toBeVisible();
+    expect(notice.closest("[data-conversation-reply]")).toBeNull();
+    expect(screen.queryByText("Review Build suggestion")).toBeNull();
+  };
+  await check();
+  view.unmount();
+  render(shell("play"));
+  await check();
 });
 
 it.each(["delivered","lost","unavailable"] as const)("offers only a confirmed browser preview (%s)",async mode=>{
@@ -2364,6 +2389,8 @@ it.each(["ordinary","caret","selection","different document","different thread",
     await waitFor(()=>expect(requests).toHaveLength(1));
     expect(capture).not.toHaveBeenCalled();
     expect(JSON.stringify(requests[0])).not.toContain("Private copper lamp");
+    if (mode==="selection") expect(requests[0].origin_work).toMatchObject({text_selection:true});
+    else expect(requests[0].origin_work).not.toHaveProperty("text_selection");
     expect(requests[0].primary_work).toBeNull();
     if(mode!=="ordinary"){
       if(mode==="detached")view.rerender(shell("plan"));
@@ -2397,7 +2424,7 @@ it.each(["ordinary","caret","selection","different document","different thread",
 });
 
 function SavedRun() {
-  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",
+  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,playField:{field:"scene_note",review_revision:0},beatId:"beat:dawn",
     sceneId:"scene:one",inspectedSceneId:"scene:two",surfaceInstanceId:"private-run",
     contentBasis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}});
   return null;
@@ -2645,6 +2672,7 @@ it("pins saved origins at Send across queued workspace and revision changes with
       playable_target:{schema:"dmb_plan_playable_target_v1",kind:"scene",id:"scene:bell"}},
     {work:{kind:"run",object_id:"journey",expected_revision:6,
       play_content_basis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}},
+      play_field:{field:"scene_note",review_revision:0},
       play_target:{beat_id:"beat:dawn",scene_id:"scene:one",inspected_scene_id:"scene:two",marker_grammar_version:"v2"}},
     {work:{...build,expected_revision:7}},
   ]);
@@ -3256,6 +3284,35 @@ it("asks in conversation when two Worlds could match and rechecks the chosen Wor
   fireEvent.click(await screen.findByRole("button",{name:"Test World"}));
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.instance_id])).toEqual([["world","admission-index"],["world","admission-index"]]);
+});
+
+it("keeps World choices when the browser reconnects as they appear",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[sibling,managedWorld]});
+  let reconnected=false;
+  function ReconnectOnChoice() {
+    useLayoutEffect(()=>{
+      if (reconnected || !screen.queryByRole("button",{name:"Test World"})) return;
+      reconnected=true;
+      window.dispatchEvent(new Event("online"));
+    });
+    return null;
+  }
+  render(<SelectedWorldProvider locationSnapshot="/">
+    <ConversationWorldAccess route="index" mode="hosted">
+      {(_world,access,_discovering,startDiscovery)=><>
+        <button onClick={startDiscovery}>Open conversation</button>
+        {access}
+        <ReconnectOnChoice/>
+      </>}
+    </ConversationWorldAccess>
+  </SelectedWorldProvider>);
+  openDock();
+  send("Which World was that in?");
+  await screen.findByRole("button",{name:"Test World"});
+  expect(reconnected).toBe(true);
+  expect(listWorldContainers).toHaveBeenCalledOnce();
+  expect(getHostedWorldContainer).not.toHaveBeenCalled();
 });
 
 it("retires unverified typing, questions and late lookup results on an account change",async()=>{
@@ -3870,11 +3927,15 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   const link=await screen.findByRole("link",{name:"Open Session 32 ↗"});
   expect(link).toHaveAttribute("href","/build?world=world&documentId="+thread);
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   view.unmount();
   const reloaded=render(fourth());
   expect(matching).toHaveBeenCalledTimes(1);
   const undo=await screen.findByRole("button",{name:"Undo"});
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   const turn=saved[0].turn_id;
+  expect(screen.getByRole("link",{name:"Show change ↗"})).toHaveAttribute(
+    "href","/build?world=world&documentId="+thread+"&savedPassage="+turn);
   const inverse={operation_id:crypto.randomUUID(),receipt:crypto.randomUUID()};
   history.mockResolvedValueOnce({response:Response.json({turn_id:turn,undo:inverse})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
   fireEvent.click(undo);
@@ -3888,6 +3949,7 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   await screen.findByText("Undone");
   expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
   expect(screen.queryByRole("link",{name:"Open Session 32 ↗"})).toBeNull();
+  expect(screen.queryByRole("link",{name:"Show change ↗"})).toBeNull();
   fireEvent.click(screen.getByText("View revisions"));
   expect(screen.getByText("Session 32 · revision 2")).toBeVisible();
   expect(matching).toHaveBeenCalledTimes(2);
@@ -3940,4 +4002,35 @@ it.each([true,false])("joins chat Undo to the original document even after termi
     expect(requests).toHaveLength(2);
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
   } finally { stop(); }
+});
+
+it("refreshes only a matching open draft and ignores a late result after transfer",async()=>{
+  render(shell("build"));
+  effect="drafts";
+  send("Give me two editable drafts.");
+  const open=await screen.findByRole("button",{name:"Open draft 2"});
+  const normal=history.getMockImplementation()!;
+  let reads=0;
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>{finish=resolve;});
+  history.mockImplementation(async(path,init,...rest)=>{
+    if(!String(path).includes("/drafts/")) return normal(path,init,...rest);
+    const read=++reads;
+    if(read===2) await pending;
+    return respond({revision:read===1?2:4,markdown:read===1?"First":read===2?"Late":"Latest"});
+  });
+  fireEvent.click(open);
+  await screen.findByDisplayValue("First");
+  effect="editFirst";
+  send("Edit draft one.");
+  await screen.findByText("Reply 2");
+  expect(reads).toBe(1);
+  effect="editSecond";
+  send("Edit draft two.");
+  await waitFor(()=>expect(reads).toBe(2));
+  fireEvent.click(await screen.findByRole("button",{name:"Open draft 2"}));
+  await screen.findByDisplayValue("Latest");
+  await act(async()=>{finish();await pending;});
+  expect(screen.getAllByRole("textbox",{name:"Draft 2 Markdown"})).toHaveLength(1);
+  expect(screen.getByDisplayValue("Latest")).toBeTruthy();
 });

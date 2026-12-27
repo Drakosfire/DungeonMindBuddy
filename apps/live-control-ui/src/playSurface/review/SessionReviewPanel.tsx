@@ -2,7 +2,7 @@ import {useTourNavigationOwner,useTourNavigationGuard} from '../../guidedTour/Na
 import {useTourRun} from '../../guidedTour/RunScope';
 import {useGuidedTour} from '../../guidedTour/GuidedTour';
 import {useSessionReviewTourObservation,type AcknowledgedSessionReview} from '../../guidedTour/SessionObservations';
-import {memo,useCallback,useEffect,type RefObject,useMemo,useRef,useState} from "react";
+import {memo,useCallback,useEffect,useLayoutEffect,type RefObject,useMemo,useRef,useState} from "react";
 import type {PlayRunContent} from "../playRunContentTypes";
 import {SurfaceContextAction,useSurfaceContextContribution} from "../../surfaceInteraction/contextHost";
 import {buildSurfaceInteractionIdentity} from "../../surfaceInteraction/surfaceIdentity";
@@ -34,7 +34,9 @@ const OriginalNotes = memo(function OriginalNotes({ notes, beats, forks }: NoteS
   </details>;
 });
 
-export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+export type SettledPlayField = {worldId:string;runId:string;pin:import("../../api/buildConstructionStream").PlayFieldOrigin};
+export function SessionReviewPanel({onSettledField,collapseNotes,runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+  onSettledField?: (value:SettledPlayField|null)=>void;
   collapseNotes?: RefObject<(() => void) | null>;
   runId:string;worldId:string;runRevision:number;content:PlayRunContent;blocked:boolean;
 }){
@@ -93,6 +95,15 @@ export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,cont
   if(!loaded||!review||review.status!=="ended"||text===review.final_thoughts||error||saving)return;
   const timer=window.setTimeout(()=>{void write("save")},700);return()=>window.clearTimeout(timer);
  },[text,loaded,review,error,saving]);
+ // Publish only coordinates. Never send local review text through the composer.
+ useLayoutEffect(()=>{
+  if(!onSettledField)return;
+  const ended=review?.status==="ended";
+  const settled=loaded&&!blocked&&!saving&&!pending.current&&!error&&text===(review?.final_thoughts??"");
+  onSettledField(settled?{worldId,runId,pin:{
+   field:ended?"closing_reflections":"scene_note",review_revision:review?.revision??0}}:null);
+  return ()=>onSettledField(null);
+ },[onSettledField,worldId,runId,loaded,blocked,saving,error,text,review]);
  const dirty=Boolean(review&&text!==review.final_thoughts);
  useEffect(()=>{if(!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[dirty]);
  const tourRun=useTourRun();

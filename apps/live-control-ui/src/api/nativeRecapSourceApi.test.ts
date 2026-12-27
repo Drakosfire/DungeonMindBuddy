@@ -24,6 +24,7 @@ it("submits exact source UUID coordinates over existing authentication without u
   expect(JSON.parse(String(init?.body))).toEqual({ managed_world_id: "managed-a", campaign_id: "campaign-a", session: 8, operation: "build_graph_preview_bundle", include_graph_extraction: false, native_recap_source: { source_artifact_id: t.sourceArtifactId, source_revision_id: t.sourceRevisionId, content_sha256: t.contentSha256 } });
   expect(init?.body).not.toContain(source().sourceProse);
   expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-source-admission-operator-token");
+  expect(new Headers(init?.headers).get("Accept")).toBe("application/json;profile=dm_native_source_admission_receipt_v2, application/json");
   expect(init?.redirect).toBe("error");
 });
 it("inspects and explicitly resumes the same returned native run/revision/command", async () => {

@@ -224,6 +224,48 @@ def test_open_verified_citation_inside_authorized_scope(citation, monkeypatch):
     assert targets["scope"] == packet["scope"]
 
 
+def test_record_excerpt_keeps_the_source_wire_proof_without_a_body_open(citation, monkeypatch):
+    from dungeonmind.contracts.vnext.native_source import NativeUtf8SpanProofV1
+    from dungeonmind.infrastructure.postgres.record_source_catalog import RecordEvidenceExcerpt
+
+    access = citation.lookup.access
+    ref = citation.ref
+    expected = inspection_service.inspect(citation.request, gm, include_source_span=True)
+    source = expected["source"]
+    excerpt = RecordEvidenceExcerpt(
+        text=source["text"],
+        role="support",
+        source_artifact_id=source["source_artifact_id"],
+        body_sha256=source["body_sha256"],
+        proof=NativeUtf8SpanProofV1(
+            span_id=source["source_span_ref_id"],
+            evidence_ref_id=ref,
+            source_revision_id=source["source_revision_id"],
+            start_byte=source["span_start_byte"],
+            end_byte=source["span_end_byte"],
+            slice_sha256=source["span_sha256"],
+        ),
+        source_authority_epoch=source["source_authority_epoch"],
+    )
+
+    def read(scoped, references, *, max_bytes):
+        assert citation.states[-1] == "opened"
+        assert scoped is access and references == (ref,)
+        assert max_bytes >= excerpt.byte_count
+        return {ref: excerpt}
+
+    def no_body(*args):
+        pytest.fail("A record source preview should open only its admitted excerpt")
+
+    monkeypatch.setattr(inspection_service, "read_admitted_record_excerpts", read)
+    monkeypatch.setattr(inspection_service, "open_admitted_native_text", no_body)
+    assert inspection_service.inspect(citation.request, gm, include_source_span=True) == expected
+
+    monkeypatch.setattr(inspection_service, "read_admitted_record_excerpts", lambda *args, **kwargs: {})
+    with pytest.raises(inspection_service.InspectionUnavailable, match="native_inspection_source_unavailable"):
+        inspection_service.inspect(citation.request, gm)
+
+
 @pytest.mark.parametrize(
     "fault", ["missing", "withdrawn", "wrong_pin", "other_claim", "binding"]
 )

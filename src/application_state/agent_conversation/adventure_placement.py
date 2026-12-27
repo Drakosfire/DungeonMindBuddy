@@ -4,7 +4,8 @@ from typing import Literal
 from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
 from pydantic import model_validator
 
-from .jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
+from .jev_retrieval_contract import MODEL, PROVIDER
+from .placement_history import placement_history
 from .plan_authoring import (
     Frozen, PlanAuthoringOpeningCapture, PlanAuthoringComposedSnapshotV1, PlanRequestedWorkInputV1,
 )
@@ -52,7 +53,7 @@ class Placement:
         capture = editor.capture
         common = dict(request_id=opening.event_id, parent_attempt_id=opening.controller_attempt_id,
                       scope_sha256=opening.controller_response_sha256, question=question, page_title="",
-                      dialogue=_recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue)))
+                      dialogue=placement_history(dialogue))
         if isinstance(capture, PlanAuthoringComposedSnapshotV1):
             self.catalog = ComposedPlanPlacementCatalogV1.freeze(capture)
             author = PlanRequestedWorkInputV1(**common, target_available=False)

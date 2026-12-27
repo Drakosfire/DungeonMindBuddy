@@ -9,6 +9,7 @@ import * as explorer from "./graphNodeExplorerModel";
 import * as presentation from "./nativeGraphPresentation";
 import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
+import { advanceGuestDisplay } from "./graphDisplay";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type NativePrepareRequest, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
@@ -1600,7 +1601,7 @@ describe("NativeGraphDemo", () => {
         operation_id: operationId, expected_revision_id: graph.revision_id },
     }));
     const api = makeApi({
-      readOperation: vi.fn().mockResolvedValue({
+      readChange: vi.fn().mockResolvedValue({
         status: "prepared", operation_id: operationId, review: { summary: "Create Mira." },
       }),
     });
@@ -1774,7 +1775,7 @@ describe("NativeGraphDemo", () => {
       <NativeGraphDemo api={{ ...api, readGraph, readChange }} mode="managed" stateScopeId="managed:test" embedded />
     </SurfaceContextProvider>);
     await user.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(readChange).toHaveBeenCalledExactlyOnceWith(operation);
+    expect(readChange).toHaveBeenCalledExactlyOnceWith(operation, true);
     await screen.findByText("Saved. The current graph is ready.");
     await act(async () => late.reject(new Error("Old response lost")));
     expect(api.prepare).toHaveBeenCalledTimes(2);
@@ -1782,20 +1783,25 @@ describe("NativeGraphDemo", () => {
     expect(graphAction("Refresh")).toBeEnabled();
   });
 
-  it("announces a verified save before readback and retries only the display after failure", async () => {
+  it.each(["managed", "playground"] as const)("announces a %s verified save before readback and retries only the display after failure", async mode => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();
     const api = makeApi({
       readGraph: vi.fn().mockResolvedValueOnce(graph).mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(createdGraph),
       confirmChange: vi.fn(async operation => savedCreate(operation)), readChange: vi.fn(),
     });
-    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    render(<NativeGraphDemo api={api} mode={mode} stateScopeId={`${mode}:test`}
+      renderGuestStart={mode === "playground" ? () => <p>Open guest Graph</p> : undefined} />);
     await user.type(await screen.findByLabelText("Name"), "Mira");
-    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(screen.getByRole("button", { name: mode === "managed" ? "Save object" : "Prepare object" }));
+    if (mode === "playground") {
+      await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    }
     expect(await screen.findByText("Saved. Loading the current graph…")).toBeVisible();
     expect(screen.queryByText("Mira")).toBeNull();
     await act(async () => refresh.reject(new Error("lost display")));
     expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
+    expect(screen.queryByText("Open guest Graph")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Reload graph" }));
     expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
@@ -1804,6 +1810,98 @@ describe("NativeGraphDemo", () => {
     expect(api.prepare).toHaveBeenCalledTimes(1);
     expect(api.readChange).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it("refuses a guest receipt from a different World before reading the display", async () => {
+    const user = userEvent.setup();
+    const otherWorld = (operation: NativePrepareRequest) => ({ ...savedCreate(operation), world_id: "another-world" });
+    const api = makeApi({ confirmChange: vi.fn(async operation => otherWorld(operation)), readChange: vi.fn(async operation => otherWorld(operation)) });
+    render(<NativeGraphDemo api={api} mode="playground" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Prepare object" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    expect(await screen.findByText(/The graph operation changed/)).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(1);
+    expect(api.readChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Saved. The current graph is ready.")).not.toBeInTheDocument();
+  });
+
+  it.each(["position", "sort key", "mismatched node"])("applies a guest node with %s", async representation => {
+    const user = userEvent.setup();
+    const order = "python-casefold-v1/15.1.0";
+    const keyedGraph = { ...graph, name_order_version: order,
+      nodes: graph.nodes.map(node => ({ ...node, name_sort_key: node.name.toLowerCase() })) };
+    const node = { id: "entity:mira", name: representation === "mismatched node" ? "Different" : "Mira", kind: "person" };
+    const patch = representation === "sort key" ? {
+      node: { ...node, name_sort_key: "mira" }, name_order_version: order,
+    } : { node, node_position: 2 };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(representation === "sort key" ? keyedGraph : graph).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn(async operation => ({
+        ...savedCreate(operation), world_id: graph.world_id,
+        guest_display_patch: patch,
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="playground" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Prepare object" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(representation === "mismatched node" ? 2 : 1);
+  });
+
+  it("uses the server's guest node position across case-fold table versions", () => {
+    const base = { ...graph, nodes: [{ id: "entity:omega", name: "Ω", kind: "person" }] };
+    const operation = { kind: "create_object", expected_revision_id: graph.revision_id,
+      operation_id: "unicode-create", object_kind: "person", name: "Ɤ" } as const;
+    const node = { id: "entity:mira", name: operation.name, kind: "person" };
+    const receipt = { ...savedCreate(operation), world_id: base.world_id, guest_display_patch: { node, node_position: 1 } };
+    expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([...base.nodes, node]);
+    expect(advanceGuestDisplay(base, operation, { ...receipt, guest_display_patch: { node, node_position: 2 } })).toBeUndefined();
+  });
+
+  it("inserts a cold guest Create using the server's exact sort keys", () => {
+    const earlier = { id: "entity:first", name: "꟎", name_sort_key: "꟎", kind: "person" };
+    const later = { id: "entity:second", name: "꟏", name_sort_key: "꟏", kind: "person" };
+    const order = "python-casefold-v1/15.1.0";
+    const base = { ...graph, name_order_version: order, nodes: [earlier, later] };
+    const operation = { kind: "create_object", expected_revision_id: base.revision_id,
+      operation_id: "cold-create", object_kind: "person", name: "꟎" } as const;
+    const node = { id: "entity:mira", name: operation.name, name_sort_key: "꟎", kind: "person" };
+    const receipt = { ...savedCreate(operation), world_id: base.world_id,
+      guest_display_patch: { node, name_order_version: order } };
+    expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([earlier, node, later]);
+    expect(advanceGuestDisplay(
+      { ...base, nodes: [{ ...earlier, name_sort_key: undefined }, later] }, operation, receipt,
+    )).toBeUndefined();
+    expect(advanceGuestDisplay(
+      { ...base, nodes: [...base.nodes, { id: "entity:third", name: "Ｔ", kind: "person" }] }, operation, receipt,
+    )).toBeUndefined();
+    expect(advanceGuestDisplay({ ...base, name_order_version: "python-casefold-v1/17.0.0" }, operation, receipt))
+      .toBeUndefined();
+    expect(advanceGuestDisplay(base, operation, {
+      ...receipt, guest_display_patch: { node: { id: node.id, name: node.name, kind: node.kind }, node_position: 1 },
+    })).toBeUndefined();
+  });
+
+  it("applies just the verified guest relationship to the exact base revision", () => {
+    const operation = { kind: "connect", operation_id: "connect", expected_revision_id: graph.revision_id,
+      source_id: "entity:mara", target_id: "entity:inn", predicate: "visits" } as const;
+    const edge = { id: "assertion:000", source_id: operation.source_id, target_id: operation.target_id, predicate: operation.predicate };
+    const receipt = {
+      status: "verified_change", operation_id: operation.operation_id, world_id: graph.world_id,
+      change: { kind: "connect", expected_revision_id: graph.revision_id, committed_revision_id: "revision-003",
+        verified_revision_id: "revision-003", assertion_id: edge.id },
+      guest_display_patch: { edge },
+    } as const;
+    const next = advanceGuestDisplay(graph, operation, receipt);
+    expect(next).toMatchObject({ revision_id: "revision-003", graph_sha256: null, edges: [edge, ...graph.edges] });
+    expect(next?.nodes).toBe(graph.nodes);
+    expect(advanceGuestDisplay({ ...graph, revision_id: "other-revision" }, operation, receipt)).toBeUndefined();
+    expect(advanceGuestDisplay(graph, operation, {
+      ...receipt, guest_display_patch: { edge: { ...edge, target_id: "entity:tomas" } },
+    })).toBeUndefined();
   });
 
   it.each(["failed", "stale", "current"])("retains a verified save across a %s replacement read", async outcome => {
@@ -1862,6 +1960,57 @@ describe("NativeGraphDemo", () => {
     expect(api.readOperation).not.toHaveBeenCalled();
   });
 
+  it("never confirms a conflicting managed review, including after another status check", async () => {
+    const user = userEvent.setup();
+    const conflict = new NativeGraphDemoApiError("Other draft", "operation_id_conflict", 409);
+    const api = makeApi({
+      prepare: vi.fn().mockRejectedValue(conflict),
+      confirmChange: vi.fn(),
+      readChange: vi.fn(async (op: NativePrepareRequest, checkDraft?: boolean) => {
+        if (checkDraft) throw conflict;
+        return { status: "prepared" as const, operation_id: op.operation_id, review: { summary: "Other review" } };
+      }),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(await screen.findByRole("button", { name: "Check status" }));
+    await screen.findByRole("button", { name: "Check status" });
+    const op = vi.mocked(api.prepare).mock.calls[0]![0];
+    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op, true], [op, true]]);
+    expect(api.confirmChange).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByText("Other review")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume save|Retry save/ })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("keeps an interrupted confirmation explicit when retry is offered (%s)", async offered => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn().mockRejectedValueOnce(new Error("lost")).mockImplementationOnce(savedCreate),
+      readChange: vi.fn(async (operation: NativePrepareRequest, checkDraft?: boolean) => ({
+        status: "unknown" as const, operation_id: operation.operation_id,
+        recovery_action: offered && checkDraft ? "retry_confirm" as const : undefined,
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByRole("button", { name: "Check status" });
+    const op = vi.mocked(api.prepare).mock.calls[0]![0];
+    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op, true]]);
+    expect(api.confirmChange).toHaveBeenCalledExactlyOnceWith(op);
+    if (!offered) {
+      expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
+      return;
+    }
+    await user.click(screen.getByRole("button", { name: "Retry save" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    expect(api.prepare).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.confirmChange!).mock.calls).toEqual([[op], [op]]);
+  });
+
   it("recovers a lost Add by ID then connects from its verified readback revision", async () => {
     const user = userEvent.setup();
     const linked = { ...createdGraph, revision_id: "revision-003", edges: [...graph.edges, {
@@ -1888,7 +2037,7 @@ describe("NativeGraphDemo", () => {
     const requests = vi.mocked(api.prepare).mock.calls.map(([op]) => op);
     expect(requests).toHaveLength(2);
     expect(requests[1]).toMatchObject({ kind: "connect", source_id: "entity:mira", expected_revision_id: createdGraph.revision_id });
-    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(requests[0]);
+    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(requests[0], true);
     expect(vi.mocked(api.confirmChange!).mock.calls).toEqual(requests.map(op => [op]));
     expect(api.readOperation).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();

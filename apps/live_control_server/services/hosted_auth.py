@@ -71,8 +71,11 @@ _GUEST_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _GUEST_READ_PATH = re.compile(
     rf"/api/live/guest-releases/{_GUEST_UUID}(?:/releases/{_GUEST_UUID}/assets/{_GUEST_UUID})?"
 )
-_GUEST_GRAPH_PATH = re.compile(
-    rf"/api/live/index-graph/(?:session|graph|world|prepare|confirm|reset|operations/{_GUEST_UUID}|nodes/[^/]{{1,256}}/sources)"
+_GUEST_GRAPH_GET_PATH = re.compile(
+    rf"/api/live/index-graph/(?:graph|operations/{_GUEST_UUID}|nodes/[^/]{{1,256}}/sources)"
+)
+_GUEST_GRAPH_POST_PATH = re.compile(
+    r"/api/live/index-graph/(?:session|world|prepare|confirm|reset|operations/read)"
 )
 
 
@@ -598,12 +601,8 @@ def install_hosted_request_boundary(
 
         # The route enforces its own secure cookie, origin and CSRF checks.
         if (os.environ.get("DMB_HOSTED_GUEST_GRAPH_ENABLED") == "1"
-                and _GUEST_GRAPH_PATH.fullmatch(request.url.path)
-                and ((request.method == "GET" and (request.url.path.endswith("/graph")
-                                                   or "/operations/" in request.url.path
-                                                   or request.url.path.endswith("/sources")))
-                     or (request.method == "POST" and request.url.path.rsplit("/", 1)[-1]
-                         in {"session", "world", "prepare", "confirm", "reset"}))):
+                and ((request.method == "GET" and _GUEST_GRAPH_GET_PATH.fullmatch(request.url.path))
+                     or (request.method == "POST" and _GUEST_GRAPH_POST_PATH.fullmatch(request.url.path)))):
             response = await call_next(request)
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -780,6 +779,7 @@ def install_hosted_request_boundary(
         if any(hasattr(request.state, marker) for marker in (
             "hosted_native_graph_world", "hosted_build_pdf_world", "hosted_build_page_world",
             "hosted_document_inventory_world", "hosted_plan_context_world", "hosted_combat_encounter_world", "hosted_conversation_world",
+            "hosted_loose_ends_world",
         )):
             response.headers["Cache-Control"] = "no-store"
         return response
