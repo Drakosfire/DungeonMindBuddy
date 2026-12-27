@@ -2355,3 +2355,41 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
   expect(await sent([[display, token], [display, token], [response, "change-v1"]]))
     .toEqual([null, saved ? "change-v1" : null]);
 });
+
+it.each([false, true])("uses the exact private recap review transport (hosted=%s)", async hosted => {
+  const api = await setup();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+    String(url).endsWith("/agent/local-session")
+      ? Response.json({ status: "active", csrf_token: "local-review-csrf" })
+      : Response.json({ enabled: true, recaps: [] }));
+  if (hosted) {
+    await api.ensureNativeGraphSession();
+    api.setNativeGraphAccessToken("local-bearer");
+    hostedOrigin();
+  }
+  const { readRecapInbox, retryRecapReview, setRecapReview, submitRecapReview } =
+    await import("../adventure/looseEnds/recapReviewApi");
+  const { signal } = new AbortController();
+  const base = "/api/live/worlds/lantern-harbor/loose-ends/recaps";
+
+  await readRecapInbox("lantern-harbor", signal);
+  await setRecapReview("lantern-harbor", true, signal);
+  await retryRecapReview("lantern-harbor", 3, signal);
+  await submitRecapReview("lantern-harbor", 3, 2, 1, { action: "dismiss", reason: "Corrected." }, signal);
+
+  const sends = fetch.mock.calls.filter(([url]) => String(url).startsWith(base));
+  expect(sends.map(([url]) => url)).toEqual([
+    base + "/reviews", base + "/setting", base + "/reviews/3/retry", base + "/reviews/3/versions/2/suggestions/1",
+  ]);
+  for (const [, init] of sends) {
+    expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store", redirect: "error" });
+    const headers = new Headers(init?.headers);
+    expect(headers.has("Authorization")).toBe(false);
+    if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "local-review-csrf");
+  }
+  if (hosted) {
+    await expect(api.authenticatedApiFetch(base + "/reviews?world=other")).rejects.toThrow(/exact same-origin/);
+    await expect(api.authenticatedApiFetch(base + "/reviews/3/retry", { method: "POST", body: "{}" }))
+      .rejects.toThrow(/exact same-origin/);
+  }
+});

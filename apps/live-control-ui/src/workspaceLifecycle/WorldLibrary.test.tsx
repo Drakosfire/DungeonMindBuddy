@@ -72,7 +72,7 @@ it("reuses the matching World folder through search, pagination and deletion pre
     items: [{ name: "Last Page", href: "/build?world=w&documentId=40" }],
   });
   onTestFinished(() => folder.mockRestore());
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:0});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Pages");
   const link = await screen.findByText("Page 39");
@@ -196,7 +196,7 @@ async function selectSession(title: string | null = null) {
 
 it.each([null, "Session Brook"])("resumes only an active source after confirmed session deletion (%s)", async title => {
   rememberHomeContinuation("owner", "Willow", "/adventure?world=w&mode=run&run=s&card=c");
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:0}).mockResolvedValueOnce({confirmation:"", scenePinCount:0});
   await selectSession(title);
   const button = await screen.findByText("Delete permanently");
   await waitFor(() => expect(button).toBeEnabled());
@@ -218,7 +218,7 @@ it("blocks a changed session and cancels without deleting", async () => {
 
 it("discards the approval after an uncertain session delete", async () => {
   rememberHomeContinuation("owner", "Willow", "/adventure?world=w&mode=run&run=s");
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockRejectedValueOnce(new Error("conflict"));
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:0}).mockRejectedValueOnce(new Error("conflict"));
   await selectSession();
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
@@ -238,12 +238,13 @@ it("confirms only the selected Adventure and names the data retained", async () 
   vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
     {...record, kind:"plan", revision:5}
   ]} as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:2}).mockResolvedValueOnce({confirmation:"", scenePinCount:0});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Adventures");
   await click("Delete Brook");
   await screen.findByText(/Chats and shared media/);
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  expect(screen.getByText("Deletes 2 private card cues.")).toBeVisible();
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
   await click("Delete permanently");
   await screen.findByText("Deleted Brook.");
@@ -273,7 +274,7 @@ it("refuses a permanent delete if a pending local write appears after preview", 
   vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
     {...record, kind:"plan", revision:5}
   ]} as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:0});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Adventures");
   await click("Delete Brook");
@@ -292,7 +293,7 @@ it("refuses a permanent delete if a pending local write appears after preview", 
 
 it("updates mounted Home and persisted Continue only after confirming Page deletion", async () => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValue({...page, records:[{...record,revision:7}]} as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("cancelled").mockResolvedValueOnce("checked").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"cancelled", scenePinCount:0}).mockResolvedValueOnce({confirmation:"checked", scenePinCount:0}).mockResolvedValueOnce({confirmation:"", scenePinCount:0});
   const href = "/build?world=w&documentId=a";
   rememberHomeContinuation("owner", "Willow", href);
   rememberBuildArticle("w", "a");
@@ -326,7 +327,7 @@ it("updates mounted Home and persisted Continue only after confirming Page delet
 
 it.each([true,false])("protects a pending Page import before or after preview (%s)", async early => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValue({...page, records:[{...record,revision:7}]} as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("checked");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"checked", scenePinCount:0});
   writePendingImportDocumentIdToStorage(early ? "a" : "unrelated");
   try {
     render(<WorldLibrary current="w" close={vi.fn()} />);
@@ -374,7 +375,7 @@ it.each([
   ["Sessions", "/adventure?world=w&run=s", "session"],
 ])("rechecks the open route before committing deletion from %s", async (folder, route, label) => {
   const previous = window.location.href;
-  vi.mocked(api.workspaceDeletion).mockResolvedValue("stamp");
+  vi.mocked(api.workspaceDeletion).mockResolvedValue({confirmation:"stamp", scenePinCount:0});
   try {
     if (folder === "Sessions") {
       await selectSession();
@@ -407,7 +408,7 @@ it("keeps the folder and cursor after deleting a Page at the pagination boundary
   } as never).mockResolvedValueOnce({
     ...page, records: [{ ...record, document_id: "b", title: "Grove", revision: 2 }],
   } as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce({confirmation:"stamp", scenePinCount:0}).mockResolvedValueOnce({confirmation:"", scenePinCount:0});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Pages");
   await click("Delete Brook");
