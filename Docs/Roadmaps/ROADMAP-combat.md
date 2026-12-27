@@ -289,30 +289,40 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 #### H4 · Composable combat mechanics
 
 [Goal and registration](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-linked-effects.md).
-Begin with qualifying hits, then granted actions, then illumination and
-visibility. Revisit combinations after the third transfer. Compare each
-phase against the previous complete 339-spell replay. Keep H5 separate.
+Verified qualifying hits, granted actions and illumination in sequence.
+After each phase we froze the consumers, tested transfer and repeated
+the 339-spell audit. The final pass revisited every hold.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **95 complete, two partial and 242 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **97 complete, two partial and 240 held across 339.**
+
+**Final convergence verified offline.** Revisited all 242 holds with
+the compiler and RulesEngine frozen. Arcane Sword reused a priced
+material policy. Matching growth to the same damage owner unlocked
+Shining Smite among the remaining 241. The three phases added 17
+complete spells, six controls and eleven Gold-only transfers including
+these two. All 81 original records and proofs matched. The 723 isolated
+reader checks identify first refusals only. Use the single catalog for
+the remaining requirements. Live admission stays separate.
 
 **Illumination verified offline.** Light and Continual Flame distinguish
 temporary cover from ending an emitter. Four of 47 frozen candidates
 completed. Daylight and Darkness bind overlapping origins, Faerie Fire
 suppresses Invisible benefits per subject and Produce Flame grants a
-later action. Shining Smite retained an unconsumed growth field.
+later action. The final pass resolved Shining Smite’s growth field.
 
 **Granted actions verified offline.** Dragon’s Breath delegates the action.
 Call Lightning keeps the caster and fixes storm state at creation.
 Spiritual Weapon, Hex and Hunter’s Mark completed through Gold alone
 among 110 candidates. The active source pays once. Later uses spend
-actions. Arcane Sword exposed a dice validator applied to material cost.
+actions. The final pass separated Arcane Sword’s cost from its dice.
 
 **Hit subscriptions verified offline.** Divine Favor and Divine Smite
 bound later and immediate attacks. With both consumers frozen, two
 of 43 candidates completed through Gold alone. Searing Smite orders
 damage before the save. Ensnaring Strike grants source-owned restraint
-and assisted escape. The host supplies attack outcomes. Mark transfer,
-light suppression and moving membership remain separate dependencies.
+and assisted escape. The host supplies attack outcomes. Later phases
+resolved mark transfer and light suppression. Moving membership for
+attack riders remains open.
 
 #### H4 · Moving area sources and observed crossings
 
@@ -367,8 +377,8 @@ loss or expiry.
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 95 complete,
-two partial and 242 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 97 complete,
+two partial and 240 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
