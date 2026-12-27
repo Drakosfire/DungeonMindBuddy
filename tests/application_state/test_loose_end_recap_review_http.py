@@ -487,20 +487,22 @@ def test_no_delivery_correction_suppresses_only_the_superseded_fulfillment():
         "The courier corrected the receipt. They displayed one sample without delivering any rope.",
         "The courier paid the independent mooring fee.",
         "The gatekeeper cancelled the order for an extra rope.",
+        "The dock was quiet throughout the reports.",
     ]
     source = {"work_revision_id": uuid4(), "campaign_id": "harbor", "session": 3, "markdown": "\n".join(lines)}
     observations = [
         Occurrence(kind=kind, statement=line, lines=[number])
         for number, (kind, line) in enumerate(zip(
-            ("fulfilled", "contradiction", "fulfilled", "cancelled"), lines,
+            ("fulfilled", "contradiction", "fulfilled", "cancelled", "related_event"), lines,
         ), 1)
     ]
     analysis = RecapAnalysis.model_validate({
         "proposals": [
-            _proposal("resolved", "The rope was delivered", observations=[1], thread=1),
+            _proposal("resolved", "Promised rope", observations=[1]),
             _proposal("resolved", "Mooring fee paid", observations=[3], thread=2),
             _proposal("resolved", "Extra rope cancelled", observations=[4], thread=1),
-            _proposal("conflict", "Disputed receipt", observations=[1, 2], thread=1),
+            _proposal("changed", "Promised rope", observations=[2]),
+            _proposal("conflict", "Disputed receipt", observations=[2, 5]),
         ],
         "partial_outcomes": [_proposal("partial", "Reported rope delivery", observations=[1], thread=1)],
     })
@@ -511,7 +513,9 @@ def test_no_delivery_correction_suppresses_only_the_superseded_fulfillment():
         authorize()
         assert schema is PartialOutcomeReview
         proposal, = packet["proposals"]
-        assert {"id": 2, "passages": [lines[1]]} in proposal["qualifications"]
+        assert proposal["qualifications"] == [
+            {"id": 2, "passages": [lines[1]]}, {"id": 4, "passages": [lines[3]]},
+        ]
         return PartialOutcomeReview(decisions=[{
             "proposal": 1, "outcome": "no_delivery", "title": "No rope delivered",
             "explanation": "The correction says only a sample was displayed.", "observations": [2],

@@ -288,11 +288,34 @@ def _valid_references(proposal, observations, earlier, threads):
     )
 
 
+def _bind_thread(proposal, threads):
+    if proposal.thread is not None:
+        return proposal
+    title = _key(proposal.title)
+    for index, thread in enumerate(threads, 1):
+        if _key(thread["title"]) == title:
+            return proposal.model_copy(update={"thread": index})
+    return proposal
+
+
+def _different_threads(first, second):
+    return first.thread is not None and second.thread is not None and first.thread != second.thread
+
+
+def _same_obligation(first, second):
+    if _different_threads(first, second):
+        return False
+    return (first.thread is not None and first.thread == second.thread
+            or bool(set(first.earlier) & set(second.earlier)))
+
+
 def _qualification_ids(partial, related, observations):
     primary = set(partial.observations)
     qualifications = set(partial.qualifications)
     for item in related:
-        if primary.intersection(item.observations) or (partial.thread is not None and partial.thread == item.thread):
+        if not _different_threads(partial, item) and (
+            primary.intersection(item.observations) or _same_obligation(partial, item)
+        ):
             qualifications.update(item.observations)
     return sorted(key for key in qualifications - primary if observations[key - 1].kind not in _IGNORED)
 
@@ -305,7 +328,8 @@ class _CheckedOutcome:
 
 def _checked_partial_outcomes(analysis, source, observations, earlier, threads, *, infer, authorize):
     candidates = [
-        item for item in analysis.partial_outcomes if _valid_references(item, observations, earlier, threads)
+        item for item in (_bind_thread(raw, threads) for raw in analysis.partial_outcomes)
+        if _valid_references(item, observations, earlier, threads)
         and all(1 <= key <= len(observations) for key in item.qualifications)
         and (item.thread is not None or item.earlier)
         and not any(observations[key - 1].kind in _IGNORED for key in item.observations)
@@ -315,7 +339,8 @@ def _checked_partial_outcomes(analysis, source, observations, earlier, threads, 
         return [], None
 
     lines = _lines(source["markdown"])
-    related = [item for item in analysis.proposals if item.kind in {"conflict", "changed", "resolved"}
+    related = [_bind_thread(item, threads) for item in analysis.proposals
+               if item.kind in {"conflict", "changed", "resolved"}
                and _valid_references(item, observations, earlier, threads)]
     scope = {}
     packet = {"proposals": []}
@@ -376,14 +401,7 @@ def _superseded_fulfillment(proposal, observations, checked):
     fulfillment = {key for key in proposal.observations if observations[key - 1].kind == "fulfilled"}
     if not fulfillment:
         return False
-    for outcome in checked:
-        correction = outcome.proposal
-        same_thread = proposal.thread is not None and proposal.thread == correction.thread
-        same_lead = (proposal.thread is None and correction.thread is None
-                     and bool(set(proposal.earlier) & set(correction.earlier)))
-        if (same_thread or same_lead) and fulfillment <= outcome.superseded:
-            return True
-    return False
+    return any(_same_obligation(proposal, item.proposal) and fulfillment <= item.superseded for item in checked)
 
 
 def _ground(analysis, source, observations, earlier, threads, known, reviewed, *, checked_outcomes=()):
@@ -394,6 +412,7 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
     for proposal in [*(item.proposal for item in checked_outcomes), *analysis.proposals]:
         if not _valid_references(proposal, observations, earlier, threads):
             continue
+        proposal = _bind_thread(proposal, threads)
         if _superseded_fulfillment(proposal, observations, checked_outcomes):
             continue
         current = [observations[key - 1] for key in set(proposal.observations)]
@@ -410,8 +429,6 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
             continue
         thread = threads[proposal.thread - 1] if proposal.thread is not None else None
         title_key = _key(proposal.title)
-        if thread is None:
-            thread = next((row for row in threads if _key(row["title"]) == title_key), None)
         if proposal.kind == "new" and (thread or title_key in known_titles):
             continue
         current_keys = sorted({proofs[key] for key in proposal.observations})
