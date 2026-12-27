@@ -286,22 +286,29 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4 · Frozen transfer across 259 holds
+#### H4 · Moving area sources and observed crossings
+
+[Goal and qualification](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-source-motion.md).
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/clouds/README.md) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+
+**Verified offline. 80 complete, two partial and 257 held across 339.**
+Incendiary Cloud qualified the common motion and crossing rules.
+Cloudkill transferred through Gold alone after freezing the compiler
+and RulesEngine. Both passed 59 requests each. All 195 earlier cases
+and 79 prior program records and proofs matched. The host reports
+ordered crossing groups separately from final occupancy. Rust shares
+damage within a group and limits saves per creature per turn across
+appearance, crossing, entry and turn end. H5 admission remains separate.
+
+#### H4 · Earlier frozen transfer across 259 holds
 
 [Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held259.md).
 [Verified comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
 
-**No complete promotions.** All 259 received a native area reader test.
-Six received detailed graph treatments. Incendiary Cloud and Cloudkill
-each passed 18 stationary diagnostic cases. Neither can move or trigger
-a save by sweeping over a stationary actor. The compiler and engine
-stayed frozen. All 79 prior records and 195 earlier cases matched.
-
-The next shared question is how to bind source movement at caster turn
-start and observe crossings. Keep one save per creature per turn across
-all triggers. Preserve direction choice on Incendiary Cloud and slot
-growth on Cloudkill. The host can supply observed crossings. Neither
-diagnostic qualifies for live Cast.
+The original 259 probes included six detailed reconstructions. Each
+cloud passed 18 stationary diagnostic cases only after dropping motion
+and crossing. Those historical results remain in the same catalog.
+The complete programs above retain both rules.
 
 #### H4 · Generic area composition
 
@@ -330,10 +337,10 @@ loss or expiry.
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/clouds/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 78 complete,
-two partial and 259 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 80 complete,
+two partial and 257 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
