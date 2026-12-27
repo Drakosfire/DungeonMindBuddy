@@ -466,6 +466,18 @@ class PlanJevDispatch:
     domain_step = None
     domain_evidence = None
 
+    async def deliver_inventory(self, event, dialogue, calls):
+        """Execute only the catalog operation retained on this opening."""
+        from .pi_world_loop import PiUnavailable
+        from .world_inventory import complete, lookup
+
+        if (event is not self.selection_event or getattr(event, "inventory", None) != "local_v1"
+                or not getattr(self.parent, "inventory_menu", None)
+                or self.world_work not in ("find", "list") or event.world_action != self.world_work):
+            raise PiUnavailable("Missing local inventory selection")
+        result = await lookup(self.adapter, dialogue, self.world_work, calls)
+        return complete(self.adapter, result)
+
     def domain_ballot(self):
         """Fork the compiled opening before either provider attempt starts."""
         from copy import copy
