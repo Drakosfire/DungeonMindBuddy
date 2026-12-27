@@ -20,10 +20,34 @@ class Proposal(LedgerInput):
     thread: int | None
     observations: Annotated[list[int], Field(min_length=1)]
     earlier: list[int]
+    previous_outcome: Annotated[int, Field(strict=True, ge=1)] | None = None
+    qualifications: list[int] = Field(default_factory=list)
+
+
+class OrdinaryProposal(Proposal):
+    kind: Literal["new", "changed", "resolved", "conflict"]
+
+
+class PartialProposal(Proposal):
+    kind: Literal["partial"]
 
 
 class RecapAnalysis(LedgerInput):
-    proposals: list[Proposal]
+    proposals: list[OrdinaryProposal]
+    partial_outcomes: list[PartialProposal] = Field(default_factory=list)
+
+
+class PartialDecision(LedgerInput):
+    proposal: Annotated[int, Field(strict=True, ge=1)]
+    outcome: Literal["partial", "no_delivery", "unverified"]
+    title: Title
+    explanation: Reason
+    observations: Annotated[list[int], Field(min_length=1)]
+    qualifications: list[int] = Field(default_factory=list)
+
+
+class PartialOutcomeReview(LedgerInput):
+    decisions: list[PartialDecision]
 
 
 class ReviewDecision(BaseModel):
