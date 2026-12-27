@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from functools import partial
-
 from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.application.vnext.record_add import AddLookup
-from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
-from worldkeeper.application.authority import AuthorityIntegrityFailure
+from dungeonmind.infrastructure.postgres.record_add import (
+    NativeSourceReceiptUnavailable,
+    read_native_source_preparation,
+)
 from worldkeeper.application.preparation import WorldChangePreparer
 from worldkeeper.integrations.dungeonmind.record_prepare import (
     DungeonMindRecordPreparationAuthority,
@@ -59,21 +59,12 @@ def _admit(database, source, current, *, resuming):
             source.dispatch(database, pin)
         except Exception:
             # A lost reply can follow a successful commit. Never replace its ID.
-            receipt = source.read(database, pin)
-            if receipt is None:
+            if source.read(database, pin) is None:
                 raise
-        else:
-            receipt = source.read(database, pin)
-    if receipt is None:
-        raise graph.NativeGraphExplorerError(
-            "source_unverified", "Check this operation ID before retrying.", 503
-        )
-    return pin, receipt
+    return pin
 
 
-def _review(database, source, pin, receipt, payload, principal, bound, context):
-    (binding,) = receipt.bindings
-    parent = receipt.publication_receipt.published_revision_id
+def _review(database, source, pin, payload, principal, bound, context):
     space = bound["native_world_id"]
     if payload["kind"] == "connect":
         endpoints = frozenset((payload["source_id"], payload["target_id"]))
@@ -81,18 +72,28 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
         endpoints = frozenset((payload["existing_id"],))
     else:
         endpoints = frozenset()
-    lookup = AddLookup(
-        space, parent, endpoints, frozenset(), frozenset({binding.evidence_ref_id})
-    )
-
-    def authorize(connection, selected):
+    def authorize(connection, selected, receipt):
         graph._require_gm(principal)
         graph._assert_binding(bound, principal)
-        return selected == lookup
+        (binding,) = receipt.bindings
+        return selected == AddLookup(
+            space,
+            receipt.publication_receipt.published_revision_id,
+            endpoints,
+            frozenset(),
+            frozenset({binding.evidence_ref_id}),
+        )
 
-    reader = partial(
-        read_record_preparation, database, source=source, authorize=authorize
-    )
+    try:
+        selection, receipt = read_native_source_preparation(
+            database, entity_ids=endpoints, source=source, source_intent=pin, authorize=authorize,
+        )
+    except NativeSourceReceiptUnavailable as exc:
+        raise graph.NativeGraphExplorerError(
+            "source_unverified", "Check this operation ID before retrying.", 503
+        ) from exc
+    (binding,) = receipt.bindings
+    parent = receipt.publication_receipt.published_revision_id
     intent = graph._intent(
         payload,
         binding.evidence_ref_id,
@@ -105,18 +106,13 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
         payload["operation_id"], principal.subject, bound
     )
     preparer = WorldChangePreparer(
-        authority=DungeonMindRecordPreparationAuthority(reader, parent, pin),
+        authority=DungeonMindRecordPreparationAuthority(lambda **_: selection, parent, pin),
         domain_contract=context.domain,
         semantic_profile=context.profile,
         clock=graph._now,
         prepared_id_factory=lambda: publication,
     )
-    try:
-        plan = preparer.prepare_change(intent)
-    except AuthorityIntegrityFailure as exc:
-        if isinstance(exc.__cause__, KnowledgeStaleParentRevisionError):
-            raise exc.__cause__
-        raise
+    plan = preparer.prepare_change(intent)
     packet = encode_record_review(plan)
     decode_record_review(
         packet,
@@ -126,7 +122,7 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
         domain_contract=context.domain,
         semantic_profile=context.profile,
     )
-    return packet
+    return packet, receipt
 
 
 def link_available(request, parent, principal, bound, database):
@@ -246,10 +242,8 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
     store.mark_unknown(operation, updated_at=graph._now())
     store.checkpoint()
     try:
-        pin, receipt = _admit(database, source, context.head.revision_id, resuming=resuming)
-        packet = _review(
-            database, source, pin, receipt, payload, principal, bound, context
-        )
+        pin = _admit(database, source, context.head.revision_id, resuming=resuming)
+        packet, receipt = _review(database, source, pin, payload, principal, bound, context)
     except KnowledgeStaleParentRevisionError:
         return _stale(store, operation)
     finally:
