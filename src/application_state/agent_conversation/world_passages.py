@@ -3,7 +3,7 @@ from collections import Counter
 from math import fsum
 import re
 
-from src.token_resolution.defaults import default_generic_defaults
+from token_resolution.defaults import default_generic_defaults
 
 from .native_source_catalog import PASSAGE_BYTES, recap_coverage_limit
 
