@@ -101,7 +101,9 @@ def test_run_scoped_exact_adoption_reuses_existing_writer_and_offline_receipt(ad
     assert preview_response.status_code==200,preview_response.text
     preview=preview_response.json()
     assert preview['saved_mechanics']==[snapshot.model_dump(mode='json')]
-    assert p.client.get(preview_path+'?world_id=elderwyld').json() is None
+    prepared_response=p.client.get(preview_path+'?world_id=elderwyld')
+    assert prepared_response.status_code==200,prepared_response.text
+    assert prepared_response.json()=={'state':'prepared','preview':preview}
     assert preview['preview_digest']==sessions.digest({
         key:value for key,value in preview.items() if key not in {'preview_digest','saved_mechanics'}
     })
