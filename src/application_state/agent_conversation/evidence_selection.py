@@ -96,7 +96,8 @@ def page_wire(work, saved=None, *, question=None):
             from .world_passages import passages
             from .build_related_pages import RECAP_ROLE
             page["passages"] = passages(question, page["title"], page["passages"],
-                                        recap=page.get("role") == RECAP_ROLE)
+                                        recap=page.get("role") == RECAP_ROLE,
+                                        dialogue=work.get("dialogue_reference", ()))
         pages.append(page)
     version = PAGE_FORMAT if question is None else WORLD_PASSAGES
     return work | {"related_authored_pages": related | {"format": version, "pages": pages}}
@@ -106,12 +107,17 @@ def indexed(work):
     return (work.get("related_authored_pages") or {}).get("format") in (PAGE_FORMAT, WORLD_PASSAGES)
 
 
-def bind_page(row, work):
+def bind_page(row, work, *, offered=None):
     if set(row) != {"kind", "text", "passage_id"} or row["kind"] != "related_page_claim":
         raise ValueError("Expected a single page passage selection")
     key = row["passage_id"]
     if not isinstance(key, str) or (passage := page_catalog(work).passages.get(key)) is None:
         raise ValueError("Unknown page passage")
+    related = (offered or {}).get("related_authored_pages") or {}
+    if related.get("format") == WORLD_PASSAGES and not any(
+            page["read_id"] == passage.source and page["passages"].get(key) == passage.text
+            for page in related["pages"]):
+        raise ValueError("Unpresented World passage")
     return dict(kind=row["kind"], text=row["text"], read_id=passage.source,
                 supporting_quotes=[passage.text]), passage
 

@@ -3,14 +3,20 @@ from collections import Counter
 from math import fsum
 import re
 
-from .native_source_catalog import recap_coverage_limit
+from .native_source_catalog import PASSAGE_BYTES, recap_coverage_limit
 
 
 def terms(text):
     return set(re.findall(r"\w+", text.casefold()))
 
 
-def relevant_pages(question, pages, matches):
+def prior_terms(dialogue):
+    """GM context can rank authorized sources. Assistant assertions cannot."""
+    return {word for item in dialogue if item["role"] == "user"
+            for word in terms(item["content"])}
+
+
+def relevant_pages(question, pages, matches, *, dialogue=()):
     """Rank once against the original catalog. Never peel off weaker tiers on retry."""
     query = terms(question)
     hits = {}
@@ -19,11 +25,27 @@ def relevant_pages(question, pages, matches):
         hits[handle] = query & (terms(page.title) | {word.casefold() for word in matched})
     # Compare the full frozen catalog each time. A generic term shared
     # by every recap must not cause an enumeration of the collection.
-    titles = {handle for handle, page in pages.items()
-              if (terms(page.title) and terms(page.title) <= query)
-              or (page.recap and terms(f"Session {page.recap.session}") <= query)}
+    # Match the actual adjacent session label, never unrelated numbers.
+    tokens = re.findall(r"\w+", question.casefold())
+    pairs = set(zip(tokens, tokens[1:]))
+    titles = {handle for handle, page in pages.items() if page.recap and
+              (("session", str(page.recap.session)) in pairs or
+               (terms(page.title) and terms(page.title) <= query and
+                not terms(page.title) <= {"session", str(page.recap.session)}))}
     if titles:
         return titles
+    # Preserve the most recently named session as a navigation option
+    # for elliptical follow-ups. It does not authorize reading that page.
+    prior = set()
+    for message in reversed(dialogue):
+        if message["role"] != "user":
+            continue
+        words = re.findall(r"\w+", message["content"].casefold())
+        pairs = set(zip(words, words[1:]))
+        prior = {k for k, p in pages.items() if p.recap and
+                 ("session", str(p.recap.session)) in pairs}
+        if prior:
+            break
     # Rank within this authorized catalog. Several common matches can
     # otherwise bury the only source naming a distinctive subject.
     counts = Counter(word for words in hits.values() for word in words)
@@ -31,22 +53,25 @@ def relevant_pages(question, pages, matches):
               for key, words in hits.items()
               if words and (pages[key].recap is None or not words <= terms(pages[key].title))}
     if not scores:
-        return set()
+        return prior
     strongest = max(scores.values())
     eligible = {key for key, value in scores.items() if value == strongest}
     if len(eligible) > 1 and all(pages[key].recap for key in eligible) and (
             len({frozenset(hits[key]) for key in eligible}) == 1
             and len(eligible) == sum(page.recap is not None for page in pages.values())):
-        return set()
-    return eligible
+        return prior
+    return eligible | prior
 
 
-def passages(question, title, choices, *, recap):
+def passages(question, title, choices, *, recap, dialogue=()):
     """Select exact sentence IDs, preserving the original order and byte identity."""
     if not choices:
         return {}
-    query = terms(question) - terms(title)
+    query = terms(question)
+    context = prior_terms(dialogue) if recap else set()
     hits = {key: terms(text) & query for key, text in choices.items()}
+    if not any(hits.values()) and not context:
+        return {}
     # EvidenceSelection IDs contain the original line and sentence offset.
     # Keep adjacent qualifications on the same line together.
     lines = {}
@@ -58,7 +83,13 @@ def passages(question, title, choices, *, recap):
     def weight(words):
         return fsum(1 / frequency[word] for word in words)
 
-    first = max(lines, key=lambda line: weight(line_hits[line]))
+    def relevance(line):
+        context_hits = set().union(*(terms(choices[k]) & context for k in lines[line]))
+        return weight(line_hits[line]) + len(context_hits - query) / (1 + weight(line_hits[line]))
+
+    first = max(lines, key=relevance)
+    if not relevance(first):
+        return {}
     best = list(lines[first])
     covered = set(line_hits[first])
     # Include independent details located elsewhere. Require corroborating
@@ -81,7 +112,8 @@ def passages(question, title, choices, *, recap):
         if len(best) == len(choices):
             return {}
     total = sum(len(text.encode()) for text in choices.values())
-    if recap and sum(len(choices[k].encode()) for k in best) > recap_coverage_limit(total):
+    limit = recap_coverage_limit(total) if recap else PASSAGE_BYTES
+    if sum(len(choices[k].encode()) for k in best) > limit:
         return {}
     selected = set(best)
     return {key: text for key, text in choices.items() if key in selected}

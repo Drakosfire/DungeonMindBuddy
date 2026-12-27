@@ -202,7 +202,8 @@ class PlanJevDriver:
             # Rank the recap expansion against all authorized alternatives.
             # Keep existing ordinary offers (including prep with the same
             # session number) available for semantic and follow-up selection.
-            eligible = relevant_pages(self.adapter.request.message, pages, self.page_matches or {})
+            eligible = relevant_pages(self.adapter.request.message, pages, self.page_matches or {},
+                                      dialogue=self.dialogue)
             eligible.update(handle for handle, page in pages.items() if page.recap is None)
 
         def description(page):

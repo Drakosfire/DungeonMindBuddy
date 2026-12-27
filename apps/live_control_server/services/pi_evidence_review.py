@@ -77,7 +77,7 @@ def _state(execution, parent):
         title = visible(r.page.title)
         choices = EvidenceSelection([("page", visible(r.markdown))]).by_source()
         selected = passages(execution.policy.action.intent.message, title, choices.get("page", {}),
-                            recap=r.role == RECAP_ROLE)
+                            recap=r.role == RECAP_ROLE, dialogue=[m.model_dump() for m in parent.dialogue])
         pages.append(dict(**authority, title=title, text="\n".join(selected.values())))
     sessions = writer_records(execution)
     if (not pages and not sessions["records"]) or sessions["truncated"]:

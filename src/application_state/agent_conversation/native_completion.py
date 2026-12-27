@@ -599,12 +599,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                     execution.policy.action.surface_id == "plan" and indexed(evidence.output_work_frame))):
                 row, passage = bind_native_page(row, evidence.work_frame, evidence.output_work_frame)
             elif row.get("kind") == "related_page_claim" and indexed(evidence.output_work_frame):
-                from .evidence_selection import WORLD_PASSAGES
-                offered = evidence.output_work_frame["related_authored_pages"]
-                if offered.get("format") == WORLD_PASSAGES and not any(
-                        row.get("passage_id") in page["passages"] for page in offered["pages"]):
-                    raise ValueError("Unpresented World passage")
-                row, passage = bind_page(row, evidence.work_frame)
+                row, passage = bind_page(row, evidence.work_frame, offered=evidence.output_work_frame)
             if execution.policy.action.surface_id != 'build':
                 from .build_related_pages import discussion_page_read_enabled
                 if (row.get('kind') != 'related_page_claim' or not discussion_page_read_enabled(execution)):

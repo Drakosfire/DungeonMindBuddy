@@ -20,9 +20,12 @@ INSPECTED_SOURCE_SELECTOR = "markdown_sections_v5"
 FRONTMATTER_LABEL = "Source metadata"
 
 
+PASSAGE_BYTES = 4096
+
+
 def recap_coverage_limit(substantive_bytes):
     """Byte ceiling for published recap passages and the shared coverage allowance."""
-    return min(4096, substantive_bytes * 4 // 5)
+    return min(PASSAGE_BYTES, substantive_bytes * 4 // 5)
 
 
 @dataclass(frozen=True)

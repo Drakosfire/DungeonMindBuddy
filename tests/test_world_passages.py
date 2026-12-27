@@ -69,3 +69,49 @@ def test_independent_details_on_separate_lines_keep_source_order():
     result = passages("Check the bronze steam valve and the gate stairs.",
                       "Report", choices, recap=False)
     assert list(result) == ["p1.1", "p1.3"]
+
+
+def test_other_number_and_ordinary_title_do_not_suppress_attendance_evidence():
+    pages = {i: SimpleNamespace(title=f"Session {i}", document_id=i, registry_revision=1,
+                                recap=SimpleNamespace(session=i)) for i in (1, 2)}
+    pages[3] = SimpleNamespace(title="Mira", document_id=3, registry_revision=1, recap=None)
+    matches = {(1, 1): ["mira", "guards", "siege"]}
+    assert relevant_pages("Did Mira attend the siege?", pages, matches) == {1}
+    assert relevant_pages("Which 2 guards saw Mira last session?", pages, matches) == {1}
+
+
+def test_no_unmatched_or_oversized_single_sentence():
+    assert not passages("Where is Mira?", "Port", {"p1.1": "A ferry departed."}, recap=False)
+    assert not passages("Where is Mira?", "Port", {"p1.1": "Mira " + "á" * 3000}, recap=False)
+
+
+def test_follow_up_uses_gm_context_without_promoting_assistant_claims():
+    conversation = [{"role": "user", "content": "Session 32. What was planned for the bath house?"},
+                    {"role": "assistant", "content": "Session 14 involved a flooded quarry."}]
+    pages = {i: SimpleNamespace(title=f"Session {i}", document_id=i, registry_revision=1,
+                                recap=SimpleNamespace(session=i)) for i in (14, 32)}
+    question = "Which ones did I actually run?"
+    assert relevant_pages(question, pages, {}, dialogue=conversation) == {32}
+    assert relevant_pages("Session 14 please", pages, {}, dialogue=conversation) == {14}
+    choices = {"p1.1": "The bath house collapsed.", "p1.3": "An orb, which glowed.",
+               "p1.4": "A flooded quarry."}
+    assert list(passages(question, "Journal", choices, recap=True, dialogue=conversation)) == ["p1.1"]
+    assert not passages(question, "Journal", {"p1.1": "A flooded quarry.", "p1.2": "Rain."},
+                        recap=True, dialogue=conversation)
+
+
+def test_only_presented_original_passages_can_be_bound():
+    import pytest
+    work = {"related_authored_pages": {"pages": [
+        dict(title="Report", read_id="r", markdown="A ship arrived.\nMira left.\nRain fell.")
+    ]}}
+    row = dict(kind="related_page_claim", text="Mira departed.", passage_id="p1.2")
+    wire = selection.page_wire(work, question="Where is Mira?")
+    assert selection.bind_page(row, work, offered=wire)[0]["supporting_quotes"] == ["Mira left."]
+    other = row | {"passage_id": "p1.1"}
+    assert selection.bind_page(other, work, offered=selection.page_wire(work))[1].text == "A ship arrived."
+    with pytest.raises(ValueError, match="Unpresented"):
+        selection.bind_page(other, work, offered=wire)
+    wire["related_authored_pages"]["pages"][0]["passages"]["p1.2"] = "Mira stayed."
+    with pytest.raises(ValueError, match="Unpresented"):
+        selection.bind_page(row, work, offered=wire)
