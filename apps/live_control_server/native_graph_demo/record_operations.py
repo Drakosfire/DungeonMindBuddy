@@ -295,6 +295,7 @@ def _saved_result(result):
 def read_or_confirm(
     service: NativeGraphDemoService, record: dict[str, Any], *, confirm: bool = False,
     record_receipt_only: bool = False,
+    include_order_keys: bool = False,
 ) -> dict[str, Any]:
     operation_id = record["operation_id"]
     db = database_for(service)
@@ -343,6 +344,7 @@ def read_or_confirm(
             try:
                 patch = committed_display_patch(
                     service, db, request, source_intent, saved, change, remember_size=confirm,
+                    include_order_keys=include_order_keys,
                 )
             except Exception:
                 # A display proof failure cannot change the verified save outcome.
