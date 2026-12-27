@@ -22,11 +22,12 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
+from dungeonmind.application.vnext.record_revision import RecordGraphRead, RecordGraphRequired
+from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
@@ -223,11 +224,9 @@ class NativeGraphDemoService:
             graph = self._read_graph()
             if node_id not in {node["id"] for node in graph["nodes"]}:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            stored = self._repository.get_revision(self._space_id, graph["revision_id"])
-            if stored is None:
-                raise PersistenceIntegrityError("source graph revision missing")
+            payload, _ = self._read_pinned_payload(graph["revision_id"])
             linked = []
-            for assertion in stored.graph_payload["assertions"]:
+            for assertion in payload["assertions"]:
                 value = assertion.get("value", {})
                 if assertion.get("subject_entity_id") == node_id or (
                     value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
@@ -238,7 +237,7 @@ class NativeGraphDemoService:
                 revision_id=graph["revision_id"], domain_contract=self._domain,
                 audience_labels=[GM_LABEL],
             )
-            evidence = {item["evidence_ref_id"]: item for item in stored.graph_payload["evidence"]}
+            evidence = {item["evidence_ref_id"]: item for item in payload["evidence"]}
             names = {node["id"]: node["name"] for node in graph["nodes"]}
             excerpts = []
             refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
@@ -1478,6 +1477,49 @@ class NativeGraphDemoService:
             prepared_id_factory=lambda: prepared_id,
         )
 
+    def _read_pinned_payload(self, revision_id: str) -> tuple[dict[str, Any], str]:
+        space_id = self._space_id
+        assert space_id is not None
+        try:
+            stored = self._repository.get_revision(space_id, revision_id)
+        except RecordGraphRequired as pin:
+            if (pin.space_id, pin.revision_id) != (space_id, revision_id):
+                raise PersistenceIntegrityError("native demo received a different record pin") from pin
+            stored = self._repository._read_record_graph(space_id, revision_id)
+            if not isinstance(stored, RecordGraphRead):
+                raise PersistenceIntegrityError("native demo record read returned an invalid proof")
+
+        if stored is None:
+            raise DemoError(
+                "native_revision_missing",
+                "The native demo revision is unavailable.",
+                503,
+            )
+        if isinstance(stored, RecordGraphRead):
+            payload = json.loads(stored._payload_json)
+            revision_digest = stored.graph_payload_sha256
+        else:
+            payload = stored.graph_payload
+            revision_digest = stored.revision.graph_payload_sha256
+        if not isinstance(payload, dict):
+            raise DemoError(
+                "native_graph_integrity_failure",
+                "The native revision payload is malformed.",
+                503,
+            )
+        digest = canonical_sha256(payload)
+        if (
+            (stored.revision.space_id, stored.revision.revision_id) != (space_id, revision_id)
+            or stored.graph_payload_sha256 != digest
+            or revision_digest != digest
+        ):
+            raise DemoError(
+                "native_revision_integrity_failure",
+                "The native graph failed exact readback verification.",
+                503,
+            )
+        return payload, digest
+
     def _read_graph(self) -> dict[str, Any]:
         assert self._space_id is not None
         try:
@@ -1488,22 +1530,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            stored = self._repository.get_revision(
-                self._space_id, head.head_revision_id
-            )
-            if stored is None:
-                raise DemoError(
-                    "native_revision_missing",
-                    "The native demo revision is unavailable.",
-                    503,
-                )
-            payload = stored.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError(
-                    "native_graph_integrity_failure",
-                    "The native revision payload is malformed.",
-                    503,
-                )
+            payload, digest = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
@@ -1539,18 +1566,6 @@ class NativeGraphDemoService:
                 raise DemoError(
                     "native_graph_limit_failure",
                     "The native revision payload exceeds the demo read cap.",
-                    503,
-                )
-            digest = canonical_sha256(payload)
-            if (
-                stored.revision.space_id != self._space_id
-                or stored.revision.revision_id != head.head_revision_id
-                or stored.graph_payload_sha256 != digest
-                or stored.revision.graph_payload_sha256 != digest
-            ):
-                raise DemoError(
-                    "native_revision_integrity_failure",
-                    "The native graph failed exact readback verification.",
                     503,
                 )
             nodes: list[dict[str, str]] = []
