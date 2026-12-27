@@ -62,6 +62,7 @@ from dungeonmind.infrastructure.postgres.record_copy_link import (
     read_current_copied_record_node,
 )
 from dungeonmind.infrastructure.postgres.record_head import (
+    RecordHead,
     read_record_head_if_active,
     read_retained_record_metadata_if_active,
 )
@@ -70,7 +71,11 @@ from dungeonmind.infrastructure.postgres.record_source_catalog import (
     read_record_evidence_excerpts_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_world_copy import (
+    CopyDescriptors,
+    SavedRecordWorldCopy,
+    SavedWorldCopyAllocationMismatch,
     copy_record_native_world,
+    reopen_bound_record_native_world,
     reopen_record_native_world,
 )
 from graph_memory.vnext.domain_runtime import (
@@ -303,7 +308,8 @@ class NativeGraphDemoService:
     def initialize_world_binding(self) -> None:
         """Prepare the native copy and verify its head for the managed binding."""
         with self._store.atomic():
-            self._ensure_initialized()
+            if self._ensure_initialized():
+                return
             if (
                 self._source_snapshot is not None
                 and isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
@@ -782,14 +788,15 @@ class NativeGraphDemoService:
                 "review": {"summary": self._summary_from_record(record)},
             }
 
-    def _ensure_initialized(self) -> None:
+    def _ensure_initialized(self) -> bool:
+        """Report whether this call verified a saved copy's current record head."""
         if self._initialized:
-            return
+            return False
         try:
             if self._source_snapshot is not None:
-                self._ensure_snapshot()
+                verified_head = self._ensure_snapshot()
                 self._initialized = True
-                return
+                return verified_head
             receipt = create_empty_space(
                 repository=self._repository,
                 allocation_id=self._allocation_id,
@@ -814,6 +821,7 @@ class NativeGraphDemoService:
             )
             self._ensure_seed()
             self._initialized = True
+            return False
         except DemoError:
             raise
         except (PersistenceUnavailableError, OSError, sqlite3.Error) as exc:
@@ -828,7 +836,7 @@ class NativeGraphDemoService:
             )
             raise mapped from exc
 
-    def _ensure_snapshot(self) -> None:
+    def _ensure_snapshot(self) -> bool:
         """Bind a session once and recover the same copy after interruption."""
         assert self._source_snapshot is not None
         binding = self._store.get_metadata("source_snapshot")
@@ -851,6 +859,26 @@ class NativeGraphDemoService:
         from .record_operations import native_database
 
         database = native_database(self)
+        saved_id = self._store.get_metadata("space_id")
+        saved_revision = self._store.get_metadata("genesis_revision_id") if saved_id else None
+        if database is not None and self._read_source_record_metadata and saved_id and saved_revision:
+            try:
+                opened = reopen_bound_record_native_world(
+                    database,
+                    selection=SavedRecordWorldCopy(
+                        self._allocation_id, space_id, revision_id, saved_id, saved_revision,
+                        created_at, (GM_LABEL,),
+                    ),
+                    resolve_descriptors=self._resolve_copy_descriptors,
+                )
+            except SavedWorldCopyAllocationMismatch as exc:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503) from exc
+            if opened is not None:
+                self._domain, self._profile = opened.descriptors
+                self._space_id = opened.copy.space_id
+                self._genesis_revision_id = opened.copy.revision_id
+                return True
+
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
         metadata_space = space_id if allocation is None else allocation.space_id
         metadata_pin = (
@@ -875,24 +903,17 @@ class NativeGraphDemoService:
             if exc.code == "native_revision_missing":
                 raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
             raise
-        if self._require_audience_snapshot and revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA:
-            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-        self._domain, self._profile = resolve_dungeonbuddy_descriptors(
-            domain_ref=revision.domain_contract_ref,
-            profile_ref=revision.semantic_profile_ref,
-        )
+        self._domain, self._profile = self._resolve_copy_descriptors(revision)
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
             created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
             audience_labels=[GM_LABEL],
         )
-        saved_id = self._store.get_metadata("space_id")
         result = None
         if database is not None and saved_id is not None and allocation is not None:
             if allocation.space_id != saved_id:
                 raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
-            saved_revision = self._store.get_metadata("genesis_revision_id")
-            if saved_revision:
+            if saved_revision and not self._read_source_record_metadata:
                 result = reopen_record_native_world(
                     database, copy_space_id=saved_id, copy_revision_id=saved_revision, **selection,
                 )
@@ -919,6 +940,17 @@ class NativeGraphDemoService:
             self._store.set_metadata("genesis_revision_id", result.revision_id)
         self._space_id = result.space_id
         self._genesis_revision_id = result.revision_id
+        return False
+
+    def _resolve_copy_descriptors(
+        self, revision: KnowledgeRevision | RecordRevision | RecordHead,
+    ) -> CopyDescriptors:
+        if self._require_audience_snapshot and revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA:
+            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
+        return resolve_dungeonbuddy_descriptors(
+            domain_ref=revision.domain_contract_ref,
+            profile_ref=revision.semantic_profile_ref,
+        )
 
     def _check_copy_source(self, source: ParsedKnowledgeRevision, payload_size: int) -> None:
         assertions = source.assertions_by_id.values()
