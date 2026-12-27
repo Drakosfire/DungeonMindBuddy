@@ -1832,7 +1832,7 @@ describe("NativeGraphDemo", () => {
       readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
       confirmChange: vi.fn(async operation => ({
         ...savedCreate(operation), world_id: graph.world_id,
-        guest_display_patch: { node: { id: "entity:mira", name: match ? "Mira" : "Different", kind: "person" } },
+        guest_display_patch: { node: { id: "entity:mira", name: match ? "Mira" : "Different", kind: "person" }, node_position: 2 },
       })),
     });
     render(<NativeGraphDemo api={api} mode="playground" />);
@@ -1842,6 +1842,16 @@ describe("NativeGraphDemo", () => {
     expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
     expect(api.readGraph).toHaveBeenCalledTimes(match ? 1 : 2);
+  });
+
+  it("uses the server's guest node position across case-fold table versions", () => {
+    const base = { ...graph, nodes: [{ id: "entity:omega", name: "Ω", kind: "person" }] };
+    const operation = { kind: "create_object", expected_revision_id: graph.revision_id,
+      operation_id: "unicode-create", object_kind: "person", name: "Ɤ" } as const;
+    const node = { id: "entity:mira", name: operation.name, kind: "person" };
+    const receipt = { ...savedCreate(operation), world_id: base.world_id, guest_display_patch: { node, node_position: 1 } };
+    expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([...base.nodes, node]);
+    expect(advanceGuestDisplay(base, operation, { ...receipt, guest_display_patch: { node, node_position: 2 } })).toBeUndefined();
   });
 
   it("applies just the verified guest relationship to the exact base revision", () => {

@@ -61,12 +61,16 @@ export function advanceGuestDisplay(graph: NativeGraph, operation: NativePrepare
   if (!change || receipt.world_id !== graph.world_id || change.kind !== operation.kind
     || change.expected_revision_id !== graph.revision_id || change.committed_revision_id !== change.verified_revision_id
     || !record(patch)) return undefined;
-  if (change.kind === "create_object" && operation.kind === "create_object" && Object.keys(patch).length === 1) {
-    const node = patch.node;
+  if (change.kind === "create_object" && operation.kind === "create_object" && Object.keys(patch).length === 2) {
+    const { node, node_position: position } = patch;
     const name = operation.name.trim();
     if (!record(node) || node.id !== change.created_node_id || node.name !== name
-      || node.kind !== operation.object_kind || graph.nodes.some(existing => existing.id === node.id)) return undefined;
-    return appendDisplay(graph, change.committed_revision_id, { id: change.created_node_id, name, kind: operation.object_kind });
+      || node.kind !== operation.object_kind || graph.nodes.some(existing => existing.id === node.id)
+      || typeof position !== "number" || !Number.isSafeInteger(position)
+      || position < 0 || position > graph.nodes.length) return undefined;
+    return { ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
+      nodes: [...graph.nodes.slice(0, position), { id: change.created_node_id, name, kind: operation.object_kind },
+        ...graph.nodes.slice(position)] };
   }
   if (change.kind === "connect" && operation.kind === "connect" && Object.keys(patch).length === 1) {
     const edge = patch.edge;

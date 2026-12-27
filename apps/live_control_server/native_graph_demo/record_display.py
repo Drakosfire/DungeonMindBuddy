@@ -1,5 +1,6 @@
 """Produce a small display update from an exact, current guest record append."""
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from typing import Any
 
@@ -33,7 +34,7 @@ def committed_display_patch(
     source_intent: RecordPublicationIntent,
     saved: dict[str, Any],
     change: dict[str, str],
-) -> dict[str, dict[str, str]] | None:
+) -> dict[str, dict[str, str] | int] | None:
     cache = service._capacity_cache
     if service._source_snapshot is None or cache is None or service._space_id is None:
         return None
@@ -59,21 +60,29 @@ def committed_display_patch(
     if source_key[0] != "evidence":
         return None
 
+    patch: dict[str, dict[str, str] | int]
+    node_order = base.node_order
+    edges = base.edges
     if change["kind"] == "create_object":
         node_id = change["created_node_id"]
         expected = {("assertions", result["id"]) for result in saved["assertions"]}
         expected.add(("entities", node_id))
         if len(expected) != 3 or edit.current.keys() != expected:
             return None
-        patch = {"node": {"id": node_id, "name": request["name"], "kind": request["object_kind"]}}
-        nodes, edges = base.nodes + 1, base.edges
+        sort_key = request["name"].casefold(), node_id
+        position = bisect_left(node_order, sort_key)
+        node_order = node_order[:position] + (sort_key,) + node_order[position:]
+        patch = {
+            "node": {"id": node_id, "name": request["name"], "kind": request["object_kind"]},
+            "node_position": position,
+        }
     else:
         edge_id = change["assertion_id"]
         if edit.current.keys() != {("assertions", edge_id)}:
             return None
         patch = {"edge": {"id": edge_id, "source_id": request["source_id"], "target_id": request["target_id"],
                           "predicate": request["predicate"]}}
-        nodes, edges = base.nodes, base.edges + 1
+        edges += 1
 
     entities, assertions, _, evidence = _decode_native_graph_rows(
         {"entities": [body for (kind, _), body in edit.current.items() if kind == "entities"],
@@ -82,7 +91,7 @@ def committed_display_patch(
         edit.revision.graph_schema,
     )
     capacity = _GraphCapacity(
-        nodes, edges, base.assertions + len(assertions), base.evidence + len(evidence),
+        node_order, edges, base.assertions + len(assertions), base.evidence + len(evidence),
         base.payload_bytes + _added_bytes(entities, base.nodes)
         + _added_bytes(assertions, base.assertions) + _added_bytes(evidence, base.evidence),
     )
