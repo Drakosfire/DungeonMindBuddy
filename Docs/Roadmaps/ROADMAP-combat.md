@@ -286,6 +286,25 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Common action programs verified offline
+
+[339-spell catalog](https://github.com/Drakosfire/RulesIngestion/blob/e84ba4ea/evals/semantic_lifting/srd_effects/spell_coverage/results/common.csv)
+· [Receipt comparison and limits](https://github.com/Drakosfire/RulesIngestion/blob/e84ba4ea/evals/semantic_lifting/srd_effects/composition/common/README.md)
+· [RulesEngine contract](https://github.com/Drakosfire/RulesEngine/blob/6d0f99b4/contracts/action-factory.md)
+
+All 55 previously constructed spells now compile on one reviewed Gold
+revision. The worker comparison reproduced all 46 existing contracts.
+45 actions reached proposals in 202 isolated Buddy tests. Sleep reproduced
+its 14 staged traces separately. The other nine have offline evidence.
+Six actions have both actor and adjudicated controls. Count them once.
+
+**H5 remains unchanged.** No new live Cast buttons, release or World
+writes. Accepted actor facts, permission, spatial rulings, persistence
+and undo still belong to Combat. For a future promotion, compare the
+selected actor grants, funding, target choices, later events and undo
+against the pinned worker before changing live admission. Use the common
+program and current evidence above when extending H4.
+
 #### H4 · Save-triggered ongoing conditions · offline proof complete
 
 [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/414e2e1e/Research/preflight/srd-save-grants.md)
