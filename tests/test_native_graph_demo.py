@@ -992,7 +992,9 @@ def _forbid_guest_genesis_payload(repo, allocation_id, monkeypatch):
 
         monkeypatch.setattr(repo, method, guarded)
 
-def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
+def test_reopen_guest_graph_after_record_publication(
+    tmp_path, native_core_dsn, application_state_dsn, monkeypatch,
+):
     from dataclasses import replace
     from hashlib import sha256
 
@@ -1004,6 +1006,8 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
+    from application_state.index_graph.sessions import create_session
+    from application_state.index_graph.store import IndexGraphStore
     from apps.live_control_server.native_graph_demo import service as demo
     from tests.test_record_statement_write import convert_lane
 
@@ -1059,12 +1063,19 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         template.close()
 
     upgrade_core_fixture("head")
+    _, session = create_session()
     kwargs = dict(
-        allocation_id="guest:record-reopen",
+        allocation_id=session.allocation_id,
         source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),
         require_audience_snapshot=True,
         capacity_cache=demo.GraphCapacityCache(),
     )
+
+    def open_guest(**options):
+        return NativeGraphDemoService(
+            repo, store=IndexGraphStore(session.session_id, session.allocation_id), **kwargs, **options,
+        )
+
     class RestrictedRepository(PostgresNativeSourceEvidenceRepository):
         def get_revision(self, space_id, revision_id):
             if (space_id, revision_id) == (graph["world_id"], native_pin):
@@ -1097,9 +1108,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     finally:
         denied.close()
 
-    visitor = NativeGraphDemoService(
-        repo, tmp_path / "visitor", read_source_record_metadata=True, **kwargs,
-    )
+    visitor = open_guest(read_source_record_metadata=True)
     try:
         with monkeypatch.context() as binding:
             read = PostgresNativeSourceEvidenceRepository._read_record_graph
@@ -1154,14 +1163,20 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         visitor.close()
 
     _forbid_guest_genesis_payload(repo, kwargs["allocation_id"], monkeypatch)
-    reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    reopened = open_guest()
     try:
         def forbid_copy_work(*args, **kwargs):
             pytest.fail("reopening a saved guest replayed copy work or wrote its binding")
 
+        save_metadata = reopened._store.set_metadata
+
+        def allow_only_verified_size(key, value):
+            assert key == demo._GRAPH_SIZE_METADATA
+            save_metadata(key, value)
+
         with monkeypatch.context() as warm:
             warm.setattr(record_world_copy, "_verify_transition", forbid_copy_work)
-            warm.setattr(reopened._store, "set_metadata", forbid_copy_work)
+            warm.setattr(reopened._store, "set_metadata", allow_only_verified_size)
             warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
             with monkeypatch.context() as binding:
                 binding.setattr(repo, "_read_record_graph", forbid_copy_work)
@@ -1242,7 +1257,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     finally:
         reopened.close()
 
-    editor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    editor = open_guest()
     try:
         request = {**request, "expected_revision_id": after["revision_id"], "name": "Élan"}
         # A stale local completion pin uses full recovery and repairs the
@@ -1254,6 +1269,11 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
 
         def forbid_graph_read(*args):
             pytest.fail("Create rebuilt the already verified record Graph")
+
+        with monkeypatch.context() as cold:
+            cold.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            cold.setattr(repo, "_read_record_graph", forbid_graph_read)
+            assert editor.prepare(request)["status"] == "prepared"
 
         with monkeypatch.context() as warm:
             warm.setattr(repo, "_read_record_graph", forbid_graph_read)
@@ -1276,7 +1296,8 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         readback = repo._read_record_graph(space, confirmed["graph"]["revision_id"])
         byte_count = len(readback._payload_json.encode("utf-8"))
         assert byte_count > len(readback._payload_json)
-        assert child_capacity.payload_bytes == byte_count
+        assert child_capacity.size.payload_bytes == byte_count
+        assert editor._saved_graph_size(child_id) == child_capacity.size
         for cap in (byte_count, byte_count - 1):
             with monkeypatch.context() as limited_patch:
                 limited_patch.setattr(demo, "_MAX_GRAPH_BYTES", cap)
@@ -1299,12 +1320,49 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
                 editor.graph()
             assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
 
-        admit(editor, space, child_id, "guest:advanced-display")
+        assert editor.graph() == confirmed["graph"]
+        assert editor._saved_graph_size(child_id) == child_capacity.size
+        advanced = admit(editor, space, child_id, "guest:advanced-display")
+        advanced_id = advanced.publication_receipt.published_revision_id
+        assert editor._saved_graph_size(advanced_id) is None
+        with monkeypatch.context() as cold:
+            cold.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            with pytest.raises(DemoError) as stale_prepare:
+                editor.prepare({
+                    **request, "operation_id": str(uuid.uuid4()), "expected_revision_id": child_id,
+                })
+            assert stale_prepare.value.code == "stale_revision"
+
         with monkeypatch.context() as stale:
             stale.setattr(repo, "_read_record_graph", forbid_graph_read)
             replay = editor.operation(request["operation_id"], record_receipt_only=True, draft=request)
             assert replay["change"] == receipt["change"]
             assert "display_patch" not in replay
+
+        current = editor.graph()
+        material = editor._store.get_metadata(demo._GRAPH_SIZE_METADATA)
+        assert material is not None
+        with editor._store.atomic():
+            editor._store.set_metadata(demo._GRAPH_SIZE_METADATA, material + " ")
+        assert editor._saved_graph_size(advanced_id) is None
+        assert editor.graph() == current
+
+        draft = {
+            "kind": "connect", "operation_id": str(uuid.uuid4()),
+            "expected_revision_id": advanced_id, "source_id": receipt["change"]["created_node_id"],
+            "target_id": mara, "predicate": "knows",
+        }
+        with monkeypatch.context() as cold:
+            cold.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            cold.setattr(repo, "_read_record_graph", forbid_graph_read)
+            assert editor.prepare(draft)["status"] == "prepared"
+            connect = editor.confirm(draft["operation_id"], record_receipt_only=True, draft=draft)
+        assert connect["status"] == "committed"
+        assert connect["display_patch"]["edge"]["source_id"] == draft["source_id"]
+        connected_id = connect["change"]["committed_revision_id"]
+        size = editor._saved_graph_size(connected_id)
+        assert size is not None and size.edges == len(current["edges"]) + 1
+        assert size.payload_bytes == len(read(space, connected_id)._payload_json.encode("utf-8"))
     finally:
         editor.close()
 
