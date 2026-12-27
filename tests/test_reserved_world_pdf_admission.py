@@ -14,16 +14,16 @@ from apps.live_control_server.integrations.dungeonmind import native_registry_so
 from apps.live_control_server.routes import agent
 from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 from apps.live_control_server.services.world_container_registry import create_world_container
-from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 NOW = datetime(2026, 11, 11, tzinfo=UTC)
 
 
 def test_upload_provisions_reserved_world_once(
-    native_core_dsn, application_state_dsn, tmp_path, monkeypatch,
+    record_core_dsn, application_state_dsn, tmp_path, monkeypatch,
 ):
     token = token_urlsafe(32)
     for key, value in {
-        WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
+        WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: record_core_dsn,
         "DMB_MANAGED_WORLD_DATA_ROOT": str(tmp_path),
         "DMB_DEPLOYMENT_ENVIRONMENT": "local",
         "DMB_AUTH_MODE": "local_operator",
