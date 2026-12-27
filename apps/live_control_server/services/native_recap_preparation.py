@@ -15,6 +15,7 @@ from worldkeeper import AudienceAssertionMetadata
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import open_admitted_native_text
 from dungeonmind.application.vnext.errors import KnowledgePublicationIdempotencyConflictError
+from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection
 from dungeonmind.infrastructure.postgres.record_intervals import read_record_document_intervals_if_active
 from fastapi.encoders import jsonable_encoder
@@ -1031,9 +1032,9 @@ def confirm(request, principal):
     operation = prepared.dungeonmind_publication_id
     try:
         saved = reader.get_prospective_publication(space, operation)
-    except KnowledgePublicationIdempotencyConflictError as exc:
+        receipt = reader.get_publication_receipt(space, operation)
+    except (KnowledgePublicationIdempotencyConflictError, PersistenceIntegrityError, PersistenceUnavailableError) as exc:
         raise RecordLookupUnavailable("Retained publication result unavailable") from exc
-    receipt = reader.get_publication_receipt(space, operation)
     if (saved.publication_receipt if saved is not None else None) != receipt:
         raise RecordLookupUnavailable("Retained publication receipt and result disagree")
     _require(saved is not None, "candidate_parent_stale")
