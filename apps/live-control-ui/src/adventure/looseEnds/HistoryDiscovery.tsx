@@ -170,7 +170,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
       <p role="status">
         Read {scan.progress.read} of {scan.progress.total} admitted recaps.
         {scan.progress.reused > 0 && ` Reused ${scan.progress.reused} saved recap reads.`}
-        {busy && (scan.progress.next_source ? ` Reading ${scan.progress.next_source.title}…` : " Checking outcomes and conflicts…")}
+        {busy && (scan.progress.next_source ? ` Reading ${scan.progress.next_source.title}…` : " Checking outcomes and conflicts. This can take a few minutes.")}
       </p>
       {scan.progress.preview && <aside>
         <h5>Provisional observation</h5><p>{scan.progress.preview.statement}</p>
