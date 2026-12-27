@@ -137,6 +137,8 @@ export type VerifiedGraphChange = {
   readonly status: "verified_change";
   readonly display?: { readonly base: NativeGraph; readonly next: NativeGraph };
   readonly operation_id: string;
+  /** Guest receipt scope, checked against the Graph owned by the current view. */
+  readonly world_id?: string;
   /** Null confirms the save without permitting display of its results. */
   readonly change: null | ({
     readonly expected_revision_id: string;
@@ -321,7 +323,6 @@ export function createNativeGraphDemoApi(options: {
   const fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
   const readCapability = options.readCapability ?? readCapabilityFromDocument;
   const transport = options.transport;
-  let guestWorldId: string | undefined;
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
@@ -366,35 +367,32 @@ export function createNativeGraphDemoApi(options: {
   }
 
   async function requestGuestChange<T>(
-    path: string, init: RequestInit, operation: NativePrepareRequest,
+    path: string, operation: NativePrepareRequest,
     parse: (value: unknown, operationId: string) => T,
   ): Promise<VerifiedGraphChange | T> {
-    const worldId = guestWorldId;
-    if (!worldId) throw invalidResponse();
-    const value = await request<unknown>(path, { ...init, headers: { "X-Buddy-Graph-Response": "change-v1" } });
-    if (worldId !== guestWorldId) throw invalidResponse();
+    const value = await request<unknown>(path, {
+      method: "POST", headers: { "X-Buddy-Graph-Response": "change-v1" },
+      body: JSON.stringify({ operation_id: operation.operation_id, draft: operation }),
+    });
     if (record(value) && value.schema === "dmb_guest_graph_change_v1") {
       const receipt = parseVerifiedGraphChange(value, operation);
-      if (value.world_id !== worldId || !receipt?.change
+      if (!nonEmptyString(value.world_id) || !receipt?.change
         || receipt.change.verified_revision_id !== receipt.change.committed_revision_id) throw invalidResponse();
-      return receipt;
+      return { ...receipt, world_id: value.world_id };
     }
     return parse(value, operation.operation_id);
   }
 
   return {
     ...(options.guestReceipts ? {
-      confirmChange: (operation: NativePrepareRequest) => requestGuestChange("/api/confirm", {
-        method: "POST", body: JSON.stringify({ operation_id: operation.operation_id }),
-      }, operation, parseGraphConfirmation),
+      confirmChange: (operation: NativePrepareRequest) => requestGuestChange("/api/confirm", operation, parseGraphConfirmation),
       readChange: (operation: NativePrepareRequest) => requestGuestChange(
-        `/api/operations/${encodeURIComponent(operation.operation_id)}`, {}, operation, parseGraphOperation,
+        "/api/operations/read", operation, parseGraphOperation,
       ),
     } : {}),
     async readGraph(signal) {
       const value = await request<unknown>("/api/graph", { signal });
       if (!isNativeGraph(value)) throw invalidResponse();
-      if (options.guestReceipts) guestWorldId = value.world_id;
       return value;
     },
     async prepare(input) {

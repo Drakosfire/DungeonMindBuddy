@@ -949,7 +949,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   async function finishChange(receipt: VerifiedGraphChange, operation: PendingNativeOperation, owner: number | null) {
     const current = graphRef.current;
-    if (!current || receipt.operation_id !== operation.operation_id) throw new Error("The graph operation changed.");
+    if (!current || receipt.operation_id !== operation.operation_id
+      || (receipt.world_id !== undefined && receipt.world_id !== current.world_id)) {
+      throw new Error("The graph operation changed.");
+    }
     if (receipt.display?.base === current && receipt.change && ownsOperation(owner, operation.operation_id)) {
       const next = receipt.display.next;
       const nodeId = "created_node_id" in receipt.change ? receipt.change.created_node_id : null;

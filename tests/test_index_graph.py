@@ -73,13 +73,13 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
     receipt_requests: list[tuple[str, bool]] = []
 
     class ObservedService(NativeGraphDemoService):
-        def confirm(self, operation_id, *, record_receipt_only=False):
+        def confirm(self, operation_id, *, record_receipt_only=False, draft=None):
             receipt_requests.append(("confirm", record_receipt_only))
-            return super().confirm(operation_id, record_receipt_only=record_receipt_only)
+            return super().confirm(operation_id, record_receipt_only=record_receipt_only, draft=draft)
 
-        def operation(self, operation_id, *, record_receipt_only=False):
+        def operation(self, operation_id, *, record_receipt_only=False, draft=None):
             receipt_requests.append(("operation", record_receipt_only))
-            return super().operation(operation_id, record_receipt_only=record_receipt_only)
+            return super().operation(operation_id, record_receipt_only=record_receipt_only, draft=draft)
 
     monkeypatch.setattr(index_graph_service, "NativeGraphDemoService", ObservedService)
     first = local_client
@@ -134,19 +134,29 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
         headers={"X-DMB-Index-Graph-CSRF": first_csrf},
         json={"operation_id": operation_id},
     )
-    second_confirm = second.post(
-        "/api/live/index-graph/confirm",
-        headers={"X-DMB-Index-Graph-CSRF": second_csrf, "X-Buddy-Graph-Response": "change-v1"},
-        json={"operation_id": operation_id},
-    )
+    receipt_headers = {"X-DMB-Index-Graph-CSRF": second_csrf, "X-Buddy-Graph-Response": "change-v1"}
+    second_draft = _operation(second_graph, operation_id, "Zed")
+
+    def negotiated(route, draft):
+        return second.post(
+            f"/api/live/index-graph/{route}", headers=receipt_headers,
+            json={"operation_id": operation_id, "draft": draft},
+        )
+
+    for route in ("confirm", "operations/read"):
+        conflict = negotiated(route, {**second_draft, "name": "Different draft"})
+        assert (conflict.status_code, conflict.json()["code"]) == (409, "operation_id_conflict")
+    assert negotiated("operations/read", second_draft).json()["status"] == "prepared"
+    assert second.get("/api/live/index-graph/graph").json()["nodes"] == second_graph["nodes"]
+    second_confirm = negotiated("confirm", second_draft)
     assert (
         first_confirm.json()["status"] == second_confirm.json()["status"] == "committed"
     )
-    recovered = second.get(
-        f"/api/live/index-graph/operations/{operation_id}",
-        headers={"X-Buddy-Graph-Response": "change-v1"},
-    )
-    assert receipt_requests == [("confirm", False), ("confirm", True), ("operation", True)]
+    recovered = negotiated("operations/read", second_draft)
+    assert receipt_requests == [
+        ("confirm", False), ("confirm", True), ("operation", True),
+        ("operation", True), ("confirm", True), ("operation", True),
+    ]
     # A legacy operation still falls back to the full response on either route.
     assert recovered.json() == second_confirm.json()
     first_after = first.get("/api/live/index-graph/graph").json()

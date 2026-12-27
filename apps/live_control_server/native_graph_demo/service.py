@@ -553,12 +553,28 @@ class NativeGraphDemoService:
                 normalized, reservation, allow_source_admission=True, connect_names=connect_names,
             )
 
-    def confirm(self, operation_id: str, *, record_receipt_only: bool = False) -> dict[str, Any]:
+    def _operation_draft_json(self, operation_id: str, draft: dict[str, Any] | None) -> str | None:
+        if draft is None:
+            return None
+        request, wire = self._validate_prepare_request(draft)
+        if request["operation_id"] != operation_id:
+            raise DemoError("invalid_request", "The draft and operation ID must match.", 400)
+        return wire
+
+    @staticmethod
+    def _require_matching_draft(saved: dict[str, Any], draft_json: str | None) -> None:
+        if draft_json is not None and saved["request_json"] != draft_json:
+            raise DemoError("operation_id_conflict", "This operation ID belongs to a different guest draft.", 409)
+
+    def confirm(
+        self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         from . import record_operations
 
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
+            draft_json = self._operation_draft_json(operation_id, draft)
             try:
                 record = self._store.get_operation(operation_id)
             except (ValueError, json.JSONDecodeError):
@@ -577,6 +593,7 @@ class NativeGraphDemoService:
                         503,
                     ) from None
                 if reservation is not None:
+                    self._require_matching_draft(reservation, draft_json)
                     return {
                         "operation_id": operation_id,
                         "status": "unknown",
@@ -585,6 +602,7 @@ class NativeGraphDemoService:
                 raise DemoError(
                     "operation_not_found", "No prepared operation has this id.", 404
                 )
+            self._require_matching_draft(record, draft_json)
             if record["status"] == "rejected":
                 rejected = record.get("rejected") or {}
                 return {
@@ -624,12 +642,15 @@ class NativeGraphDemoService:
                 }
             return self._confirm_record(operation_id, prepared, record)
 
-    def operation(self, operation_id: str, *, record_receipt_only: bool = False) -> dict[str, Any]:
+    def operation(
+        self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         from . import record_operations
 
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
+            draft_json = self._operation_draft_json(operation_id, draft)
             try:
                 record = self._store.get_operation(operation_id)
             except (ValueError, json.JSONDecodeError):
@@ -649,6 +670,7 @@ class NativeGraphDemoService:
                     ) from None
                 if reservation is None:
                     return {"operation_id": operation_id, "status": "not_found"}
+                self._require_matching_draft(reservation, draft_json)
                 try:
                     normalized_reservation, reservation_json = (
                         self._validate_prepare_request(reservation["request"])
@@ -675,6 +697,7 @@ class NativeGraphDemoService:
                             "message": "The operation reservation could not be reconciled with native authority yet.",
                         }
                     raise
+            self._require_matching_draft(record, draft_json)
             if record["status"] == "rejected":
                 rejected = record.get("rejected") or {}
                 return {
