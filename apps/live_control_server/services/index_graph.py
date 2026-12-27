@@ -61,5 +61,5 @@ def ensure_guest_managed_world(session: IndexGraphSession):
     from application_state.index_graph.managed_world import bind_initialized_guest_world
 
     with open_index_graph_service(session) as service:
-        service.graph()
+        service.initialize_world_binding()
     return bind_initialized_guest_world(session)

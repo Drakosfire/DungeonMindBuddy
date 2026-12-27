@@ -1068,6 +1068,15 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     )
     visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
+        with monkeypatch.context() as binding:
+            read = repo._read_record_graph
+
+            def read_template_only(space_id, revision_id):
+                assert (space_id, revision_id) == (graph["world_id"], native_pin)
+                return read(space_id, revision_id)
+
+            binding.setattr(repo, "_read_record_graph", read_template_only)
+            visitor.initialize_world_binding()
         before = visitor.graph()
         mara = next(node["id"] for node in before["nodes"] if node["name"] == "Mara")
         sources = visitor.node_sources(mara)
@@ -1118,6 +1127,9 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             warm.setattr(record_world_copy, "_verify_transition", forbid_copy_work)
             warm.setattr(reopened._store, "set_metadata", forbid_copy_work)
             warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
+            with monkeypatch.context() as binding:
+                binding.setattr(repo, "_read_record_graph", forbid_copy_work)
+                reopened.initialize_world_binding()
             after = reopened.graph()
         assert after["world_id"] == before["world_id"]
         assert after["revision_id"] == receipt.publication_receipt.published_revision_id
