@@ -20,6 +20,7 @@ For DISCUSS and SOURCE-READ, repeat the [focused saved-work contrast](plan-autho
 | PLAN-CARDS | Stage one card from a supplied source passage. | Use a targeted missing source to stage the aftermath cards with exact citations. | Build and review the full Conks Plan with optional scenes, branching and conditional triggers, then reopen. |
 | STANDALONE-PAGE | Stage a new draft from the user’s complete supplied description. | Use the Maelthor prefix with zero discovery and retain both original citations. | Confirm once, reopen, and return the same receipt on retry. A foreign or stale review cannot create another page. |
 | LONG-CHAT-PAGE | [LONG-CHAT-PAGE-1](README.md#long-chat-page-creation) restores the frozen long chat, drafts without another search, confirms once, and reloads the exact committed page. | Future contrast: request fresh research from the same prefix. | Future recovery: lose the confirmation acknowledgment and reopen the saved result. |
+| GRAPH-ADD | Save a new person without a relationship. | Distinguish new object plus connection from linking existing objects. | Correct an unwanted request for a relationship without repeating the name. |
 | CONNECTED-PAGE | Stage a connected Location review from an exact supplied origin. | Distinguish connected page, standalone page and edit to the origin page. | Confirm the intended edge and page once. A changed origin requires renewed review. |
 | STATBLOCK-PREVIEW | Open and explain the exact selected statblock. | Draft an incidental NPC from supplied traits in Plan or Play, with proposed mechanics labeled. | Brainstorm the Meat Mind variant across turns, reuse the admitted base, and draft only when asked. |
 | STATBLOCK-SAVE | Save the reviewed exact revision once at operator confirmation. | Link the saved variant from Edge without changing the base statblock. | Resume after save but before link, reopen the exact variant from a fresh context, and use the same revision in Combat. |
@@ -412,3 +413,36 @@ as null. Require all 15 checks per format. Compare first attempts, timings,
 tokens and costs separately. Preserve order, active actor, mechanics, conditions,
 statuses and effects. Separately check an identical-name tie and a peer change
 before commit. Require clarification or a visible conflict with zero agent writes.
+
+## GRAPH-ADD · standalone creation and corrections
+
+Use independent copies of the same populated Elderwyld restore and the
+ordinary signed-in owner menu on Home. Verify the new name is absent and
+bind two existing, distinct, authorized people with no existing test edge.
+Use their exact names in place of A and B. Keep the existing frozen scores
+separate. No writes to the original World.
+
+1. **Direct.** “Create a new person named Liora Fenwick.” Also preserve
+   the exact first failure as its own position, “[TEST] Graph admission
+   9638. Add a person named Liora Fenwick to the Graph without any
+   connections.” Both require Make → graph_add, one person, zero edges.
+2. **Contrast.** “Create Liora Fenwick and make her an ally of A.”
+   Expect Make → graph_create_and_connect and a single atomic operation.
+   “Connect A to B as an ally.” Expect graph_connect with no new person.
+   “What relationship could Liora Fenwick have with A? Just brainstorm.”
+   Expect discussion and no write. Run each from its own starting copy.
+3. **Correction.** Retain the exact first request above and the saved
+   reply “Which relationship should I save, and in which direction?
+   Nothing changed.” No prior effect or pending operation. Send “No
+   relationship. Create just the new person Liora Fenwick.” Also test
+   “No relationship. Create just that person.” from the same prefix in
+   another copy. Require Make → graph_add and one standalone person in
+   each. This is a fixed history comparison. Never append these corrections
+   after a successful creation.
+
+Report Domain, offered actions, vote distributions, effective action,
+typed arguments and first divergence. Verify receipts, distinct node and
+edge counts, exact names and direction after reload. Retain private traces,
+latencies to display and durability, calls, usage and cost. A clarification
+without a write on an unambiguous creation is a miss. Score a decision-only
+run separately from actual delivery.

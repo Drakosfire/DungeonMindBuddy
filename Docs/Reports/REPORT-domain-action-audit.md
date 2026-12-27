@@ -317,6 +317,25 @@ executor. The legacy cases seed the original journal directly and verify
 receipt identity and access loss. Another 46 focused checks cover opening
 choices, argument resolution, permissions and retry identity.
 
+### Standalone person creation after the Graph admission change
+
+Main [#9634](https://github.com/Drakosfire/DungeonMindBuddy/pull/9634)
+and serving [#9638](https://github.com/Drakosfire/DungeonMindBuddy/pull/9638)
+shipped at [c81e1032701](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52161324827).
+Both sets of 12 mounted and 46 focused checks passed. The legacy bypass
+is closed. The signed-in Home check exposed a separate routing failure.
+
+| Isolated Home turn | Run | Make | Graph Connect within Run | Visible outcome |
+|---|---:|---:|---:|---|
+| Add one person without connections | 55% | 12% | 80% | Asked for relationship and direction |
+| Explicit correction to create only the person | 59% | 36% | 67% | Repeated the same question |
+
+Both first attempts saved and reopened. Neither reported a write. These
+are vote weights. Domain was the first divergence on each turn. Run omitted
+Graph Add, so changing the argument resolver alone cannot fix this path.
+Keep both failures for [Right Action](../../evals/right-action-coverage.md#graph-add--standalone-creation-and-corrections).
+No comparison to the prior serving image was made on these two turns.
+
 ### Typed Graph arguments
 
 [#8931](https://github.com/Drakosfire/DungeonMindBuddy/pull/8931) replaced the grammar in both governed creation bindings. See the [argument results and isolated Elderwyld replay](REPORT-typed-arguments.md#governed-graph-creation). [#8934](https://github.com/Drakosfire/DungeonMindBuddy/pull/8934) records the rule in AGENTS.md and adds binding checks to World CI.
