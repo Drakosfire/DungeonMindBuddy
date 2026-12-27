@@ -14,6 +14,7 @@ import sqlite3
 import unicodedata
 import uuid
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -194,25 +195,32 @@ def _prepared_json(prepared: PreparedWorldChange) -> str:
 
 
 _GraphCapacityKey = tuple[str, str, str, int, int, int]
+ConnectNames = tuple[str | None, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _GraphCapacity:
+    nodes: int
+    edges: int
 
 
 class GraphCapacityCache:
     """Keep scalar capacity results from fully verified guest Graph displays."""
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[_GraphCapacityKey, int] = OrderedDict()
+        self._entries: OrderedDict[_GraphCapacityKey, _GraphCapacity] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, key: _GraphCapacityKey) -> int | None:
+    def get(self, key: _GraphCapacityKey) -> _GraphCapacity | None:
         with self._lock:
-            count = self._entries.get(key)
-            if count is not None:
+            capacity = self._entries.get(key)
+            if capacity is not None:
                 self._entries.move_to_end(key)
-            return count
+            return capacity
 
-    def remember(self, key: _GraphCapacityKey, node_count: int) -> None:
+    def remember(self, key: _GraphCapacityKey, capacity: _GraphCapacity) -> None:
         with self._lock:
-            self._entries[key] = node_count
+            self._entries[key] = capacity
             self._entries.move_to_end(key)
             if len(self._entries) > 128:
                 self._entries.popitem(last=False)
@@ -406,18 +414,17 @@ class NativeGraphDemoService:
                     409,
                 )
 
+            connect_names = None
             if normalized["kind"] == "create_object":
                 revision_id = self._prepare_create(normalized)
             else:
-                current = self._read_graph()
-                duplicate = self._prepare_connect(normalized, current)
+                revision_id, duplicate, connect_names = self._prepare_connect(normalized)
                 if duplicate is not None:
                     return {
                         "status": "already_exists",
-                        "message": duplicate["message"],
-                        "graph": duplicate["graph"],
+                        "message": "That directed relationship already exists.",
+                        "graph": duplicate,
                     }
-                revision_id = current["revision_id"]
             if reservation is None:
                 operation_source = self._existing_operation_source(normalized)
                 if normalized["expected_revision_id"] != revision_id:
@@ -462,7 +469,7 @@ class NativeGraphDemoService:
                 reservation = self._store.get_reservation(operation_id)
                 assert reservation is not None
             return self._finish_reserved_prepare(
-                normalized, reservation, allow_source_admission=True
+                normalized, reservation, allow_source_admission=True, connect_names=connect_names,
             )
 
     def confirm(self, operation_id: str) -> dict[str, Any]:
@@ -1234,8 +1241,8 @@ class NativeGraphDemoService:
     def _verified_create_node_count(self, revision_id: str) -> int | None:
         if self._capacity_cache is None:
             return None
-        count = self._capacity_cache.get(self._capacity_key(revision_id))
-        if count is None:
+        capacity = self._capacity_cache.get(self._capacity_key(revision_id))
+        if capacity is None:
             return None
         from .record_operations import native_database
 
@@ -1257,7 +1264,7 @@ class NativeGraphDemoService:
                 "The native DungeonMind graph could not be read.",
                 503,
             ) from exc
-        return count if head is not None and head.revision_id == revision_id else None
+        return capacity.nodes if head is not None and head.revision_id == revision_id else None
 
     def _prepare_create(self, request: dict[str, str]) -> str:
         revision_id = request["expected_revision_id"]
@@ -1287,42 +1294,46 @@ class NativeGraphDemoService:
         return revision_id
 
     def _prepare_connect(
-        self, request: dict[str, str], graph: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        if len(graph["edges"]) >= self._max_edges:
+        self, request: dict[str, str],
+    ) -> tuple[str, dict[str, Any] | None, ConnectNames | None]:
+        from .record_operations import copied_link
+
+        expected = request["expected_revision_id"]
+        capacity = self._capacity_cache.get(self._capacity_key(expected)) if self._capacity_cache else None
+        predicate = request["predicate"]
+        if capacity is not None:
+            link = copied_link(self, request)
+            if link is not None and link.current:
+                names = (link.source_name, link.target_name)
+                self._check_connect(capacity.edges, names)
+                if all(self._relationship_label(term) != predicate for term in link.predicates):
+                    return expected, None, names
+
+        # Duplicate responses still return the current Graph. Read it here
+        # also when the requested revision wasn't verified by this worker.
+        graph = self._read_graph()
+        source, target = request["source_id"], request["target_id"]
+        node_names = {node["id"]: node["name"] for node in graph["nodes"]}
+        names = (node_names.get(source), node_names.get(target))
+        self._check_connect(len(graph["edges"]), names)
+        duplicate = any(
+            (edge["source_id"], edge["target_id"], edge["predicate"]) == (source, target, predicate)
+            for edge in graph["edges"]
+        )
+        revision_id = graph["revision_id"]
+        return revision_id, graph if duplicate else None, names if revision_id == expected else None
+
+    def _check_connect(self, edge_count: int, names: ConnectNames) -> None:
+        if edge_count >= self._max_edges:
             raise DemoError(
                 "edge_limit_reached",
                 f"This graph supports at most {self._max_edges} relationships.",
                 409,
             )
-        node_ids = {node["id"] for node in graph["nodes"]}
-        if request["source_id"] not in node_ids or request["target_id"] not in node_ids:
+        if None in names:
             raise DemoError(
                 "unknown_endpoint", "Choose two objects from this demo graph.", 400
             )
-        predicate = request["predicate"]
-        if not _CUSTOM_LABEL.fullmatch(predicate):
-            raise DemoError(
-                "invalid_predicate",
-                "Relationship labels may use lowercase letters, numbers, dots, underscores, and hyphens.",
-                400,
-            )
-        duplicate = next(
-            (
-                edge
-                for edge in graph["edges"]
-                if edge["source_id"] == request["source_id"]
-                and edge["target_id"] == request["target_id"]
-                and edge["predicate"] == predicate
-            ),
-            None,
-        )
-        if duplicate is not None:
-            return {
-                "message": "That directed relationship already exists.",
-                "graph": graph,
-            }
-        return None
 
     def _finish_reserved_prepare(
         self,
@@ -1330,6 +1341,7 @@ class NativeGraphDemoService:
         reservation: dict[str, Any],
         *,
         allow_source_admission: bool,
+        connect_names: ConnectNames | None = None,
     ) -> dict[str, Any]:
         operation_id = request["operation_id"]
         if (
@@ -1348,7 +1360,8 @@ class NativeGraphDemoService:
         database = record_operations.database_for(self)
         if database is not None:
             return record_operations.prepare_reserved(
-                self, database, request, reservation, allow_source_admission=allow_source_admission,
+                self, database, request, reservation,
+                allow_source_admission=allow_source_admission, connect_names=connect_names,
             )
         expected_parent_revision_id = reservation["parent_revision_id"]
         current = self._read_graph()
@@ -1509,14 +1522,16 @@ class NativeGraphDemoService:
     def _operation_source_id(self, request: dict[str, str]) -> str:
         return f"native-graph-demo:operation-source:{request['operation_id'].replace('-', '')}"
 
-    def _operation_source_body(self, request: dict[str, str]) -> str:
+    def _operation_source_body(
+        self, request: dict[str, str], *, connect_names: ConnectNames | None = None,
+    ) -> str:
         if request["kind"] == "create_object":
             return f"Authored demo entry: {request['name']} is a {request['object_kind']}.\n"
-        assert self._space_id is not None
-        graph = self._read_graph()
-        names = {node["id"]: node["name"] for node in graph["nodes"]}
-        source = names.get(request["source_id"])
-        target = names.get(request["target_id"])
+        if connect_names is None:
+            graph = self._read_graph()
+            names = {node["id"]: node["name"] for node in graph["nodes"]}
+            connect_names = (names.get(request["source_id"]), names.get(request["target_id"]))
+        source, target = connect_names
         if source is None or target is None:
             raise DemoError(
                 "unknown_endpoint", "Choose two objects from this demo graph.", 400
@@ -1545,9 +1560,10 @@ class NativeGraphDemoService:
 
     def _operation_source_request(
         self, request: dict[str, str], *, expected_parent_revision_id: str, created_at: datetime,
+        connect_names: ConnectNames | None = None,
     ) -> NativeTextSourceAdmissionV1:
         assert self._space_id is not None
-        body = self._operation_source_body(request)
+        body = self._operation_source_body(request, connect_names=connect_names)
         raw = body.encode("utf-8")
         checksum = hashlib.sha256(raw).hexdigest()
         return NativeTextSourceAdmissionV1(
@@ -1685,6 +1701,10 @@ class NativeGraphDemoService:
         graph, _ = self._read_graph_with_payload()
         return graph
 
+    @staticmethod
+    def _relationship_label(predicate: str) -> str:
+        return predicate.rsplit(":", 1)[-1]
+
     def _read_graph_with_payload(self) -> tuple[dict[str, Any], dict[str, Any]]:
         assert self._space_id is not None
         try:
@@ -1809,15 +1829,12 @@ class NativeGraphDemoService:
                         "A native relationship has an invalid endpoint.",
                         503,
                     )
-                label = predicate.removeprefix("dungeonbuddy.custom:")
-                if ":" in label:
-                    label = label.rsplit(":", 1)[1]
                 edges.append(
                     {
                         "id": assertion["assertion_id"],
                         "source_id": source_id,
                         "target_id": target_id,
-                        "predicate": label,
+                        "predicate": self._relationship_label(predicate),
                     }
                 )
             if len(edges) > self._max_edges:
@@ -1847,7 +1864,9 @@ class NativeGraphDemoService:
                 ],
             }
             if self._capacity_cache is not None and isinstance(revision, RecordRevision):
-                self._capacity_cache.remember(self._capacity_key(revision.revision_id), len(nodes))
+                self._capacity_cache.remember(
+                    self._capacity_key(revision.revision_id), _GraphCapacity(len(nodes), len(edges)),
+                )
             return graph, payload
         except DemoError:
             raise
