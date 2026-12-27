@@ -870,6 +870,14 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
     from .surface_evidence_answer import validate_authored_owners
 
     final = execution.events[-1] if execution.events else None
+    if getattr(final, "inventory_result", None) is not None:
+        from .inventory_answer import completion_for, validate_binding
+        opening = validate_binding(execution, final)
+        if (bindings or producer != opening.controller_attempt_id
+                or final.completion_sha256 != t.canonical_sha256(completion)
+                or completion != completion_for(receipt, execution, opening, final.inventory_result)):
+            raise ValueError("Inventory reply differs from the recorded results")
+        return
     if getattr(final, "revision_replay", None) is not None:
         from .revision_replay import completion_for, validate_binding
         opening = validate_binding(execution, final)

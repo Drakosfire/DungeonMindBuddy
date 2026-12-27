@@ -1670,6 +1670,13 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_find_and_list_bind_catalog_arguments_without_another_action(self):
+        from application_state.agent_conversation.inventory_answer import InventoryQuery
+        self.assertEqual(set(InventoryQuery.model_fields), {"records", "terms"})
+        for forbidden in ("action", "output", "world_id"):
+            with self.assertRaises(ValueError):
+                InventoryQuery(records="pages", terms=[], **{forbidden: "list"})
+
     def test_combat_note_destination_has_typed_coordinates(self):
         from apps.live_control_server.services.conversation_combat_edit import Destination
         self.assertEqual(set(Destination.model_fields), {"destination", "encounter", "participant"})
