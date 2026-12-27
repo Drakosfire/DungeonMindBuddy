@@ -880,12 +880,13 @@ def test_committed_child_unavailable_and_corrupt_never_report_success(manual_see
 
 def test_unknown_commit_outcome_retries_original_packet_without_second_effect(manual_lane, monkeypatch):
     from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres import record_add
     from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
 
     lane = manual_lane
     packet = confirmation(lane)
     dispatch = RecordAddCommand.dispatch
-    read = RecordAddCommand.read
+    read = record_add.read_record_append
     calls = []
 
     def interrupted(self, database, intent):
@@ -893,14 +894,14 @@ def test_unknown_commit_outcome_retries_original_packet_without_second_effect(ma
         calls.append(intent.publication_id)
         raise PersistenceUnavailableError("fixture lost acknowledgement")
 
-    def unavailable(self, database, intent):
+    def unavailable(database, **kwargs):
         if calls:
             raise PersistenceUnavailableError("fixture receipt temporarily unavailable")
-        return read(self, database, intent)
+        return read(database, **kwargs)
 
     with monkeypatch.context() as lost:
         lost.setattr(RecordAddCommand, "dispatch", interrupted)
-        lost.setattr(RecordAddCommand, "read", unavailable)
+        lost.setattr(record_add, "read_record_append", unavailable)
         failed = confirm(lane, packet)
     assert failed.status_code == 503, failed.text
     detail = failed.json()["detail"]
