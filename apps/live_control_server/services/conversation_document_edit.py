@@ -117,6 +117,13 @@ def _anchors(markdown):
     return spans
 
 
+def _without_unused_move(raw):
+    # Cursor and Adventure share the wire but reject foreign fields.
+    if "move_paragraph_id" in raw and raw["move_paragraph_id"] is None:
+        return {k: v for k, v in raw.items() if k != "move_paragraph_id"}
+    return raw
+
+
 def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None, insertion=None,
                   paragraphs=None):
     raw = dict(raw)
@@ -667,6 +674,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             instructions += caret.offer(schema, adventure=bool(adventure))
 
         def validate(raw):
+            raw = _without_unused_move(raw)
             if paragraphs and raw.get("paragraph_id") is None:
                 raw = {k: v for k, v in raw.items() if k != "paragraph_id"}
             if raw.get("section_name") is None and "section_name" in raw:

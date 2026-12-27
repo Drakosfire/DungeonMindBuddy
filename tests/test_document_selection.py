@@ -285,3 +285,15 @@ def test_ferry_draft_move_above_first_paragraph():
                 dict(operation="append"), dict(replacement="Invented.")):
         with pytest.raises(ValueError):
             apply(**bad)
+
+
+def test_after_insertion_cursor_allows_only_null_move_destination():
+    from apps.live_control_server.services.conversation_document_edit import _without_unused_move
+    from apps.live_control_server.services.conversation_caret import CursorArguments
+
+    fields = dict(target="cursor", operation="insert_at_caret", title="", replacement="A bell.",
+                  first_id=None, last_id=None, requires_recap=False, campaign=None, session=None,
+                  session_literal=None, background_campaigns=[])
+    assert CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id=None)))
+    with pytest.raises(ValueError):
+        CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id="paragraph1")))
