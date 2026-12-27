@@ -282,6 +282,11 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · communication](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-agency-communication.md)** Qualify Message and Speak with Animals, then freeze and test every hold.
+Continue with movement and behavioral control. Replay all 339 after
+each phase and at convergence. Start from 116 complete and 221 held,
+with two partial. Keep world knowledge and judgments host-owned.
+
 **[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
