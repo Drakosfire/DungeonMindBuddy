@@ -288,17 +288,18 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 #### H4 · Composable combat mechanics
 
-**[H4 · wards](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-wards.md)** Study permission before a crossing separately from effects after it.
-Use Wall of Force and Tiny Hut, then freeze and test every hold.
-Detection and observer-specific illusions follow in order. Preserve
-97 complete, two partial and 240 held until verified.
+**[H4 · wards](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-wards.md)** Verified Wall of Force and Tiny Hut. Two of 238 remaining spells
+transferred under frozen consumers. Antilife Shell distinguishes intent
+from a forced crossing. Globe of Invulnerability permits targeting but
+excludes the lower-level consequence. Preserve the difference when
+checking what a detection effect may disclose.
 
 [Goal and registration](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-linked-effects.md).
 Verified qualifying hits, granted actions and illumination in sequence.
 After each phase we froze the consumers, tested transfer and repeated
 the 339-spell audit. The final pass revisited every hold.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **97 complete, two partial and 240 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/interaction/README.md) · **101 complete, two partial and 236 held across 339.**
 
 **Final convergence verified offline.** Revisited all 242 holds with
 the compiler and RulesEngine frozen. Arcane Sword reused a priced
@@ -380,10 +381,10 @@ loss or expiry.
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/interaction/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 97 complete,
-two partial and 240 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 101 complete,
+two partial and 236 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
