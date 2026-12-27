@@ -392,10 +392,11 @@ def _reset_graph_session(request: Request) -> Response:
 
 @router.get("/operations/{operation_id}")
 def get_operation(operation_id: str, request: Request) -> Response:
+    record_receipt_only = request.headers.get("X-Buddy-Graph-Response") == "change-v1"
     return _with_service(
         request,
         unsafe=False,
-        action=lambda service: service.operation(operation_id),
+        action=lambda service: service.operation(operation_id, record_receipt_only=record_receipt_only),
     )
 
 
@@ -439,9 +440,10 @@ async def confirm_operation(request: Request) -> Response:
         _require_no_query(request)
     except HTTPException as exc:
         return _http_exception(exc)
+    record_receipt_only = request.headers.get("X-Buddy-Graph-Response") == "change-v1"
     return await run_in_threadpool(
         _with_service,
         request,
         unsafe=True,
-        action=lambda service: service.confirm(payload["operation_id"]),
+        action=lambda service: service.confirm(payload["operation_id"], record_receipt_only=record_receipt_only),
     )
