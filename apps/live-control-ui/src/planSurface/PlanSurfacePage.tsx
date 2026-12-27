@@ -29,6 +29,7 @@ import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import { readPlanScenePosition, writePlanScenePosition } from "./planScenePosition";
 import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { RulesToolbox } from "../chrome/RulesToolbox";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, readFocusedCardDraft, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
@@ -83,7 +84,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { AdventureTransport, WorkspaceToolbox, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -3362,6 +3363,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Adventure controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
+        {status === "error" && <WorkspaceToolbox><RulesToolbox requireManagedWorld /></WorkspaceToolbox>}
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation noun="card"
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           {status === "ready" && <PlanDocumentNavbarControls
