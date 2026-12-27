@@ -61,12 +61,14 @@ def prepare_domain_v1(
             " even when the user mentions connections."
         )
     if catalog_lookup:
-        domains["remember"] += (
-            " Finding a saved page or statblock by name, checking whether it exists,"
-            " counting matches or listing titles belongs here."
+        domains["remember"] = (
+            "Help me Remember. Find or look up existing material. Locate a saved page or statblock,"
+            " list matches, count them, or report recorded facts and events. A command to find something"
+            " asks for information even when phrased as an instruction. Explaining why belongs to Understand."
         )
         domains["run"] += (
-            " Opening a page on screen is an operation. Finding which pages match belongs to Remember."
+            " Choose Run when the requested outcome is a game or interface action such as navigating"
+            " to a screen. Requests to find, search or list existing material belong to Remember."
         )
     question = ChoiceDecisionQuestion(
         name="domain", question="What kind of help is the user asking for right now?",
