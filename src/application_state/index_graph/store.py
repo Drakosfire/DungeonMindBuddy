@@ -186,13 +186,16 @@ class IndexGraphStore:
                         ) from exc
 
     def get_metadata(self, key: str) -> str | None:
+        return self.get_metadata_values(key).get(key)
+
+    def get_metadata_values(self, *keys: str) -> dict[str, str]:
         with self._lock:
-            row = self._execute(
-                "SELECT value FROM application_state.index_graph_bindings "
-                "WHERE session_id = %s::uuid AND key = %s",
-                (self.session_id, key),
-            ).fetchone()
-            return None if row is None else str(row["value"])
+            rows = self._execute(
+                "SELECT key, value FROM application_state.index_graph_bindings "
+                "WHERE session_id = %s::uuid AND key = ANY(%s::text[])",
+                (self.session_id, list(keys)),
+            ).fetchall()
+            return {row["key"]: str(row["value"]) for row in rows}
 
     def set_metadata(self, key: str, value: str) -> None:
         with self._lock:

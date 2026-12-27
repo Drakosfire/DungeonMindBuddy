@@ -1200,9 +1200,19 @@ def test_reopen_guest_graph_after_record_publication(
             warm.setattr(reopened._store, "set_metadata", allow_only_verified_size)
             warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
             with monkeypatch.context() as binding:
+                queries = []
+                execute = reopened._store._execute
+
+                def observe_bindings(query, params):
+                    if "FROM application_state.index_graph_bindings" in query:
+                        queries.append(tuple(params[1]))
+                    return execute(query, params)
+
+                binding.setattr(reopened._store, "_execute", observe_bindings)
                 binding.setattr(repo, "_read_record_graph", forbid_copy_work)
                 binding.setattr(demo, "read_record_head_if_active", forbid_copy_work)
                 reopened.initialize_world_binding()
+                assert queries == [("source_snapshot", "space_id", "genesis_revision_id")]
             after = reopened.graph()
         assert after["world_id"] == before["world_id"]
         assert after["revision_id"] == receipt.publication_receipt.published_revision_id
