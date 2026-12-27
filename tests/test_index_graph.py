@@ -566,7 +566,23 @@ def test_hosted_guest_world_bootstrap_is_session_bound_and_resettable(
     second_world = second.post("/api/live/index-graph/world", headers={"X-DMB-Index-Graph-CSRF": second_token})
     assert first_world.status_code == second_world.status_code == 200
     assert first_world.json()["world_id"] != second_world.json()["world_id"]
-    assert first.get("/api/live/index-graph/graph").json()["world_id"] != source_graph["world_id"]
+    guest_graph = first.get("/api/live/index-graph/graph").json()
+    assert guest_graph["world_id"] != source_graph["world_id"]
+
+    lookup_path = "/api/live/index-graph/operations/read"
+    operation_id = str(uuid.uuid4())
+    lookup = {"operation_id": operation_id, "draft": _operation(guest_graph, operation_id, "Lira")}
+    lookup_headers = {"X-DMB-Index-Graph-CSRF": token, "X-Buddy-Graph-Response": "change-v1"}
+    assert first.post(lookup_path, json=lookup).status_code == 403
+    resolved = first.post(lookup_path, headers=lookup_headers, json=lookup)
+    assert resolved.status_code == 200
+    assert resolved.headers["Cache-Control"] == "no-store"
+    assert resolved.json() == {"operation_id": operation_id, "status": "not_found"}
+    assert first.get(lookup_path).status_code == 401
+    with monkeypatch.context() as disabled:
+        disabled.setenv("DMB_HOSTED_GUEST_GRAPH_ENABLED", "0")
+        assert first.post(lookup_path, headers=lookup_headers, json=lookup).status_code == 401
+
     reset = first.post("/api/live/index-graph/reset", headers={"X-DMB-Index-Graph-CSRF": token})
     assert reset.status_code == 200
     assert first.post("/api/live/index-graph/world", headers={"X-DMB-Index-Graph-CSRF": token}).status_code == 403
