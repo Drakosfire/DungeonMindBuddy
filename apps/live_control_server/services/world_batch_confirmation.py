@@ -130,7 +130,7 @@ def batch_summary(actor_subject: str, selection: tuple[ReviewedWorld, ...]) -> d
         affected, protected = provider_impact(item.provider)
         counts = _counts(local.counts, frozenset({
             "pages", "adventures", "runbooks", "saved_versions", "sessions", "encounters",
-            "conversations", "turns", "images", "source_artifacts",
+            "loose_ends", "historical_scans", "conversations", "turns", "images", "source_artifacts",
         }))
         counts.update(affected)
         counts["saved_statblocks"] = len(local.plans)

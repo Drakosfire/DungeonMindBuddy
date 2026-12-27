@@ -14,18 +14,18 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
     from generationengine.text_dispatch import TextDispatchGate
     from .plan_jev_writer import PlanWriterProvider
 
-    # Document calls belong to the writer admitted for this World turn.
+    # World action calls belong to the writer admitted for this turn.
     # Do not re-read mutable settings between the decision and its effect.
     model = MODEL
-    if name in ("create_document", "edit_document", "undo_document"):
+    if name in ("create_document", "edit_document", "undo_document", "search_loose_ends", "suggest_loose_ends"):
         from application_state.agent_conversation.types import GraphProviderRoleTargetV1
 
         writer = GraphProviderRoleTargetV1.model_validate(document_writer)
         if writer.provider != "openai" or writer.api_mode != "responses":
-            raise ValueError("Document arguments require the admitted OpenAI writer")
+            raise ValueError("World action arguments require the admitted OpenAI writer")
         model = writer.model
     elif document_writer is not None:
-        raise ValueError("Document writer outside document action")
+        raise ValueError("World writer outside its registered action")
     messages = [dict(role="user", content=json.dumps(state, ensure_ascii=False))]
     if (evidence is None) != (turn is None):
         raise ValueError("Native evidence dispatch requires a registered turn")

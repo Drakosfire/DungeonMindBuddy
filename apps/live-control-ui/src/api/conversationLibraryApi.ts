@@ -96,6 +96,22 @@ export function isSavedPassage(value: unknown, turn: Record<string, unknown>): v
   return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
+export function isSavedLooseEnd(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedLooseEnd {
+  if (!exactObject(value, ['turn_id', 'effect_id', 'action', 'title', 'playable_id', 'scene_id', 'change'])) return false;
+  const receipt = value as Record<string, unknown>;
+  const owner = turn.provenance as Record<string, unknown> | undefined;
+  return turn.status === 'completed' && owner?.capability_reply === true
+    && owner.direct_graph_write == null && owner.graph_write_root_turn_id == null
+    && !['graph_write_receipt', 'saved_passage', 'prepared_roster', 'saved_document', 'document_reversal', 'user_question']
+      .some(key => key in turn)
+    && uuid(receipt.turn_id) && receipt.turn_id === turn.turn_id && receipt.effect_id === receipt.turn_id
+    && typeof receipt.title === 'string' && Boolean(receipt.title.trim())
+    && (receipt.action === 'pin' ? uuid(receipt.playable_id) && typeof receipt.scene_id === 'string'
+          && /^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(receipt.scene_id)
+        : receipt.action === 'track' && receipt.playable_id === null && receipt.scene_id === null)
+    && isChange(receipt.change) && receipt.change.before === null && receipt.change.after === turn.assistant_text;
+}
+
 export interface PreparedRoster {
   turn_id:string
   document_id:string
@@ -158,6 +174,9 @@ function distinctDestinations(choices: UserQuestion['choices']) {
 export function validQuestion(value: unknown, turn: string): value is UserQuestion {
   const question = value as UserQuestion
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
+  const opportunity = (choice: UserQuestion['choices'][number]) =>
+    choice.kind === 'Pin to card' || choice.kind === 'Track in ledger';
+  const normalized = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
   return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
     && Array.isArray(question.surfaces) && question.surfaces.length > 0
@@ -171,7 +190,7 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])
       && uuid(c.key) && text(c.name) && text(c.kind) && typeof c.detail === 'string'
       && (c.view === null ? (
-        ((c.kind === 'saved sheet' || c.kind === 'Campaign') && c.detail === '')
+        ((c.kind === 'saved sheet' || c.kind === 'Campaign' || opportunity(c)) && c.detail === '')
         || (c.kind === 'Create separate copy' && /^[1-9][0-9]* existing$/.test(c.detail))
       ) :
         exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
@@ -183,7 +202,11 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
       : question.mode === 'choose' && question.choices.every(c=>c.view === null)
         && (question.choices.every(c=>c.kind !== 'saved sheet')
           || (question.choices.length > 1 && question.choices.every(c=>c.kind === 'saved sheet')))
-        && new Set(question.choices.map(c => c.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))).size === question.choices.length)
+        && (question.choices.some(opportunity)
+          ? question.choices.every(opportunity) && question.choices.length <= 8
+            && question.surfaces.every(surface => ['plan', 'play', 'workspace'].includes(surface))
+            && new Set(question.choices.map(c => JSON.stringify([c.kind, normalized(c.name)]))).size === question.choices.length
+          : new Set(question.choices.map(c => normalized(c.name))).size === question.choices.length))
 }
 
 /** An owner can answer without reserving a write. Never accept a receipt for that reply. */
@@ -216,7 +239,8 @@ const path=(world:string)=>'/api/live/agent/worlds/'+encodeURIComponent(world)+'
 async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep,placement=false){
  const finishRequest=observe?.('active-message-request');
  let response: Response;
- try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json',...(placement && {Accept:'application/json,application/vnd.buddy.placement-v1+json'})}})); }
+ try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json',
+   'X-Buddy-Loose-Ends':'1',...(placement && {Accept:'application/json,application/vnd.buddy.placement-v1+json'})}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
  // An access refusal is final at headers. A delayed error body must never
@@ -417,7 +441,7 @@ export type SuggestionReference=Pick<ActiveConversationMessages["messages"][numb
 export interface ActiveConversationMessages {
   schema: 'dmb_active_conversation_messages_v4' | 'dmb_active_conversation_messages_v5'; world_id: string; conversation_state: 'active' | 'absent';
   conversation_id: string | null; active_conversation_id: string | null; pointer_revision: number;
-  messages: (ConversationMessage & { build_chat_only?: true; plan_review_state?: 'applied'|'discarded'; build_suggestion_id?: string; build_suggestion_basis?: BuildBasis; plan_suggestion_id?: string; plan_suggestion_basis?: SuggestionBasis; accent_preview?: import("../ui/appearanceSettings").AppearanceAccent; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_document?: import('./types').SavedDocumentLink; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; conversation_draft_count?: number; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
+  messages: (ConversationMessage & { build_chat_only?: true; plan_review_state?: 'applied'|'discarded'; build_suggestion_id?: string; build_suggestion_basis?: BuildBasis; plan_suggestion_id?: string; plan_suggestion_basis?: SuggestionBasis; accent_preview?: import("../ui/appearanceSettings").AppearanceAccent; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_document?: import('./types').SavedDocumentLink; saved_passage?: import('./types').SavedPassageLink; saved_loose_end?: import('./types').SavedLooseEnd; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; conversation_draft_count?: number; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
 // A tab can outlive the worker that validated its active history. A focus hint
@@ -513,7 +537,7 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
     || (v.conversation_state === 'active' ? !uuid(v.conversation_id) || v.active_conversation_id !== v.conversation_id
       : v.conversation_id !== null || v.active_conversation_id !== null || v.messages.length !== 0 || v.next_before_sequence !== null)) throw new Error('Active message page has a different owner.');
   let last = 0; for (const t of v.messages) {
-if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'build_chat_only') ? ['build_chat_only'] : []), ...(Object.hasOwn(t ?? {}, 'accent_preview') ? ['accent_preview'] : []), ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_document') ? ['saved_document'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_count') ? ['conversation_draft_count'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_id') ? ['build_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_basis') ? ['build_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_id') ? ['plan_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_basis') ? ['plan_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
+if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'build_chat_only') ? ['build_chat_only'] : []), ...(Object.hasOwn(t ?? {}, 'accent_preview') ? ['accent_preview'] : []), ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_document') ? ['saved_document'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'saved_loose_end') ? ['saved_loose_end'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_count') ? ['conversation_draft_count'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_id') ? ['build_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_basis') ? ['build_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_id') ? ['plan_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_basis') ? ['plan_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
       || before !== undefined && t.sequence >= before || !isConversationLifecycle(t.status)
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
@@ -525,6 +549,8 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       throw new Error('Saved combat preparation is invalid.');
     if ('saved_document' in t && (t.status !== 'completed' || !isSavedDocument(t.saved_document, t)))
       throw new Error('Saved document is invalid.');
+    if ('saved_loose_end' in t && !isSavedLooseEnd(t.saved_loose_end, t))
+      throw new Error('Saved Loose Ends action is invalid.');
     if ('saved_passage' in t && (t.status !== 'completed' || !isSavedPassage(t.saved_passage, t)))
       throw new Error('Saved passage is invalid.');
     if ('user_question' in t && (t.status !== 'completed' || 'graph_write_receipt' in t
