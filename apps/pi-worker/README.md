@@ -163,3 +163,13 @@ case Pi binds `{continuation: owner}` instead of a vote and accepts only
 that owner's null-work answer without revision. A topic change still
 takes the full Domain and Action path. An explicit question control goes
 straight to the existing owner.
+
+For a fresh World Find or List response, the worker requests `inventory`
+with the selected action digest. The admitted writer binds only records
+and terms in one `search_corpus_catalog` request using the original dialogue
+and question. It receives no catalog. The host compares normalized title
+and statblock name substrings and returns both names and counts. It
+checks access before reading and commits the result with its exact local
+answer. Pi receives `{written: text}` and completes without another writer request.
+Historical catalog snapshots retain their writer-based replay. Use a reader
+that understands local inventory results after the first new completion.
