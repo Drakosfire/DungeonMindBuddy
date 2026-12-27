@@ -100,21 +100,34 @@ def verify_main(*, revision: str, parent: str, branch: str) -> None:
 def verify(*, revision: str, parent: str, pr: str, branch: str, repository: str) -> None:
     if not SHA.fullmatch(revision) or not SHA.fullmatch(parent) or revision == parent:
         raise ValueError("exact, distinct candidate and serving-parent revisions are required")
-    if not re.fullmatch(r"[1-9][0-9]{0,9}", pr):
-        raise ValueError("a numeric merged serving PR is required")
+    prs = pr.split(",")
+    if any(not re.fullmatch(r"[1-9][0-9]{0,9}", number) for number in prs):
+        raise ValueError("a comma-separated sequence of numeric merged serving PRs is required")
+    if len(set(prs)) != len(prs):
+        raise ValueError("serving PRs must be distinct")
     if not BRANCH.fullmatch(branch) or '..' in branch or branch.endswith(('/', '.', '.lock')):
         raise ValueError("a configured codex serving branch is required")
     if repository.lower() != "drakosfire/dungeonmindbuddy":
         raise ValueError("unexpected repository")
-    record = json.loads(subprocess.check_output(
-        ["gh", "api", f"repos/{repository}/pulls/{pr}"], text=True,
-    ))
-    validate_pr(record, revision=revision, branch=branch)
+    merges = []
+    for number in prs:
+        record = json.loads(subprocess.check_output(
+            ["gh", "api", f"repos/{repository}/pulls/{number}"], text=True,
+        ))
+        merge = record.get("merge_commit_sha")
+        if not isinstance(merge, str) or not SHA.fullmatch(merge):
+            raise ValueError("serving PR is missing its exact merge revision")
+        validate_pr(record, revision=merge, branch=branch)
+        merges.append(merge)
+    if merges[-1] != revision:
+        raise ValueError("last serving PR does not match the candidate revision")
     ref = fetch_serving_ref(branch)
     actual = subprocess.check_output(["git", "rev-parse", ref], text=True).strip()
     if actual != revision:
         raise ValueError("candidate must be the configured serving branch tip")
-    validate_serving_parent(revision=revision, parent=parent)
+    for merge in merges:
+        validate_serving_parent(revision=merge, parent=parent)
+        parent = merge
 
 
 def main() -> int:

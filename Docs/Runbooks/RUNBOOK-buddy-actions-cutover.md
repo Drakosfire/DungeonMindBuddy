@@ -266,14 +266,14 @@ label against the sealed packet and the healthy serving identity.
 For a guest Graph serving overlay, first merge its reviewed PR into the exact
 serving branch. Set the protected `buddy-image-release` environment variable
 `BUDDY_SERVING_RELEASE_BRANCH` to that branch. Dispatch the publisher from
-`main` with `hosted_guest_graph=true`, the merged PR number in `serving_pr`,
-its merge SHA in `revision`, and the currently serving source SHA in
-`serving_parent`. The publisher verifies the PR is merged to that configured
-branch and its merge is the current branch tip. The specified live serving
-SHA must either be its first parent or an ancestor of that parent with an
-identical Git tree. The image label records the exact specified live SHA, which
-must also match the rollback source used in staging. Keep the serving and
-rollback image pins unchanged until staging and activation.
+`main` with `hosted_guest_graph=true`, the merged PR numbers in `serving_pr`
+separated by commas in release order, the last PR's merge SHA in `revision`,
+and the currently serving source SHA in `serving_parent`. The publisher checks
+that each PR merged into the configured branch and that the final merge is the
+current branch tip. Each merge must follow the prior source as its first parent
+or through an ancestor with an identical Git tree. The image label records the
+exact live SHA, which must also match the rollback source used in staging.
+Keep the serving and rollback image pins unchanged until staging and activation.
 
 Set `registry_digest` to the `sha256:…` portion of that registry reference.
 Verify the candidate's compatibility with the current schema and data.
