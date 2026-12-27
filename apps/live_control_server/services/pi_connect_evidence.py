@@ -198,12 +198,34 @@ def directed(command, envelope, refs, decision):
         revision_id=envelope["graph"]["revision_id"]))
 
 
-def grounded_pair(graph, refs, state, decision):
+# Alternate literal witnesses for a fact already selected by catalog ID.
+# They cannot select a predicate, change direction or authorize a custom fact.
+_CATALOG_WITNESSES = {"allied_with": ("ally", "allies")}
+
+
+def grounded_pair(graph, refs, state, decision, *, catalog=False):
     """Check the selected GM wording and the identities it can support."""
     messages = gm_messages(state)
     key = decision.get("role_source", "request")
-    if key not in messages or not predicate_supported(decision["predicate"], {"request": messages[key]}):
+    if key not in messages:
         return False
+    witness = {"request": messages[key]}
+    predicate = decision["predicate"]
+    if not predicate_supported(predicate, witness):
+        forms = _CATALOG_WITNESSES.get(predicate, ()) if catalog else ()
+        if not forms:
+            return False
+        # Remove all names in the selected GM turn, including earlier aliases.
+        mentions = references(graph, messages[key])
+        if not isinstance(mentions, References):
+            return False
+        text = list(messages[key].casefold())
+        for spans in mentions.positions.values():
+            for start, end in spans:
+                text[start:end] = " " * (end - start)
+        remaining = "".join(text)
+        if not any(match for form in forms for match in name_matches(form, remaining)):
+            return False
     if key == "request":
         return True
     pair = {frozenset(p.object_id for p in refs.groups[decision[k]]) for k in ("source", "target")}
@@ -256,7 +278,7 @@ async def resolve(action, command, hits=None):
             "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
-            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source)):
+            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source), catalog=True):
                 return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
