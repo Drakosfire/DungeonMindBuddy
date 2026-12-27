@@ -61,7 +61,10 @@ from dungeonmind.infrastructure.postgres.record_head import (
     read_retained_record_metadata_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
-from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
+from dungeonmind.infrastructure.postgres.record_world_copy import (
+    copy_record_native_world,
+    reopen_record_native_world,
+)
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
     dungeonbuddy_dnd5e_custom_predicate_profile,
@@ -780,17 +783,27 @@ class NativeGraphDemoService:
             created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
             audience_labels=[GM_LABEL],
         )
-        # Persist the source binding before Core can commit any destination writes.
-        with self._store.checkpoint():
-            if database is None:
-                result = copy_native_world(repository=self._repository, **selection)
-            else:
-                result = copy_record_native_world(database, **selection)
         saved_id = self._store.get_metadata("space_id")
-        if saved_id is not None and saved_id != result.space_id:
-            raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
-        self._store.set_metadata("space_id", result.space_id)
-        self._store.set_metadata("genesis_revision_id", result.revision_id)
+        result = None
+        if database is not None and saved_id is not None and allocation is not None:
+            if allocation.space_id != saved_id:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
+            saved_revision = self._store.get_metadata("genesis_revision_id")
+            if saved_revision:
+                result = reopen_record_native_world(
+                    database, copy_space_id=saved_id, copy_revision_id=saved_revision, **selection,
+                )
+        if result is None:
+            # Persist the source binding before Core can commit destination writes.
+            with self._store.checkpoint():
+                if database is None:
+                    result = copy_native_world(repository=self._repository, **selection)
+                else:
+                    result = copy_record_native_world(database, **selection)
+            if saved_id is not None and saved_id != result.space_id:
+                raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
+            self._store.set_metadata("space_id", result.space_id)
+            self._store.set_metadata("genesis_revision_id", result.revision_id)
         self._space_id = result.space_id
         self._genesis_revision_id = result.revision_id
 
