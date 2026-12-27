@@ -148,11 +148,12 @@ class ParagraphInsert(Patch):
                 or "\x00" in self.replacement or not 0 <= self.boundary <= len(raw)):
             raise ValueError("Invalid paragraph insertion")
         left, right = raw[:self.boundary], raw[self.boundary:]
-        gap = b"\n" * max(0, 2 - (len(left) - len(left.rstrip(b"\n")))) if left else b""
+        prefix = presentation.leading_yaml(markdown)
+        preceding_body = left[len(prefix.encode()):]
+        gap = b"\n" * max(0, 2 - (len(left) - len(left.rstrip(b"\n")))) if preceding_body.strip() else b""
         body = self.replacement.strip("\n").encode()
         addition = gap + body + (b"\n\n" if right else b"")
         updated = (left + addition + right).decode()
-        prefix = presentation.leading_yaml(markdown)
         if presentation.leading_yaml(updated) != prefix:
             raise ValueError("Paragraph insertion changed front matter")
         base = len(prefix.encode())

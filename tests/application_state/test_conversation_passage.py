@@ -2967,3 +2967,68 @@ def test_paragraph_destination_requires_independent_proof(chat, mode):
     reply = chat.post("workspace", "Under Inland" if previous else instruction, previous=previous)
     assert "paragraph2" in chat.input["document"]["paragraphs"]
     assert not reply.get("saved_document") and chat.read().markdown == source
+
+
+@pytest.mark.parametrize("draft", [False, True])
+@pytest.mark.parametrize("mode", ["duplicate", "before", "after", "create_section"])
+@pytest.mark.parametrize("prefix", ["\n", "---\ntitle: Côte\n---\n\n"])
+def test_leading_gap_target_and_undo(chat, draft, mode, prefix):
+    service = AgentConversationService()
+    source = prefix + "Fog.\n\n" + ("Fog." if mode == "duplicate" else "## Notes\n\nFog.")
+    previous = None
+    if draft:
+        chat.vote = "editable_chat_drafts"
+        previous = chat.discuss(None, "Give me two editable drafts.")
+        scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                     turn_id=UUID(previous["turn_id"]), draft_number=2)
+        service.edit_conversation_draft(**scope, expected_revision=2, markdown=source)
+        chat.destination = "answer1_draft2"
+        def read():
+            assert chat.read().markdown == OLD
+            return service.open_conversation_draft(**scope)["markdown"]
+    else:
+        chat.save(source)
+        def read():
+            return chat.read().markdown
+
+    title = "Draft 2" if draft else "Mirathorn"
+    chat.vote = "edit_document"
+    creating = mode == "create_section"
+    side = "after" if mode == "duplicate" else mode
+    chat.edit = dict(target="named", title=title, operation=side, section_id=None,
+                     section_name="Encounters" if creating else None,
+                     first_id=None, last_id=None, replacement="Clue.")
+    if creating:
+        instruction = f"Add a new Encounters section to {title}."
+    else:
+        instruction = f"Insert a clue {side} the first ‘Fog.’ in {title}."
+        chat.edit["paragraph_id"] = "paragraph1"
+    saved = chat.post("workspace", instruction, previous=previous)
+    if not creating:
+        assert list(chat.input["document"]["paragraphs"]) == ["paragraph1", "paragraph2"]
+    if mode == "duplicate":
+        assert not saved.get("saved_document") and read() == source
+        return
+    assert saved.get("saved_document"), saved.get("assistant_text")
+    if creating:
+        assert read() == source + "\n\n## Encounters\n\nClue."
+    else:
+        addition = "Clue.\n\n"
+        position = len(prefix) + (0 if mode == "before" else len("Fog.\n\n"))
+        assert read() == source[:position] + addition + source[position:]
+    chat.undo(saved)
+    assert read() == source
+
+
+def test_edit_front_matter_guard():
+    from apps.live_control_server.services.conversation_document_edit import _unsafe_edit
+
+    prefix = "---\ntitle: Côte\n---\n\n"
+    original = prefix + "Fog."
+    assert not _unsafe_edit(original, prefix + "Mist.")
+    assert _unsafe_edit("Fog.", original)
+    assert _unsafe_edit(original, "Fog.")
+    assert _unsafe_edit(original, original.replace("Côte", "Lake"))
+    assert _unsafe_edit(original, original.replace("---", "----"))
+    assert _unsafe_edit(original, prefix + "Mist.\n\n---\n")
+    assert _unsafe_edit(original, prefix + "<b>Mist.</b>")
