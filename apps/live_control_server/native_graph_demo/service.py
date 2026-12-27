@@ -282,6 +282,33 @@ class NativeGraphDemoService:
             self._ensure_initialized()
             return self._read_graph()
 
+    def initialize_world_binding(self) -> None:
+        """Prepare the native copy and verify its head for the managed binding."""
+        with self._store.atomic():
+            self._ensure_initialized()
+            if (
+                self._source_snapshot is not None
+                and isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
+            ):
+                space_id = self._space_id
+                assert space_id is not None
+                try:
+                    head = read_record_head_if_active(
+                        self._repository._database,
+                        space_id=space_id,
+                        expected_revision_id=None,
+                        authorize=lambda _, space, pin: space == space_id and pin is None,
+                    )
+                except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+                    raise DemoError(
+                        "native_authority_unavailable",
+                        "The native DungeonMind graph could not be read.",
+                        503,
+                    ) from exc
+                if head is not None:
+                    return
+            self._read_graph()
+
     def node_sources(self, node_id: str) -> dict[str, Any]:
         """Open source spans associated with a node in this session's current graph."""
         with self._store.atomic(), ExitStack() as source_scope:
