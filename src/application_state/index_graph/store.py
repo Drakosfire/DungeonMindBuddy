@@ -199,7 +199,8 @@ class IndexGraphStore:
             self._execute(
                 "INSERT INTO application_state.index_graph_bindings(session_id, key, value) "
                 "VALUES (%s::uuid, %s, %s) ON CONFLICT (session_id, key) "
-                "DO UPDATE SET value = EXCLUDED.value",
+                "DO UPDATE SET value = EXCLUDED.value "
+                "WHERE index_graph_bindings.value IS DISTINCT FROM EXCLUDED.value",
                 (self.session_id, key, value),
             )
 

@@ -129,7 +129,8 @@ class NativeGraphDemoStore:
         with self._lock:
             self._connection.execute(
                 "INSERT INTO demo_metadata(key, value) VALUES(?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+                "WHERE demo_metadata.value != excluded.value",
                 (key, value),
             )
 

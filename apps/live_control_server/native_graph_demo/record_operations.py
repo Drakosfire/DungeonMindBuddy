@@ -341,7 +341,9 @@ def read_or_confirm(
             service._add_created_node_id(change, prepared, request, saved)
             response.update(schema="dmb_guest_graph_change_v1", world_id=service._space_id, change=change)
             try:
-                patch = committed_display_patch(service, db, request, source_intent, saved, change)
+                patch = committed_display_patch(
+                    service, db, request, source_intent, saved, change, remember_size=confirm,
+                )
             except Exception:
                 # A display proof failure cannot change the verified save outcome.
                 _LOG.exception("Guest Graph display update could not be verified")
@@ -350,6 +352,8 @@ def read_or_confirm(
                     response["display_patch"] = patch
         else:
             response["graph"] = service._read_graph()
+            if confirm:
+                service._remember_full_graph_size(response["graph"]["revision_id"])
             service._add_created_node_id(response, prepared, request, saved)
         return response
     except PreparedChangeStale:

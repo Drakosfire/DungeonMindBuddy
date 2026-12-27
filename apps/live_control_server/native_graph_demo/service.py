@@ -15,7 +15,7 @@ import unicodedata
 import uuid
 from collections import OrderedDict
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -211,20 +211,23 @@ def _prepared_json(prepared: PreparedWorldChange) -> str:
 
 
 _GraphCapacityKey = tuple[str, str, str, int, int, int]
+_GRAPH_SIZE_METADATA = "verified_record_graph_size_v1"
 ConnectNames = tuple[str | None, str | None]
 
 
 @dataclass(frozen=True, slots=True)
-class _GraphCapacity:
-    node_order: tuple[tuple[str, str], ...]
+class _GraphSize:
+    nodes: int
     edges: int
     assertions: int
     evidence: int
     payload_bytes: int
 
-    @property
-    def nodes(self) -> int:
-        return len(self.node_order)
+
+@dataclass(frozen=True, slots=True)
+class _GraphCapacity:
+    node_order: tuple[tuple[str, str], ...]
+    size: _GraphSize
 
 
 class GraphCapacityCache:
@@ -298,7 +301,9 @@ class NativeGraphDemoService:
     def graph(self) -> dict[str, Any]:
         with self._store.atomic():
             self._ensure_initialized()
-            return self._read_graph()
+            graph = self._read_graph()
+            self._remember_full_graph_size(graph["revision_id"])
+            return graph
 
     def initialize_world_binding(self) -> None:
         """Prepare the native copy and verify its head for the managed binding."""
@@ -1399,10 +1404,61 @@ class NativeGraphDemoService:
             self._max_nodes, self._max_edges, _MAX_GRAPH_BYTES,
         )
 
-    def _verified_create_node_count(self, revision_id: str) -> int | None:
+    def _cached_graph_capacity(self, revision_id: str) -> _GraphCapacity | None:
         if self._capacity_cache is None:
             return None
-        capacity = self._capacity_cache.get(self._capacity_key(revision_id))
+        return self._capacity_cache.get(self._capacity_key(revision_id))
+
+    def _fits_graph_size(self, size: _GraphSize) -> bool:
+        return (
+            size.nodes <= self._max_nodes
+            and size.edges <= self._max_edges
+            and size.assertions <= self._max_nodes * 2 + self._max_edges
+            and size.evidence <= MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
+            and size.payload_bytes <= _MAX_GRAPH_BYTES
+        )
+
+    def _remember_graph_size(self, revision_id: str, size: _GraphSize) -> None:
+        """Store display limits for this copy without its per-worker sort order."""
+        if self._source_snapshot is None:
+            return
+        payload = canonical_json([self._capacity_key(revision_id), asdict(size)])
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        self._store.set_metadata(_GRAPH_SIZE_METADATA, f"{digest}\n{payload}")
+
+    def _remember_full_graph_size(self, revision_id: str) -> None:
+        capacity = self._cached_graph_capacity(revision_id)
+        if capacity is not None:
+            self._remember_graph_size(revision_id, capacity.size)
+
+    def _saved_graph_size(self, revision_id: str) -> _GraphSize | None:
+        if self._source_snapshot is None:
+            return None
+        stored = self._store.get_metadata(_GRAPH_SIZE_METADATA)
+        if stored is None:
+            return None
+        digest, _, payload = stored.partition("\n")
+        if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+            return None
+        try:
+            pin, fields = json.loads(payload)
+            size = _GraphSize(**fields)
+        except (TypeError, ValueError):
+            return None
+        if (
+            pin != list(self._capacity_key(revision_id))
+            or not all(type(value) is int and value >= 0 for value in fields.values())
+            or not self._fits_graph_size(size)
+        ):
+            return None
+        return size
+
+    def _known_graph_size(self, revision_id: str) -> _GraphSize | None:
+        capacity = self._cached_graph_capacity(revision_id)
+        return capacity.size if capacity is not None else self._saved_graph_size(revision_id)
+
+    def _verified_create_node_count(self, revision_id: str) -> int | None:
+        capacity = self._known_graph_size(revision_id)
         if capacity is None:
             return None
         from .record_operations import native_database
@@ -1460,7 +1516,7 @@ class NativeGraphDemoService:
         from .record_operations import copied_link
 
         expected = request["expected_revision_id"]
-        capacity = self._capacity_cache.get(self._capacity_key(expected)) if self._capacity_cache else None
+        capacity = self._known_graph_size(expected)
         predicate = request["predicate"]
         if capacity is not None:
             try:
@@ -2027,8 +2083,10 @@ class NativeGraphDemoService:
             if self._capacity_cache is not None and isinstance(revision, RecordRevision):
                 self._capacity_cache.remember(
                     self._capacity_key(revision.revision_id),
-                    _GraphCapacity(tuple(key for key, _ in ordered_nodes), len(edges),
-                                   len(assertions), len(evidence), payload_size),
+                    _GraphCapacity(
+                        tuple(key for key, _ in ordered_nodes),
+                        _GraphSize(len(ordered_nodes), len(edges), len(assertions), len(evidence), payload_size),
+                    ),
                 )
             return graph, payload
         except DemoError:
