@@ -4,37 +4,13 @@ from uuid import uuid4
 
 import pytest
 from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
-from dungeonmind.infrastructure.postgres.database import PostgresDatabase
 
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
-from tests.test_connected_page_authoring import case, confirm, get, prepare, source_case  # noqa: F401
+from tests.test_connected_page_authoring import (  # noqa: F401
+    confirm, draft_case, get, prepare, snapshot_case as snapshot, source_case,
+)
 from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_record_statement_write import convert_lane
-
-
-@pytest.fixture
-def snapshot(case, native_core_dsn):  # noqa: F811
-    c = case
-    space = c.bound["native_world_id"]
-    from application_state.world_catalog.service import get_world
-    from tests.application_state.world_catalog_fixtures import store_world
-
-    world = get_world(c.record.world_id).record
-    store_world(world.model_copy(update={"native_graph_binding": {
-        "native_world_id": space, "binding_version": 1, "status": "active",
-        "validated_at": "2026-10-14T00:00:00Z", "validated_head_revision_id": "rev:fixture",
-    }}))
-    original = c.repo.get_revision(space, c.repo.get_head(space).head_revision_id)
-    c.repo = native._GraphRepository(
-        PostgresDatabase(native_core_dsn), source_read_projection=native.project_current_document_sources,
-    )
-    c.repo.publish_revision(PublishKnowledgeRevisionCommand(
-        space_id=space, operation_ids=["fixture-genesis"], graph_schema=original.revision.graph_schema,
-        graph_payload=original.graph_payload, domain_contract_ref=original.revision.domain_contract_ref,
-        semantic_profile_ref=original.revision.semantic_profile_ref, created_at=original.revision.created_at,
-    ))
-    c.head = lambda: c.repo.get_head(space).head_revision_id
-    return c
 
 
 @pytest.fixture
@@ -123,6 +99,119 @@ def test_stale_review_needs_new_confirmation(lane):
     assert response.status_code == 200, response.text
 
 
+def prepare_archived_page(c, monkeypatch, *, committed):
+    from datetime import UTC, datetime
+
+    from dungeonmind.application.vnext import publish_native_source_evidence_extension
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1
+
+    from apps.live_control_server.services import connected_page_authoring as owner
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    graph = owner.native_graph
+
+    def seed(root, state, intent, principal, declarations, *, authorize):
+        snapshot = graph._source(root, state)
+        admission = graph.admit_native_world_source(
+            root, state["page_id"], expected_revision=snapshot.loaded_revision,
+            expected_body_sha256=snapshot.content_sha256,
+        )
+        repo, space = c.repo, c.bound["native_world_id"]
+        context, _ = native.access_context(repo, space)
+        domain, profile = native.descriptors(repo, space, context["revision_id"])
+        operation = graph.publication_id(intent)
+        now = datetime.now(UTC)
+        extension = NativeSourceEvidenceExtensionV1(
+            space_id=space, extension_id=operation + ":source", original_admission_id=admission.admission_id,
+            source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
+            expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
+            expected_source_authority_epoch=context["source_epoch"], created_at=now,
+            spans=graph._spans(snapshot, declarations),
+        )
+        receipt = publish_native_source_evidence_extension(
+            repository=repo, request=extension, domain_contract=domain, semantic_profile=profile,
+            audience_labels=(GM_LABEL, PLAYER_LABEL),
+        )
+        packet = {
+            "schema": graph.PURPOSE, "binding": c.bound, "admission": admission.model_dump(mode="json"),
+            "extension_request": extension.model_dump(mode="json"), "extension_receipt": receipt.model_dump(mode="json"),
+        }
+        state["graph_request"] = packet
+        context, access = native.access_context(repo, space)
+        runtime = graph.transport.runtime(repo, domain, profile, now=now, operation_id=operation)
+        change = graph._intent(intent, packet, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+        prepared = runtime.prepare_change(change)
+        graph.transport.verify_prepared_parent(prepared, context)
+        if committed:
+            runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
+        return graph._review(principal, c.bound, intent, state, graph.transport.encode_prepared(prepared), now)
+
+    with monkeypatch.context() as archived:
+        archived.setattr(graph, "validate_identities", lambda *_: c.bound)
+        archived.setattr(graph, "prepare", seed)
+        return prepare(c)
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_archived_page_confirmation_across_conversion(snapshot, monkeypatch, committed):
+    refused = snapshot.client.post("/api/live/connected-pages/prepare", json=snapshot.request)
+    assert refused.status_code == 409, refused.text
+    archived = prepare_archived_page(snapshot, monkeypatch, committed=committed)
+    parent = snapshot.head()
+    assert confirm(snapshot, archived).status_code == 409
+    assert snapshot.head() == parent
+    convert_lane(snapshot.repo.record_database, snapshot.bound["native_world_id"], parent)
+    assert confirm(snapshot, archived).status_code == (200 if committed else 409)
+    assert snapshot.head() == parent
+    if not committed:
+        fresh = prepare(snapshot)
+        assert fresh["page"]["document_id"] == archived["page"]["document_id"]
+        assert fresh["prepared"]["confirm_token"] != archived["prepared"]["confirm_token"]
+        result = confirm(snapshot, fresh)
+        assert result.status_code == 200, result.text
+
+
+def test_interrupted_archived_page_cannot_move_to_replacement_graph(snapshot, monkeypatch):
+    from dataclasses import replace
+
+    from application_state.content.connected_pages import locked_operation
+    from application_state.world_catalog.service import get_world
+    from tests.application_state.world_catalog_fixtures import store_world
+
+    c = snapshot
+    previous_space = c.bound["native_world_id"]
+    root = c.repo.get_revision(previous_space, c.head())
+    prepare_archived_page(c, monkeypatch, committed=False)
+    with locked_operation(c.request["operation_id"]) as journal:
+        interrupted = journal.read()
+        interrupted.update(phase="saved", prepared=None)
+        journal.save(interrupted)
+    previous_head = c.head()
+    convert_lane(c.repo.record_database, previous_space, previous_head)
+    replacement = "space:replacement-page-graph"
+    fresh = c.repo.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=replacement, operation_ids=["fixture-replacement"], created_at=root.revision.created_at,
+        graph_schema=root.revision.graph_schema, graph_payload=root.graph_payload,
+        domain_contract_ref=root.revision.domain_contract_ref, semantic_profile_ref=root.revision.semantic_profile_ref,
+    ))
+    replacement_head = fresh.revision.revision_id
+    convert_lane(c.repo.record_database, replacement, replacement_head)
+    c.bound.update(native_world_id=replacement, binding_version=2)
+    c.native_binding = replace(c.native_binding, native_world_id=replacement, binding_version=2)
+    world = get_world(c.record.world_id).record
+    store_world(world.model_copy(update={"native_graph_binding": {
+        "native_world_id": replacement, "binding_version": 2, "status": "active",
+        "validated_at": "2026-10-14T00:00:00Z", "validated_head_revision_id": replacement_head,
+    }}))
+    refused = c.client.post("/api/live/connected-pages/prepare", json=c.request)
+    assert refused.status_code == 409 and "World binding changed" in refused.text
+    assert c.repo.get_head(previous_space).head_revision_id == previous_head
+    assert c.repo.get_head(replacement).head_revision_id == replacement_head
+    with locked_operation(c.request["operation_id"]) as journal:
+        assert journal.read() == interrupted
+
+
 def test_campaign_identity_survives_conversion(snapshot):
     from datetime import UTC, datetime
     from apps.live_control_server.services import connected_page_authoring as owner
@@ -149,7 +238,8 @@ def test_campaign_identity_survives_conversion(snapshot):
     ))
     c.request["place"]["node_id"] = "place"
     intent = owner.parse_connected_page_intent(c.request)
-    assert owner.native_graph.validate_identities(intent, c.principal) == c.bound
+    with pytest.raises(owner.native_graph.ConnectedGraphError, match="Convert the World to records"):
+        owner.native_graph.validate_identities(intent, c.principal)
     convert_lane(c.repo.record_database, space, c.head())
     assert owner.native_graph.validate_identities(intent, c.principal) == c.bound
     operation = prepare(c)
