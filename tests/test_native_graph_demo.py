@@ -1202,7 +1202,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
 
     editor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
-        request = {**request, "expected_revision_id": after["revision_id"]}
+        request = {**request, "expected_revision_id": after["revision_id"], "name": "Élan"}
         # A stale local completion pin uses full recovery and repairs the
         # binding to its original completion rather than copying a new World.
         assert editor.graph() == after
@@ -1220,6 +1220,16 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert confirmed["status"] == "committed"
         assert len(confirmed["graph"]["nodes"]) == len(after["nodes"]) + 1
         assert editor.confirm(request["operation_id"]) == confirmed
+        readback = repo._read_record_graph(space, confirmed["graph"]["revision_id"])
+        byte_count = len(readback._payload_json.encode("utf-8"))
+        assert byte_count > len(readback._payload_json)
+        with monkeypatch.context() as limit:
+            limit.setattr(demo, "_MAX_GRAPH_BYTES", byte_count)
+            assert editor.graph() == confirmed["graph"]
+            limit.setattr(demo, "_MAX_GRAPH_BYTES", byte_count - 1)
+            with pytest.raises(DemoError, match="demo read cap") as error:
+                editor.graph()
+            assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
     finally:
         editor.close()
 

@@ -46,6 +46,7 @@ from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
 )
+from dungeonmind.domain.canonical import canonical_json as canonical_graph_json
 from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.domain.errors import (
     DungeonMindError,
@@ -816,7 +817,9 @@ class NativeGraphDemoService:
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
         try:
             if allocation is None:
-                revision, payload, _ = self._read_pinned_payload(revision_id, space_id=space_id)
+                revision, payload, _, payload_size = self._read_pinned_payload(
+                    revision_id, space_id=space_id,
+                )
             else:
                 target = allocation.space_id
                 genesis = allocation.publication_receipt.published_revision_id
@@ -829,7 +832,7 @@ class NativeGraphDemoService:
                         authorize=lambda _, space, pin: (space, pin) == (target, genesis),
                     )
                 if revision is None:
-                    revision, _, _ = self._read_pinned_payload(genesis, space_id=target)
+                    revision, _, _, _ = self._read_pinned_payload(genesis, space_id=target)
         except KnowledgeReadContextIntegrityError as exc:
             raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
         except DemoError as exc:
@@ -859,7 +862,7 @@ class NativeGraphDemoService:
                     or len(assertions) > self._max_nodes * 2 + self._max_edges - 20
                     or len(aliases) > self._max_nodes
                     or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
-                    or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _MAX_GRAPH_BYTES):
+                    or payload_size > _MAX_GRAPH_BYTES):
                 raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
@@ -1756,7 +1759,7 @@ class NativeGraphDemoService:
 
     def _read_pinned_payload(
         self, revision_id: str, *, space_id: str | None = None,
-    ) -> tuple[KnowledgeRevision | RecordRevision, dict[str, Any], str]:
+    ) -> tuple[KnowledgeRevision | RecordRevision, dict[str, Any], str, int]:
         if space_id is None:
             space_id = self._space_id
         assert space_id is not None
@@ -1787,7 +1790,8 @@ class NativeGraphDemoService:
                 "The native revision payload is malformed.",
                 503,
             )
-        digest = canonical_sha256(payload)
+        canonical_bytes = canonical_graph_json(payload).encode("utf-8")
+        digest = hashlib.sha256(canonical_bytes).hexdigest()
         if (
             (stored.revision.space_id, stored.revision.revision_id) != (space_id, revision_id)
             or stored.graph_payload_sha256 != digest
@@ -1798,7 +1802,7 @@ class NativeGraphDemoService:
                 "The native graph failed exact readback verification.",
                 503,
             )
-        return stored.revision, payload, digest
+        return stored.revision, payload, digest, len(canonical_bytes)
 
     def _read_graph(self) -> dict[str, Any]:
         graph, _ = self._read_graph_with_payload()
@@ -1818,7 +1822,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            revision, payload, digest = self._read_pinned_payload(head.head_revision_id)
+            revision, payload, digest, payload_size = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
@@ -1838,18 +1842,6 @@ class NativeGraphDemoService:
                     "The native revision exceeds the bounded demo graph shape.",
                     503,
                 )
-            try:
-                payload_size = len(
-                    json.dumps(
-                        payload, ensure_ascii=False, separators=(",", ":")
-                    ).encode("utf-8")
-                )
-            except (TypeError, ValueError, UnicodeEncodeError):
-                raise DemoError(
-                    "native_graph_integrity_failure",
-                    "The native revision payload is not canonical JSON.",
-                    503,
-                ) from None
             if payload_size > _MAX_GRAPH_BYTES:
                 raise DemoError(
                     "native_graph_limit_failure",
