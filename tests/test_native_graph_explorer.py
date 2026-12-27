@@ -2028,10 +2028,12 @@ def test_players_default_world_requires_explicit_adoption(explorer, monkeypatch,
 
 
 def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
+    from application_state.graph_support import GraphSupportGeneration
+
     from apps.live_control_server.services import native_graph_display as display
 
     _seed_objects(explorer)
-    support = object()
+    support = GraphSupportGeneration("managed", "space:A", 1, uuid4(), uuid4())
     seen = []
 
     def observe(*args):
