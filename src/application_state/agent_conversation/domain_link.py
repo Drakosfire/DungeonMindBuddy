@@ -41,9 +41,17 @@ def _opening(parent):
     return prepare_decision(parent)
 
 
+def domain_question(parent, opening=None):
+    """Use the recorded wording for both dispatch and verification."""
+    return prepare_domain_v1(
+        _opening(parent) if opening is None else opening, menu=parent.domain_menu,
+        graph_creation=getattr(parent, "graph_domain_wording", None) == "v1",
+    )
+
+
 def bind_domain_v1(parent, request: bytes, response: str) -> DomainLinkV1:
     """Recompute from the original parent, exact provider body and retained GE result."""
-    question = prepare_domain_v1(_opening(parent), menu=parent.domain_menu)
+    question = domain_question(parent)
     validate_choice_wire(question, request, descriptions=True, ordered_state=True)
     wire = strict_json(request)
     criteria = wire["questions"]["domain"]["criteria"]

@@ -86,7 +86,15 @@ command as a new user request.
 Fresh draft-free Index requests for the current World follow Domain → Action.
 The Graph owner can offer Add and Create-and-Connect through the same catalog
 as Connect. The selected tool resolves typed arguments. Graphless legacy
-requests remain separate. The regular Home composer uses workspace.
+requests cannot initiate Graph writes. The regular Home composer uses workspace.
+
+On ordinary World openings offering Graph Add, graph_domain_wording=v1
+distinguishes creating a new object (Make) from connecting existing objects
+(Run) and revising existing content (Change). The requested object determines
+the distinction even when a relationship is mentioned. This changes only
+Domain descriptions. It grants no tools and leaves the segmented Action
+menus and argument resolution unchanged. Reconstruct unmarked decisions with
+their original wording. Retain a compatible reader after new writes.
 
 For an existing v1 Index receipt only, match the original submitted fields.
 A journaled direct write used graph mode none. Preserve that normalization
