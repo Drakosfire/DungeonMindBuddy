@@ -430,7 +430,7 @@ def _check_proposed_outcomes(analysis, source, observations, earlier, threads, *
     for number, candidate in enumerate(candidates, 1):
         decision = decisions[number]
         allowed = set(candidate.observations)
-        if decision.outcome != "partial":
+        if decision.outcome != "partial" and candidate.previous_outcome is None:
             allowed |= scope[number]
         primary = set(decision.observations)
         if not primary <= allowed or not set(decision.qualifications) <= scope[number]:
@@ -462,7 +462,13 @@ def _superseded_fulfillment(proposal, observations, checked):
     fulfillment = {key for key in proposal.observations if observations[key - 1].kind == "fulfilled"}
     if not fulfillment:
         return False
-    return any(_same_obligation(proposal, item.proposal) and fulfillment <= item.superseded for item in checked)
+    return any(
+        fulfillment <= item.superseded and (
+            _same_obligation(proposal, item.proposal)
+            or (item.proposal.previous_outcome is not None and not _different_threads(proposal, item.proposal))
+        )
+        for item in checked
+    )
 
 
 def _ground(analysis, source, observations, earlier, threads, known, reviewed, *,

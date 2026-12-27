@@ -636,7 +636,8 @@ def test_revision_correction_can_link_to_an_untracked_previous_outcome(applicati
 
 
 
-def test_previous_outcome_correction_suppresses_a_retracted_receipt():
+@pytest.mark.parametrize("tracked", [True, False])
+def test_previous_outcome_correction_suppresses_a_retracted_receipt(tracked):
     lines = [
         "The keeper initially logged eight bundles of rope as unloaded.",
         "The keeper corrected the log. Nothing had been unloaded; the bundles were returned.",
@@ -645,30 +646,38 @@ def test_previous_outcome_correction_suppresses_a_retracted_receipt():
     observations = [Occurrence(kind=kind, statement=line, lines=[number])
                     for number, (kind, line) in enumerate(zip(("fulfilled", "contradiction"), lines), 1)]
     threads = [{"thread_id": uuid4(), "title": "Promised rope", "description": ""}]
-    prior = [{"title": "Rope unloaded", "kind": "resolved", "thread_id": str(threads[0]["thread_id"]),
+    prior = [{"title": "Rope unloaded", "kind": "resolved", "thread_id": str(threads[0]["thread_id"]) if tracked else None,
               "fingerprint": "a" * 64}]
     analysis = RecapAnalysis(proposals=[
-        _proposal("resolved", "Promised rope", observations=[1], thread=1),
-        {**_proposal("changed", "No rope unloaded", observations=[2]), "previous_outcome": 1},
+        _proposal("resolved", "Promised rope" if tracked else "Unloaded rope", observations=[1],
+                  thread=1 if tracked else None, earlier=[] if tracked else [1]),
+        {**_proposal("changed", "No rope unloaded", observations=[2]),
+         "previous_outcome": 1, "qualifications": [] if tracked else [1]},
         {**_proposal("changed", "Mixed references", observations=[2], earlier=[1]), "previous_outcome": 1},
     ])
 
+    examined = []
+
     def infer(schema, instructions, packet, *, authorize):
+        examined.append(packet)
         checked, = packet["proposals"]
         assert checked["observations"] == [{"id": 2, "passages": [lines[1]]}]
         assert checked["qualifications"] == [{"id": 1, "passages": [lines[0]]}]
         return PartialOutcomeReview(decisions=[{
             "proposal": 1, "outcome": "no_delivery", "title": "No rope unloaded",
-            "explanation": lines[1], "observations": [2], "qualifications": [1],
+            "explanation": lines[1], "observations": [1] if len(examined) == 1 else [2], "qualifications": [1],
         }]), {}
 
     earlier = [
         ({"work_revision_id": uuid4(), "campaign_id": "coast", "session": 1},
          Occurrence(kind="commitment", statement="Promised rope", lines=[1]), ("commitment", ("Promised rope",), ""))
     ]
+    with pytest.raises(ApplicationStateConflictError, match="invalid evidence reference"):
+        _check_proposed_outcomes(analysis, source, observations, earlier, threads, infer=infer,
+                                 authorize=lambda: None, previous_outcomes=prior)
     checked, _ = _check_proposed_outcomes(analysis, source, observations, earlier, threads, infer=infer,
                                            authorize=lambda: None, previous_outcomes=prior)
     correction, = _ground(analysis, source, observations, earlier, threads, {}, set(),
                           checked_outcomes=checked, previous_outcomes=prior)
     assert correction["kind"] == "changed"
-    assert correction["thread_id"] == str(threads[0]["thread_id"])
+    assert correction["thread_id"] == (str(threads[0]["thread_id"]) if tracked else None)
