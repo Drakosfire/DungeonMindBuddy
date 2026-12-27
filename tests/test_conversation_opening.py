@@ -691,6 +691,8 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
 
 
 @pytest.mark.parametrize("menu,followup,expected", [
+    (("graph_add", "write_document"), False, None),
+    (("graph_add",), False, None),
     (("write_document", "edit_document"), True, "request_v2"),
     (("write_document",), True, "request_v1"),
     (("edit_document",), True, "destination_v1"),
@@ -718,6 +720,8 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+    graph_make = {"graph_add", "write_document"}.issubset(menu)
+    assert dispatch.parent.graph_action_wording == ("v1" if graph_make else None)
     assert dispatch.parent.inventory_menu == "v2"
     assert dispatch.parent.draft_action_wording == ("v1" if expected == "request_v2" else None)
     if expected == "request_v2" and "revise_passage" not in menu:
