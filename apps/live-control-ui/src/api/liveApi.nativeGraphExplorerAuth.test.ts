@@ -2408,3 +2408,38 @@ it("opens only an exact saved loose ends scan over hosted HTTPS", async () => {
   await expect(api.authenticatedApiFetch(path, {method: "GET", body: "{}"})).rejects.toThrow(/exact same-origin/);
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it("waits for an exact historical scan outcome after heartbeat bytes", async () => {
+  await setup();
+  hostedOrigin();
+  const { advanceHistoryScan } = await import("../adventure/looseEnds/historyScopeApi");
+  const scanId = "11111111-1111-4111-8111-111111111111";
+  const path = `/api/live/worlds/lantern-harbor/loose-ends/history/scans/${scanId}/advance`;
+  const headers = { "content-type": "application/x-ndjson" };
+  const channel = new TransformStream<Uint8Array>();
+  const sender = channel.writable.getWriter();
+  const encode = new TextEncoder();
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(channel.readable, { headers }));
+  const { signal } = new AbortController();
+  const onOutcome = vi.fn();
+  const pending = advanceHistoryScan("lantern-harbor", scanId, signal).then(onOutcome);
+  await sender.write(encode.encode("\n\n"));
+  expect(onOutcome).not.toHaveBeenCalled();
+  const scan = { scan_id: scanId, findings: [] };
+  await sender.write(encode.encode(JSON.stringify({ scan }) + "\n"));
+  await sender.close();
+  await pending;
+  expect(onOutcome).toHaveBeenCalledWith(scan);
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+  }));
+  expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).get("Accept")).toBe("application/x-ndjson");
+
+  fetch.mockResolvedValueOnce(new Response("\n\n", { headers }));
+  await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow(/Resume from saved progress/);
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ scan: { scan_id: "elsewhere", findings: [] } }), { headers }));
+  await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow(/Resume from saved progress/);
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: { status: 409, detail: "Scope changed." } }), { headers }));
+  await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toMatchObject({ status: 409, message: "Scope changed." });
+});
