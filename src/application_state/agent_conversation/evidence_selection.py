@@ -98,7 +98,7 @@ def page_wire(work, saved=None, *, question=None):
         page = dict(original)
         del page["markdown"]
         page["passages"] = choices.get(page["read_id"], {})
-        if question is not None and (focus is None or page["read_id"] != alias):
+        if question is not None:
             from .world_passages import passages
             from .build_related_pages import RECAP_ROLE
             page["passages"] = passages(question, page["title"], page["passages"],

@@ -1,18 +1,7 @@
 from types import SimpleNamespace
 from application_state.agent_conversation import evidence_selection as selection
-from application_state.agent_conversation.world_passages import relevant_pages, passages
+from application_state.agent_conversation.world_passages import passages
 from application_state.agent_conversation.build_related_pages import RECAP_ROLE
-
-
-def test_saved_pages_do_not_exhaust_catalog_on_generic_session_hits():
-    pages = {i: SimpleNamespace(title=f"Session {i}", document_id=i, registry_revision=1,
-                                recap=SimpleNamespace(session=i)) for i in range(1, 60)}
-    matches = {(i, 1): ["session"] for i in pages}
-    query = "What happened in the market last session?"
-    assert relevant_pages(query, pages, matches) == set()
-    matches[4, 1] = ["market", "session"]
-    assert relevant_pages(query, pages, matches) == {4}
-    assert relevant_pages("Tell me about Session 31", pages, {}) == {31}
 
 
 def test_wire_preserves_original_passage_and_authority_without_other_text():
@@ -36,9 +25,6 @@ def test_never_fall_back_to_the_whole_recap():
 
 
 def test_named_recap_and_coherent_support():
-    page = SimpleNamespace(title="Canals", document_id=4, registry_revision=1,
-                           recap=SimpleNamespace(session=31))
-    assert relevant_pages("Session 31", {"a": page}, {}) == {"a"}
     choices = {"p1.1": "Mira was at the pier.", "p1.1.21": "That report was false.",
                "p1.3": "Mira feeds birds."}
     assert list(passages("Where is Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.21"]
@@ -46,9 +32,24 @@ def test_named_recap_and_coherent_support():
 
 
 
-def test_single_line_does_not_expand_and_numbers_do_not_redirect():
+def test_single_line_does_not_expand():
     choices = {"p1.1": "Mira left.", "p1.1.10": "That was a rumor.", "p1.1.29": "Unused."}
     assert list(passages("Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.10"]
-    pages = {i: SimpleNamespace(title="Canals", document_id=i, registry_revision=1,
-                                recap=SimpleNamespace(session=i)) for i in (3, 8)}
-    assert relevant_pages("Which 3 guards saw Mira?", pages, {(8, 1): ["mira"]}) == {8}
+
+
+def test_correction_survives_line_break_without_unrelated_text():
+    rows = {"p1.1": "Mira went east.", "p1.2": "Correction: she went west."}
+    assert not passages("Where did Mira go?", "Mira", rows, recap=True)
+    more = {**rows, "p1.3": "Another party waited at the north gate."}
+    assert passages("Where did Mira go?", "Mira", more, recap=True) == rows
+
+
+def test_focused_recap_applies_coverage_after_exact_span_admission():
+    work = {"saved_work": {"read_id": "r"}, "related_authored_pages": {"pages": [
+        dict(title="Bell", role=RECAP_ROLE, read_id="r", markdown="The bell rang.")
+    ]}}
+    saved = SimpleNamespace(focused_recap=SimpleNamespace(offered_spans=lambda: {(0, 14): (0, 14)}))
+    def offered(**kwargs):
+        return selection.page_wire(work, saved, **kwargs)["related_authored_pages"]["pages"][0]["passages"]
+    assert offered() == {"p1.1": "The bell rang."}
+    assert offered(question="Did the bell ring?") == {}

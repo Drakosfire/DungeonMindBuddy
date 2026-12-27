@@ -196,11 +196,6 @@ class PlanJevDriver:
 
         from application_state.agent_conversation.jev_retrieval_contract import SAVED_RECAP_PREFIX
 
-        eligible = pages
-        if world:
-            from application_state.agent_conversation.world_passages import relevant_pages
-            eligible = relevant_pages(self.adapter.request.message, pages, self.page_matches or {})
-
         def description(page):
             hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
             description = kind
@@ -215,7 +210,7 @@ class PlanJevDriver:
         return tuple(RetrievalCandidate(handle=handle,
             label=(project_retained_source_markdown(page.title).strip() or "Untitled page") if world else page.title,
             kind=description(page))
-            for handle, page in self.related_saved_pages.items() if handle in eligible and handle not in self.attempted_related_pages)
+            for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
     def offered(self, *, object_catalog=None, source_view=None):
         if self.finished or self._variant_approval() or self._plan_conversation_only():
