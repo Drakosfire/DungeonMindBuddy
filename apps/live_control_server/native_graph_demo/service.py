@@ -65,7 +65,6 @@ from dungeonmind.infrastructure.postgres.record_head import (
     read_retained_record_metadata_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_source_catalog import (
-    RecordEvidenceExcerpt,
     RecordEvidenceExcerptLimitError,
     read_record_evidence_excerpts_if_active,
 )
@@ -351,7 +350,7 @@ class NativeGraphDemoService:
             cached = None
             if isinstance(self._repository, PostgresNativeSourceEvidenceRepository):
                 try:
-                    cached = read_record_evidence_excerpts_if_active(
+                    selected_excerpts = read_record_evidence_excerpts_if_active(
                         self._repository, space_id=space_id, revision_id=revision_id,
                         authorize=lambda _, space, pin: (space, pin) == (space_id, revision_id),
                         domain_contract=self._domain, audience_labels=[GM_LABEL],
@@ -361,6 +360,11 @@ class NativeGraphDemoService:
                     raise DemoError(
                         "source_limit_reached", "This node's source excerpts are too large to open at once.", 413,
                     ) from exc
+                if selected_excerpts is not None:
+                    cached = {
+                        ref: (excerpt.text, excerpt.byte_count, excerpt.role)
+                        for ref, excerpt in selected_excerpts.items()
+                    }
             scoped = None
             if cached is None:
                 context = open_native_text_source_access_context(
@@ -391,12 +395,12 @@ class NativeGraphDemoService:
                                 or evidence is None):
                             raise PersistenceIntegrityError("node source evidence unavailable")
                         raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
-                        cached[ref] = RecordEvidenceExcerpt(raw.decode("utf-8"), len(raw), evidence.evidence_role)
-                    excerpt = cached[ref]
-                    total_bytes += excerpt.byte_count + label_bytes
+                        cached[ref] = (raw.decode("utf-8"), len(raw), evidence.evidence_role)
+                    text, byte_count, role = cached[ref]
+                    total_bytes += byte_count + label_bytes
                     if total_bytes > max_excerpt_bytes:
                         raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
-                    excerpts.append({"text": excerpt.text, "role": excerpt.role,
+                    excerpts.append({"text": text, "role": role,
                                      "claim": claim, "qualification": qualification})
             return {"sources": excerpts}
 
