@@ -13,7 +13,7 @@ from dungeonmind.infrastructure.postgres.record_admission import RecordAdmission
 from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
 
 from application_state.errors import ApplicationStateConflictError
-from graph_memory.vnext.domain_runtime import GM_LABEL
+from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 from ..integrations.dungeonmind import native_registry_source as native
 from ..integrations.dungeonmind import record_document_source as records
 from . import automatic_record_document as document
@@ -60,7 +60,9 @@ def _admit(repo, bound, head, region, created_at, read_text, check):
                 end_byte=len(encoded), expected_slice_sha256=digest,
             )],
         )
-        domain, profile = native.descriptors(repo, space, head.revision_id)
+        domain, profile = resolve_dungeonbuddy_descriptors(
+            domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
+        )
         def still_available():
             # Core repeats this callback after acquiring the source epoch lock.
             # A withdrawal during extraction must prevent the derived write.
@@ -71,12 +73,11 @@ def _admit(repo, bound, head, region, created_at, read_text, check):
             ) != data:
                 raise ApplicationStateConflictError("The reviewed PDF changed during extraction")
 
-        receipt = records.publish_if_active(
+        receipt = records.publish(
             repo, request, domain, profile, still_available, lambda: pdf.guard(bound, check),
         )
         head = pdf.current(repo, space, check)
-        if (receipt is None or head is None
-                or head.revision_id != receipt.publication_receipt.published_revision_id):
+        if head is None or head.revision_id != receipt.publication_receipt.published_revision_id:
             raise ApplicationStateConflictError("The World changed during PDF text admission")
     evidence_id = pdf_region_text_evidence_id(space, region)
     if (

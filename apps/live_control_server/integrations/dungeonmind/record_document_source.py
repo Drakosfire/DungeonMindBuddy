@@ -61,13 +61,6 @@ def _command(request, domain, profile, check):
     return RecordSourceCommand(request, domain, profile, authorize)
 
 
-def publish_if_active(repo, request, domain, profile, check, fence):
-    """Return None only for snapshot storage. Never retry an uncertain record write here."""
-    if metadata(repo, request.space_id, request.expected_parent_revision_id) is None:
-        return None
-    return publish(repo, request, domain, profile, check, fence)
-
-
 def publish(repo, request, domain, profile, check, fence):
     """Publish against the exact record parent verified by Core."""
     db = _database(repo)

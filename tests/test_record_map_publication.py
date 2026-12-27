@@ -29,10 +29,12 @@ def _seed_legacy_review(monkeypatch, repo, work, head, *, commit):
             repository=repository, request=request, domain_contract=domain, semantic_profile=profile,
         )
 
+    parent = repo.get_revision(work.target.native_world_id, head)
+    assert parent is not None
     with monkeypatch.context() as patch:
-        patch.setattr(maps.records, "publish_if_active", publish_snapshot)
+        patch.setattr(maps.records, "publish", publish_snapshot)
         maps.save_map_publication(work, "ready", head)
-        source, _ = maps._admit_label(repo, work, head)
+        source, _ = maps._admit_label(repo, work, parent.revision)
     space = work.target.native_world_id
     context, access = maps.native.access_context(repo, space)
     domain, profile = maps.native.descriptors(repo, space, context["revision_id"])
@@ -59,9 +61,10 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
     world = record.world_id
     from tests.historical_saved_page import install_historical_page_writer
 
-    install_historical_page_writer(monkeypatch)
-    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
-    admission = _admit(tmp_path, page.document_id)
+    with monkeypatch.context() as seed:
+        install_historical_page_writer(seed)
+        seed.setattr(native, "_genesis_repository", lambda repo: repo)
+        admission = _admit(tmp_path, page.document_id)
     repo = maps.native.repository()
     snapshot = repo.get_revision(world, admission.published_revision_id)
     payload = snapshot.graph_payload
@@ -89,6 +92,11 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
     legacy = mode.startswith("converted_")
     if not legacy:
         convert_lane(repo.record_database, world, head)
+
+        def probe(*args, **kwargs):
+            pytest.fail("map label repeated the source storage probe")
+
+        monkeypatch.setattr(maps.records, "metadata", probe)
         monkeypatch.setattr(type(repo), "get_revision", forbidden)
         monkeypatch.setattr(maps.native, "access_context", forbidden)
     target = GraphDepictionTarget(world, world, maps.native.binding(world)["binding_version"], "place")

@@ -263,6 +263,11 @@ def test_exact_pdf_creature_and_recovery(lane, monkeypatch, text):
     c = lane
     revision = _region(c)
     monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: text)
+
+    def probe(*args, **kwargs):
+        pytest.fail("creature source repeated the source storage probe")
+
+    monkeypatch.setattr(service.records, "metadata", probe)
     packet = prepare(c)
     review = packet["review"]
     assert len(review["pdf_regions"]) == len(review["pdf_evidence_ids"]) == 1
