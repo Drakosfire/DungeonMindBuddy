@@ -1060,6 +1060,22 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert repo.get_head(graph["world_id"]).head_revision_id == pin.published_revision_id
 
         read = repo._read_record_graph
+        reads = 0
+
+        def wrong_space_on_source_read(space_id, revision_id):
+            nonlocal reads
+            reads += 1
+            actual = read(space_id, revision_id)
+            if reads == 2:
+                foreign = actual.revision.model_copy(update={"space_id": graph["world_id"]})
+                return replace(actual, revision=foreign)
+            return actual
+
+        monkeypatch.setattr(repo, "_read_record_graph", wrong_space_on_source_read)
+        with pytest.raises(DemoError, match="exact readback"):
+            reopened.node_sources(mara)
+        assert reads == 2
+
         monkeypatch.setattr(repo, "_read_record_graph", lambda space, revision: replace(
             read(space, revision), graph_payload_sha256="0" * 64,
         ))
