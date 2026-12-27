@@ -170,7 +170,6 @@ def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypa
     client = _client(monkeypatch)
     world = "lantern-reach"
     _save(world, "coast", 1, "First voyage", "The harbor bell rang.")
-    _save(world, "coast", 2, "Second voyage", "The harbor went quiet.")
     _save(world, "river", 1, "Barge trip", "The barge arrived.")
 
     def infer(schema, instructions, packet, *, authorize):
@@ -191,6 +190,8 @@ def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypa
         assert start.status_code == 200, start.text
         return scan_id
 
+    start_scan("coast", 100)
+    _save(world, "coast", 2, "Second voyage", "The harbor went quiet.")
     scans = {campaign: start_scan(campaign, end) for campaign, end in (("coast", 2), ("river", 1))}
     coast_path = f"{HISTORY}/scans/{scans['coast']}"
     for _ in range(2):

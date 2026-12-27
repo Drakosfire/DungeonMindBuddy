@@ -130,13 +130,18 @@ def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[Catal
         cur.execute("""
             SELECT DISTINCT ON (campaign_id)
               coverage #>> '{campaigns,0,campaign,campaign_id}' AS campaign_id,
-              scan_id, result IS NOT NULL AS complete
-            FROM loose_ends.history_scan
-            WHERE world_id = %s AND question = '' AND coverage ->> 'boundary' IS NULL
+              scan.scan_id, result IS NOT NULL AS complete
+            FROM loose_ends.history_scan scan
+            JOIN LATERAL (
+                SELECT max((source.reference ->> 'session')::int) AS final_session, count(*) AS recap_count
+                FROM loose_ends.history_source source
+                WHERE source.world_id = scan.world_id AND source.scan_id = scan.scan_id
+            ) admitted ON admitted.final_session IS NOT NULL
+            WHERE scan.world_id = %s AND question = '' AND coverage ->> 'boundary' IS NULL
               AND jsonb_array_length(coverage -> 'campaigns') = 1
               AND coverage #>> '{campaigns,0,campaign,first_session}' = '1'
-            ORDER BY campaign_id, (coverage #>> '{campaigns,0,campaign,last_session}')::int DESC,
-                     created_at DESC, scan_id DESC
+            ORDER BY campaign_id, admitted.final_session DESC, admitted.recap_count DESC,
+                     scan.created_at DESC, scan.scan_id DESC
             """, (world_id,))
         saved = {row["campaign_id"]: CampaignScanReference.model_validate(row) for row in cur.fetchall()}
         return [CatalogRecap.model_validate(row | {"saved_scan": saved.get(row["campaign_id"])}) for row in recaps]
