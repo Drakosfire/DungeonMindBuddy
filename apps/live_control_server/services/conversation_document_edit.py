@@ -552,7 +552,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             owner._authorize(adapter, turn.world_id)
             context["selected_source"] = passage
         schema = adventure.schema(_schema())
-        instructions = _INSTRUCTIONS + scene.INSTRUCTIONS
+        instructions = _INSTRUCTIONS + adventure.instructions()
         allow_cursor = bool(adventure.previous and caret.eligible(adapter, turn))
         if allow_cursor:
             instructions += caret.offer(schema, adventure=True)
@@ -636,7 +636,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             if adventure:
                 schema = adventure.schema(schema)
                 context["adventure"] = adventure.display()
-                instructions += scene.INSTRUCTIONS
+                instructions += adventure.instructions()
         if selected and not adventure:
             instructions += " The supplied document is the only edit target."
 
