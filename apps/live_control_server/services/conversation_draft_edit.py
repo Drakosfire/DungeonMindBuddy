@@ -98,12 +98,12 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
         context["selected_source"] = await build_selection(adapter, turn)
         if not context["selected_source"]:
             return "Please select the source passage again.", None
-    instructions, contract, schema, insertion = editor.placement(
-        context, instructions, version.outline(markdown), markdown, insertion=insertion)
+    instructions, contract, schema, paragraphs, insertion = editor.placement(
+        context, instructions, version.outline(markdown), markdown, turn.user_text, insertion=insertion)
 
     def validate(raw):
         return editor._resolve_edit(raw, markdown, spans, contract=contract, outline=version.outline(markdown),
-                                    insertion=insertion), {}
+                                    insertion=insertion, paragraphs=paragraphs), {}
 
     owner._authorize(adapter, turn.world_id)
     args, patch = await create.resolve_arguments(action, context, instructions=instructions,

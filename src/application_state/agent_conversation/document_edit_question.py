@@ -93,14 +93,17 @@ class EditTitleQuestion(ObjectiveGap):
 class EditTitleReply(Closed):
     question_turn: UUID
     turn_id: UUID
-    change: Literal["select", "cancel", "unresolved"]
+    change: Literal["select", "place", "cancel", "unresolved"]
     document_id: UUID | None = None
 
     def validate_for(self, pending, turn_id):
         if (type(pending) is not EditTitleQuestion or self.turn_id != turn_id
                 or turn_id in (pending.origin_turn, pending.question_turn)
                 or self.question_turn != pending.question_turn
-                or (self.change == "select") != (self.document_id is not None)):
+                or (self.change in ("select", "place")) != (self.document_id is not None)
+                or (self.change == "select" and pending.location is not None)
+                or (self.change == "place" and (pending.location is None
+                    or pending.location.destination.document_id != self.document_id))):
             raise ValueError("Unbound edit title reply")
 
 
@@ -110,10 +113,16 @@ def verify_edit_title(turn, command, origin, previous, raw, row):
     question = EditTitleQuestion.model_validate(payload)
     answer = EditTitleReply.model_validate(raw)
     answer.validate_for(question, turn.turn_id)
-    if (question.location is not None or question.origin_turn != origin or question.question_turn != previous
-            or question.instruction != instruction or answer.change != "select"
+    if (question.origin_turn != origin or question.question_turn != previous
+            or question.instruction != instruction or answer.change not in ("select", "place")
             or command.observed != previous or command.selector != "named"
             or not isinstance(command.target, Version)
-            or answer.document_id != command.target.document_id
-            or command.target.title.strip().casefold() != turn.user_text.strip().casefold()):
+            or answer.document_id != command.target.document_id):
         raise Conflict("Edit differs from the destination answer")
+    if question.location:
+        if (command.target != question.location.destination or command.literal is not None
+                or command.caret is not None or command.card is not None):
+            raise Conflict("Placement answer changed the original destination")
+        return question.location
+    if command.target.title.strip().casefold() != turn.user_text.strip().casefold():
+        raise Conflict("Edit differs from the destination title")
