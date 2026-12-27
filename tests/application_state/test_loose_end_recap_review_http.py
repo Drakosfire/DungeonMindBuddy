@@ -130,6 +130,9 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
             ]
         else:
             assert CORRECTED in statements
+            assert packet["previous_revision_outcomes"] == (
+                [{"title": "Eight bags of sweets", "kind": "partial"}] if earlier else []
+            )
             proposals = []
             partial_outcomes = [_proposal("partial", "Eight bags of sweets", observations=[statements[CORRECTED]],
                                           thread=titles["Eight bags of sweets"], earlier=earlier)]

@@ -69,9 +69,14 @@ rather than save order. Avoid a settled one-off event without an established lea
 A prior suggestion, its dismissal, and a ledger status are GM workflow, distinct
 from historical evidence. Preserve them. Omit repeated or unchanged material and
 identify a genuine new development even if its matching card is parked, closed
-or dismissed. A revised version of this same recap needs review when the supporting
-evidence or the outcome changed; a prior GM decision still stands. Explain the
-specific development, remaining obligation, or disagreement in one or two sentences.
+or dismissed. Previous revision outcomes describe earlier review suggestions for
+this same recap. Use them only to recognize corrections. When the saved version
+explicitly reverses reported performance, return changed with the actual
+correction even if the original obligation stays open. For example, if a prior
+outcome recorded a handoff and the new recap says the items were only shown and
+returned, explain that no delivery occurred. Cite only current evidence for
+the correction and preserve any prior GM decision. Explain the specific
+development, remaining obligation, or disagreement in one or two sentences.
 Use supplied integer IDs only and one proposal per separately resolvable outcome.
 Order meaningful changes before incidental leads. Empty is a valid result."""
 
@@ -262,11 +267,33 @@ def _require_context(cur, world_id, revisions):
         raise ApplicationStateConflictError("A supporting recap changed during review.")
 
 
-def _packet(source, observations, earlier, threads, known):
+def _prior_outcomes(cur, world_id, source, previous):
+    if not previous or (previous["result_campaign_id"], previous["result_session"]) != (
+        source["campaign_id"], source["session"],
+    ):
+        return [], set()
+
+    # Only a concise summary from this same recap. Supporting sources from
+    # elsewhere still need to be accessible before their derived summary is sent.
+    original = (str(previous["work_revision_id"]), source["campaign_id"], source["session"])
+    summaries, dependencies = [], set()
+    for item in previous["suggestions"]:
+        if item["kind"] not in {"partial", "resolved"}:
+            continue
+        other = [anchor for anchor in item["evidence"] if review.anchor_key(anchor) != original]
+        if any(review.current_evidence_source(cur, world_id, anchor) is None for anchor in other):
+            continue
+        summaries.append({"title": item["title"], "kind": item["kind"]})
+        dependencies.update(review.anchor_key(anchor) for anchor in other)
+    return summaries, dependencies
+
+
+def _packet(source, observations, earlier, threads, known, previous_outcomes):
     lines = _lines(source["markdown"])
     referenced = sorted({line for item in observations for line in item.lines})
     return {
         "session": source["session"], "revision": source["revision_n"],
+        "previous_revision_outcomes": previous_outcomes,
         "passages": [{"id": line, "text": lines[line]} for line in referenced],
         "observations": [{"id": number, "kind": item.kind, "statement": item.statement, "lines": item.lines}
                          for number, item in enumerate(observations, 1)],
@@ -492,9 +519,10 @@ def _process(world_id, work_id, *, infer, recipe):
                 _read_current(cur, world_id, work_id)
                 earlier, threads, known, context_revisions = _context(cur, world_id, source, recipe, observations)
                 reviewed = _reviewed_fingerprints(cur, world_id, source["document_id"])
-            analysis, compare_usage = infer(
-                RecapAnalysis, _COMPARE, _packet(source, observations, earlier, threads, known), authorize=authorize,
-            )
+                previous_outcomes, dependencies = _prior_outcomes(cur, world_id, source, previous)
+            context_revisions.update(dependencies)
+            packet = _packet(source, observations, earlier, threads, known, previous_outcomes)
+            analysis, compare_usage = infer(RecapAnalysis, _COMPARE, packet, authorize=authorize)
             checked_outcomes, partial_usage = _checked_partial_outcomes(
                 analysis, source, observations, earlier, threads, infer=infer, authorize=authorize,
             )
