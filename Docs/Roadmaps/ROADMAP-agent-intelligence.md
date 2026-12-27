@@ -70,7 +70,30 @@ All 20 roster requests chose Remember → read_source. Production excluded the r
 | B8 b08e289909a | 0/10 | 12/12 | 4/4 | 55/79 | 3.834 / 6.873 s | 0.27616 |
 | Scoped B8 cd050f3d7d6 | 0/10 | 12/12 | 2/4 | 55/79 | 4.376 / 7.346 s | 0.07587 |
 
-Timing and cost cover each full 79-turn build. These historical whole-build results do not isolate a model or naming effect. Keep the hold. [Draft #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447) proposes search_corpus_catalog. Verify the renamed menu independently against current main and serving Buddy. Jev owns Domain and Action by default. Flash remains an experiment.
+Timing and cost cover each full 79-turn build. These historical results cannot isolate a model or naming effect. Keep [draft #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447) as experimental evidence. Main and serving [#9671](https://github.com/Drakosfire/DungeonMindBuddy/pull/9671) use [the catalog contract](../Design/DESIGN-jev-first-pi.md#model-facing-action-names). Jev selects Find or List. A typed argument request resolves the query. Buddy runs `search_corpus_catalog` and presents the answer. The old Flash ballot used that name for a different decision. Port neither that ballot nor its historical retrieval code into the live opening. The [catalog delivery comparison](#catalog-routing-and-ambiguous-references) supersedes the old rollout plan.
+
+### World recap evidence after catalog delivery
+
+**Hold [#9676](https://github.com/Drakosfire/DungeonMindBuddy/pull/9676) and [#9677](https://github.com/Drakosfire/DungeonMindBuddy/pull/9677).** [Comparison 593](https://github.com/Drakosfire/DungeonOverMind/pull/593) used 79 original positions per build on isolated populated Elderwyld copies. The fresh cases have nine origins and three separate controls. Two blinded readers graded each answer in opposite orders. Seven control and four candidate disagreements received no credit.
+
+| Measure | Serving 05ebeb7e873 | Recap authority a2bbffca6e3 |
+|---|---:|---:|
+| Agreed answers | 58/79 | 67/79 |
+| Creative and action | 16/20 | 19/20 |
+| Planned / prepared / played / reuse, each of ten | 10 / 10 / 10 / 1 | 10 / 10 / 10 / 1 |
+| Fresh + controls | 3 + 3 | 8 + 3 |
+| Attribution / implicit creativity | 2/4 and 3/3 | 3/4 and 3/3 |
+| First visible ms median / p95 | 2965 / 4675 | 3016 / 4387 |
+| Saved acknowledgement ms median / p95 | 3931 / 5666 | 3581 / 5507 |
+| Browser completion ms median / p95 | 4342 / 5872 | 3864 / 5845 |
+| Calls · input / output tokens | 380 · 1375179 / 274945 | 367 · 1753383 / 260598 |
+| Jev gateway plus estimated Luna fast USD | 0.121475 | 0.182108 |
+
+The candidate supplied 28 authored pages on A04 against one on serving. Both answers passed. Luna input across the suite rose from 246,387 to 488,554 tokens. Apply the [passage rule](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) at discovery, review and writing. Assess [#9681](https://github.com/Drakosfire/DungeonMindBuddy/pull/9681) separately under [597](https://github.com/Drakosfire/DungeonOverMind/pull/597).
+
+In eight candidate R04 turns the writer received the original plan, roster, play note and designated recap together. Only one passed. Require answers to separate confirmed play, uncertain prior use and ideas for next time. More retrieval alone cannot account for the seven failures with evidence present.
+
+All 158 saved answers matched SQL and reopened. Immediate and reopened text matched literally on 70/79 and 71/79. Preserve source loading, citation controls and Markdown differences in the private display record. The two observed attachment families per arm were B02 chat drafts and B10 authoring suggestion. Neither demonstrates applying a document edit. All 747 exported request bodies matched the independent captures. For 59 streamed replies the outer recording ended at a prefix. Preserve the 156 interrupted trace flags separately from completed turn status.
 
 ### Roster comparison on populated copies
 
