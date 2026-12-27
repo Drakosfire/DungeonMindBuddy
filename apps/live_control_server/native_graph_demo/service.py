@@ -27,9 +27,14 @@ from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
-from dungeonmind.application.vnext.record_revision import RecordGraphRead, RecordGraphRequired
+from dungeonmind.application.vnext.record_revision import (
+    RecordGraphRead,
+    RecordGraphRequired,
+    RecordRevision,
+)
 from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
+from dungeonmind.contracts.vnext.knowledge import KnowledgeRevision
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
@@ -41,6 +46,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
     dungeonbuddy_dnd5e_custom_predicate_profile,
@@ -225,7 +231,7 @@ class NativeGraphDemoService:
             graph = self._read_graph()
             if node_id not in {node["id"] for node in graph["nodes"]}:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            payload, _ = self._read_pinned_payload(graph["revision_id"])
+            _, payload, _ = self._read_pinned_payload(graph["revision_id"])
             linked = []
             for assertion in payload["assertions"]:
                 value = assertion.get("value", {})
@@ -652,25 +658,24 @@ class NativeGraphDemoService:
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise DemoError("snapshot_binding_invalid", "The guest World binding is invalid.", 503) from exc
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
-        if allocation is None:
-            descriptor_revision = self._repository.get_revision(space_id, revision_id)
-        else:
-            descriptor_revision = self._repository.get_revision(
-                allocation.space_id, allocation.publication_receipt.published_revision_id,
-            )
-        if descriptor_revision is None:
-            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-        if (self._require_audience_snapshot
-                and descriptor_revision.revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA):
+        try:
+            if allocation is None:
+                revision, payload, _ = self._read_pinned_payload(revision_id, space_id=space_id)
+            else:
+                revision, payload, _ = self._read_pinned_payload(
+                    allocation.publication_receipt.published_revision_id, space_id=allocation.space_id,
+                )
+        except DemoError as exc:
+            if exc.code == "native_revision_missing":
+                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
+            raise
+        if self._require_audience_snapshot and revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA:
             raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
         self._domain, self._profile = resolve_dungeonbuddy_descriptors(
-            domain_ref=descriptor_revision.revision.domain_contract_ref,
-            profile_ref=descriptor_revision.revision.semantic_profile_ref,
+            domain_ref=revision.domain_contract_ref,
+            profile_ref=revision.semantic_profile_ref,
         )
         if allocation is None:
-            payload = descriptor_revision.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
             entities, assertions, aliases, evidence = (payload.get(key) for key in ("entities", "assertions", "aliases", "evidence"))
             if not all(isinstance(items, list) for items in (entities, assertions, aliases, evidence)):
                 raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
@@ -689,14 +694,34 @@ class NativeGraphDemoService:
                     or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
                     or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 512 * 1024):
                 raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
+        from .record_operations import native_database
+
+        database = native_database(self)
+        unfinished_snapshot = False
+        if database is not None and allocation is not None:
+            with database.transaction() as conn:
+                registration = conn.execute(
+                    """SELECT NOT g.record_backed AND NOT EXISTS (
+                           SELECT 1 FROM dungeonmind.knowledge_publication_receipts p
+                           WHERE p.space_id=g.space_id AND p.publication_id='native-copy-complete'
+                       ) AS unfinished_snapshot
+                       FROM dungeonmind.knowledge_graph_storage g WHERE g.space_id=%s""",
+                    (allocation.space_id,),
+                ).fetchone()
+            if registration is None:
+                raise PersistenceIntegrityError("the saved guest allocation has no Graph registration")
+            unfinished_snapshot = registration["unfinished_snapshot"]
+        selection = dict(
+            operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
+            created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
+            audience_labels=[GM_LABEL],
+        )
         # Persist the source binding before Core can commit any destination writes.
         with self._store.checkpoint():
-            result = copy_native_world(
-                repository=self._repository, operation_id=self._allocation_id,
-                source_space_id=space_id, source_revision_id=revision_id,
-                created_at=created_at, domain_contract=self._domain,
-                semantic_profile=self._profile, audience_labels=[GM_LABEL],
-            )
+            if database is None or unfinished_snapshot:
+                result = copy_native_world(repository=self._repository, **selection)
+            else:
+                result = copy_record_native_world(database, **selection)
         saved_id = self._store.get_metadata("space_id")
         if saved_id is not None and saved_id != result.space_id:
             raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
@@ -1507,8 +1532,11 @@ class NativeGraphDemoService:
             prepared_id_factory=lambda: prepared_id,
         )
 
-    def _read_pinned_payload(self, revision_id: str) -> tuple[dict[str, Any], str]:
-        space_id = self._space_id
+    def _read_pinned_payload(
+        self, revision_id: str, *, space_id: str | None = None,
+    ) -> tuple[KnowledgeRevision | RecordRevision, dict[str, Any], str]:
+        if space_id is None:
+            space_id = self._space_id
         assert space_id is not None
         try:
             stored = self._repository.get_revision(space_id, revision_id)
@@ -1548,7 +1576,7 @@ class NativeGraphDemoService:
                 "The native graph failed exact readback verification.",
                 503,
             )
-        return payload, digest
+        return stored.revision, payload, digest
 
     def _read_graph(self) -> dict[str, Any]:
         assert self._space_id is not None
@@ -1560,7 +1588,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            payload, digest = self._read_pinned_payload(head.head_revision_id)
+            _, payload, digest = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
