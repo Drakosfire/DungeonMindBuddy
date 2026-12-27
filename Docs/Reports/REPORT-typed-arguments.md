@@ -163,3 +163,11 @@ File names below are in `apps/live_control_server/services/`.
   Relevance alone cannot establish an exhaustive count.
 
 These are code observations. Only Find and List are in the implementation scope.
+
+### Graph Connect · catalog alliance evidence
+
+The seven-pair [Right Action comparison](https://github.com/Drakosfire/DungeonOverMind/pull/560) exposed the same downstream failure on both builds. Jev selected the directed catalog alliance and the matching counterpart. Buddy rejected the GM’s noun because only the predicate spelling and its spaced form passed the literal check. Keep the original failure in both scores.
+
+For a selected catalog alliance only, the GM’s “ally” or “allies” can support that fact. The evidence check cannot choose a role, direction or tool. A participant label containing the witness disqualifies that alternate wording. The same GM turn and pair must still be established. Custom facts retain their literal evidence contract.
+
+A separate offline replay on main plus this validation change matched all three serving requests byte for byte. Reusing their responses produced exactly one directed alliance, no new person, a matching assertion receipt and identical SQL, visible and reopened replies. No new inference. The replay is independent of the Domain wording comparison.

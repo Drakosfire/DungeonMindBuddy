@@ -1723,6 +1723,19 @@ class ToolArgumentOwnership(unittest.TestCase):
         self.assertTrue({"first_id", "last_id"} <= fields.keys())
         self.assertFalse({"original", "source_sha256", "start_char"} & fields.keys())
 
+    def test_catalog_role_evidence_never_resolves_an_open_predicate_or_participant_name(self):
+        from types import SimpleNamespace
+        from apps.live_control_server.services.pi_connect_evidence import grounded_pair
+
+        selected = dict(predicate="allied_with", role_source="request")
+        refs = SimpleNamespace(labels={"a": "Ally", "b": "Briar"})
+        self.assertFalse(grounded_pair({}, refs, {"request": "Connect Ally and Briar."}, selected, catalog=True))
+        refs = SimpleNamespace(labels={"a": "Ash", "b": "Briar"})
+        state = {"request": "Connect Ash to Briar as an ally."}
+        self.assertFalse(grounded_pair({}, refs, state, selected))
+        self.assertTrue(grounded_pair({}, refs, state, selected, catalog=True))
+        self.assertFalse(grounded_pair({}, refs, state, dict(predicate="located_in"), catalog=True))
+
     def test_graph_creation_defers_prose_to_the_selected_argument_contract(self):
         from types import SimpleNamespace
         from unittest.mock import patch

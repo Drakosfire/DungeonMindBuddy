@@ -198,12 +198,27 @@ def directed(command, envelope, refs, decision):
         revision_id=envelope["graph"]["revision_id"]))
 
 
-def grounded_pair(graph, refs, state, decision):
+# Alternate literal witnesses for a fact already selected by catalog ID.
+# They cannot select a predicate, change direction or authorize a custom fact.
+_CATALOG_WITNESSES = {"allied_with": ("ally", "allies")}
+
+
+def grounded_pair(graph, refs, state, decision, *, catalog=False):
     """Check the selected GM wording and the identities it can support."""
     messages = gm_messages(state)
     key = decision.get("role_source", "request")
-    if key not in messages or not predicate_supported(decision["predicate"], {"request": messages[key]}):
+    if key not in messages:
         return False
+    witness = {"request": messages[key]}
+    predicate = decision["predicate"]
+    if not predicate_supported(predicate, witness):
+        # A participant named Ally is not itself a witness to an alliance.
+        if not catalog or not any(
+            predicate_supported(form, witness)
+            and not any(predicate_supported(form, {"request": label}) for label in refs.labels.values())
+            for form in _CATALOG_WITNESSES.get(predicate, ())
+        ):
+            return False
     if key == "request":
         return True
     pair = {frozenset(p.object_id for p in refs.groups[decision[k]]) for k in ("source", "target")}
@@ -256,7 +271,7 @@ async def resolve(action, command, hits=None):
             "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
-            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source)):
+            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source), catalog=True):
                 return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
