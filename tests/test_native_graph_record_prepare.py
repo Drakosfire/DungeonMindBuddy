@@ -1,6 +1,7 @@
 """Buddy reservation, scoped evidence admission and interruption boundaries."""
 
 from dataclasses import replace
+from importlib import reload
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -1978,9 +1979,11 @@ def test_managed_change_response_as_of_verification(request, fixture, monkeypatc
         assert conflict["status"] == "unknown" and "change" not in conflict
 
 
-def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed, monkeypatch):
+def test_display_survives_worker_restart_and_falls_back_on_replay(reviewed, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
+    from application_state.graph_support import GraphSupportGeneration
 
     from apps.live_control_server.routes import native_graph_explorer as routes
     from apps.live_control_server.services import native_graph_display as display
@@ -1989,8 +1992,16 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
     case = reviewed
     case.narrow = True
     epoch = case.receipt.source_authority_epoch
-    support = object()
     head = case.head
+    original_support = GraphSupportGeneration(
+        case.request.managed_world_id, head.space_id, case.request.binding_version, uuid4(), uuid4()
+    )
+    support = original_support
+    reads = []
+
+    def current_support(*binding):
+        reads.append(binding)
+        return support
 
     def admitted(*args, **kwargs):
         visible = case.read_object(*args, **kwargs)
@@ -2005,7 +2016,7 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
 
     monkeypatch.setattr(commit, "read_admitted_record_object", admitted)
     monkeypatch.setattr(graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas"))
-    monkeypatch.setattr(display, "_support", lambda *_: support)
+    monkeypatch.setattr(display, "_support", current_support)
     base = display.DisplayBase(
         case.principal, case.request.managed_world_id, head.space_id,
         case.request.binding_version, head.revision_id, epoch - 1,
@@ -2015,6 +2026,8 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
     app.include_router(routes.router)
     app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
     token = display.finish(base)
+    reload(display)
+    monkeypatch.setattr(display, "_support", current_support)
     with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
         def call(key, path="operations/read"):
             response = client.post(
@@ -2024,7 +2037,9 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
             assert response.status_code == 200, response.text
             return response.json()
 
+        reads.clear()
         saved = call(token, "confirm")
+        assert reads == [(base.world, base.native, base.version)]
         update = saved.pop("display")
         assert set(update) == {"node", "edge", "token"} and update["edge"] is None
         assert update["node"] == {
@@ -2047,7 +2062,10 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
         assert call(token) == saved
         assert call(overlap) == saved
         epoch -= 1
-        support = object()
+        for change in ({"local": uuid4()}, {"shared": uuid4()}):
+            support = replace(original_support, **change)
+            assert call(token) == saved
+        support = None
         assert call(token) == saved
         case.visible = False
         assert call(token) == {**saved, "change": None}
