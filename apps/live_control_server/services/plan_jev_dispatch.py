@@ -309,6 +309,8 @@ class PlanJevDispatch:
                     from .world_inventory import available as inventory_available
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
+                        if "write_document" in fields["capabilities"]:
+                            fields["graph_action_wording"] = "v1"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = "v2"
                     if fields.get("authoring_intent") == "request_v2":
