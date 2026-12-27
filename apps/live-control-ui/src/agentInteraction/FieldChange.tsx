@@ -25,7 +25,8 @@ async function read(world:string, link:FieldLink):Promise<{revision:number;text?
 
 export function fieldKey(link:FieldLink) {
   if(link.kind==="combat_note") return combatNoteKey(link.encounter_id);
-  return playFieldKey(link.run_id,link.field,link.scene_id);
+  // All scenes share one run revision. The link still addresses the exact scene.
+  return playFieldKey(link.run_id,link.field);
 }
 
 /** A read-only view keeps the GM in the current conversation and never activates a Run. */

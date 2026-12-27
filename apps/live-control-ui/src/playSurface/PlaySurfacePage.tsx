@@ -1,3 +1,4 @@
+import {useSceneNoteRefresh} from "./useSceneNoteRefresh";
 import { latestAdventureRun } from "./adventureRun";
 import { adventureHref, getAppLocationSnapshot, interceptPrimaryNavigationClick, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -1236,6 +1237,8 @@ function PlayRuntimePage() {
         admissionRef.current=overlaid;setAdmission(overlaid);
       }};
   },[admittedRun,tableScope,sessionCopyBlocked,mutationStatus]);
+  const refreshingNotes=useSceneNoteRefresh(selectedWorldId,runQuery ?? adventureRun?.run_id ?? null,
+    preparedTables,tableHeld || loadStatus!=="ready" || Boolean(adventureRun?.progress.active_fork_id));
   const currentWorldBeat = v2Deck?.beats.find((beat) => beat.id === v2Deck.currentBeatId) ?? null;
   const currentWorldScene = currentWorldBeat?.scenes.find((scene) => scene.id === v2Deck?.currentSceneId) ?? null;
   const [inspected, setInspected] = useState<{ runId: string; sceneId: string } | null>(null);
@@ -1303,7 +1306,7 @@ function PlayRuntimePage() {
       <PlaySurfacePublisher settledField={settledField} admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
         inspectedSceneId={inspectedSceneId}
         onImagesSlot={v2Deck?.effectiveContent && !admittedRun?.progress.active_fork_id ? setImagesSlot : undefined}
-        sessionCopy={sessionCopyBlocked}
+        sessionCopy={sessionCopyBlocked || Boolean(refreshingNotes)}
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
           sceneId: currentWorldScene?.id ?? null, sceneTitle: currentWorldScene?.title ?? null } : null} />
@@ -1357,6 +1360,7 @@ function PlayRuntimePage() {
             externalMutationBlocked={tableHeld}
             canPropose={!sessionCopyBlocked&&!tableHeld&&!admittedRun?.progress.active_fork_id}
           /> : null}
+          {refreshingNotes?.failed && <p role="alert">Scene notes may have changed. Save any drafts and reopen this session to refresh them.</p>}
           {sessionCopyBlocked ? (
             <p role="status" aria-label="Session copy Agent availability" className="play-muted"
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>
