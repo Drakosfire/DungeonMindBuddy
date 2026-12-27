@@ -1,4 +1,4 @@
-import {watchDocumentReceipts} from "./documentReceipt";
+import {playFieldKey,watchDocumentReceipts} from "./documentReceipt";
 import {useEffect,useState} from "react";
 import {getWorldPlayRun} from "../api/liveApi";
 import type {SavedPlayEdit} from "../api/types";
@@ -14,7 +14,7 @@ async function read(world:string, link:SavedPlayEdit) {
 }
 
 export function fieldKey(link:SavedPlayEdit) {
-  return JSON.stringify(["play",link.run_id,link.field,link.scene_id]);
+  return playFieldKey(link.run_id,link.field,link.scene_id);
 }
 
 /** A read-only view keeps the GM in the current conversation and never activates a Run. */
