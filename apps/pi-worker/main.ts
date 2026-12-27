@@ -34,7 +34,7 @@ function fields(value: unknown, ...keys: string[]): asserts value is Record<stri
 }
 
 function validDetail(value: unknown): value is string {
-  return typeof value === "string" && !!value && value.trim() === value
+  return typeof value === "string" && !!value.trim()
     && !value.includes("\0") && [...value].length <= 320;
 }
 
