@@ -41,7 +41,7 @@ def segment_action(action, domain):
     )})
 
 
-def check_segment(parent, link, result):
+def check_segment(parent, link, result, *, captured=None):
     if getattr(parent, "domain_menu", None) is None:
         return
     from .domain_link import DomainLinkV1, prepare_action_v1
@@ -54,7 +54,7 @@ def check_segment(parent, link, result):
     if type(result) is FlashResult:
         if not eligible(parent, link):
             raise ValueError("Flash requires a fresh Remember opening")
-        return result.validate_menu(offered)
+        return result.validate_menu(offered, captured=captured)
     vote = result.answers["requested_work"]
     if vote.selected not in work.options or set(vote.probabilities) != set(work.options):
         raise ValueError("Action result outside the selected domain")

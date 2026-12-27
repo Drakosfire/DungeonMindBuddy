@@ -63,6 +63,16 @@ flowchart TD
    original request owner. A research result cannot initiate a mutation.
    Save, Graph writes and session transitions keep their own receipts.
 
+### Catalog and evidence boundaries
+
+Follow the [action naming contract](DESIGN-jev-first-pi.md#model-facing-action-names).
+Use `search_corpus_catalog` when a list of titles and statblock names suffices.
+“How many document titles contain Thrinn?” is a catalog question. “What did
+Thrinn do?” needs evidence. “Which enemies did I prepare for the Old Bath
+House?” needs the saved encounter roster even when every enemy has a named
+statblock. A catalog match establishes existence only. Treat empty and
+unavailable catalogs separately.
+
 ### Passage precision
 
 A broad read can locate a fact. For a specific claim forward the smallest

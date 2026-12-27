@@ -461,6 +461,29 @@ write or effect authority. The Action step must retain its own authorized
 menu, scope checks and revision binding. Evaluation of a Domain vote
 alone gives no evidence of delivered work.
 
+### Model-facing action names
+
+Prefer a precise verb, scope and object. Name the information operation the
+model can actually request. Retain the authorized menu for each origin. A
+more descriptive label confers no new read, write or permission.
+
+The opt-in Flash Remember menu uses `resolve_remember_action_v2`. The Jev
+control keeps its original choices. These labels map to the existing operations
+before execution. Only expose combined reads when the original menu offers them.
+
+| Model choice | Operation | Scope |
+|---|---|---|
+| `search_corpus_catalog` | Typed Find or List | Match saved document titles and statblock names in this World. Buddy returns names and count. |
+| `retrieve_corpus_evidence` | `read_source` | Read records or rules for contents, relationships, prepared rosters and recorded events. |
+| `read_current_saved_document` | `read_saved_work` | Read the saved document at the original Send. |
+| `read_current_unsaved_draft` | `read_current_draft` | Read the admitted editor draft or selection. |
+| `read_current_document_and_retrieve_corpus_evidence` | `read_saved_work_and_source` | Use the current saved document and separate evidence. |
+| `read_current_unsaved_draft_and_retrieve_corpus_evidence` | `read_draft_and_source` | Use the admitted draft and separate evidence. |
+
+Keep user text and conversation history unchanged. A historical Flash request
+using `search_inventory` must reconstruct exactly under the old schema. Validate
+the returned action against that same version before any execution.
+
 ### Domain to Action replay
 
 The host retains the original Domain provider attempt, decision request,

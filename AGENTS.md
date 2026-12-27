@@ -78,6 +78,15 @@ contextual follow-up and a contrasting request through the actual binding.
 Review the [migration audit](Docs/Reports/REPORT-typed-arguments.md) when
 touching a legacy path. Do not extend legacy exceptions.
 
+### Name model actions precisely
+
+Use verb + scope + object for model-facing actions. Prefer explicit names over
+brevity when nearby actions could be confused. Describe the data searched,
+what the operation returns and which questions require a different tool.
+Keep menu labels, instructions, schemas and response validation consistent.
+Test the actual wire and replay prior versions with their original names.
+See the [Remember naming contract](Docs/Design/DESIGN-jev-first-pi.md#model-facing-action-names).
+
 ### Select evidence by reference
 
 For every tool, let the model select evidence by typed local ID. Buddy derives
