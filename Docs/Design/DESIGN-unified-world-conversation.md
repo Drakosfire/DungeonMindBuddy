@@ -10,6 +10,10 @@ A contributor adding a World surface implements context capture and any speciali
 
 Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains a server contract for complete responses. Home and the Graph playground have no Index composer. Hosted guest permissions stay with the existing access policy. The dock stays independent of the [selected Pi runtime](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Preserve the original surface separately from the resolved edit destination. Buddy checks target authority for both direct instructions and reviewed edits. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
 
+### Campaign recall
+
+For completed sessions, record descriptions guide selection of complementary evidence for each requested comparison. The record handles and read permissions stay fixed. The session notes describe what happened in play. The roster describes prepared options, including reserves. The plan describes intended events. Replay accepts a ballot only if all its offered records match one supported set of descriptions, including either historical set. A successful read still needs supporting content for the claim.
+
 ## Ownership and boundaries
 
 | Owner | Inputs and responsibilities | Output |
