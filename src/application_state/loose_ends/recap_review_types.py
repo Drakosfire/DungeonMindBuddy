@@ -20,6 +20,7 @@ class Proposal(LedgerInput):
     thread: int | None
     observations: Annotated[list[int], Field(min_length=1)]
     earlier: list[int]
+    previous_outcome: Annotated[int, Field(strict=True, ge=1)] | None = None
 
 
 class OrdinaryProposal(Proposal):

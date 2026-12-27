@@ -72,7 +72,9 @@ identify a genuine new development even if its matching card is parked, closed
 or dismissed. Previous revision outcomes describe earlier review suggestions for
 this same recap. Use them only to recognize corrections. When the saved version
 explicitly reverses reported performance, return changed with the actual
-correction even if the original obligation stays open. For example, if a prior
+correction and set previous_outcome to that previous outcome's ID, even when
+there is no ledger card and the original obligation stays open. Set
+previous_outcome to null otherwise. For example, if a prior
 outcome recorded a handoff and the new recap says the items were only shown and
 returned, explain that no delivery occurred. Cite only current evidence for
 the correction and preserve any prior GM decision. Explain the specific
@@ -283,7 +285,7 @@ def _prior_outcomes(cur, world_id, source, previous):
         other = [anchor for anchor in item["evidence"] if review.anchor_key(anchor) != original]
         if any(review.current_evidence_source(cur, world_id, anchor) is None for anchor in other):
             continue
-        summaries.append({"title": item["title"], "kind": item["kind"]})
+        summaries.append({key: item[key] for key in ("title", "kind", "thread_id", "fingerprint")})
         dependencies.update(review.anchor_key(anchor) for anchor in other)
     return summaries, dependencies
 
@@ -293,7 +295,8 @@ def _packet(source, observations, earlier, threads, known, previous_outcomes):
     referenced = sorted({line for item in observations for line in item.lines})
     return {
         "session": source["session"], "revision": source["revision_n"],
-        "previous_revision_outcomes": previous_outcomes,
+        "previous_revision_outcomes": [{"id": number, "title": item["title"], "kind": item["kind"]}
+                                       for number, item in enumerate(previous_outcomes, 1)],
         "passages": [{"id": line, "text": lines[line]} for line in referenced],
         "observations": [{"id": number, "kind": item.kind, "statement": item.statement, "lines": item.lines}
                          for number, item in enumerate(observations, 1)],
@@ -355,6 +358,7 @@ def _checked_partial_outcomes(analysis, source, observations, earlier, threads, 
     candidates = [
         item for item in (_bind_thread(raw, threads) for raw in analysis.partial_outcomes)
         if _valid_references(item, observations, earlier, threads)
+        and item.previous_outcome is None
         and all(1 <= key <= len(observations) for key in item.qualifications)
         and (item.thread is not None or item.earlier)
         and not any(observations[key - 1].kind in _IGNORED for key in item.observations)
@@ -429,7 +433,8 @@ def _superseded_fulfillment(proposal, observations, checked):
     return any(_same_obligation(proposal, item.proposal) and fulfillment <= item.superseded for item in checked)
 
 
-def _ground(analysis, source, observations, earlier, threads, known, reviewed, *, checked_outcomes=()):
+def _ground(analysis, source, observations, earlier, threads, known, reviewed, *,
+            checked_outcomes=(), previous_outcomes=()):
     results = []
     seen = set()
     known_titles = {_key(title) for title, _ in known}
@@ -437,7 +442,20 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
     for proposal in [*(item.proposal for item in checked_outcomes), *analysis.proposals]:
         if not _valid_references(proposal, observations, earlier, threads):
             continue
-        proposal = _bind_thread(proposal, threads)
+        previous = None
+        if proposal.previous_outcome is not None:
+            if proposal.kind != "changed" or not 1 <= proposal.previous_outcome <= len(previous_outcomes):
+                continue
+            previous = previous_outcomes[proposal.previous_outcome - 1]
+            previous_thread = previous["thread_id"]
+            if previous_thread:
+                if proposal.thread is not None and previous_thread != str(threads[proposal.thread - 1]["thread_id"]):
+                    continue
+                number = next((index for index, thread in enumerate(threads, 1)
+                               if str(thread["thread_id"]) == previous_thread), None)
+                proposal = proposal.model_copy(update={"thread": number})
+        else:
+            proposal = _bind_thread(proposal, threads)
         if _superseded_fulfillment(proposal, observations, checked_outcomes):
             continue
         current = [observations[key - 1] for key in set(proposal.observations)]
@@ -446,7 +464,7 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
             continue
         if proposal.kind in _REQUIRED_KIND and not (_REQUIRED_KIND[proposal.kind] & {item.kind for item in current}):
             continue
-        if proposal.kind in {"changed", "partial", "resolved"} and proposal.thread is None and not past:
+        if proposal.kind in {"changed", "partial", "resolved"} and proposal.thread is None and not past and previous is None:
             continue
         if proposal.kind == "conflict" and not (
             (past or len(current) > 1) and len({line for item in current for line in item.lines}) + len(past) > 1
@@ -460,10 +478,13 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
         # An open obligation keeps its identity when other background changes.
         # For a change or a conflict, different supporting accounts can matter.
         earlier_keys = sorted({(row["campaign_id"], row["session"], proof) for row, _, proof in past})
-        fingerprint = sha256_utf8(json.dumps([
+        identity = [
             source["campaign_id"], source["session"], proposal.kind, current_keys,
             earlier_keys if proposal.kind != "new" else [],
-        ], ensure_ascii=False, separators=(",", ":")))
+        ]
+        if previous is not None:
+            identity.append(previous["fingerprint"])
+        fingerprint = sha256_utf8(json.dumps(identity, ensure_ascii=False, separators=(",", ":")))
         if fingerprint in reviewed or fingerprint in seen:
             continue
         current_key = review._evidence_key(source)
@@ -527,7 +548,7 @@ def _process(world_id, work_id, *, infer, recipe):
                 analysis, source, observations, earlier, threads, infer=infer, authorize=authorize,
             )
             results = _ground(analysis, source, observations, earlier, threads, known, reviewed,
-                              checked_outcomes=checked_outcomes)
+                              checked_outcomes=checked_outcomes, previous_outcomes=previous_outcomes)
     with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
         _read_current(cur, world_id, work_id)
         review._required_current(cur, world_id, work_id)

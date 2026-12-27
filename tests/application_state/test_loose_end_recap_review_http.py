@@ -131,7 +131,7 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
         else:
             assert CORRECTED in statements
             assert packet["previous_revision_outcomes"] == (
-                [{"title": "Eight bags of sweets", "kind": "partial"}] if earlier else []
+                [{"id": 1, "title": "Eight bags of sweets", "kind": "partial"}] if earlier else []
             )
             proposals = []
             partial_outcomes = [_proposal("partial", "Eight bags of sweets", observations=[statements[CORRECTED]],
@@ -571,3 +571,57 @@ def test_shared_ledger_title_does_not_bind_or_suppress_an_independent_fulfillmen
     assert {evidence["revision"] for evidence in resolved["evidence"]} == {
         str(source["work_revision_id"]), str(earlier[1][0]["work_revision_id"]),
     }
+
+
+
+def test_revision_correction_can_link_to_an_untracked_previous_outcome(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    client = _client(monkeypatch)
+    _enable(client)
+    _save(WORLD_ID, "harbor", 1, "Warehouse agreement", "The warehouse expected eight bundles of rope.")
+    source_text = "Four of the eight expected bundles of rope were unloaded at the warehouse."
+    revised_text = "The warehouse corrected the note. The rope was on display and none was unloaded."
+    page, _ = _save(WORLD_ID, "harbor", 2, "Warehouse receipt", source_text)
+    target = str(page.page.work_object_id)
+    recipe = lambda: "e" * 64
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        if schema is RecapObservations:
+            return RecapObservations(observations=[
+                {"kind": "commitment" if "expected eight" in row["text"] else "progress",
+                 "statement": row["text"], "lines": [row["id"]]}
+                for row in packet["lines"]
+            ]), {}
+        if schema is PartialOutcomeReview:
+            return PartialOutcomeReview(decisions=[{
+                "proposal": 1, "outcome": "partial", "title": "Rope partially unloaded",
+                "explanation": "Four bundles were unloaded and four remain owed.", "observations": [1],
+            }]), {}
+        if packet["session"] == 1:
+            return RecapAnalysis(proposals=[]), {}
+        if packet["revision"] == 1:
+            return RecapAnalysis(proposals=[], partial_outcomes=[
+                _proposal("partial", "Rope partially unloaded", observations=[1], earlier=[1]),
+            ]), {}
+        assert packet["previous_revision_outcomes"] == [{"id": 1, "title": "Rope partially unloaded", "kind": "partial"}]
+        correction = _proposal("changed", "No rope unloaded", observations=[1])
+        return RecapAnalysis(proposals=[
+            {**correction, "previous_outcome": 99},
+            {**correction, "previous_outcome": 1},
+        ]), {}
+
+    for work, _ in pending():
+        process_one(work, WORLD_ID, infer=infer, recipe=recipe)
+    original = _inbox(client)["recaps"][0]["suggestions"][0]
+    assert original["kind"] == "partial" and original["thread_id"] is None
+    snap = pages.snapshot_page(target, world_id=WORLD_ID)
+    pages.commit_page(target, revised_text, world_id=WORLD_ID, expected_revision=snap.page.object_revision,
+                      expected_working_copy_revision=snap.working_copy_revision)
+    ((work, _),) = pending()
+    process_one(work, WORLD_ID, infer=infer, recipe=recipe)
+    item, = _inbox(client)["recaps"][0]["suggestions"]
+    assert item["kind"] == "changed"
+    assert item["thread_id"] is None
+    assert [evidence["excerpt"] for evidence in item["evidence"]] == [revised_text]
+    assert client.get(WORLD, headers=OWNER).json() == []
