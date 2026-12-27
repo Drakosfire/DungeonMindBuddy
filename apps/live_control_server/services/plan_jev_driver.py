@@ -1049,7 +1049,21 @@ class PlanJevDriver:
         examined.extend(self.saved_page_catalog[h][0] for h in sorted(self.attempted_saved_pages))
         if getattr(self.adapter.request, "world_question", False):
             from application_state.agent_conversation.world_statblock_selection import examined as examined_sheets
-            examined.extend(examined_sheets(self.adapter._broker_execution().events))
+            from application_state.agent_conversation.build_related_pages import RECAP_ROLE, plan_handle, records
+            from application_state.agent_conversation.jev_retrieval_contract import SAVED_RECAP_PREFIX
+            from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+
+            execution = self.adapter._broker_execution()
+            examined.extend(examined_sheets(execution.events))
+            # An attempted read may have been denied. Only completed recap reads
+            # carry authority after the original offer leaves the menu.
+            for read in records(execution):
+                if read.role == RECAP_ROLE:
+                    examined.append(RetrievalCandidate(
+                        handle=plan_handle(read.page),
+                        label=project_retained_source_markdown(read.page.title).strip() or "Untitled page",
+                        kind=f"{SAVED_RECAP_PREFIX}{read.page.recap.session}. Acquired for the writer.",
+                    ))
         if self.attempted_statblocks:
             from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
 

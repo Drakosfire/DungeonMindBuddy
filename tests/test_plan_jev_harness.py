@@ -613,7 +613,7 @@ def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, m
 
 @pytest.mark.parametrize("move,recap", [
     *((move, False) for move in ("finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked")),
-    ("finish", True), ("read_source", True),
+    ("finish", True), ("read_source", True), ("read_source", "first"),
 ])
 def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move, recap):
     from application_state.content import pages
@@ -633,11 +633,12 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         save_page(tmp_path, remaining.document_id, "Unused evidence.")
     for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
                         ("Forest", "The unhelpful first read.")]:
+        designated = recap and title == ("Forest" if recap == "first" else "Canals")
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
-            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None if recap and title == "Canals" else "lore",
-            require_processing_intent=recap and title == "Canals", authority_state="draft", visibility_state="internal")
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None if designated else "lore",
+            require_processing_intent=bool(designated), authority_state="draft", visibility_state="internal")
         saved = save_page(tmp_path, page.document_id, text)
-        if recap and title == "Canals":
+        if designated:
             pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
                               recap_campaign_id="east", recap_session=31)
     events = []
@@ -1603,7 +1604,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                             continue
                         if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
                             assert "névé" in candidate["kind"]
-                            if recap:
+                            if recap == "first":
+                                assert "verified text" in body["state"]["writer_passage_guidance"]
+                                assert any(row["label"] == "Forest" and "session 31" in row["kind"]
+                                           for row in body["state"]["examined_subjects"])
+                            elif recap:
                                 assert "Saved recap page for session 31" in candidate["kind"]
                                 assert "verified text" in body["state"]["writer_passage_guidance"]
                                 assert "cannot prove" not in candidate["kind"]
@@ -1653,7 +1658,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert review_move and not self.calls
                 if recap:
                     observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
-                    if review_move == "finish":
+                    if review_move == "finish" or recap == "first":
                         assert observed["role"] == "saved_session_recap_v1" and observed["session"] == 31
                         assert observed["campaign_group"] == 1 and "sole account" in observed["scope"]
                     else:
@@ -1835,10 +1840,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "not played truth" not in packet["instructions"]
                     assert "Other pages support authored statements only" in packet["instructions"]
                     assert work["related_authored_pages"]["role"] == "see_each_page"
+                    if recap == "first":
+                        assert page["role"] == "saved_authored_reference_not_world_or_played_truth"
+                        page = pages[0]
                     assert page["role"] == "saved_session_recap_v1"
                     assert page["session"] == 31 and page["campaign_group"] == 1
                     assert "sole account" in page["scope"] and "east" not in json.dumps(page)
-                    if len(pages) > 1:
+                    if len(pages) > 1 and recap != "first":
                         assert pages[0]["role"] == "saved_authored_reference_not_world_or_played_truth"
                 else:
                     assert set(page) == {"title", "read_id", "passages"}
@@ -1847,7 +1855,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "private red herring" not in req.content.decode()
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
-                               passage_id=next(k for k,v in page["passages"].items() if "silver bell" in v))
+                               passage_id=next(k for k,v in pages[-1]["passages"].items() if "silver bell" in v))
             elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
@@ -2961,7 +2969,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert len(renewals) == 1
     instructions = json.loads(wire.calls[0].content)["instructions"]
     opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
-    assert "possible complications" in opening["criteria"]["discuss"]
+    if read_choice == "preview_document":
+        assert "not asked Buddy to apply" in opening["criteria"]["discuss"]
+        assert "without saving" in opening["criteria"]["preview_document"]
+    else:
+        assert "possible complications" in opening["criteria"]["discuss"]
     if evidence == "reservation":
         from application_state.agent_conversation.plan_authoring import validate_stored_authoring_result
         from application_state.plan_action_dialogue.repository import get_authoring_for_turn
