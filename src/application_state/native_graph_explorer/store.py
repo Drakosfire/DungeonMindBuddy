@@ -44,9 +44,6 @@ class NativeGraphExplorerStoreUnavailable(RuntimeError):
 class NativeGraphExplorerStore:
     """Synchronous operation journal for one authenticated World selection."""
 
-    _locks_guard = threading.Lock()
-    _locks: dict[tuple[str, str], threading.RLock] = {}
-
     def __init__(
         self,
         principal_subject: str,
@@ -61,7 +58,7 @@ class NativeGraphExplorerStore:
         self.principal_subject = principal_subject
         self.managed_world_id = managed_world_id
         self.max_operations = max_operations
-        self._lock = self._process_lock(principal_subject, managed_world_id)
+        self._lock = threading.RLock()
         try:
             self._connection = connect()
             self._connection.autocommit = True
@@ -72,12 +69,6 @@ class NativeGraphExplorerStore:
             ) from exc
         self._transaction_depth = 0
         self._session_lock_held = False
-
-    @classmethod
-    def _process_lock(cls, subject: str, managed_world_id: str) -> threading.RLock:
-        key = subject, managed_world_id
-        with cls._locks_guard:
-            return cls._locks.setdefault(key, threading.RLock())
 
     def _advisory_key(self) -> tuple[int, int]:
         payload = (self.principal_subject + "\0" + self.managed_world_id).encode(
