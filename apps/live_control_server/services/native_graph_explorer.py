@@ -20,34 +20,16 @@ from typing import Any, Iterator
 from pydantic_core import to_json
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext import (
-    open_admitted_native_text,
-    publish_native_text_source_evidence,
-)
+from dungeonmind.application.vnext import open_admitted_native_text
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
     NativeTextSourceOriginV1,
 )
-from dungeonmind.domain.errors import (
-    PersistenceIntegrityError,
-    PersistenceUnavailableError,
-    StaleParentRevisionError,
-)
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
 from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
-from worldkeeper.application.commit import (
-    CommitAuthorityIntegrityFailure,
-    CommittedChangeOutcomeUnknown,
-    CommittedChangeVerificationIntegrityFailure,
-    CommittedChangeVerificationUnavailable,
-    PreparedChangeConflict,
-    PreparedChangeIntegrityFailure,
-    PreparedChangeStale,
-)
-from worldkeeper.application.preparation import InvalidWorldChange
 
 from application_state.errors import ApplicationStateError
 from application_state.native_graph_explorer import (
@@ -69,7 +51,9 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
+    PlayerCharacterDraft,
     canonical_operation_id,
+    saved_create_model,
 )
 from apps.live_control_server.models.native_graph_inspection import (
     InspectionPin,
@@ -1038,10 +1022,6 @@ def _intent(
     )
 
 
-def _prepared_json(prepared: Any) -> str:
-    return transport.canonical(transport.encode_prepared(prepared)).decode("utf-8")
-
-
 def _decode_prepared(record: dict[str, Any], bound: dict[str, Any]) -> Any:
     try:
         prepared = transport.decode_prepared(record["prepared"])
@@ -1475,7 +1455,11 @@ def _operation_lookup(
                 message="The exact native publication could not be verified against its saved review. Its outcome remains uncertain; keep this operation ID.",
             )
         return _committed_response(record, bound, principal, aggregate)
-    if state == "uncertain" or record["status"] == "committed":
+    if (
+        state == "uncertain"
+        or record["status"] == "committed"
+        or record.get("committed") is not None
+    ):
         if receipt_only:
             raise NativeGraphExplorerError("receipt_unavailable", "Graph receipt unavailable", 503)
         return _status_response(
@@ -1483,20 +1467,16 @@ def _operation_lookup(
             "unknown",
             message="The native publication receipt could not be verified against this saved review. Its outcome remains uncertain; keep this operation ID.",
         )
-    if record["status"] == "prepared":
-        return _status_response(
-            record,
-            "prepared",
-            review={"summary": _summary(record["request"])},
-        )
-    response = _status_response(
-        record, "unknown",
-        message="No publication receipt is currently visible. Confirm the same prepared operation to recover or replay its exact native ID.",
+    store.mark_rejected(
+        record["operation_id"],
+        code="stale_revision",
+        error="This review predates the Graph storage migration. Refresh the graph and prepare a new review.",
+        updated_at=_now(),
     )
-    if (resume and state == "absent" and record["status"] == "unknown"
-            and record.get("committed") is None):
-        response["recovery_action"] = "retry_confirm"
-    return response
+    saved = store.get_operation(record["operation_id"])
+    if saved is None:
+        raise NativeGraphExplorerError("operation_journal_unavailable", "Graph review unavailable", 503)
+    return _rejected(saved)
 
 
 def _commit_payload(record: dict[str, Any], aggregate: Any) -> dict[str, Any]:
@@ -1650,213 +1630,12 @@ def prepare(
                 _assert_binding(bound, principal, authorize_after_read=True)
                 if record["status"] == "rejected":
                     return _rejected(record)
-                if _record_review(record):
+                if record["prepared"] is not None or record["status"] == "committed":
                     return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
 
-            # An earlier admission may itself have advanced the requested head.
-            # Never route an existing snapshot review to the record writer.
-            if type(request) in (
-                NativeGraphExplorerCreateRequest,
-                NativeGraphExplorerConnectRequest,
-                NativeGraphExplorerCreateAndConnectRequest,
-                ChainedCreation,
-            ) and (
-                record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
-            ):
-                from .native_graph_record_commit import try_prepare_change
+            from .native_graph_record_commit import prepare_change
 
-                response = try_prepare_change(
-                    request, bound, principal, store, dispatch, receipt_only=receipt_only
-                )
-                if response is not None:
-                    return response
-
-            graph_value = _graph_envelope(bound, principal)
-            _validate_write_capability(payload, graph_value)
-            if record is not None:
-                if record["status"] == "committed" or record["prepared"] is not None:
-                    return _operation_lookup(record, bound, principal, store)
-            else:
-                if (
-                    graph_value["graph"]["revision_id"]
-                    != payload["expected_revision_id"]
-                ):
-                    raise NativeGraphExplorerError(
-                        "stale_revision",
-                        "The selected World graph changed. Refresh it and prepare a new review.",
-                        409,
-                    )
-                if payload["kind"] == "connect" and _existing_edge(
-                    payload, graph_value
-                ):
-                    return {
-                        "schema": "dmb_native_graph_explorer_v1",
-                        "operation_id": payload["operation_id"],
-                        "managed_world_id": bound["managed_world_id"],
-                        "native_world_id": bound["native_world_id"],
-                        "binding_version": bound["binding_version"],
-                        "status": "already_exists",
-                        "message": "That directed native relationship already exists. Existing independent assertions were left unchanged.",
-                        "graph": graph_value,
-                    }
-                record = _reserve_operation(store, payload, request_json, bound, dispatch)
-
-            if record["prepared"] is not None and record["status"] == "unknown":
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="The exact native publication outcome is uncertain. Check this same operation ID before retrying; no replacement will be created.",
-                )
-
-            # Persist uncertainty before source dispatch. The same source
-            # admission ID is reused if this response is lost.
-            store.mark_unknown(operation_id, updated_at=_now())
-            store.checkpoint()
-            try:
-                _assert_binding(bound, principal)
-                repo = native.repository()
-                source_id = _source_admission_id(operation_id, principal.subject, bound)
-                receipt = repo.get_native_source_admission_receipt(
-                    bound["native_world_id"], source_id
-                )
-                if receipt is None:
-                    head = repo.get_head(bound["native_world_id"])
-                    if (
-                        head is None
-                        or head.head_revision_id != payload["expected_revision_id"]
-                    ):
-                        rejected = {
-                            "code": "stale_revision",
-                            "error": "The graph changed before the authored source could be saved. Refresh it and prepare again.",
-                        }
-                        store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                        saved = store.get_operation(operation_id)
-                        return _rejected(saved or record)
-                    domain, profile = native.descriptors(
-                        repo, bound["native_world_id"], payload["expected_revision_id"]
-                    )
-                    source_request = _source_request(payload, source_id, created_at=_now())
-                    _assert_binding(bound, principal)
-                    try:
-                        receipt = publish_native_text_source_evidence(
-                            repository=repo,
-                            domain_contract=domain,
-                            semantic_profile=profile,
-                            request=source_request,
-                        )
-                    except Exception:
-                        # Check the exact deterministic receipt before deciding
-                        # whether the source admission response was lost.
-                        receipt = repo.get_native_source_admission_receipt(
-                            bound["native_world_id"], source_id
-                        )
-                        if receipt is None:
-                            raise
-                _assert_binding(bound, principal)
-                current_head = repo.get_head(bound["native_world_id"])
-                if (
-                    receipt is None
-                    or current_head is None
-                    or current_head.head_revision_id != receipt.published_revision_id
-                    or receipt.publication_receipt.expected_parent_revision_id
-                    != payload["expected_revision_id"]
-                ):
-                    rejected = {
-                        "code": "stale_revision",
-                        "error": "The selected World changed while source evidence was prepared. The source receipt is retained; refresh and prepare a new review.",
-                    }
-                    store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                    saved = store.get_operation(operation_id)
-                    return _rejected(saved or record)
-                context, access = native.access_context(repo, bound["native_world_id"])
-                receipt_payload = _source_matches(
-                    repo, bound, payload, principal.subject, access, receipt
-                )
-                domain, profile = native.descriptors(
-                    repo, bound["native_world_id"], current_head.head_revision_id
-                )
-                intent = _intent(
-                    payload,
-                    receipt_payload["evidence_ref_id"],
-                    bound["native_world_id"],
-                    profile,
-                    audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-                    principal_subject=principal.subject,
-                )
-                publication_id = _publication_id(operation_id, principal.subject, bound)
-                prepared = transport.runtime(
-                    repo,
-                    domain,
-                    profile,
-                    now=_now(),
-                    operation_id=publication_id,
-                ).prepare_change(intent)
-                transport.verify_prepared_parent(prepared, context)
-                if (
-                    prepared.prepared_change_id != publication_id
-                    or prepared.dungeonmind_publication_id != publication_id
-                    or prepared.prepared_operations != intent.operations
-                ):
-                    raise NativeGraphExplorerError(
-                        "prepared_operation_integrity_failure",
-                        "WorldKeeper returned a review that differs from the exact submitted graph change.",
-                        503,
-                    )
-                _assert_binding(bound, principal)
-                encoded_prepared = _prepared_json(prepared)
-                receipt_json = canonical_json(receipt_payload)
-                store.mark_prepared(
-                    operation_id,
-                    source_admission_id=source_id,
-                    source_receipt_json=receipt_json,
-                    parent_revision_id=prepared.expected_parent_revision_id,
-                    prepared_json=encoded_prepared,
-                    updated_at=_now(),
-                )
-                record = store.get_operation(operation_id)
-                if record is None:
-                    raise NativeGraphExplorerError(
-                        "operation_journal_unavailable",
-                        "The prepared operation could not be read back from Buddy state.",
-                        503,
-                    )
-                return _status_response(
-                    record,
-                    "prepared",
-                    review={"summary": _summary(payload)},
-                )
-            except NativeGraphExplorerError:
-                raise
-            except (StaleParentRevisionError, PreparedChangeStale):
-                rejected = {
-                    "code": "stale_revision",
-                    "error": "The graph changed while WorldKeeper prepared the operation. Refresh it and prepare again.",
-                }
-                store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                saved = store.get_operation(operation_id)
-                return _rejected(saved or record)
-            except (PersistenceUnavailableError, PersistenceIntegrityError):
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="Native source or review persistence could not be verified. Keep this same operation ID and check its status before retrying.",
-                )
-            except (InvalidWorldChange, ValueError, TypeError):
-                rejected = {
-                    "code": "native_change_rejected",
-                    "error": "WorldKeeper could not prepare this exact graph change. The source record, if already admitted, is retained.",
-                }
-                store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                saved = store.get_operation(operation_id)
-                return _rejected(saved or record)
-            except Exception:
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="Native review preparation could not be confirmed. Keep this same operation ID and check its status before retrying.",
-                )
+            return prepare_change(request, bound, principal, store, dispatch, receipt_only=receipt_only)
 
 
 def confirm(
@@ -1901,169 +1680,7 @@ def confirm(
                     record, bound, principal, store, confirm=True,
                     receipt_only=receipt_only or record_receipt_only,
                 )
-            prepared = _decode_prepared(record, bound)
-            repo = native.repository()
-            state, aggregate = _publication_state(repo, bound, prepared)
-            if state == "committed" and aggregate is not None:
-                try:
-                    _verify_existing_publication(
-                        record, bound, principal, prepared, aggregate
-                    )
-                    if record["status"] != "committed":
-                        _record_commit(store, record, bound, aggregate)
-                        record = store.get_operation(operation_id) or record
-                    else:
-                        _verify_committed_record(record, bound, aggregate)
-                except Exception:
-                    store.mark_unknown(operation_id, updated_at=_now())
-                    return _status_response(
-                        record,
-                        "unknown",
-                        message="The exact native publication could not be verified against its saved review. Its outcome remains uncertain; keep this operation ID.",
-                    )
-                return _committed_response(record, bound, principal, aggregate)
-            if state == "uncertain":
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="The native publication receipt is incomplete. No new publication was attempted; keep this operation ID and check again.",
-                )
-
-            current_head = repo.get_head(bound["native_world_id"])
-            if (
-                current_head is None
-                or current_head.head_revision_id != prepared.expected_parent_revision_id
-            ):
-                rejected = {
-                    "code": "stale_revision",
-                    "error": "The selected World graph changed after review. Refresh and prepare a new review.",
-                }
-                store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                return _rejected(store.get_operation(operation_id) or record)
-
-            context, access = native.access_context(repo, bound["native_world_id"])
-            transport.verify_prepared_parent(prepared, context)
-            receipt_row = record["source_receipt"]
-            source = repo.get_native_source_admission_receipt(
-                bound["native_world_id"], record["source_admission_id"]
-            )
-            source_projection = _source_matches(
-                repo, bound, record["request"], principal.subject, access, source
-            )
-            if source_projection != receipt_row:
-                raise NativeGraphExplorerError(
-                    "native_source_receipt_invalid",
-                    "The reviewed source receipt no longer matches this operation.",
-                    503,
-                )
-            _assert_binding(bound, principal)
-            domain, profile = native.descriptors(
-                repo, bound["native_world_id"], prepared.expected_parent_revision_id
-            )
-            # Unknown is durably committed before any native WorldKeeper dispatch.
-            store.mark_unknown(operation_id, updated_at=_now())
-            store.checkpoint()
-            try:
-                commit_runtime = transport.runtime(
-                    repo,
-                    domain,
-                    profile,
-                    now=prepared.prepared_at,
-                    operation_id=prepared.dungeonmind_publication_id,
-                )
-                _assert_binding(bound, principal)
-                result = commit_runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
-                if not result.verification.exact_child_read_back:
-                    store.mark_unknown(operation_id, updated_at=_now())
-                    return _status_response(
-                        record,
-                        "unknown",
-                        message="WorldKeeper did not confirm exact native child readback. The operation remains recoverable under this same ID.",
-                    )
-                state, aggregate = _publication_state(repo, bound, prepared)
-                if state != "committed" or aggregate is None:
-                    store.mark_unknown(operation_id, updated_at=_now())
-                    return _status_response(
-                        record,
-                        "unknown",
-                        message="The commit response arrived, but the exact native publication receipt is unavailable. Keep this same operation ID for recovery.",
-                    )
-                _verify_wk_result_matches(result, prepared, aggregate)
-                committed = _record_commit(store, record, bound, aggregate)
-                record = store.get_operation(operation_id) or record
-                if committed["child_revision_id"] != result.child_revision_id:
-                    store.mark_unknown(operation_id, updated_at=_now())
-                    return _status_response(
-                        record,
-                        "unknown",
-                        message="The commit response and exact publication receipt differ. The operation remains uncertain and was not replayed.",
-                    )
-                _assert_binding(bound, principal)
-                return _committed_response(record, bound, principal, aggregate)
-            except PreparedChangeStale:
-                rejected = {
-                    "code": "stale_revision",
-                    "error": "The selected World graph changed after review. Refresh and prepare a new review.",
-                }
-                store.mark_rejected(operation_id, **rejected, updated_at=_now())
-                saved = store.get_operation(operation_id) or record
-                return _rejected(saved)
-            except PreparedChangeConflict:
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="WorldKeeper reported a publication conflict. The operation remains retained for exact receipt recovery.",
-                )
-            except (
-                CommittedChangeOutcomeUnknown,
-                CommittedChangeVerificationUnavailable,
-                PersistenceUnavailableError,
-                PersistenceIntegrityError,
-            ):
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="Native publication could not be confirmed. The exact review is retained for recovery; do not create a replacement operation.",
-                )
-            except (
-                PreparedChangeIntegrityFailure,
-                CommitAuthorityIntegrityFailure,
-                CommittedChangeVerificationIntegrityFailure,
-            ):
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="WorldKeeper could not verify this exact prepared publication. The outcome remains uncertain; keep this same operation ID.",
-                )
-            except Exception:
-                # Any exception after dispatch is uncertain. A retry can only
-                # use the exact prepared/publication ID after receipt checks.
-                state, aggregate = _publication_state(repo, bound, prepared)
-                if state == "committed" and aggregate is not None:
-                    try:
-                        _verify_existing_publication(
-                            record, bound, principal, prepared, aggregate
-                        )
-                        _record_commit(store, record, bound, aggregate)
-                        saved = store.get_operation(operation_id) or record
-                        return _committed_response(saved, bound, principal, aggregate)
-                    except Exception:
-                        store.mark_unknown(operation_id, updated_at=_now())
-                        return _status_response(
-                            record,
-                            "unknown",
-                            message="The exact native publication could not be verified after dispatch. Its outcome remains uncertain; keep this same operation ID.",
-                        )
-                store.mark_unknown(operation_id, updated_at=_now())
-                return _status_response(
-                    record,
-                    "unknown",
-                    message="Native publication could not be confirmed. The exact prepared operation remains recoverable under this ID.",
-                )
+            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
 
 
 class ChainedCreation(NativeGraphExplorerCreateAndConnectRequest):
@@ -2124,6 +1741,8 @@ def retry_prepare(
                      "create_and_connect": NativeGraphExplorerCreateAndConnectRequest}.get(kind)
             if model is None or record is None or record["request"]["kind"] != kind:
                 raise NativeGraphExplorerError("operation_not_found", "No matching Graph operation is available.", 404)
+            if kind == "create_object":
+                model = saved_create_model(record["request"])
             if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
                 return _status_response(record, "unknown", message="The original World binding changed.")
             status = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)

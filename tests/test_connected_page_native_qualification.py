@@ -8,7 +8,8 @@ from apps.live_control_server.integrations.dungeonmind.world_graph_writes import
     _qualified_edge_update, _build_v2_candidate, WorldGraphWriteError,
 )
 from apps.live_control_server.models.world_graph_mutation_context import WorldGraphMutationContext
-from tests.test_connected_page_authoring import case, prepare, confirm  # noqa: F401
+from tests.test_connected_page_authoring import case, confirm, draft_case, prepare, snapshot_case  # noqa: F401
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_graph_document_source import case as source_case  # noqa: F401
 
 

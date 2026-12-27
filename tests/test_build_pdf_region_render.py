@@ -150,8 +150,8 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, pass
     ]
 
 
-def test_creature_review_reopens_each_crop_but_parses_the_pdf_once(monkeypatch):
-    from apps.live_control_server.services import build_pdf_region_render as renderer, native_pdf_evidence as evidence
+def test_creature_review_extracts_each_crop_but_parses_the_pdf_once(monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render as renderer
     from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
 
     writer = PdfWriter()
@@ -164,28 +164,24 @@ def test_creature_review_reopens_each_crop_but_parses_the_pdf_once(monkeypatch):
                           page=1, left=left, top=0, right=left + 0.5, bottom=1)
         for left in (0, 0.5)
     ]
-    opened, parsed = [], []
+    crops, parsed = [], []
     reader = renderer.PdfReader
-
-    def open_crop(locator, *, space_id, load):
-        opened.append(locator)
-        return locator, pdf
 
     def count_reader(stream):
         parsed.append(stream.getvalue())
         return reader(stream)
 
-    monkeypatch.setattr(evidence, "open_admitted_pdf_evidence", open_crop)
-    monkeypatch.setattr(renderer, "PdfReader", count_reader)
-    monkeypatch.setattr(renderer, "run", lambda *args, **kwargs: SimpleNamespace(stdout=b""))
-    repo = SimpleNamespace(get_native_source_admission_receipt=lambda *_: None, get_native_pdf_source=None)
-    access = SimpleNamespace(parsed=SimpleNamespace(get_evidence=lambda key: key))
-    for _ in range(2):
-        assert evidence.register_reviewed_region_text(repo, "world", regions, {}, access, None)[2] == ()
-    assert len(set(opened)) == 2
-    assert opened == opened[:2] * 2
-    assert parsed == [pdf, pdf]
+    def read_crop(command, **kwargs):
+        crops.append(tuple(command[command.index("-x") : command.index("-x") + 2]))
+        return SimpleNamespace(stdout=b"")
 
+    monkeypatch.setattr(renderer, "PdfReader", count_reader)
+    monkeypatch.setattr(renderer, "run", read_crop)
+    for _ in range(2):
+        _, read_text = renderer.request_pdf_tools()
+        assert [read_text(pdf, region) for region in regions] == ["", ""]
+    assert crops == [("-x", "0"), ("-x", "50")] * 2
+    assert parsed == [pdf, pdf]
 
 def test_page_raster_is_uncompressed_until_the_selected_crop():
     from pypdf.generic import DecodedStreamObject

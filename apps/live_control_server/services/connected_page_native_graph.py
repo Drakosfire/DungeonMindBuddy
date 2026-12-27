@@ -5,11 +5,8 @@ from functools import wraps
 from hashlib import sha256
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext import (
-    EntityReadService, get_prospective_publication, open_admitted_native_text,
-    publish_native_source_evidence_extension,
-)
-from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1
+from dungeonmind.application.vnext import get_prospective_publication
+from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
 from fastapi.encoders import jsonable_encoder
 from worldkeeper.application import contracts as wk
 
@@ -24,7 +21,7 @@ from worldkeeper.integrations.dungeonmind.record_commit import RecordLookupUnava
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
 from apps.live_control_server.services.graph_object_authoring_prepare import sign_publication_intent, decode_publication_intent
 from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
-from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+from graph_memory.vnext.domain_runtime import GM_LABEL
 
 from dungeonmind.domain.errors import DungeonMindError
 from worldkeeper.application.preparation import InvalidWorldChange
@@ -60,13 +57,6 @@ def require(condition, message):
         raise ConnectedGraphError(message)
 
 
-def _parent(prepared, context):
-    try:
-        transport.verify_prepared_parent(prepared, context)
-    except ValueError as exc:
-        raise ConnectedGraphError('The native Graph changed; retry the original page review') from exc
-
-
 def publication_id(intent):
     return 'dmb-connected-page:v1:' + str(intent.operation_id)
 
@@ -91,25 +81,16 @@ def _checked(function):
 def validate_identities(intent, principal, *, repository=None):
     require_native_graph_gm(principal)
     bound = native.binding(intent.world_id)
+    repo = repository or native.read_repository()
+    require(document.current(repo, bound) is not None, "Convert the World to records before connecting a page")
     selected = [obj for obj in (intent.place, intent.person) if obj and obj.node_id]
     if selected:
-        repo = repository or native.read_repository()
         reader = identity.select(repo, bound, None)
-        if reader is not None:
-            for obj in selected:
-                _, facts, _ = reader._subject(obj.node_id, include_campaigns=True)
-                _check_identity(obj, facts)
-            reader.check()
-            return bound
-        head = repo.get_head(bound['native_world_id'])
-        require(head is not None, 'The selected native identities have no readable World revision')
-        read, _, _, _ = native.read_context(repo, bound['native_world_id'], head.head_revision_id,
-                                           None, principal.role, scope_mode='world')
+        require(reader is not None, "The selected native identities have no readable World revision")
         for obj in selected:
-            entity = EntityReadService().get_complete_entity(read, obj.node_id)
-            require(entity.found and entity.completeness.status == 'complete',
-                    'An existing person or location is unavailable in this World')
-            _check_identity(obj, entity.assertions)
+            _, facts, _ = reader._subject(obj.node_id, include_campaigns=True)
+            _check_identity(obj, facts)
+        reader.check()
     require(native.binding(intent.world_id) == bound, 'The World binding changed during identity review')
     return bound
 
@@ -238,19 +219,21 @@ def _recover_record(repo, bound, intent, prior):
 
 
 @_checked
-def prepare(root, state, intent, principal, declarations, persist, *, authorize=None):
+def prepare(root, state, intent, principal, declarations, *, authorize=None):
     require_native_graph_gm(principal)
     repo = native.repository()
     bound = native.binding(intent.world_id)
     packet = state['graph_request']
     prior = state['prepared']
+    if packet is not None:
+        require(packet['schema'] == PURPOSE and packet['binding'] == bound,
+                'The retained page review or World binding changed')
     head = document.current(repo, bound)
+    require(head is not None, "Convert the World to records before connecting a page")
     if prior:
         require(prior['envelope']['principal'] == principal.subject,
                 'The connection review belongs to a different operator')
-        require(packet['binding'] == bound, 'The reviewed World binding changed')
         if "document" in prior["native_prepared"]:
-            require(head is not None, "The reviewed storage changed")
             signed = decode_publication_intent(prior["confirm_token"], allow_expired_recovery=True)
             require(signed == prior["envelope"] and signed["prepared_digest"] == transport.digest(prior["native_prepared"])
                     and signed["intent_sha256"] == state["intent_sha256"] and signed["binding"] == bound
@@ -264,69 +247,20 @@ def prepare(root, state, intent, principal, declarations, persist, *, authorize=
                 return prior
         elif _committed(repo, intent, bound) is not None:
             return prior
-        elif head is None:
-            snapshot_head = repo.get_head(bound['native_world_id'])
-            prepared = transport.decode_prepared(prior['native_prepared'])
-            if (snapshot_head and snapshot_head.head_revision_id == prepared.expected_parent_revision_id
-                    and datetime.fromisoformat(prior['envelope']['expires_at']) > datetime.now(UTC)):
-                return prior
     require(validate_identities(intent, principal, repository=repo) == bound, "World binding changed")
     snapshot = _source(root, state)
-    if packet is None or head is not None:
-        def authorize_source(world):
-            require(world == intent.world_id, "Source World changed")
-            authorize()
 
-        guard = {"authorize_world": authorize_source} if authorize is not None else {}
-        admitted = admit_native_world_source(root, state['page_id'],
-            expected_revision=snapshot.loaded_revision, expected_body_sha256=snapshot.content_sha256, **guard)
-        require(admitted.state == 'admitted' and admitted.world_id == intent.world_id
-                and admitted.space_id == bound['native_world_id'] and admitted.document_id == state['page_id'],
-                'The exact initial page source is not admitted to this native World')
-        if head is not None:
-            return _record_prepare(repo, root, state, intent, principal, declarations, bound, admitted, snapshot, authorize)
-        context, _ = native.access_context(repo, bound['native_world_id'])
-        spans = _spans(snapshot, declarations)
-        extension = NativeSourceEvidenceExtensionV1(
-            space_id=bound['native_world_id'], extension_id=publication_id(intent)+':source',
-            original_admission_id=admitted.admission_id, source_artifact_id=admitted.source_artifact_id,
-            source_revision_id=admitted.source_revision_id, expected_body_sha256=admitted.body_sha256,
-            expected_parent_revision_id=context['revision_id'], expected_source_authority_epoch=context['source_epoch'],
-            created_at=datetime.now(UTC), spans=spans)
-        packet = {'schema': PURPOSE, 'binding': bound, 'admission': admitted.model_dump(mode='json'),
-                  'extension_request': extension.model_dump(mode='json'), 'extension_receipt': None}
-        state['graph_request'] = packet
-        persist(state)
-    require(packet['schema'] == PURPOSE and packet['binding'] == bound, 'The retained native connection request changed')
-    if packet['extension_receipt'] is None:
-        extension = NativeSourceEvidenceExtensionV1.model_validate(packet['extension_request'])
-        prior_extension = repo.get_native_source_evidence_extension_receipt(extension.space_id, extension.extension_id)
-        if prior_extension is None:
-            context, _ = native.access_context(repo, bound['native_world_id'])
-            extension = extension.model_copy(update={
-                'expected_parent_revision_id': context['revision_id'],
-                'expected_source_authority_epoch': context['source_epoch']})
-            packet['extension_request'] = extension.model_dump(mode='json')
-            persist(state)
-        domain, profile = native.descriptors(repo, bound['native_world_id'], extension.expected_parent_revision_id)
-        if authorize is not None:
-            authorize()
-        receipt = publish_native_source_evidence_extension(repository=repo, request=extension,
-            domain_contract=domain, semantic_profile=profile, audience_labels=(GM_LABEL, PLAYER_LABEL))
-        packet['extension_receipt'] = receipt.model_dump(mode='json')
-        persist(state)
-    context, access = native.access_context(repo, bound['native_world_id'])
-    domain, profile = native.descriptors(repo, bound['native_world_id'], context['revision_id'])
-    desired = _intent(
-        intent, packet, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-    )
-    now = datetime.now(UTC)
-    prepared = transport.runtime(repo, domain, profile, now=now, operation_id=publication_id(intent)).prepare_change(desired)
-    _parent(prepared, context)
-    require(prepared.prepared_operations == desired.operations, 'Native preparation changed the reviewed connections')
-    require(native.binding(intent.world_id) == bound, 'The World binding changed during preparation')
-    encoded = transport.encode_prepared(prepared)
-    return _review(principal, bound, intent, state, encoded, now)
+    def authorize_source(world):
+        require(world == intent.world_id, "Source World changed")
+        authorize()
+
+    guard = {"authorize_world": authorize_source} if authorize is not None else {}
+    admitted = admit_native_world_source(root, state['page_id'],
+        expected_revision=snapshot.loaded_revision, expected_body_sha256=snapshot.content_sha256, **guard)
+    require(admitted.state == 'admitted' and admitted.world_id == intent.world_id
+            and admitted.space_id == bound['native_world_id'] and admitted.document_id == state['page_id'],
+            'The exact initial page source is not admitted to this native World')
+    return _record_prepare(repo, root, state, intent, principal, declarations, bound, admitted, snapshot, authorize)
 
 
 def _review(principal, bound, intent, state, encoded, now):
@@ -376,27 +310,21 @@ def confirm(root, state, intent, principal, *, authorize=None):
             and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(intent)
             and prepared.prepared_operations == desired.operations,
             'The prepared native connections differ from the reviewed intent')
-    if _committed(repo, intent, bound) is None:
-        require(document.current(repo, bound) is None, "Refresh the page review after storage conversion")
-        decode_publication_intent(review['confirm_token'])
-        _source(root, state)
-        validate_identities(intent, principal, repository=repo)
-        context, access = native.access_context(repo, bound['native_world_id'])
-        _parent(prepared, context)
-        for witness in prepared.evidence_witnesses:
-            opened = open_admitted_native_text(access, witness.evidence_ref_id)
-            require(opened.status == 'available'
-                    and opened.source_artifact_id == packet['admission']['source_artifact_id']
-                    and opened.source_revision_id == packet['admission']['source_revision_id'],
-                    'The exact authored source evidence is unavailable')
-        require(repo.open_native_source_view(bound['native_world_id']).epoch == context['source_epoch'],
-                'Source authority changed during confirmation; retry the original request')
-    domain, profile = native.descriptors(repo, bound['native_world_id'], prepared.expected_parent_revision_id)
-    runtime = transport.runtime(repo, domain, profile, now=prepared.prepared_at,
-                                operation_id=publication_id(intent))
-    if authorize is not None:
-        authorize()
-    result = runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
+    def check():
+        require(native.binding(intent.world_id) == bound, "World binding changed")
+        if authorize is not None:
+            authorize()
+
+    check()
+    require(document.current(repo, bound) is not None, "Convert the World to records before confirming a page")
+    saved = _committed(repo, intent, bound)
+    require(saved is not None, "Refresh the page review after storage conversion")
+    reader = native.read_repository()
+    domain, profile = native.descriptors(reader, bound['native_world_id'], prepared.expected_parent_revision_id)
+    result = transport.verify_saved_publication(
+        reader, saved, prepared, domain, profile, check=check, confirmed_by=principal.subject,
+    )
+    check()
     return _result(result, bound)
 
 

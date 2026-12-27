@@ -92,6 +92,7 @@
 .loose-ends-dialog [hidden] { display: none; }
 .loose-ends-view {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 20px;
   border-block-end: 1px solid var(--ui-border-subtle);
@@ -122,3 +123,37 @@
 .loose-ends-finding p { margin-block: 4px 8px; }
 .loose-ends-finding figure { margin: 6px 0; padding-inline-start: 8px; }
 .loose-ends-finding blockquote { margin: 4px 0 8px; }
+
+.loose-ends-recap-review {
+  align-self: start;
+  min-width: 0;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.loose-ends-recap-card {
+  margin-top: 1rem;
+  padding: 0.85rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+}
+
+.loose-ends-recap-card h4,
+.loose-ends-recap-card h5 {
+  margin: 0 0 0.35rem;
+}
+
+.loose-ends-recap-card details {
+  margin-top: 0.65rem;
+}
+
+.loose-ends-recap-form {
+  display: grid;
+  gap: 0.7rem;
+  margin-block: 0.7rem;
+  max-width: 36rem;
+}
+
+.loose-ends-recap-form :is(select, textarea, input) {
+  width: 100%;
+}

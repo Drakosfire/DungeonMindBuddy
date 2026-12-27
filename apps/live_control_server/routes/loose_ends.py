@@ -6,8 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
 
 from application_state.errors import ApplicationStateError
-from application_state.loose_ends import history_scan, history_scope, opportunities, scene_pins, service
+from application_state.loose_ends import history_scan, history_scope, opportunities, recap_review, scene_pins, service
 from application_state.loose_ends.history_scan_types import HistoryScan, StartHistoryScan
+from application_state.loose_ends.recap_review_types import Decision, Inbox, Setting
 from application_state.loose_ends.types import Command, Detail, Thread
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -30,6 +31,12 @@ HISTORY_LATEST_PATH = LOOSE_ENDS_PATH + "/history/latest"
 HISTORY_SCANS_PATH = LOOSE_ENDS_PATH + "/history/scans"
 HISTORY_ADVANCE_SUFFIX = "/history/scans/{scan_id}/advance"
 HISTORY_ADVANCE_PATH = LOOSE_ENDS_PATH + HISTORY_ADVANCE_SUFFIX
+RECAP_REVIEWS_PATH = LOOSE_ENDS_PATH + "/recaps/reviews"
+RECAP_SETTING_PATH = LOOSE_ENDS_PATH + "/recaps/setting"
+RECAP_RETRY_SUFFIX = "/recaps/reviews/{work_id}/retry"
+RECAP_RETRY_PATH = LOOSE_ENDS_PATH + RECAP_RETRY_SUFFIX
+RECAP_DECISION_SUFFIX = "/recaps/reviews/{work_id}/versions/{result_version}/suggestions/{slot}"
+RECAP_DECISION_PATH = LOOSE_ENDS_PATH + RECAP_DECISION_SUFFIX
 router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
 
 WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
@@ -149,3 +156,26 @@ def start_history(world_id: WorldId, body: StartHistoryScan, request: Request, r
 @router.post(HISTORY_ADVANCE_SUFFIX, response_model=HistoryScan)
 def advance_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
     return _call(request, response, world_id, history_scan.advance_history_scan, scan_id, model_work=True)
+
+
+@router.get("/recaps/reviews", response_model=Inbox)
+def read_recap_reviews(world_id: WorldId, request: Request, response: Response):
+    return _call(request, response, world_id, recap_review.read_inbox)
+
+
+@router.post("/recaps/setting", response_model=Inbox)
+def set_recap_review(world_id: WorldId, body: Setting, request: Request, response: Response):
+    return _call(request, response, world_id, recap_review.update_setting, body, write=True)
+
+
+@router.post(RECAP_RETRY_SUFFIX, response_model=Inbox)
+def retry_recap_review(world_id: WorldId, work_id: int, request: Request, response: Response):
+    return _call(request, response, world_id, recap_review.retry, work_id, write=True)
+
+
+@router.post(RECAP_DECISION_SUFFIX, response_model=Inbox)
+def review_recap_suggestion(
+    world_id: WorldId, work_id: int, result_version: int, slot: int, body: Annotated[Decision, Body()],
+    request: Request, response: Response,
+):
+    return _call(request, response, world_id, recap_review.review, work_id, result_version, slot, body, write=True)

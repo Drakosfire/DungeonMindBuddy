@@ -22,12 +22,19 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext.world_copy import copy_native_world
+from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
+from dungeonmind.application.vnext.record_revision import (
+    RecordGraphRead,
+    RecordGraphRequired,
+    RecordRevision,
+)
+from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
+from dungeonmind.contracts.vnext.knowledge import KnowledgeRevision
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
@@ -39,6 +46,12 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from dungeonmind.infrastructure.postgres.record_first_publication import (
+    InitialPublication,
+    PostgresFirstPublicationRepository,
+)
+from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
+from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
     dungeonbuddy_dnd5e_custom_predicate_profile,
@@ -185,6 +198,7 @@ class NativeGraphDemoService:
         require_audience_snapshot: bool = False,
     ) -> None:
         self._repository = repository
+        self._seed_repository = repository
         self._storage_label = storage_label
         if store is not None and state_dir is not None:
             raise ValueError("provide either state_dir or store, not both")
@@ -223,11 +237,9 @@ class NativeGraphDemoService:
             graph = self._read_graph()
             if node_id not in {node["id"] for node in graph["nodes"]}:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            stored = self._repository.get_revision(self._space_id, graph["revision_id"])
-            if stored is None:
-                raise PersistenceIntegrityError("source graph revision missing")
+            _, payload, _ = self._read_pinned_payload(graph["revision_id"])
             linked = []
-            for assertion in stored.graph_payload["assertions"]:
+            for assertion in payload["assertions"]:
                 value = assertion.get("value", {})
                 if assertion.get("subject_entity_id") == node_id or (
                     value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
@@ -238,7 +250,7 @@ class NativeGraphDemoService:
                 revision_id=graph["revision_id"], domain_contract=self._domain,
                 audience_labels=[GM_LABEL],
             )
-            evidence = {item["evidence_ref_id"]: item for item in stored.graph_payload["evidence"]}
+            evidence = {item["evidence_ref_id"]: item for item in payload["evidence"]}
             names = {node["id"]: node["name"] for node in graph["nodes"]}
             excerpts = []
             refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
@@ -276,6 +288,8 @@ class NativeGraphDemoService:
         self._store.close()
 
     def prepare(self, request: dict[str, Any]) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             normalized, request_json = self._validate_prepare_request(request)
@@ -299,6 +313,8 @@ class NativeGraphDemoService:
                         "This operation_id is already bound to different input.",
                         409,
                     )
+                if existing["status"] != "rejected" and record_operations.is_record_review(existing):
+                    return record_operations.read_or_confirm(self, existing)
                 if existing["status"] == "unknown":
                     prepared = self._record_prepared(existing)
                     state = self._recover_native_publication(prepared)
@@ -414,6 +430,8 @@ class NativeGraphDemoService:
             )
 
     def confirm(self, operation_id: str) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
@@ -453,6 +471,8 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(self, record, confirm=True)
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -479,6 +499,8 @@ class NativeGraphDemoService:
             return self._confirm_record(operation_id, prepared, record)
 
     def operation(self, operation_id: str) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
@@ -537,6 +559,8 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(self, record)
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -581,8 +605,16 @@ class NativeGraphDemoService:
                 self._ensure_snapshot()
                 self._initialized = True
                 return
+            from . import record_operations
+
+            database = record_operations.native_database(self)
+            initializer = self._repository
+            if database is not None and initializer.get_space_provisioning_receipt(
+                self._allocation_id,
+            ) is None:
+                initializer = PostgresRecordGenesisRepository(database)
             receipt = create_empty_space(
-                repository=self._repository,
+                repository=initializer,
                 allocation_id=self._allocation_id,
                 created_at=_now(),
                 domain_contract=self._domain,
@@ -603,6 +635,16 @@ class NativeGraphDemoService:
             self._genesis_revision_id = (
                 receipt.publication_receipt.published_revision_id
             )
+            if database is not None and record_operations.database_for(self) is not None:
+                self._seed_repository = PostgresFirstPublicationRepository(
+                    database,
+                    InitialPublication(
+                        space_id=receipt.space_id,
+                        initialization_id=receipt.publication_receipt.publication_id,
+                        admission=_SEED_ADMISSION_ID,
+                        objects=_SEED_PREPARED_ID,
+                    ),
+                )
             self._ensure_seed()
             self._initialized = True
         except DemoError:
@@ -640,25 +682,24 @@ class NativeGraphDemoService:
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise DemoError("snapshot_binding_invalid", "The guest World binding is invalid.", 503) from exc
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
-        if allocation is None:
-            descriptor_revision = self._repository.get_revision(space_id, revision_id)
-        else:
-            descriptor_revision = self._repository.get_revision(
-                allocation.space_id, allocation.publication_receipt.published_revision_id,
-            )
-        if descriptor_revision is None:
-            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-        if (self._require_audience_snapshot
-                and descriptor_revision.revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA):
+        try:
+            if allocation is None:
+                revision, payload, _ = self._read_pinned_payload(revision_id, space_id=space_id)
+            else:
+                revision, payload, _ = self._read_pinned_payload(
+                    allocation.publication_receipt.published_revision_id, space_id=allocation.space_id,
+                )
+        except DemoError as exc:
+            if exc.code == "native_revision_missing":
+                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
+            raise
+        if self._require_audience_snapshot and revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA:
             raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
         self._domain, self._profile = resolve_dungeonbuddy_descriptors(
-            domain_ref=descriptor_revision.revision.domain_contract_ref,
-            profile_ref=descriptor_revision.revision.semantic_profile_ref,
+            domain_ref=revision.domain_contract_ref,
+            profile_ref=revision.semantic_profile_ref,
         )
         if allocation is None:
-            payload = descriptor_revision.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
             entities, assertions, aliases, evidence = (payload.get(key) for key in ("entities", "assertions", "aliases", "evidence"))
             if not all(isinstance(items, list) for items in (entities, assertions, aliases, evidence)):
                 raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
@@ -677,14 +718,34 @@ class NativeGraphDemoService:
                     or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
                     or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 512 * 1024):
                 raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
+        from .record_operations import native_database
+
+        database = native_database(self)
+        unfinished_snapshot = False
+        if database is not None and allocation is not None:
+            with database.transaction() as conn:
+                registration = conn.execute(
+                    """SELECT NOT g.record_backed AND NOT EXISTS (
+                           SELECT 1 FROM dungeonmind.knowledge_publication_receipts p
+                           WHERE p.space_id=g.space_id AND p.publication_id='native-copy-complete'
+                       ) AS unfinished_snapshot
+                       FROM dungeonmind.knowledge_graph_storage g WHERE g.space_id=%s""",
+                    (allocation.space_id,),
+                ).fetchone()
+            if registration is None:
+                raise PersistenceIntegrityError("the saved guest allocation has no Graph registration")
+            unfinished_snapshot = registration["unfinished_snapshot"]
+        selection = dict(
+            operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
+            created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
+            audience_labels=[GM_LABEL],
+        )
         # Persist the source binding before Core can commit any destination writes.
         with self._store.checkpoint():
-            result = copy_native_world(
-                repository=self._repository, operation_id=self._allocation_id,
-                source_space_id=space_id, source_revision_id=revision_id,
-                created_at=created_at, domain_contract=self._domain,
-                semantic_profile=self._profile, audience_labels=[GM_LABEL],
-            )
+            if database is None or unfinished_snapshot:
+                result = copy_native_world(repository=self._repository, **selection)
+            else:
+                result = copy_record_native_world(database, **selection)
         saved_id = self._store.get_metadata("space_id")
         if saved_id is not None and saved_id != result.space_id:
             raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
@@ -748,14 +809,21 @@ class NativeGraphDemoService:
                 self._verify_seed_graph(self._read_graph(), source, seed_publication)
                 return
             if record["status"] == "unknown":
-                if self._recover_native_publication(prepared) != "committed":
+                state = self._recover_native_publication(prepared)
+                if state == "absent" and isinstance(self._seed_repository, PostgresFirstPublicationRepository):
+                    # The system seed has a deterministic publication ID and a durable
+                    # prepared packet. Resume an absent write only at that exact parent.
+                    head = self._seed_repository.get_head(self._space_id)
+                    if head is None or head.head_revision_id != prepared.expected_parent_revision_id:
+                        raise DemoError("seed_stale_parent", "The Graph changed before the seed could resume.", 409)
+                elif state != "committed":
                     raise DemoError(
                         "seed_outcome_unknown",
                         "The native seed outcome remains uncertain; no new publication was attempted.",
                         503,
                     )
                 self._confirm_record(
-                    _SEED_OPERATION_ID, prepared, record, receipts_checked=True
+                    _SEED_OPERATION_ID, prepared, record, receipts_checked=state == "committed",
                 )
                 seed_publication = self._repository.get_prospective_publication(
                     self._space_id, _SEED_PREPARED_ID
@@ -838,7 +906,7 @@ class NativeGraphDemoService:
             spans=spans,
         )
         return publish_native_text_source_evidence(
-            repository=self._repository,
+            repository=self._seed_repository,
             request=request,
             domain_contract=self._domain,
             semantic_profile=self._profile,
@@ -1204,6 +1272,13 @@ class NativeGraphDemoService:
                 "The saved operation reservation does not match its reviewed request.",
                 503,
             )
+        from . import record_operations
+
+        database = record_operations.database_for(self)
+        if database is not None:
+            return record_operations.prepare_reserved(
+                self, database, request, reservation, allow_source_admission=allow_source_admission,
+            )
         expected_parent_revision_id = reservation["parent_revision_id"]
         current = self._read_graph()
         source = self._existing_operation_source(request)
@@ -1301,13 +1376,16 @@ class NativeGraphDemoService:
         }
 
     def _intent_for_request(
-        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str
+        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str,
+        graph_schema: str | None = None,
     ) -> tuple[WorldChangeIntent, str]:
         assert self._space_id is not None
-        pinned = self._repository.get_revision(self._space_id, source_revision_id)
-        if pinned is None:
-            raise PersistenceIntegrityError("Guest edit source revision is unavailable")
-        audience_schema = pinned.revision.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+        if graph_schema is None:
+            pinned = self._repository.get_revision(self._space_id, source_revision_id)
+            if pinned is None:
+                raise PersistenceIntegrityError("Guest edit source revision is unavailable")
+            graph_schema = pinned.revision.graph_schema
+        audience_schema = graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
         metadata = self._metadata((evidence_ref_id,), audience_schema=audience_schema)
         if request["kind"] == "create_object":
             name, kind = request["name"], request["object_kind"]
@@ -1385,35 +1463,42 @@ class NativeGraphDemoService:
     def _admit_operation_source(
         self, request: dict[str, str], *, expected_parent_revision_id: str
     ) -> Any:
-        assert self._space_id is not None
-        body = self._operation_source_body(request)
-        raw = body.encode("utf-8")
-        source_ref = request["operation_id"]
         return publish_native_text_source_evidence(
             repository=self._repository,
-            request=NativeTextSourceAdmissionV1(
-                space_id=self._space_id,
-                admission_id=self._operation_source_id(request),
-                expected_parent_revision_id=expected_parent_revision_id,
-                created_at=_now(),
-                body_text=body,
-                expected_body_sha256=hashlib.sha256(raw).hexdigest(),
-                source_classification="dungeonbuddy.source:worldbuilding",
-                authority="primary",
-                visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
-                origin=None,
-                spans=[
-                    NativeTextEvidenceSpanRequestV1(
-                        client_ref=source_ref,
-                        evidence_role="support",
-                        start_byte=0,
-                        end_byte=len(raw),
-                        expected_slice_sha256=hashlib.sha256(raw).hexdigest(),
-                    )
-                ],
+            request=self._operation_source_request(
+                request, expected_parent_revision_id=expected_parent_revision_id, created_at=_now(),
             ),
             domain_contract=self._domain,
             semantic_profile=self._profile,
+        )
+
+    def _operation_source_request(
+        self, request: dict[str, str], *, expected_parent_revision_id: str, created_at: datetime,
+    ) -> NativeTextSourceAdmissionV1:
+        assert self._space_id is not None
+        body = self._operation_source_body(request)
+        raw = body.encode("utf-8")
+        checksum = hashlib.sha256(raw).hexdigest()
+        return NativeTextSourceAdmissionV1(
+            space_id=self._space_id,
+            admission_id=self._operation_source_id(request),
+            expected_parent_revision_id=expected_parent_revision_id,
+            created_at=created_at,
+            body_text=body,
+            expected_body_sha256=checksum,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary",
+            visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
+            origin=None,
+            spans=[
+                NativeTextEvidenceSpanRequestV1(
+                    client_ref=request["operation_id"],
+                    evidence_role="support",
+                    start_byte=0,
+                    end_byte=len(raw),
+                    expected_slice_sha256=checksum,
+                )
+            ],
         )
 
     def _verify_operation_source(self, receipt: Any, request: dict[str, str]) -> None:
@@ -1470,13 +1555,60 @@ class NativeGraphDemoService:
         )
 
     def _runtime(self, *, prepared_id: str) -> DungeonMindWorldKeeperRuntime:
+        repository = self._seed_repository if prepared_id == _SEED_PREPARED_ID else self._repository
         return DungeonMindWorldKeeperRuntime(
-            repository=self._repository,
+            repository=repository,
             domain_contract=self._domain,
             semantic_profile=self._profile,  # type: ignore[arg-type]
             clock=_now,
             prepared_id_factory=lambda: prepared_id,
         )
+
+    def _read_pinned_payload(
+        self, revision_id: str, *, space_id: str | None = None,
+    ) -> tuple[KnowledgeRevision | RecordRevision, dict[str, Any], str]:
+        if space_id is None:
+            space_id = self._space_id
+        assert space_id is not None
+        try:
+            stored = self._repository.get_revision(space_id, revision_id)
+        except RecordGraphRequired as pin:
+            if (pin.space_id, pin.revision_id) != (space_id, revision_id):
+                raise PersistenceIntegrityError("native demo received a different record pin") from pin
+            stored = self._repository._read_record_graph(space_id, revision_id)
+            if not isinstance(stored, RecordGraphRead):
+                raise PersistenceIntegrityError("native demo record read returned an invalid proof")
+
+        if stored is None:
+            raise DemoError(
+                "native_revision_missing",
+                "The native demo revision is unavailable.",
+                503,
+            )
+        if isinstance(stored, RecordGraphRead):
+            payload = json.loads(stored._payload_json)
+            revision_digest = stored.graph_payload_sha256
+        else:
+            payload = stored.graph_payload
+            revision_digest = stored.revision.graph_payload_sha256
+        if not isinstance(payload, dict):
+            raise DemoError(
+                "native_graph_integrity_failure",
+                "The native revision payload is malformed.",
+                503,
+            )
+        digest = canonical_sha256(payload)
+        if (
+            (stored.revision.space_id, stored.revision.revision_id) != (space_id, revision_id)
+            or stored.graph_payload_sha256 != digest
+            or revision_digest != digest
+        ):
+            raise DemoError(
+                "native_revision_integrity_failure",
+                "The native graph failed exact readback verification.",
+                503,
+            )
+        return stored.revision, payload, digest
 
     def _read_graph(self) -> dict[str, Any]:
         assert self._space_id is not None
@@ -1488,22 +1620,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            stored = self._repository.get_revision(
-                self._space_id, head.head_revision_id
-            )
-            if stored is None:
-                raise DemoError(
-                    "native_revision_missing",
-                    "The native demo revision is unavailable.",
-                    503,
-                )
-            payload = stored.graph_payload
-            if not isinstance(payload, dict):
-                raise DemoError(
-                    "native_graph_integrity_failure",
-                    "The native revision payload is malformed.",
-                    503,
-                )
+            _, payload, digest = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
@@ -1539,18 +1656,6 @@ class NativeGraphDemoService:
                 raise DemoError(
                     "native_graph_limit_failure",
                     "The native revision payload exceeds the demo read cap.",
-                    503,
-                )
-            digest = canonical_sha256(payload)
-            if (
-                stored.revision.space_id != self._space_id
-                or stored.revision.revision_id != head.head_revision_id
-                or stored.graph_payload_sha256 != digest
-                or stored.revision.graph_payload_sha256 != digest
-            ):
-                raise DemoError(
-                    "native_revision_integrity_failure",
-                    "The native graph failed exact readback verification.",
                     503,
                 )
             nodes: list[dict[str, str]] = []
@@ -1909,6 +2014,15 @@ class NativeGraphDemoService:
                     "status": "unknown",
                     "message": "Native publication receipts are incomplete; the outcome remains uncertain.",
                 }
+        if not receipts_checked and operation_id != _SEED_OPERATION_ID:
+            from . import record_operations
+
+            if record_operations.database_for(self) is not None:
+                message = "The Graph now uses records. Review the current Graph and prepare this change again."
+                self._store.mark_operation_rejected(
+                    operation_id, code="stale_revision", error=message, updated_at=_iso_now(),
+                )
+                return {"operation_id": operation_id, "status": "rejected", "code": "stale_revision", "error": message}
         # A process can die after the native write starts but before its response
         # or local receipt update is observed. Commit the unknown state first so
         # that recovery never treats an attempted publication as merely prepared.
@@ -2228,7 +2342,7 @@ class NativeGraphDemoService:
             )
         if isinstance(exc, OSError):
             return DemoError("native_authority_unavailable", fallback, 503)
-        if isinstance(exc, StaleParentRevisionError):
+        if isinstance(exc, (StaleParentRevisionError, KnowledgeStaleParentRevisionError)):
             return DemoError(
                 "stale_revision",
                 "The native graph changed. Review it and prepare again.",

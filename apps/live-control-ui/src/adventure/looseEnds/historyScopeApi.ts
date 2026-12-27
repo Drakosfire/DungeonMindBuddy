@@ -41,6 +41,11 @@ export type HistoricalFinding = {
   explanation: string;
   evidence: HistoricalEvidence[];
   later_evidence: HistoricalEvidence[];
+  comparison?: {
+    relation: "incompatible" | "unresolved" | "compatible";
+    first: { claim: string; evidence: HistoricalEvidence[] };
+    second: { claim: string; evidence: HistoricalEvidence[] };
+  } | null;
 };
 export type HistoryScan = {
   scan_id: string;
