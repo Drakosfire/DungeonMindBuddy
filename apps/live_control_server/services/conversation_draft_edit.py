@@ -152,7 +152,7 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
     if patch.operation in ("clarify", "unsupported"):
         return f"Where in chat draft {version.address.draft_number} should I make the change?", None
     body, _ = patch.apply(markdown, None)
-    if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
+    if editor._unsafe_edit(markdown, body):
         return editor._UNAVAILABLE, None
     return f"Updated chat draft {version.address.draft_number}.", (
         version, None, body, None, "draft", observed, None, None, None, None, DraftEdit(admitted, target, patch))
