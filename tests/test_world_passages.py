@@ -115,3 +115,11 @@ def test_only_presented_original_passages_can_be_bound():
     wire["related_authored_pages"]["pages"][0]["passages"]["p1.2"] = "Mira stayed."
     with pytest.raises(ValueError, match="Unpresented"):
         selection.bind_page(row, work, offered=wire)
+
+
+def test_current_subject_beats_an_old_subject_and_a_heading():
+    conversation = [{"role": "user", "content": "The hidden red bridge?"}]
+    for distractor in ("The hidden red bridge collapsed.", "# Mira"):
+        choices = {"p1.1": distractor, "p1.2": "Mira sailed to Longport."}
+        assert list(passages("Where did Mira go?", "Port", choices, recap=True,
+                             dialogue=conversation)) == ["p1.2"]

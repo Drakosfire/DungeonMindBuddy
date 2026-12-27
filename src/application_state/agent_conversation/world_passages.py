@@ -3,7 +3,12 @@ from collections import Counter
 from math import fsum
 import re
 
+from src.token_resolution.defaults import default_generic_defaults
+
 from .native_source_catalog import PASSAGE_BYTES, recap_coverage_limit
+
+
+FILLER = default_generic_defaults().query_signal_stopwords
 
 
 def terms(text):
@@ -18,7 +23,7 @@ def prior_terms(dialogue):
 
 def relevant_pages(question, pages, matches, *, dialogue=()):
     """Rank once against the original catalog. Never peel off weaker tiers on retry."""
-    query = terms(question)
+    query = terms(question) - FILLER
     hits = {}
     for handle, page in pages.items():
         matched = matches.get((page.document_id, page.registry_revision), ())
@@ -30,7 +35,7 @@ def relevant_pages(question, pages, matches, *, dialogue=()):
     pairs = set(zip(tokens, tokens[1:]))
     titles = {handle for handle, page in pages.items() if page.recap and
               (("session", str(page.recap.session)) in pairs or
-               (terms(page.title) and terms(page.title) <= query and
+               (terms(page.title) and terms(page.title) <= terms(question) and
                 not terms(page.title) <= {"session", str(page.recap.session)}))}
     if titles:
         return titles
@@ -67,11 +72,15 @@ def passages(question, title, choices, *, recap, dialogue=()):
     """Select exact sentence IDs, preserving the original order and byte identity."""
     if not choices:
         return {}
-    query = terms(question)
-    context = prior_terms(dialogue) if recap else set()
+    query = terms(question) - FILLER
+    context = prior_terms(dialogue) - FILLER if recap else set()
     hits = {key: terms(text) & query for key, text in choices.items()}
-    if not any(hits.values()) and not context:
-        return {}
+    # Consult GM history only if the present question has no substantive
+    # match. It must not displace explicit new subject matter.
+    if not any(hits.values()):
+        hits = {key: terms(text) & context for key, text in choices.items()}
+        if not any(hits.values()):
+            return {}
     # EvidenceSelection IDs contain the original line and sentence offset.
     # Keep adjacent qualifications on the same line together.
     lines = {}
@@ -84,12 +93,10 @@ def passages(question, title, choices, *, recap, dialogue=()):
         return fsum(1 / frequency[word] for word in words)
 
     def relevance(line):
-        context_hits = set().union(*(terms(choices[k]) & context for k in lines[line]))
-        return weight(line_hits[line]) + len(context_hits - query) / (1 + weight(line_hits[line]))
+        heading = choices[lines[line][0]].lstrip().startswith("#")
+        return weight(line_hits[line]), not heading
 
     first = max(lines, key=relevance)
-    if not relevance(first):
-        return {}
     best = list(lines[first])
     covered = set(line_hits[first])
     # Include independent details located elsewhere. Require corroborating
