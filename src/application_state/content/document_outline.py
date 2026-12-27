@@ -78,8 +78,8 @@ class DocumentOutline:
             return " ".join(text.casefold().split())
         return [s for s in self.sections if normalized(s.path[-1]) == normalized(name)]
 
-    def paragraph_offers(self, markdown, instruction):
-        """Bind complete quoted paragraphs to their containing heading paths."""
+    def paragraph_offers(self, markdown, instruction: str | None):
+        """Bind quoted paragraphs, or all top-level paragraphs for ordinal moves."""
         raw = markdown.encode()
         if sha256(raw).hexdigest() != self.content_sha256:
             raise ValueError("Paragraph offers need the original page")
@@ -101,7 +101,7 @@ class DocumentOutline:
             if left not in ends or not protected.isdisjoint(range(first, last)):
                 continue
             text = raw[base + left:base + offsets[last]].decode().strip()
-            if not text or not _mentioned(instruction, text):
+            if not text or (instruction is not None and not _mentioned(instruction, text)):
                 continue
             while upcoming and upcoming.heading <= base + left:
                 parent, upcoming = upcoming, next(sections, None)
