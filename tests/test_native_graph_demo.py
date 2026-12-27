@@ -1065,17 +1065,33 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         require_audience_snapshot=True,
         capacity_cache=demo.GraphCapacityCache(),
     )
+    denied_id = "guest:record-template-too-large"
+    denied = NativeGraphDemoService(
+        repo, tmp_path / "denied", **{**kwargs, "allocation_id": denied_id},
+    )
+    try:
+        with monkeypatch.context() as limited:
+            limited.setattr(demo, "_MAX_GRAPH_BYTES", 1)
+            with pytest.raises(DemoError, match="exceeds this session's graph capacity"):
+                denied.initialize_world_binding()
+        assert repo.get_space_provisioning_receipt(f"native-world-copy:{denied_id}") is None
+    finally:
+        denied.close()
+
     visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
         with monkeypatch.context() as binding:
-            read = repo._read_record_graph
+            read = PostgresNativeSourceEvidenceRepository._read_record_graph
+            exported_pins = []
 
-            def read_template_only(space_id, revision_id):
+            def read_template_only(repository, space_id, revision_id):
                 assert (space_id, revision_id) == (graph["world_id"], native_pin)
-                return read(space_id, revision_id)
+                exported_pins.append(revision_id)
+                return read(repository, space_id, revision_id)
 
-            binding.setattr(repo, "_read_record_graph", read_template_only)
+            binding.setattr(PostgresNativeSourceEvidenceRepository, "_read_record_graph", read_template_only)
             visitor.initialize_world_binding()
+            assert exported_pins == [native_pin]
         before = visitor.graph()
         mara = next(node["id"] for node in before["nodes"] if node["name"] == "Mara")
         sources = visitor.node_sources(mara)
