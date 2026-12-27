@@ -1293,6 +1293,13 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         prepare = guest.operation(operation)
         assert prepare["status"] == "prepared", prepare
         assert guest.operation(operation) == prepare
+
+        different_draft = {**request, "name": "Different person"}
+        for action in (guest.confirm, guest.operation):
+            with pytest.raises(DemoError) as conflict:
+                action(operation, record_receipt_only=True, draft=different_draft)
+            assert (conflict.value.code, conflict.value.status) == ("operation_id_conflict", 409)
+        assert repo.get_head(original["world_id"]).head_revision_id == prepare["parent_revision_id"]
         def interrupt_before_journal(*args, **kwargs):
             raise InterruptedProcess
 
@@ -1307,8 +1314,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         with monkeypatch.context() as outage:
             outage.setattr(guest, "_read_graph", display_unavailable)
             assert guest.confirm(operation)["status"] == "unknown"
-            receipt = guest.operation(operation, record_receipt_only=True)
-            assert guest.confirm(operation, record_receipt_only=True) == receipt
+            receipt = guest.operation(operation, record_receipt_only=True, draft=request)
+            assert guest.confirm(operation, record_receipt_only=True, draft=request) == receipt
         created = guest.operation(operation)
         assert created["status"] == "committed", created
         saved_id = created["created_node_id"]
@@ -1389,8 +1396,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
 
         with monkeypatch.context() as scoped:
             scoped.setattr(repo, "_read_record_graph", forbid_graph_read)
-            link_receipt = guest.confirm(link_id, record_receipt_only=True)
-            assert guest.operation(link_id, record_receipt_only=True) == link_receipt
+            link_receipt = guest.confirm(link_id, record_receipt_only=True, draft=link_request)
+            assert guest.operation(link_id, record_receipt_only=True, draft=link_request) == link_receipt
 
         read = repo._read_record_graph
         exports = []

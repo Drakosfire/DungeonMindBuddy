@@ -1811,6 +1811,20 @@ describe("NativeGraphDemo", () => {
     expect(api.confirm).not.toHaveBeenCalled();
   });
 
+  it("refuses a guest receipt from a different World before reading the display", async () => {
+    const user = userEvent.setup();
+    const otherWorld = (operation: NativePrepareRequest) => ({ ...savedCreate(operation), world_id: "another-world" });
+    const api = makeApi({ confirmChange: vi.fn(async operation => otherWorld(operation)), readChange: vi.fn(async operation => otherWorld(operation)) });
+    render(<NativeGraphDemo api={api} mode="playground" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Prepare object" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    expect(await screen.findByText(/The graph operation changed/)).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(1);
+    expect(api.readChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Saved. The current graph is ready.")).not.toBeInTheDocument();
+  });
+
   it.each(["failed", "stale", "current"])("retains a verified save across a %s replacement read", async outcome => {
     const user = userEvent.setup();
     const late = deferred<NativeGraph>();

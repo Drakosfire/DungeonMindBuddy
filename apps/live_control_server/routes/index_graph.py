@@ -392,11 +392,10 @@ def _reset_graph_session(request: Request) -> Response:
 
 @router.get("/operations/{operation_id}")
 def get_operation(operation_id: str, request: Request) -> Response:
-    record_receipt_only = request.headers.get("X-Buddy-Graph-Response") == "change-v1"
     return _with_service(
         request,
         unsafe=False,
-        action=lambda service: service.operation(operation_id, record_receipt_only=record_receipt_only),
+        action=lambda service: service.operation(operation_id),
     )
 
 
@@ -423,27 +422,40 @@ async def prepare_operation(request: Request) -> Response:
 
 @router.post("/confirm")
 async def confirm_operation(request: Request) -> Response:
+    record_receipt_only = request.headers.get("X-Buddy-Graph-Response") == "change-v1"
+    return await _review_operation(request, confirm=True, record_receipt_only=record_receipt_only)
+
+
+@router.post("/operations/read")
+async def read_operation_review(request: Request) -> Response:
+    return await _review_operation(request, confirm=False, record_receipt_only=True)
+
+
+async def _review_operation(request: Request, *, confirm: bool, record_receipt_only: bool) -> Response:
     try:
         payload = await _read_json(request)
     except HTTPException as exc:
         return _http_exception(exc)
     if isinstance(payload, Response):
         return payload
-    if set(payload) != {"operation_id"} or not isinstance(payload["operation_id"], str):
-        return _error(
-            "invalid_request",
-            "Confirm requires only the prepared operation_id.",
-            400,
-        )
+    required = {"operation_id", "draft"} if record_receipt_only else {"operation_id"}
+    if (set(payload) != required or not isinstance(payload.get("operation_id"), str)
+            or (record_receipt_only and not isinstance(payload.get("draft"), dict))):
+        message = ("A verified operation requires the exact prepared draft and operation ID."
+                   if record_receipt_only else "Confirm requires only the prepared operation_id.")
+        return _error("invalid_request", message, 400)
     try:
         require_index_graph_boundary(request, unsafe=True)
         _require_no_query(request)
     except HTTPException as exc:
         return _http_exception(exc)
-    record_receipt_only = request.headers.get("X-Buddy-Graph-Response") == "change-v1"
+    def action(service: NativeGraphDemoService) -> dict[str, Any]:
+        method = service.confirm if confirm else service.operation
+        return method(payload["operation_id"], record_receipt_only=record_receipt_only, draft=payload.get("draft"))
+
     return await run_in_threadpool(
         _with_service,
         request,
         unsafe=True,
-        action=lambda service: service.confirm(payload["operation_id"], record_receipt_only=record_receipt_only),
+        action=action,
     )
