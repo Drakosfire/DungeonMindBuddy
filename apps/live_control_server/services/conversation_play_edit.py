@@ -1,7 +1,7 @@
 """Resolve a Play field independently of page, draft and source selection."""
 from uuid import UUID
 
-from application_state.agent_conversation import document_journal as journal, play_command, play_journal
+from application_state.agent_conversation import document_journal as journal, field_command, field_journal
 from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.play.authored_field import PlayField, _read
 from application_state.play.edition_service import _locked_state, _content, _coordinates
@@ -19,8 +19,8 @@ def offers(conn, request, turn, actor, observed, exchanges):
         fields["current_play"] = origin.play_field.field
     if observed and exchanges:
         record = next(journal._records(conn, turn.world_id, turn.conversation_id, turns=[observed],
-                                       include_play=True, include_drafts=True), None)
-        if (record and isinstance(record[0], play_journal.PlayChange) and not record[1]
+                                       include_fields=True, include_drafts=True), None)
+        if (record and isinstance(record[0], field_journal.PlayChange) and not record[1]
                 and record[0].actor_key == actor and record[2] == exchanges[-1]["earlier_reply"]):
             fields["previous_play"] = record[0].after.address.field
     return fields
@@ -56,7 +56,7 @@ async def prepare(adapter, turn, actor, observed, context, action, selected, han
     with checked_unit_of_work() as conn:
         if followup:
             scene_title = None
-            version = play_command.previous(conn, turn, actor, observed)
+            version = field_command.previous(conn, turn, actor, observed)
             actual, text = version.address.read(conn)
             if actual != version:
                 return "The session changed since my last edit. Open it again to edit the latest text.", None
@@ -91,6 +91,6 @@ async def prepare(adapter, turn, actor, observed, context, action, selected, han
             or args.requires_recap or args.background_campaigns
             or any(v is not None for v in (args.session, args.campaign, args.session_literal))):
         return f"What should I change in {title.lower()}?", None
-    body = play_command.render(version, text, patch, followup=followup)
-    return play_journal.answer(address), (version, None, body, None, "previous_play" if followup else "play",
+    body = field_command.render(version, text, patch, followup=followup)
+    return field_journal.answer(address), (version, None, body, None, "previous_play" if followup else "play",
                                           observed, None, None, None, None, None, patch)

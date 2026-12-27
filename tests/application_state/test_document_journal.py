@@ -449,7 +449,7 @@ def test_numbered_draft_history_and_undo(world, monkeypatch):
 
 @pytest.mark.parametrize("scene", [True, False])
 def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
-    from application_state.agent_conversation import play_journal
+    from application_state.agent_conversation import field_journal
     from application_state.content import service as plans
     from application_state.play.authored_field import PlayField
     from application_state.play.service import create_world_play_run
@@ -477,7 +477,7 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
 
     from application_state.agent_conversation.document_patch import Patch
 
-    args = dict(reply=play_journal.answer(address), draft_text="Change this field.")
+    args = dict(reply=field_journal.answer(address), draft_text="Change this field.")
     if scene:
         from application_state.play.authored_field import replace_field
         with unit_of_work() as conn:
@@ -524,5 +524,60 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
     restored = first.undo()
     final = current()
     assert final[0].equivalent(original[0]) and final[1] == original[1]
+    assert first.undo() == restored and second.undo() == undone
+    assert current() == final
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_combat_note_history_and_duplicate_undo(world, monkeypatch, manual):
+    from application_state.agent_conversation import field_journal
+    from application_state.agent_conversation.document_patch import Patch
+    from tests.test_live_combat_encounters import _prepared_note
+
+    _, address = _prepared_note(manual, world)
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    original, text = current()
+    args = dict(reply=field_journal.answer(address), draft_text="Update the guard's notes.")
+    patch = Patch(title="Participant notes", target="named", operation="append",
+                  original="", replacement="Private insertion")
+    inserted = text + "\nPrivate insertion"
+    first = prepare(monkeypatch, world, original, inserted, **args)
+    for damage in (dict(markdown="Wrong"), dict(play=patch), dict(selector="play")):
+        with pytest.raises(Conflict):
+            first.commit(**dict(dict(selector="combat", combat=patch), **damage))
+    assert current() == (original, text)
+    first.commit(selector="combat", combat=patch)
+    link = first.history()
+    assert link["kind"] == "combat_note" and link["field"] == "notes"
+    assert link["encounter_id"] == str(address.encounter_id) and link["participant_id"] == "west"
+    assert link["revision"] == original.revision + 1 and "Private" not in str(link)
+    correction = Patch(title=patch.title, target="previous", operation="replace",
+                       original="Private insertion", replacement="Private correction")
+    corrected = text + "\nPrivate correction"
+    second = prepare(monkeypatch, world, current()[0], corrected, previous=first, **args)
+    with pytest.raises(Conflict):
+        second.commit(selector="previous_combat", combat=correction, observed=uuid4())
+    second.commit(selector="previous_combat", combat=correction, observed=first.turn)
+    with pytest.raises(Conflict):
+        first.undo()
+    with pytest.raises(Conflict):
+        second.undo(replace(second.principal, subject="hosted_dms:other", dms_subject="other"))
+    with monkeypatch.context() as context:
+        def fail(*args):
+            raise Conflict("No receipt")
+        context.setattr(journal, "_store", fail)
+        with pytest.raises(Conflict, match="No receipt"):
+            second.undo()
+    assert current()[1] == corrected
+    undone = second.undo()
+    assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
+    assert current()[1] == inserted
+    restored = first.undo()
+    final = current()
+    assert final[0].equivalent(original) and final[1] == text
     assert first.undo() == restored and second.undo() == undone
     assert current() == final

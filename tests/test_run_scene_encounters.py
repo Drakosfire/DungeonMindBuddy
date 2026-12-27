@@ -50,6 +50,12 @@ def test_scoped_http_save_and_world_bypass_fences(scene_case,monkeypatch):
     result=client.post(path+'?world_id=elderwyld',json=request.model_dump(mode='json'))
     assert result.status_code==200,result.text
     fight=result.json()['encounter'];encounter_id=fight['encounter_id']
+    from application_state.combat_encounters.authored_field import CombatNote
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+    from application_state.config import load_runtime_dsn
+    with unit_of_work(load_runtime_dsn()) as conn, pytest.raises(ApplicationStateConflictError):
+        CombatNote(world_id="elderwyld", encounter_id=encounter_id, participant_id=fight["draft"]["entities"][0]["id"], field="notes").read(conn)
     assert client.get(path+'?world_id=elderwyld').json()==result.json()
     world_path=f'/api/live/combat/encounters/{encounter_id}'
     assert client.get(world_path+'?world_id=elderwyld').status_code==409
