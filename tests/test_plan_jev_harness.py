@@ -2444,10 +2444,30 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.engine import connect
         from application_state.errors import ApplicationStateNotFoundError
         if domain == "remember":
-            inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
-            assert inventory["action"] == draft_choice
-            assert inventory["pages"] == ["Example"]
-            assert inventory["statblocks"] == ["Example", "Example"]
+            trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+            received = {o.provider_attempt_id for o in trace.observations
+                        if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
+            assert len(received) == 1 and not wire.calls
+            assert saved == replay["saved_turn"] and not queries and not draft_requests
+            row, = read_active_messages(world, retry_lineage=True)["messages"]
+            assert row["assistant_text"] == saved["assistant_text"]
+            assert row["assistant_text"].count("- Example") == 3
+            from application_state.agent_conversation.native_completion import _join_retained_completion
+
+            turn = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            execution = turn.graph_context_execution
+            binding = execution.events[-1]
+            original = binding.inventory_result
+            records = original.results
+            changed = records["pages"].model_copy(update={"names": ("Different",)})
+            for edited in (original.model_copy(update={"world_id": "unrelated"}),
+                           original.model_copy(update={"results": dict(records, pages=changed)})):
+                forged = binding.model_copy(update={"inventory_result": edited})
+                altered = execution.model_copy(update={"events": [*execution.events[:-1], forged]})
+                with pytest.raises(ValueError, match="Inventory"):
+                    _join_retained_completion(turn.completion, turn.graph_context_receipt,
+                                              altered, binding.provider_attempt_id, {})
+            return
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
         assert len(wire.calls) == len(decisions.calls) == 1
@@ -4443,6 +4463,28 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    import httpx
+
+    sent = []
+
+    async def arguments(self, req):
+        body = json.loads(req.content)
+        assert not sent and body["text"]["format"]["name"] == "search_corpus_catalog"
+        assert set(body["text"]["format"]["schema"]["properties"]) == {"records", "terms"}
+        assert "Example" not in json.dumps(body) and body["tools"] == []
+        sent.append(body)
+        state = json.loads(body["input"][0]["content"])
+        assert state == dict(action=choice, user_utterance="Check the catalog.", completed_exchanges=[])
+        args = dict(records="both", terms=["Example"] if choice == "find" else [])
+        return httpx.Response(200, request=req, json=dict(
+            id="resp_arguments", object="response", created_at=1, status="completed",
+            model=body["model"], service_tier="fast",
+            output=[dict(type="message", id="msg_arguments", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(args), annotations=[])])],
+            usage=dict(input_tokens=120, output_tokens=12, total_tokens=132)))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
     monkeypatch.setattr(build_related_pages, "discover", lambda request: [
         dict(world_id=request.owner_scope.world_id, title="Example")])
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
@@ -4451,3 +4493,4 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
                           hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
+    assert len(sent) == 1

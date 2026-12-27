@@ -1996,7 +1996,7 @@ class _ClaimFence:
                 # A revision selection binds the live document under the service's access lock.
                 revision_command = ("revision_access" in fields or method_name in (
                     "revision_comparison", "prepare_revision", "complete_revision_replay"))
-                if session is not None and (method_name == "claim_capability" or revision_command or (
+                if session is not None and (method_name in ("claim_capability", "complete_inventory") or revision_command or (
                         session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
