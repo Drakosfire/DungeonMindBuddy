@@ -1612,73 +1612,10 @@ class NativeGraphDemoService:
                     "The native revision payload exceeds the demo read cap.",
                     503,
                 )
-            nodes: list[dict[str, str]] = []
             names_by_id: dict[str, str] = {}
-            for entity in entities:
-                if not isinstance(entity, dict):
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "The graph contains a malformed entity.",
-                        503,
-                    )
-                entity_id = entity.get("entity_id")
-                if not isinstance(entity_id, str):
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "The graph contains an invalid entity identity.",
-                        503,
-                    )
-                name: str | None = None
-                kind = "object"
-                for assertion in assertions:
-                    if not isinstance(assertion, dict):
-                        raise DemoError(
-                            "native_graph_integrity_failure",
-                            "The graph contains a malformed assertion.",
-                            503,
-                        )
-                    if assertion.get("subject_entity_id") != entity_id:
-                        continue
-                    value = assertion.get("value", {})
-                    if not isinstance(value, dict):
-                        raise DemoError(
-                            "native_graph_integrity_failure",
-                            "A native assertion value is malformed.",
-                            503,
-                        )
-                    if (
-                        assertion.get("predicate") == "dnd5e:name"
-                        and value.get("kind") == "literal"
-                    ):
-                        literal = value.get("value")
-                        if isinstance(literal, str):
-                            name = literal
-                    elif (
-                        assertion.get("predicate") == "dnd5e:classification"
-                        and value.get("kind") == "term_ref"
-                    ):
-                        term = value.get("term")
-                        if term == "dnd5e:npc":
-                            kind = "person"
-                        elif term == "dnd5e:location":
-                            kind = "location"
-                        elif isinstance(term, str):
-                            kind = term
-                if name is None:
-                    raise DemoError(
-                        "native_graph_integrity_failure",
-                        "A native object has no readable name assertion.",
-                        503,
-                    )
-                names_by_id[entity_id] = name
-                nodes.append({"id": entity_id, "name": name, "kind": kind})
-            if len(nodes) > self._max_nodes:
-                raise DemoError(
-                    "native_graph_limit_failure",
-                    "The native graph exceeds the demo object cap.",
-                    503,
-                )
-            edges: list[dict[str, str]] = []
+            kinds_by_id: dict[str, str] = {}
+            relationships = []
+            object_kinds = {"dnd5e:npc": "person", "dnd5e:location": "location"}
             for assertion in assertions:
                 if not isinstance(assertion, dict):
                     raise DemoError(
@@ -1693,14 +1630,57 @@ class NativeGraphDemoService:
                         "A native assertion value is malformed.",
                         503,
                     )
-                if value.get("kind") != "entity_ref":
+                value_kind = value.get("kind")
+                if value_kind == "entity_ref":
+                    relationships.append((assertion, value))
                     continue
+                entity_id = assertion.get("subject_entity_id")
+                if not isinstance(entity_id, str):
+                    continue
+                predicate = assertion.get("predicate")
+                if predicate == "dnd5e:name" and value_kind == "literal":
+                    literal = value.get("value")
+                    if isinstance(literal, str):
+                        names_by_id[entity_id] = literal
+                elif predicate == "dnd5e:classification" and value_kind == "term_ref":
+                    term = value.get("term")
+                    if isinstance(term, str):
+                        kinds_by_id[entity_id] = object_kinds.get(term, term)
+
+            nodes: list[dict[str, str]] = []
+            node_ids: set[str] = set()
+            for entity in entities:
+                if not isinstance(entity, dict):
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "The graph contains a malformed entity.",
+                        503,
+                    )
+                entity_id = entity.get("entity_id")
+                if not isinstance(entity_id, str):
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "The graph contains an invalid entity identity.",
+                        503,
+                    )
+                name = names_by_id.get(entity_id)
+                kind = kinds_by_id.get(entity_id, "object")
+                if name is None:
+                    raise DemoError(
+                        "native_graph_integrity_failure",
+                        "A native object has no readable name assertion.",
+                        503,
+                    )
+                node_ids.add(entity_id)
+                nodes.append({"id": entity_id, "name": name, "kind": kind})
+            edges: list[dict[str, str]] = []
+            for assertion, value in relationships:
                 source_id = assertion.get("subject_entity_id")
                 target_id = value.get("entity_id")
                 predicate = assertion.get("predicate")
                 if (
-                    source_id not in names_by_id
-                    or target_id not in names_by_id
+                    source_id not in node_ids
+                    or target_id not in node_ids
                     or not isinstance(predicate, str)
                 ):
                     raise DemoError(
