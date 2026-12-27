@@ -1363,6 +1363,35 @@ def test_reopen_guest_graph_after_record_publication(
         size = editor._saved_graph_size(connected_id)
         assert size is not None and size.edges == len(current["edges"]) + 1
         assert size.payload_bytes == len(read(space, connected_id)._payload_json.encode("utf-8"))
+
+        faults = []
+
+        def fail_only_graph_size(action):
+            def run(key, *args):
+                if key == demo._GRAPH_SIZE_METADATA:
+                    faults.append("write" if args else "read")
+                    editor._store._execute("SELECT 1 / 0")
+                return action(key, *args)
+            return run
+
+        next_draft = {
+            **request, "operation_id": str(uuid.uuid4()), "expected_revision_id": connected_id,
+            "name": "Oona",
+        }
+        with monkeypatch.context() as outage:
+            outage.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            outage.setattr(editor._store, "get_metadata", fail_only_graph_size(editor._store.get_metadata))
+            assert editor.prepare(next_draft)["status"] == "prepared"
+        with monkeypatch.context() as outage:
+            outage.setattr(editor._store, "set_metadata", fail_only_graph_size(editor._store.set_metadata))
+            assert editor.graph()["revision_id"] != connected_id  # The prepared source is current.
+            saved = editor.confirm(next_draft["operation_id"], record_receipt_only=True, draft=next_draft)
+            assert saved["status"] == "committed"
+            assert editor._store.get_operation(next_draft["operation_id"])["status"] == "committed"
+            full_replay = editor.confirm(next_draft["operation_id"])
+            assert full_replay["status"] == "committed"
+            assert full_replay["graph"]["revision_id"] == saved["change"]["committed_revision_id"]
+        assert faults == ["read", "write", "write", "write"]
     finally:
         editor.close()
 
