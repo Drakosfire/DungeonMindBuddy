@@ -212,12 +212,19 @@ def grounded_pair(graph, refs, state, decision, *, catalog=False):
     witness = {"request": messages[key]}
     predicate = decision["predicate"]
     if not predicate_supported(predicate, witness):
-        # A participant named Ally is not itself a witness to an alliance.
-        if not catalog or not any(
-            predicate_supported(form, witness)
-            and not any(predicate_supported(form, {"request": label}) for label in refs.labels.values())
-            for form in _CATALOG_WITNESSES.get(predicate, ())
-        ):
+        forms = _CATALOG_WITNESSES.get(predicate, ()) if catalog else ()
+        if not forms:
+            return False
+        # Remove all names in the selected GM turn, including earlier aliases.
+        mentions = references(graph, messages[key])
+        if not isinstance(mentions, References):
+            return False
+        text = list(messages[key].casefold())
+        for spans in mentions.positions.values():
+            for start, end in spans:
+                text[start:end] = " " * (end - start)
+        remaining = {"request": "".join(text)}
+        if not any(predicate_supported(form, remaining) for form in forms):
             return False
     if key == "request":
         return True

@@ -2820,19 +2820,23 @@ def test_role_correction_uses_selected_gm_turn(monkeypatch, catalog, label, sour
     ("Connect Ash to Briar.", "", False),
     ("Connect Ash to Briar as a rally leader.", "", False),
     ("Connect Ash to Briar as an ex-ally.", "", False),
+    ("Save that link between Ash and Briar.", "Connect Ally and Briar.", False),
+    ("Connect Ash (Ally) to Briar.", "", False),
 ])
-def test_catalog_ally_evidence(monkeypatch, message, prior, expected):
+def test_catalog_ally_evidence(message, prior, expected):
     from types import SimpleNamespace
 
     snapshot = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
                     for n in ("Ash", "Briar", "Oak", "Elm")], completeness={},
                     capabilities=dict(connect=True, allowed_predicates=["allied_with"], allows_custom_predicates=False))
+    if "Ally" in message or "Ally" in prior:
+        snapshot["nodes"][0]["presentation"]["recorded_names"].append("Ally")
     dialogue = (dict(role="user", content=prior or "Tell me about Ash."),
                 dict(role="assistant", content="Ash could be Briar’s ally."))
 
     async def decide(request):
         fact, target, source = request.questions
-        return {"action": next(k for k, v in fact.option_descriptions.items() if v == "Ash → allied with → Briar"),
+        return {"action": next(k for k, v in fact.option_descriptions.items() if v in ("Ash → allied with → Briar", "Ally → allied with → Briar")),
                 "counterpart": next(k for k, v in target.option_descriptions.items() if v == "Briar"),
                 "role_source": "gm_1" if prior else "request"}
 

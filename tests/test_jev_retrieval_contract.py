@@ -1728,13 +1728,17 @@ class ToolArgumentOwnership(unittest.TestCase):
         from apps.live_control_server.services.pi_connect_evidence import grounded_pair
 
         selected = dict(predicate="allied_with", role_source="request")
-        refs = SimpleNamespace(labels={"a": "Ally", "b": "Briar"})
-        self.assertFalse(grounded_pair({}, refs, {"request": "Connect Ally and Briar."}, selected, catalog=True))
-        refs = SimpleNamespace(labels={"a": "Ash", "b": "Briar"})
-        state = {"request": "Connect Ash to Briar as an ally."}
-        self.assertFalse(grounded_pair({}, refs, state, selected))
-        self.assertTrue(grounded_pair({}, refs, state, selected, catalog=True))
-        self.assertFalse(grounded_pair({}, refs, state, dict(predicate="located_in"), catalog=True))
+        graph = dict(nodes=[dict(id=n, presentation=dict(recorded_names=aliases))
+                            for n, aliases in (("a", ["Alexandra", "Ally"]), ("b", ["Briar"]))],
+                     completeness={})
+        refs = SimpleNamespace(labels={"a": "Alexandra", "b": "Briar"})
+        for message in ("Connect Ally and Briar.", "Connect Alexandra (Ally) and Briar."):
+            self.assertFalse(grounded_pair(graph, refs, {"request": message}, selected, catalog=True))
+        state = {"request": "Connect Alexandra to Briar as an ally."}
+        self.assertFalse(grounded_pair(graph, refs, state, selected))
+        graph["nodes"][0]["presentation"]["recorded_names"] = ["Alexandra"]
+        self.assertTrue(grounded_pair(graph, refs, state, selected, catalog=True))
+        self.assertFalse(grounded_pair(graph, refs, state, dict(predicate="located_in"), catalog=True))
 
     def test_graph_creation_defers_prose_to_the_selected_argument_contract(self):
         from types import SimpleNamespace
