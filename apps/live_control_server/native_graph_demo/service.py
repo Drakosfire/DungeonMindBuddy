@@ -314,7 +314,8 @@ class NativeGraphDemoService:
     def initialize_world_binding(self) -> None:
         """Prepare the native copy and verify its head for the managed binding."""
         with self._store.atomic():
-            self._ensure_initialized()
+            if self._ensure_initialized():
+                return
             if (
                 self._source_snapshot is not None
                 and isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
@@ -793,14 +794,15 @@ class NativeGraphDemoService:
                 "review": {"summary": self._summary_from_record(record)},
             }
 
-    def _ensure_initialized(self) -> None:
+    def _ensure_initialized(self) -> bool:
+        """Report whether this call verified a saved copy's current record head."""
         if self._initialized:
-            return
+            return False
         try:
             if self._source_snapshot is not None:
-                self._ensure_snapshot()
+                verified_head = self._ensure_snapshot()
                 self._initialized = True
-                return
+                return verified_head
             from . import record_operations
 
             database = record_operations.native_database(self)
@@ -843,6 +845,7 @@ class NativeGraphDemoService:
                 )
             self._ensure_seed()
             self._initialized = True
+            return False
         except DemoError:
             raise
         except (PersistenceUnavailableError, OSError, sqlite3.Error) as exc:
@@ -857,7 +860,7 @@ class NativeGraphDemoService:
             )
             raise mapped from exc
 
-    def _ensure_snapshot(self) -> None:
+    def _ensure_snapshot(self) -> bool:
         """Bind a session once and recover the same copy after interruption."""
         assert self._source_snapshot is not None
         binding = self._store.get_metadata("source_snapshot")
@@ -898,7 +901,7 @@ class NativeGraphDemoService:
                 self._domain, self._profile = opened.descriptors
                 self._space_id = opened.copy.space_id
                 self._genesis_revision_id = opened.copy.revision_id
-                return
+                return True
 
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
         metadata_space = space_id if allocation is None else allocation.space_id
@@ -961,6 +964,7 @@ class NativeGraphDemoService:
             self._store.set_metadata("genesis_revision_id", result.revision_id)
         self._space_id = result.space_id
         self._genesis_revision_id = result.revision_id
+        return False
 
     def _resolve_copy_descriptors(
         self, revision: KnowledgeRevision | RecordRevision | RecordHead,
