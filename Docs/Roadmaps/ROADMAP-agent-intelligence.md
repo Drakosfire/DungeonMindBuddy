@@ -32,6 +32,34 @@ Before this migration the Session 32 refresh case delivered a correct conversati
 
 ## Remember and the prepared roster
 
+**Released · [#9603](https://github.com/Drakosfire/DungeonMindBuddy/pull/9603) and [#9604](https://github.com/Drakosfire/DungeonMindBuddy/pull/9604).** [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52148904993) succeeded at `3b54f4f0a6c`. Jev keeps the explicit plan and play descriptions. The new roster choice describes prepared options and reserves and points to review evidence for actual play. Retain compatible readers after new writes. Earlier held comparisons below remain historical.
+
+[Comparison 531](https://github.com/Drakosfire/DungeonOverMind/pull/531) ran 79 turns per build on isolated populated Elderwyld copies with reconstructed sessions. Two blind graders saw opposite orders. A split earned no credit. All 158 answers saved, matched SQL and reopened. Compare the two builds within this study only. The later Core and WorldKeeper pins in the release passed separate mounted checks on main (33) and serving (31).
+
+| Measure | Serving 6987c384191 | Candidate 56cc2d8cc1e |
+|---|---:|---:|
+| Agreement | 55/79 | 66/79 |
+| Creative and action | 18/20 | 18/20 |
+| Plan / prepared / played / reuse, each of 10 | 10 / 3 / 10 / 1 | 10 / 10 / 10 / 3 |
+| Fresh across nine origins + three controls | 4 + 2 | 6 + 2 |
+| Attribution / implicit creativity | 4/4 and 3/3 | 4/4 and 3/3 |
+| First visible text median / p95 | 2.852 / 4.818 s | 2.954 / 5.161 s |
+| Saved frame median / p95 | 3.558 / 5.543 s | 3.690 / 5.526 s |
+| Browser completion median / p95 | 3.838 / 5.868 s | 3.861 / 5.870 s |
+| Roster first text median / p95 | 2.878 / 3.293 s | 2.369 / 3.108 s |
+| Roster saved frame median / p95 | 3.369 / 4.218 s | 2.636 / 3.396 s |
+| Roster browser completion median / p95 | 3.832 / 4.332 s | 2.831 / 3.832 s |
+| Calls, input and output tokens | 372, 1,321,043, 264,296 | 374, 1,309,354, 261,555 |
+| Jev gateway + estimated Luna fast USD | 0.109483 | 0.108625 |
+
+All 20 roster requests chose Remember → read_source. Production excluded the roster twice on each miss. It included it on Adventure Prep, Players and Ingest. The candidate included it on the first ballot across those origins plus Home, Build, Adventure Run, Graph, Combat Tracker, Statblock and the Build continuation. Each writer received all five entries and each saved citation matched the exact passage hash. Both builds produced chat drafts on B02 and a Plan proposal on B10. No roster effect occurred.
+
+**Remaining losses.** The candidate assumed a player decision on A09, lost Home fresh recall when the session notes vote fell from 58% to 38%, and dropped uncertainty on Ingest reuse. Both builds missed tied dates. Investigate those independently. The aggregate criteria passed. Keep the scope to this roster change. Preserve receipt `dea29e4a4d48bccd5afed078` and private trace pairs. The 746 requests matched original wires. On 56 streams the outer capture ended earlier than the export. Full response usage agreed with the trace. Preserve interruption flags, citation loading and rendered Markdown differences separately from delivery.
+
+**Signed-in verification.** In an isolated Adventure, prepare three combatants of two kinds and end play with a different threat recorded in closing reflections. On the shipped release, Home returned the exact prepared counts and then only the played threat. The first citation opened the three roster entries. Both replies survived reload and the second citation opened the original reflection. Both first attempts showed Remember → Read source. The first trace included the new choice description. Retain the private traces for review. This smoke check is separate from Elderwyld grading.
+
+**Next · catalog and downstream owners.** [Right Action 533](https://github.com/Drakosfire/DungeonOverMind/pull/533) verified all 52 historical Domain inputs and 44 retained Actions byte for byte. Both builds produced identical packets under the original capabilities. Eight changed Actions passed 8/8 again. Their median/p95 rose from 173/205 to 199/266 ms, gateway USD from 0.000439 to 0.000468. Reconstructed accuracy remains 50/52. This cannot establish argument accuracy or user-visible latency. Require separate end-to-end evidence before promoting the typed catalog path. Flash remains experimental.
+
 **First acceptance journey.** Ask which enemies were prepared for the encounter and how many of each. From every existing Elderwyld R02 origin, Buddy should read the authorized preparation record and cite the exact composition. A catalog of available creatures cannot answer who was placed in an encounter. Keep the plan, prepared roster and events during play distinct. Use a recap for what happened when it supplies that evidence. Never infer participation from preparation.
 
 [Comparison 488](https://github.com/Drakosfire/DungeonOverMind/pull/488) used isolated Elderwyld copies with reconstructed sessions and no saved statblock inventory. All 30 R02 positions chose Remember. The first observed divergence was Action across nine entry surfaces and a cross-surface case. Production chose read_source ten times. Both B8 builds chose search_inventory ten times. An empty catalog answered the wrong question. Inspect the three production misses separately before treating routing as sufficient.
