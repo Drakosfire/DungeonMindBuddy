@@ -13,8 +13,10 @@ from application_state.index_graph.store import IndexGraphStore
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import (
     repository,
 )
-from apps.live_control_server.native_graph_demo import NativeGraphDemoService
+from apps.live_control_server.native_graph_demo.service import GraphCapacityCache, NativeGraphDemoService
 from dungeonmind.domain.errors import PersistenceUnavailableError
+
+_graph_capacity = GraphCapacityCache()
 
 
 @contextmanager
@@ -40,6 +42,7 @@ def open_index_graph_service(
             allocation_id=session.allocation_id,
             source_snapshot=snapshot,
             require_audience_snapshot=hosted,
+            capacity_cache=_graph_capacity,
         )
         yield service
     finally:

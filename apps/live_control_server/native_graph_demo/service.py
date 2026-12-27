@@ -13,8 +13,10 @@ import re
 import sqlite3
 import unicodedata
 import uuid
+from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from dungeonmind.application.vnext import (
@@ -49,7 +51,10 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
-from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
+from dungeonmind.infrastructure.postgres.record_head import (
+    read_record_head_if_active,
+    read_retained_record_metadata_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
@@ -96,6 +101,7 @@ MAX_EDGES = 96
 MAX_NAME_BYTES = 128
 MAX_LABEL_BYTES = 128
 MAX_JOURNAL_OPERATIONS = 512
+_MAX_GRAPH_BYTES = 512 * 1024
 
 _DEMO_ALLOCATION_ID = "native-graph-demo:single-space:v1"
 _SEED_ADMISSION_ID = "native-graph-demo:seed-source:v1"
@@ -182,6 +188,31 @@ def _prepared_json(prepared: PreparedWorldChange) -> str:
     return _prepared_canonical(encode_prepared(prepared)).decode("utf-8")
 
 
+_GraphCapacityKey = tuple[str, str, str, int, int, int]
+
+
+class GraphCapacityCache:
+    """Keep scalar capacity results from fully verified guest Graph displays."""
+
+    def __init__(self) -> None:
+        self._entries: OrderedDict[_GraphCapacityKey, int] = OrderedDict()
+        self._lock = Lock()
+
+    def get(self, key: _GraphCapacityKey) -> int | None:
+        with self._lock:
+            count = self._entries.get(key)
+            if count is not None:
+                self._entries.move_to_end(key)
+            return count
+
+    def remember(self, key: _GraphCapacityKey, node_count: int) -> None:
+        with self._lock:
+            self._entries[key] = node_count
+            self._entries.move_to_end(key)
+            if len(self._entries) > 128:
+                self._entries.popitem(last=False)
+
+
 class NativeGraphDemoService:
     """Operate one synthetic KnowledgeSpace through native DungeonMind + WorldKeeper."""
 
@@ -195,6 +226,7 @@ class NativeGraphDemoService:
         allocation_id: str = _DEMO_ALLOCATION_ID,
         source_snapshot: tuple[str, str, datetime] | None = None,
         require_audience_snapshot: bool = False,
+        capacity_cache: GraphCapacityCache | None = None,
     ) -> None:
         self._repository = repository
         self._storage_label = storage_label
@@ -215,6 +247,7 @@ class NativeGraphDemoService:
         self._allocation_id = allocation_id
         self._source_snapshot = source_snapshot
         self._require_audience_snapshot = require_audience_snapshot
+        self._capacity_cache = capacity_cache
         self._max_nodes = 256 if source_snapshot is not None else MAX_NODES
         self._max_edges = 512 if source_snapshot is not None else MAX_EDGES
         self._domain = dungeonbuddy_world_domain_contract()
@@ -367,20 +400,21 @@ class NativeGraphDemoService:
                     409,
                 )
 
-            current = self._read_graph()
             if normalized["kind"] == "create_object":
-                graph = self._prepare_create(normalized, current)
+                revision_id = self._prepare_create(normalized)
             else:
-                graph = self._prepare_connect(normalized, current)
-            if graph is not None:
-                return {
-                    "status": "already_exists",
-                    "message": graph["message"],
-                    "graph": graph["graph"],
-                }
+                current = self._read_graph()
+                duplicate = self._prepare_connect(normalized, current)
+                if duplicate is not None:
+                    return {
+                        "status": "already_exists",
+                        "message": duplicate["message"],
+                        "graph": duplicate["graph"],
+                    }
+                revision_id = current["revision_id"]
             if reservation is None:
                 operation_source = self._existing_operation_source(normalized)
-                if normalized["expected_revision_id"] != current["revision_id"]:
+                if normalized["expected_revision_id"] != revision_id:
                     # An admission may have succeeded immediately before its
                     # response was lost. Recover only the exact receipt bound
                     # to this operation and original reviewed parent.
@@ -388,8 +422,7 @@ class NativeGraphDemoService:
                         operation_source is None
                         or operation_source.publication_receipt.expected_parent_revision_id
                         != normalized["expected_revision_id"]
-                        or operation_source.published_revision_id
-                        != current["revision_id"]
+                        or operation_source.published_revision_id != revision_id
                     ):
                         raise DemoError(
                             "stale_revision",
@@ -709,7 +742,7 @@ class NativeGraphDemoService:
                     or len(assertions) > self._max_nodes * 2 + self._max_edges - 20
                     or len(aliases) > self._max_nodes
                     or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
-                    or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 512 * 1024):
+                    or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _MAX_GRAPH_BYTES):
                 raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
@@ -1160,9 +1193,47 @@ class NativeGraphDemoService:
                     503,
                 )
 
-    def _prepare_create(
-        self, request: dict[str, str], graph: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    def _capacity_key(self, revision_id: str) -> _GraphCapacityKey:
+        assert self._space_id is not None
+        return (
+            self._allocation_id, self._space_id, revision_id,
+            self._max_nodes, self._max_edges, _MAX_GRAPH_BYTES,
+        )
+
+    def _verified_create_node_count(self, revision_id: str) -> int | None:
+        if self._capacity_cache is None:
+            return None
+        count = self._capacity_cache.get(self._capacity_key(revision_id))
+        if count is None:
+            return None
+        from .record_operations import native_database
+
+        database = native_database(self)
+        if database is None:
+            return None
+        space_id = self._space_id
+        assert space_id is not None
+        try:
+            head = read_record_head_if_active(
+                database,
+                space_id=space_id,
+                expected_revision_id=None,
+                authorize=lambda _, selected, pin: selected == space_id and pin is None,
+            )
+        except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+            raise DemoError(
+                "native_authority_unavailable",
+                "The native DungeonMind graph could not be read.",
+                503,
+            ) from exc
+        return count if head is not None and head.revision_id == revision_id else None
+
+    def _prepare_create(self, request: dict[str, str]) -> str:
+        revision_id = request["expected_revision_id"]
+        size = self._verified_create_node_count(revision_id)
+        if size is None:
+            graph = self._read_graph()
+            size, revision_id = len(graph["nodes"]), graph["revision_id"]
         kind = request["object_kind"]
         if kind == "event":
             raise DemoError(
@@ -1176,13 +1247,13 @@ class NativeGraphDemoService:
                 "Only person and location objects are supported.",
                 400,
             )
-        if len(graph["nodes"]) >= self._max_nodes:
+        if size >= self._max_nodes:
             raise DemoError(
                 "node_limit_reached",
                 f"This graph supports at most {self._max_nodes} objects.",
                 409,
             )
-        return None
+        return revision_id
 
     def _prepare_connect(
         self, request: dict[str, str], graph: dict[str, Any]
@@ -1592,7 +1663,7 @@ class NativeGraphDemoService:
                     "The native demo World has no readable head.",
                     503,
                 )
-            _, payload, digest = self._read_pinned_payload(head.head_revision_id)
+            revision, payload, digest = self._read_pinned_payload(head.head_revision_id)
             entities = payload.get("entities")
             assertions = payload.get("assertions")
             evidence = payload.get("evidence")
@@ -1624,7 +1695,7 @@ class NativeGraphDemoService:
                     "The native revision payload is not canonical JSON.",
                     503,
                 ) from None
-            if payload_size > 512 * 1024:
+            if payload_size > _MAX_GRAPH_BYTES:
                 raise DemoError(
                     "native_graph_limit_failure",
                     "The native revision payload exceeds the demo read cap.",
@@ -1743,6 +1814,8 @@ class NativeGraphDemoService:
                     "Event creation is unavailable because the current demo authoring profile has no declared event classification."
                 ],
             }
+            if self._capacity_cache is not None and isinstance(revision, RecordRevision):
+                self._capacity_cache.remember(self._capacity_key(revision.revision_id), len(nodes))
             return graph, payload
         except DemoError:
             raise

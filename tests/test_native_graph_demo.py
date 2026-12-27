@@ -1003,6 +1003,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
+    from apps.live_control_server.native_graph_demo import service as demo
     from tests.test_record_statement_write import convert_lane
 
     db = PostgresDatabase(native_core_dsn)
@@ -1061,6 +1062,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         allocation_id="guest:record-reopen",
         source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),
         require_audience_snapshot=True,
+        capacity_cache=demo.GraphCapacityCache(),
     )
     visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
@@ -1075,7 +1077,29 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
                 (space,),
             ).fetchone()["complete"]
 
-        receipt = admit(visitor, space, before["revision_id"], "guest:record-source")
+        previous_payload_size = len(
+            repo._read_record_graph(space, before["revision_id"])._payload_json.encode("utf-8")
+        )
+        with monkeypatch.context() as limited:
+            limited.setattr(demo, "_MAX_GRAPH_BYTES", previous_payload_size)
+            assert visitor.graph() == before  # A payload exactly at the cap is allowed.
+            receipt = admit(visitor, space, before["revision_id"], "guest:record-source")
+            head = receipt.publication_receipt.published_revision_id
+            request = dict(
+                kind="create_object", operation_id=str(uuid.uuid4()),
+                expected_revision_id=before["revision_id"], object_kind="person", name="Visitor",
+            )
+            # The newer revision adds only evidence. It fits the row limits but
+            # exceeds the byte cap, even when an earlier pin passed the same cap.
+            for pin in (before["revision_id"], head):
+                with pytest.raises(DemoError, match="demo read cap") as error:
+                    visitor.prepare({**request, "expected_revision_id": pin})
+                assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
+            assert visitor._store.get_reservation(request["operation_id"]) is None
+            assert repo.get_native_source_admission_receipt(
+                space, visitor._operation_source_id(request),
+            ) is None
+            assert repo.get_head(space).head_revision_id == head
     finally:
         visitor.close()
 
@@ -1108,17 +1132,37 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             foreign = actual.revision.model_copy(update={"space_id": graph["world_id"]})
             return replace(actual, revision=foreign)
 
-        monkeypatch.setattr(repo, "_read_record_graph", wrong_space)
-        with pytest.raises(DemoError, match="exact readback"):
-            reopened.node_sources(mara)
+        with monkeypatch.context() as corrupt:
+            corrupt.setattr(repo, "_read_record_graph", wrong_space)
+            with pytest.raises(DemoError, match="exact readback"):
+                reopened.node_sources(mara)
 
-        monkeypatch.setattr(repo, "_read_record_graph", lambda space, revision: replace(
-            read(space, revision), graph_payload_sha256="0" * 64,
-        ))
-        with pytest.raises(DemoError, match="exact readback"):
-            reopened.graph()
+            corrupt.setattr(repo, "_read_record_graph", lambda space, revision: replace(
+                read(space, revision), graph_payload_sha256="0" * 64,
+            ))
+            with pytest.raises(DemoError, match="exact readback"):
+                reopened.graph()
     finally:
         reopened.close()
+
+    editor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    try:
+        request = {**request, "expected_revision_id": after["revision_id"]}
+
+        def forbid_graph_read(*args):
+            pytest.fail("Create rebuilt the already verified record Graph")
+
+        with monkeypatch.context() as warm:
+            warm.setattr(repo, "_read_record_graph", forbid_graph_read)
+            prepared = editor.prepare(request)
+            assert prepared["status"] == "prepared"
+            assert editor.prepare(request) == prepared
+        confirmed = editor.confirm(request["operation_id"])
+        assert confirmed["status"] == "committed"
+        assert len(confirmed["graph"]["nodes"]) == len(after["nodes"]) + 1
+        assert editor.confirm(request["operation_id"]) == confirmed
+    finally:
+        editor.close()
 
 
 def test_converted_guest_create_connect_and_recover_the_same_operation(
