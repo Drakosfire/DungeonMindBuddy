@@ -47,7 +47,10 @@ it("keeps a settled Run on history replay, but refreshes a later receipt and Und
   const binding={run:run(2,"old"),blocked:false,onRun:vi.fn(),onHeld:vi.fn()};
   const view=renderHook(b=>useSceneNoteRefresh("w","r",b,false),{initialProps:binding});
   const receipt={world:"w",documentId:playFieldKey("r","scene_note"),turn:"old",undone:false,runRevision:2};
-  act(()=>observeDocumentReceipt(receipt));
+  act(()=>{
+    observeDocumentReceipt({...receipt,turn:"earlier",runRevision:1});
+    observeDocumentReceipt(receipt);
+  });
   expect(view.result.current).toBeNull();
   expect(read).not.toHaveBeenCalled();
   act(()=>observeDocumentReceipt({...receipt,turn:"later",runRevision:3}));

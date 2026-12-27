@@ -25,7 +25,7 @@ export function useSceneNoteRefresh(world:string|null, id:string|null,
       // History can remount after the Run loads. Keep its settled field available
       // when the same edit is already present. Never cancel another pending read.
       const run=mounted.current;
-      if (run && run.world_id===world && run.run_id===id && revision===run.run_revision) return;
+      if (run && run.world_id===world && run.run_id===id && revision!==undefined && revision<=run.run_revision) return;
       setPending({failed:false});
     });
   },[world,id]);
