@@ -13,6 +13,7 @@ from tests.test_source_statement_proposals import (
     Wire,
     application_state_dsn as application_state_dsn,
     client,
+    native_core_dsn as native_core_dsn,
     request_for,
     service,
     sibling_span_lane as sibling_span_lane,
@@ -213,11 +214,11 @@ def test_stored_statement_requires_the_selected_record_passage(inspection, monke
             passage = replace(opened, pin=opened.pin.model_copy(
                 update={"evidence_ref_id": receipt.bindings[0].evidence_ref_id},
             ))
-        return source_statements._source(
+        logical, read_clause = source_statements._checked_source(
             repo, req.managed_world_id, access, proof, req.source_sha256,
-            opened.pin.start_byte, opened.pin.end_byte, opened.pin.slice_sha256,
             open_passage=lambda *_: passage, record_receipt=record,
         )
+        return logical, read_clause(opened.pin.start_byte, opened.pin.end_byte, opened.pin.slice_sha256)
 
     if fault:
         with pytest.raises((PermissionError, ValueError)):

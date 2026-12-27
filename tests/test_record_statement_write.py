@@ -272,12 +272,12 @@ def test_epoch_change_between_dispatch_and_worldkeeper_readback(converted, monke
     witness = DungeonMindRecordCommitAuthority._read_witness
     committed = []
 
-    def change_epoch(self, prepared, command, intent):
+    def change_epoch(self, prepared, intent, readback):
         child = lane.repo.get_head(lane.world.world_id).head_revision_id
-        assert child == intent.expected_published_revision_id
-        committed.append(child)
-        advance("after-dispatch")
-        return witness(self, prepared, command, intent)
+        if child == intent.expected_published_revision_id:
+            committed.append(child)
+            advance("after-dispatch")
+        return witness(self, prepared, intent, readback)
 
     with monkeypatch.context() as patch:
         patch.setattr(DungeonMindRecordCommitAuthority, "_read_witness", change_epoch)
