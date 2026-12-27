@@ -1657,6 +1657,14 @@ def test_domain_history_only_permits_a_linked_action_after_an_acknowledged_vote(
             check_domain_history([auth, sent, received, action.model_copy(update={"domain_step": link})], "world")
 
 
+def test_find_and_list_bind_catalog_arguments_without_another_action():
+    from application_state.agent_conversation.inventory_answer import InventoryQuery
+    assert set(InventoryQuery.model_fields) == {"records", "terms"}
+    for forbidden in ("action", "output", "world_id"):
+        with pytest.raises(ValueError):
+            InventoryQuery(records="pages", terms=[], **{forbidden: "list"})
+
+
 def test_combat_note_destination_has_typed_coordinates():
     from apps.live_control_server.services.conversation_combat_edit import Destination
     assert set(Destination.model_fields) == {"destination", "encounter", "participant"}

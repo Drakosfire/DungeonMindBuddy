@@ -373,6 +373,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
         if inventory := _inventory(execution):
+            if inventory.inventory == "local_v1":
+                raise ValueError("Local inventory cannot authorize a writer")
             if inventory.inventory.world_id != world_id:
                 raise ValueError("Inventory belongs to another World")
             frame["inventory"] = dict(
