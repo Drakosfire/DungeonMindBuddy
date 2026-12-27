@@ -95,7 +95,7 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
-| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) has 75 complete offline spells, two partial and 262 held. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) has 77 complete offline spells, two partial and 260 held. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
 | Deferred · RB9 | Hex | Wait for the shared execution path. Verify cost, chosen target and concentration before enabling it. |
 | Deferred · RB10 | Contextual triggers | Use recorded fictional ticks and subscriptions. Resolve a qualifying event once per affected actor. |
 | Deferred · RB11 | Duration across encounters | Establish elapsed World time, publication dependencies and recovery before carrying active grants between encounters. |
@@ -288,19 +288,22 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/reconcile/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 75 complete,
-two partial and 262 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 77 complete,
+two partial and 260 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
-All 262 holds have a reviewed remaining dependency. Supplying area
-bindings on 64 and further details on six produced no new executable
-spells. For Web, an area restraint alone misses anchoring and burning
-sections. Preserve the actor, source and timing facts for these decisions.
+Wall of Thorns and Wall of Fire now resolve offline. One cast owns
+membership, concentration and expiry. Thorns limits its later save to
+once per creature per turn. Fire can damage on both entry and turn end.
+A future Combat adapter must supply observed crossings, side, distance,
+turn identity and rolls. The engine decides which consequences are due.
+Weird remains held for source-relative fear and distinct retry damage.
+
 Keep Cast availability tied to the admitted runtime, accepted character
-grant and funding. No changes to Combat or deployed actions in this review.
+grant and funding. This H4 work changes no deployed actions.
 
 #### H4 · Common action programs verified offline
 
