@@ -145,6 +145,17 @@ def test_archived_worldbuilding_confirmation(graph, world_lane, monkeypatch, com
             incomplete = review.confirm(case, archived)
             assert incomplete.status_code == 503, incomplete.text
             assert incomplete.json()["detail"]["retry_original_packet"]
+        from dungeonmind.domain.errors import PersistenceIntegrityError
+
+        def result_without_receipt(*_):
+            raise PersistenceIntegrityError("prospective result exists without receipt")
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(graph, "get_prospective_publication", result_without_receipt)
+            incomplete = review.confirm(case, archived)
+            assert incomplete.status_code == 503, incomplete.text
+            assert incomplete.json()["detail"]["retry_original_packet"]
+        assert graph.get_head(space).head_revision_id == parent
     else:
         assert replay.status_code == 409, replay.text
         fresh = review.confirm(case, review.confirmation(case))
