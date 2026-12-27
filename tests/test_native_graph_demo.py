@@ -1207,6 +1207,8 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         # binding to its original completion rather than copying a new World.
         assert editor.graph() == after
         assert editor._store.get_metadata("genesis_revision_id") == before["revision_id"]
+        base_capacity = editor._capacity_cache.get(editor._capacity_key(after["revision_id"]))
+        assert base_capacity is not None
 
         def forbid_graph_read(*args):
             pytest.fail("Create rebuilt the already verified record Graph")
@@ -1216,6 +1218,14 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             prepared = editor.prepare(request)
             assert prepared["status"] == "prepared"
             assert editor.prepare(request) == prepared
+            receipt = editor.confirm(request["operation_id"], record_receipt_only=True, draft=request)
+            assert receipt["status"] == "committed"
+            assert receipt["display_patch"] == {"node": {
+                "id": receipt["change"]["created_node_id"], "name": "Élan", "kind": "person",
+            }}
+        child_id = receipt["change"]["committed_revision_id"]
+        child_capacity = editor._capacity_cache.get(editor._capacity_key(child_id))
+        assert child_capacity is not None
         confirmed = editor.confirm(request["operation_id"])
         assert confirmed["status"] == "committed"
         assert len(confirmed["graph"]["nodes"]) == len(after["nodes"]) + 1
@@ -1223,6 +1233,21 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         readback = repo._read_record_graph(space, confirmed["graph"]["revision_id"])
         byte_count = len(readback._payload_json.encode("utf-8"))
         assert byte_count > len(readback._payload_json)
+        assert child_capacity.payload_bytes == byte_count
+        for cap in (byte_count, byte_count - 1):
+            with monkeypatch.context() as limited_patch:
+                limited_patch.setattr(demo, "_MAX_GRAPH_BYTES", cap)
+                limited_patch.setattr(repo, "_read_record_graph", forbid_graph_read)
+                editor._capacity_cache.remember(editor._capacity_key(after["revision_id"]), base_capacity)
+                replay = editor.operation(request["operation_id"], record_receipt_only=True, draft=request)
+                assert replay["change"] == receipt["change"]
+                assert ("display_patch" in replay) == (cap == byte_count)
+        with monkeypatch.context() as cold:
+            cold.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            cold.setattr(repo, "_read_record_graph", forbid_graph_read)
+            assert editor.operation(request["operation_id"], record_receipt_only=True, draft=request) == {
+                key: value for key, value in receipt.items() if key != "display_patch"
+            }
         with monkeypatch.context() as limit:
             limit.setattr(demo, "_MAX_GRAPH_BYTES", byte_count)
             assert editor.graph() == confirmed["graph"]
@@ -1230,6 +1255,13 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             with pytest.raises(DemoError, match="demo read cap") as error:
                 editor.graph()
             assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
+
+        admit(editor, space, child_id, "guest:advanced-display")
+        with monkeypatch.context() as stale:
+            stale.setattr(repo, "_read_record_graph", forbid_graph_read)
+            replay = editor.operation(request["operation_id"], record_receipt_only=True, draft=request)
+            assert replay["change"] == receipt["change"]
+            assert "display_patch" not in replay
     finally:
         editor.close()
 
@@ -1427,6 +1459,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
                 "verified_revision_id": linked["graph"]["revision_id"],
                 "assertion_id": edge["id"],
             },
+            "display_patch": {"edge": edge},
         }
         duplicate_id = str(uuid.uuid4())
         duplicate = guest.prepare({

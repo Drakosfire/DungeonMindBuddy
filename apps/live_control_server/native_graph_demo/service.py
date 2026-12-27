@@ -216,6 +216,9 @@ ConnectNames = tuple[str | None, str | None]
 class _GraphCapacity:
     nodes: int
     edges: int
+    assertions: int
+    evidence: int
+    payload_bytes: int
 
 
 class GraphCapacityCache:
@@ -1985,7 +1988,8 @@ class NativeGraphDemoService:
             }
             if self._capacity_cache is not None and isinstance(revision, RecordRevision):
                 self._capacity_cache.remember(
-                    self._capacity_key(revision.revision_id), _GraphCapacity(len(nodes), len(edges)),
+                    self._capacity_key(revision.revision_id),
+                    _GraphCapacity(len(nodes), len(edges), len(assertions), len(evidence), payload_size),
                 )
             return graph, payload
         except DemoError:
