@@ -15,8 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from apps.live_control_server.native_graph_demo import DemoError, NativeGraphDemoService
-from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
 from apps.live_control_server.native_graph_demo.storage import NativeGraphDemoStore
+from tests.test_native_recap_source_admission import (
+    native_core_dsn as native_core_dsn,
+    record_core_dsn as record_core_dsn,
+    upgrade_core_fixture,
+)
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
 )
@@ -1054,6 +1058,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     finally:
         template.close()
 
+    upgrade_core_fixture("head")
     kwargs = dict(
         allocation_id="guest:record-reopen",
         source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),
@@ -1124,7 +1129,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
 
     db = PostgresDatabase(native_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
-    template = NativeGraphDemoService(repo, tmp_path / "template")
+    template = _legacy_postgres_template(repo, tmp_path / "template")
     try:
         source = template.graph()
     finally:
@@ -1231,7 +1236,7 @@ def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_co
 
     db = PostgresDatabase(native_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
-    template = NativeGraphDemoService(repo, tmp_path / "template")
+    template = _legacy_postgres_template(repo, tmp_path / "template")
     try:
         source = template.graph()
     finally:
@@ -1280,12 +1285,12 @@ def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_co
         guest.close()
 
 
-def test_postgres_demo_seed_reopens_as_record_storage(tmp_path, native_core_dsn, monkeypatch):
+def test_postgres_demo_seed_reopens_as_record_storage(tmp_path, record_core_dsn, monkeypatch):
     import pytest
     from worldkeeper.integrations.dungeonmind.runtime import DungeonMindWorldKeeperRuntime
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
 
-    db = PostgresDatabase(native_core_dsn)
+    db = PostgresDatabase(record_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
     source = NativeGraphDemoService(repo, tmp_path / "record-demo")
 

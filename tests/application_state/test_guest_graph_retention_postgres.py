@@ -7,7 +7,7 @@ import pytest
 
 from scripts import cleanup_expired_guest_graphs as cleanup
 from tests import test_guest_build_access
-from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
+from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 
 guests = test_guest_build_access.guests
 
@@ -81,14 +81,14 @@ def test_retire_guest_with_unswept_turn(guests, monkeypatch, application_state_d
 
 
 def test_expired_record_guest_retires_its_session_and_preserves_template(
-    application_state_dsn, native_core_dsn, tmp_path,
+    application_state_dsn, record_core_dsn, tmp_path,
 ):
     from application_state.index_graph.sessions import create_session
     from application_state.index_graph.store import IndexGraphStore
     from apps.live_control_server.native_graph_demo import NativeGraphDemoService
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
 
-    db = PostgresDatabase(native_core_dsn)
+    db = PostgresDatabase(record_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
     template = NativeGraphDemoService(repo, tmp_path / "template")
     try:
