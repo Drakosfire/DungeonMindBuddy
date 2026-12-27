@@ -131,6 +131,8 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
     ("find", "Find Thrinn in my page titles.", False, ["Thrinn"]),
     ("find", "Is there a page for her?", True, ["Thrinn"]),
     ("list", "List all saved page titles.", False, []),
+    ("list", "Which winter festival pages do I have?", False, ["Winter festival"]),
+    ("find", "I could mean East Gate or West Gate. Do I have a page for the gate?", False, []),
 ])
 def test_catalog_argument_transport(monkeypatch, action, question, earlier, terms):
     import asyncio
@@ -154,6 +156,10 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
         assert state == dict(action=action, user_utterance=question, completed_exchanges=[
             dict(earlier_request="Who is Thrinn?", earlier_reply="A traveler.")] if earlier else [])
         assert body["model"] == writer["model"] and b"Unrelated" not in req.content
+        instructions = body["instructions"]
+        assert ("competing possible meanings" in instructions) == (action == "find")
+        assert ("title qualifier" in instructions) == (action == "list")
+        assert body["text"]["format"]["name"] == "search_corpus_catalog"
         args = json.dumps(dict(records="pages", terms=terms))
         return httpx.Response(200, request=req, json=dict(
             id="resp_arguments", object="response", created_at=1, status="completed",
@@ -164,8 +170,19 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
 
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
-    monkeypatch.setattr(inventory, "_pages", lambda *_: ("Thrinn", "Unrelated"))
+    def pages(*_):
+        assert action != "find" or terms, "Unresolved Find read the catalog"
+        return ("Thrinn", "Unrelated", "Winter Festival Notes")
+
+    monkeypatch.setattr(inventory, "_pages", pages)
     monkeypatch.setattr(inventory, "_sheets", lambda *_: pytest.fail("Unrequested read"))
     result = asyncio.run(inventory.lookup(adapter, dialogue, action, calls))
     assert len(calls) == 1 and calls[0]["status"] == "ok"
-    assert result.results["pages"].names == (("Thrinn",) if terms else ("Thrinn", "Unrelated"))
+    if action == "find" and not terms:
+        assert result.results == {}
+    elif action == "find":
+        assert result.results["pages"].names == ("Thrinn",)
+    elif terms:
+        assert result.results["pages"].names == ("Winter Festival Notes",)
+    else:
+        assert result.results["pages"].names == pages()

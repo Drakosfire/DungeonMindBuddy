@@ -80,6 +80,28 @@ def execute(action, query, catalog):
     return InventoryResult(world_id=catalog.world_id, query=query, results=results)
 
 
+def _binding_instructions(action):
+    scope = {
+        "find": (
+            "Find the requested name. If one reference still has competing possible meanings, "
+            "return [] so Buddy asks which name. Search multiple targets only when requested."
+        ),
+        "list": (
+            "List matching names. Keep any requested category, series or title qualifier as a literal "
+            "filter, using its distinctive text rather than generic record words. "
+            "Return [] only for the entire selected catalog."
+        ),
+    }[action]
+    return (
+        "Bind only the selected operation. Choose pages for saved page titles, statblocks for "
+        "statblock names, or both for a search across kinds. "
+        "Terms match literal substrings, case insensitive. Any one term matches, so keep phrases intact. "
+        "Resolve references from dialogue. The latest correction replaces earlier wording. "
+        "Include spelling variants still in scope, never invented aliases. "
+        f"{scope} Buddy returns counts and names. Do not answer the question."
+    )
+
+
 async def lookup(adapter, dialogue, action, calls):
     from .conversation_document import _context
 
@@ -97,11 +119,7 @@ async def lookup(adapter, dialogue, action, calls):
                         observe=adapter.context_capture.observe if adapter.context_capture else None),
         dict(state, action=action), name="search_corpus_catalog", effort="low",
         document_writer=adapter.budget["providerRoles"]["writer"],
-        instructions="Bind the selected Find or List operation on saved page titles and statblock names only. Resolve references and corrections from dialogue. "
-                     "Choose pages, statblocks or both as requested. Terms are alternative literal substrings "
-                     "of titles or names, including relevant spelling variants from the conversation. "
-                     "Never invent aliases. Use [] for unfiltered List or unresolved Find. Buddy returns counts and names. "
-                     "Do not answer the question.",
+        instructions=_binding_instructions(action),
         schema=InventoryQuery.model_json_schema(), validate=validate)
     if action == "find" and not query.terms:
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
