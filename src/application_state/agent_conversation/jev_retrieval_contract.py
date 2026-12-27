@@ -244,7 +244,8 @@ class WorldEvidenceReview(_Frozen):
 
     @model_validator(mode="after")
     def bounded(self):
-        if (self.detail != self.detail.strip() or "\x00" in self.detail
+        # Preserve provider argument bytes for replay. Padding is not an empty question.
+        if ((self.detail and not self.detail.strip()) or "\x00" in self.detail
                 or (self.move == "finish") != (not self.detail)):
             raise ValueError("Only a missing fact or clarification may carry detail")
         self.detail.encode("utf-8")

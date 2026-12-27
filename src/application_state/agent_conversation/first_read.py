@@ -34,7 +34,7 @@ class FirstRead(Strict):
         if not isinstance(parsed, dict) or set(parsed) != {"detail"}:
             raise ValueError("Expected one research question")
         value = parsed["detail"]
-        if not isinstance(value, str) or not value.strip() or len(value) > 320:
+        if not isinstance(value, str) or not value.strip() or "\x00" in value or len(value) > 320:
             raise ValueError("Invalid research question")
         return value
 

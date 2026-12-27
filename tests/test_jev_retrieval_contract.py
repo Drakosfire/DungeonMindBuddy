@@ -1130,7 +1130,19 @@ def test_world_evidence_review_only_narrows_navigation():
             NativeSchedulerStopV1(**stop, reason="exhausted", review=closed)
         with pytest.raises(ValidationError):
             NativeSchedulerStopV1(**{**stop, "basis_event_id": uuid4()}, reason="reviewed", review=closed)
-    for move, detail in [("finish", "anything"), ("read_source", ""), ("clarify", " "),
+    from application_state.agent_conversation.first_read import FirstRead
+    import json
+    detail = " Which threats did they actually encounter? "
+    arguments = json.dumps({"detail": detail})
+    first = FirstRead(provider_attempt_id=uuid4(), name="read_source", call_id="call_source", arguments=arguments)
+    assert first.detail == detail and first.wire()["arguments"] == arguments
+    for move in ("read_source", "clarify"):
+        assert c.WorldEvidenceReview(**proof, move=move, detail=detail).detail == detail
+    for bad in ("  ", "\x00", "x"*321):
+        with pytest.raises(ValidationError):
+            FirstRead(provider_attempt_id=uuid4(), name="read_source", call_id="call_source",
+                      arguments=json.dumps({"detail": bad}))
+    for move, detail in [("finish", " "), ("read_source", " "), ("finish", "anything"), ("read_source", ""), ("clarify", " "),
                          ("read_source", "x" * 321), ("clarify", "\x00"), ("save", "unsafe")]:
         with pytest.raises(ValidationError):
             c.WorldEvidenceReview(**proof, move=move, detail=detail)
