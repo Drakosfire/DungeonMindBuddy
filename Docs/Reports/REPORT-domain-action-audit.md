@@ -296,6 +296,27 @@ recovery ownership. The graphless completion check substitutes the write
 executor. It proves entry and binding only. Keep the hosted and Elderwyld
 evidence separate.
 
+### Fresh Graph writes
+
+This supersedes the fresh legacy row above. Index, Build and Plan clients
+requesting no Graph context can discuss command-shaped text. Fresh Graph
+writes require World admission and the shared Domain → Action opening.
+Older clients should use the World envelope from the conversation dock.
+Classic Graph requests without a governed opening remain retired.
+
+Only an explicit retry tied to the original v1 Graph root or inspection
+of an existing v1 continuation can reconstruct the old command. Classic
+Build and Plan writes discarded Graph context before journaling. Rebuild
+that fingerprint only for an existing direct write and check owner authority
+before replay. An uncertain commit requires a receipt.
+
+Twelve mounted cases on disposable PostgreSQL cover discussion, governed
+creation, interrupted delivery and historical recovery across all three
+surfaces. They use synthetic provider responses and a substituted Graph
+executor. The legacy cases seed the original journal directly and verify
+receipt identity and access loss. Another 46 focused checks cover opening
+choices, argument resolution, permissions and retry identity.
+
 ### Typed Graph arguments
 
 [#8931](https://github.com/Drakosfire/DungeonMindBuddy/pull/8931) replaced the grammar in both governed creation bindings. See the [argument results and isolated Elderwyld replay](REPORT-typed-arguments.md#governed-graph-creation). [#8934](https://github.com/Drakosfire/DungeonMindBuddy/pull/8934) records the rule in AGENTS.md and adds binding checks to World CI.
