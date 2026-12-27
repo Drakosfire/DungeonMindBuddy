@@ -18,10 +18,17 @@ LEGACY_DESCRIPTIONS = {
 }
 
 
-DESCRIPTIONS = {
+COMPARISON_DESCRIPTIONS = {
     "review": "Session notes and reflections. Check outcomes and explicit exclusions. Compare with plan or roster when relevant.",
     "preparation": "Combat rosters show prepared options, including possible reserves. Check the review for play. A roster cannot prove it.",
     "plan": "Original Adventure plan shows intent. Compare with the roster for preparation and the review for actual outcomes.",
+}
+
+
+DESCRIPTIONS = {
+    "review": "Session notes and reflections record what happened in play, including exclusions. Read for actual outcomes.",
+    "preparation": "Combat Tracker roster. Read for which combatants were prepared, their names, counts and possible reserves. This cannot prove who participated.",
+    "plan": "Original Adventure plan. Read for intended scenes and threats. Only the roster establishes Combat Tracker preparation. Check notes for actual play.",
 }
 
 
@@ -71,7 +78,7 @@ def require_offer(events, parent):
     if not offered:
         return
     # Historical parents bind the entire prior vocabulary. Never mix versions in a ballot.
-    for descriptions in (DESCRIPTIONS, LEGACY_DESCRIPTIONS):
+    for descriptions in (DESCRIPTIONS, COMPARISON_DESCRIPTIONS, LEGACY_DESCRIPTIONS):
         eligible = {row.handle: row for row in _candidates(events, descriptions)}
         if all(eligible.get(row.handle) == row for row in offered):
             return
