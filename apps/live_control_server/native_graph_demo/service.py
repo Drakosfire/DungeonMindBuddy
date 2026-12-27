@@ -232,10 +232,9 @@ class NativeGraphDemoService:
         """Open source spans associated with a node in this session's current graph."""
         with self._store.atomic():
             self._ensure_initialized()
-            graph = self._read_graph()
+            graph, payload = self._read_graph_with_payload()
             if node_id not in {node["id"] for node in graph["nodes"]}:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            _, payload, _ = self._read_pinned_payload(graph["revision_id"])
             linked = []
             for assertion in payload["assertions"]:
                 value = assertion.get("value", {})
@@ -1580,6 +1579,10 @@ class NativeGraphDemoService:
         return stored.revision, payload, digest
 
     def _read_graph(self) -> dict[str, Any]:
+        graph, _ = self._read_graph_with_payload()
+        return graph
+
+    def _read_graph_with_payload(self) -> tuple[dict[str, Any], dict[str, Any]]:
         assert self._space_id is not None
         try:
             head = self._repository.get_head(self._space_id)
@@ -1722,7 +1725,7 @@ class NativeGraphDemoService:
                 )
             nodes.sort(key=lambda item: (item["name"].casefold(), item["id"]))
             edges.sort(key=lambda item: item["id"])
-            return {
+            graph = {
                 "world_id": self._space_id,
                 "revision_id": head.head_revision_id,
                 "graph_sha256": digest,
@@ -1740,6 +1743,7 @@ class NativeGraphDemoService:
                     "Event creation is unavailable because the current demo authoring profile has no declared event classification."
                 ],
             }
+            return graph, payload
         except DemoError:
             raise
         except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
