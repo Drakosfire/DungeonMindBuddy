@@ -172,6 +172,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   const thread = detail?.thread;
   const detailOpen = Boolean(selected || editor?.kind === "create");
   return <dialog ref={modal} className="loose-ends-dialog" aria-labelledby={titleId}
+    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={event => { event.preventDefault(); if (leaveEditor()) onClose(); }}>
     <div className="loose-ends-chrome">
     <header className="loose-ends-header">
