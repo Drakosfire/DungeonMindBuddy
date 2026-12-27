@@ -1723,6 +1723,23 @@ class ToolArgumentOwnership(unittest.TestCase):
         self.assertTrue({"first_id", "last_id"} <= fields.keys())
         self.assertFalse({"original", "source_sha256", "start_char"} & fields.keys())
 
+    def test_catalog_role_evidence_never_resolves_an_open_predicate_or_participant_name(self):
+        from types import SimpleNamespace
+        from apps.live_control_server.services.pi_connect_evidence import grounded_pair
+
+        selected = dict(predicate="allied_with", role_source="request")
+        graph = dict(nodes=[dict(id=n, presentation=dict(recorded_names=aliases))
+                            for n, aliases in (("a", ["Alexandra", "Ally"]), ("b", ["Briar"]))],
+                     completeness={})
+        refs = SimpleNamespace(labels={"a": "Alexandra", "b": "Briar"})
+        for message in ("Connect Ally and Briar.", "Connect Alexandra (Ally) and Briar."):
+            self.assertFalse(grounded_pair(graph, refs, {"request": message}, selected, catalog=True))
+        state = {"request": "Connect Alexandra to Briar as an ally."}
+        self.assertFalse(grounded_pair(graph, refs, state, selected))
+        graph["nodes"][0]["presentation"]["recorded_names"] = ["Alexandra"]
+        self.assertTrue(grounded_pair(graph, refs, state, selected, catalog=True))
+        self.assertFalse(grounded_pair(graph, refs, state, dict(predicate="located_in"), catalog=True))
+
     def test_graph_creation_defers_prose_to_the_selected_argument_contract(self):
         from types import SimpleNamespace
         from unittest.mock import patch
