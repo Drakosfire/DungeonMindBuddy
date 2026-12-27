@@ -22,7 +22,15 @@ with psql error stopping enabled after migration, role recreation or
 restore. Check inherited permissions if it refuses a broader grant. Confirm
 a disposable page visibility change rotates its World token on commit
 and leaves it unchanged on rollback. A restored database must pass the
-same check. Clear in-memory graph caches before serving restored data.
+same check. After proving restore fingerprint parity and before serving the
+restored authority, rotate the shared Graph generation as the App owner:
+
+```sql
+UPDATE workspace.graph_support_generation SET generation=DEFAULT WHERE world_id IS NULL;
+```
+
+The shared generation invalidates compact displays held by signed-in browsers.
+Clear in-memory graph caches before serving restored data.
 
 To revert, stop Buddy, verify the backup and downgrade to 20261220_0293
 with the 0294 migration package before starting the matching previous
