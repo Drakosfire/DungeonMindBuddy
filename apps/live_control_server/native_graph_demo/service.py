@@ -14,6 +14,7 @@ import sqlite3
 import unicodedata
 import uuid
 from collections import OrderedDict
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,6 +53,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
 from dungeonmind.infrastructure.postgres.record_first_publication import (
     InitialPublication,
     PostgresFirstPublicationRepository,
@@ -61,6 +63,9 @@ from dungeonmind.infrastructure.postgres.record_head import (
     read_retained_record_metadata_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
+from dungeonmind.infrastructure.postgres.record_source_catalog import (
+    open_record_evidence_scope_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_world_copy import (
     copy_record_native_world,
     reopen_record_native_world,
@@ -280,7 +285,7 @@ class NativeGraphDemoService:
 
     def node_sources(self, node_id: str) -> dict[str, Any]:
         """Open source spans associated with a node in this session's current graph."""
-        with self._store.atomic():
+        with self._store.atomic(), ExitStack() as source_scope:
             self._ensure_initialized()
             graph, payload = self._read_graph_with_payload()
             if node_id not in {node["id"] for node in graph["nodes"]}:
@@ -292,17 +297,29 @@ class NativeGraphDemoService:
                     value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
                 ):
                     linked.append(assertion)
-            context = open_native_text_source_access_context(
-                repository=self._repository, space_id=self._space_id,
-                revision_id=graph["revision_id"], domain_contract=self._domain,
-                audience_labels=[GM_LABEL],
-            )
+            refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
+            selected_refs = tuple(dict.fromkeys(refs))
+            if len(refs) > 512 or len(selected_refs) > 128:
+                raise DemoError("source_limit_reached", "This node has too many source associations to open at once.", 413)
+            space_id, revision_id = self._space_id, graph["revision_id"]
+            assert space_id is not None
+            context = None
+            if isinstance(self._repository, PostgresNativeSourceEvidenceRepository):
+                context = source_scope.enter_context(open_record_evidence_scope_if_active(
+                    self._repository, space_id=space_id, revision_id=revision_id,
+                    authorize=lambda _, space, pin: (space, pin) == (space_id, revision_id),
+                    domain_contract=self._domain, audience_labels=[GM_LABEL],
+                    evidence_ref_ids=selected_refs,
+                ))
+            if context is None:
+                context = open_native_text_source_access_context(
+                    repository=self._repository, space_id=space_id,
+                    revision_id=revision_id, domain_contract=self._domain,
+                    audience_labels=[GM_LABEL],
+                )
             evidence = {item["evidence_ref_id"]: item for item in payload["evidence"]}
             names = {node["id"]: node["name"] for node in graph["nodes"]}
             excerpts = []
-            refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
-            if len(refs) > 512 or len(set(refs)) > 128:
-                raise DemoError("source_limit_reached", "This node has too many source associations to open at once.", 413)
             cached = {}
             total_bytes = 0
             with context.source_view.read_scope() as view:
