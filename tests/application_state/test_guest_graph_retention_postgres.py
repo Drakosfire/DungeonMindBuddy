@@ -1,4 +1,5 @@
 """PostgreSQL guest retention boundaries, on the owned App fixture only."""
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import psycopg
@@ -6,6 +7,7 @@ import pytest
 
 from scripts import cleanup_expired_guest_graphs as cleanup
 from tests import test_guest_build_access
+from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
 
 guests = test_guest_build_access.guests
 
@@ -76,3 +78,53 @@ def test_retire_guest_with_unswept_turn(guests, monkeypatch, application_state_d
         assert not conn.execute("SELECT 1 FROM agent.turn WHERE turn_id=%s", (turn.turn_id,)).fetchone()
         assert not conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id=%s", (world,)).fetchone()
         assert conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id=%s", (other,)).fetchone()
+
+
+def test_expired_record_guest_retires_its_session_and_preserves_template(
+    application_state_dsn, native_core_dsn, tmp_path,
+):
+    from application_state.index_graph.sessions import create_session
+    from application_state.index_graph.store import IndexGraphStore
+    from apps.live_control_server.native_graph_demo import NativeGraphDemoService
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    _, session = create_session()
+    store = IndexGraphStore(session.session_id, session.allocation_id)
+    guest = NativeGraphDemoService(
+        repo, store=store, allocation_id=session.allocation_id,
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    try:
+        graph = guest.graph()
+        operation = str(uuid4())
+        assert guest.prepare({
+            "operation_id": operation, "expected_revision_id": graph["revision_id"],
+            "kind": "create_object", "object_kind": "person", "name": "Guest for expiry",
+        })["status"] == "prepared"
+        assert guest.confirm(operation)["status"] == "committed"
+    finally:
+        guest.close()
+
+    sid = UUID(session.session_id)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        expire(conn, sid, 167)
+        assert (sid,) not in cleanup.candidates(conn)
+        expire(conn, sid)
+        assert (sid,) in cleanup.candidates(conn)
+        cleanup.clean_one(conn, db, sid, apply=False)
+        assert (sid,) in cleanup.candidates(conn)
+        assert repo.get_head(graph["world_id"]) is not None
+        cleanup.clean_one(conn, db, sid, apply=True)
+        assert (sid,) not in cleanup.candidates(conn)
+        assert not conn.execute(
+            "SELECT 1 FROM application_state.index_graph_sessions WHERE session_id=%s", (sid,),
+        ).fetchone()
+    assert repo.get_head(graph["world_id"]) is None
+    assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
