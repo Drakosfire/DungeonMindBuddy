@@ -540,7 +540,7 @@ def test_tampered_prepared_packet_or_player_cannot_publish(record_lane):
     assert lane.repo.get_head(lane.world.world_id) == head
 
 
-def test_reviewed_source_byte_order_preserved_without_fictional_chronology(record_lane):
+def test_reviewed_source_byte_order_preserved_without_fictional_chronology(record_lane, monkeypatch):
     lane = record_lane
     first = BODY.splitlines(keepends=True)[0].encode()
     second = BODY.encode()[len(first) :]
@@ -555,13 +555,28 @@ def test_reviewed_source_byte_order_preserved_without_fictional_chronology(recor
     request = StatementSelection.model_validate(
         {**lane.selection.model_dump(), "source_order": [order]}
     )
+    open_text = service.open_admitted_native_text
+    reads = []
+
+    def count(access, key):
+        reads.append(key)
+        return open_text(access, key)
+
+    monkeypatch.setattr(service, "open_admitted_native_text", count)
     staged = service.prepare(request, GM)
+    assert reads == [request.evidence_ref_id]
     result = service.confirm(
         ConfirmStatement(**{k: staged[k] for k in ("envelope", "prepared", "token")}),
         GM,
     )
     assert result["result"]["bundle"]["payload"]["source_order"] == [order]
     assert result["result"]["bundle"]["payload"]["embedded_content_factive"] is False
+
+    reads.clear()
+    observed = read(lane, result["result"]["receipt"]["published_revision_id"])
+    assert observed["status"] == "complete"
+    assert [bundle["payload"]["source_order"] for bundle in observed["statements"]] == [[order]]
+    assert reads == [request.evidence_ref_id]
     for changed in (
         {
             **order,
