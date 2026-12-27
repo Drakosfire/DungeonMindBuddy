@@ -44,9 +44,10 @@ def _source(record, identity, principal, bound, context):
     return source
 
 
-def _admit(database, source, current):
+def _admit(database, source, current, *, resuming):
     pin = source.prepare(database)
-    receipt = source.read(database, pin)
+    # A fresh reservation can dispatch directly. Core checks for replay under its write lock.
+    receipt = source.read(database, pin) if resuming else None
     if receipt is None:
         if current != source.request.expected_parent_revision_id:
             raise KnowledgeStaleParentRevisionError(
@@ -197,7 +198,8 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
     )
     request_json = graph.canonical_json(payload)
     record = store.get_operation(operation)
-    if record is not None:
+    resuming = record is not None
+    if resuming:
         if record["request_json"] != request_json:
             raise graph.NativeGraphExplorerError(
                 "operation_id_conflict", "The saved operation has different input.", 409
@@ -220,7 +222,7 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
         principal=principal,
         bound=bound,
         database=database,
-        resuming=record is not None,
+        resuming=resuming,
     )
     if isinstance(context, admission.RecordLinkContext) and context.already_connected:
         if record is None:
@@ -244,7 +246,7 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
     store.mark_unknown(operation, updated_at=graph._now())
     store.checkpoint()
     try:
-        pin, receipt = _admit(database, source, context.head.revision_id)
+        pin, receipt = _admit(database, source, context.head.revision_id, resuming=resuming)
         packet = _review(
             database, source, pin, receipt, payload, principal, bound, context
         )

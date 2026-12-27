@@ -118,7 +118,6 @@ def test_prepare_binds_turn_before_evidence_and_verifies_reply(flow, lost):
         "turn",
         "checkpoint",
         "pin",
-        "read",
         "publish",
         "read",
         "review",
@@ -150,9 +149,13 @@ def test_resume_after_admission_uses_original_reservation(flow, monkeypatch):
 
     monkeypatch.setattr(service.admission, "_read_head", current)
     monkeypatch.setattr(service, "_review", review)
+    before_retry = len(flow.seen)
     assert flow.run()["status"] == "prepared"
     assert len(flow.commands) == 2 and flow.commands[0] == flow.commands[1]
     assert flow.seen.count("publish") == flow.seen.count("turn") == 1
+    assert [x for x in flow.seen[before_retry:] if x in {"read", "publish", "review"}] == [
+        "read", "review",
+    ]
 
 
 def test_new_head_without_source_cannot_rebase_a_retry(flow, monkeypatch):
