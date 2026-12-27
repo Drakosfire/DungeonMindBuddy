@@ -175,18 +175,19 @@ def prepare_reserved(
                 code="stale_revision",
                 error="The Graph was converted after source admission. Review the current Graph and prepare again.",
             )
-        current = service._repository.get_head(service._space_id)
-        current_id = current.head_revision_id if current is not None else None
         if receipt is None:
-            if current_id != parent:
-                raise KnowledgeStaleParentRevisionError(
-                    space_id=source_intent.space_id, expected_parent_revision_id=parent,
-                    actual_head_revision_id=current_id,
-                )
             if not allow_source_admission:
+                current = service._repository.get_head(service._space_id)
+                current_id = current.head_revision_id if current is not None else None
+                if current_id != parent:
+                    raise KnowledgeStaleParentRevisionError(
+                        space_id=source_intent.space_id, expected_parent_revision_id=parent,
+                        actual_head_revision_id=current_id,
+                    )
                 service._store.remove_reservation(operation_id)
                 return {"operation_id": operation_id, "status": "not_found"}
             try:
+                # Core checks the expected head under the write lock.
                 source.dispatch(db, source_intent)
             except Exception:
                 receipt = source.read(db, source_intent)

@@ -1342,6 +1342,20 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     try:
         original = guest.graph()
         convert_lane(db, original["world_id"], original["revision_id"])
+        reserved_head_reads = []
+        prepare_reserved = record_operations.prepare_reserved
+        read_head = repo.get_head
+
+        def observe_reserved_head(service, database, request, reservation, **kwargs):
+            def count_head(space_id):
+                reserved_head_reads.append(request["operation_id"])
+                return read_head(space_id)
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(repo, "get_head", count_head)
+                return prepare_reserved(service, database, request, reservation, **kwargs)
+
+        monkeypatch.setattr(record_operations, "prepare_reserved", observe_reserved_head)
         operation = str(uuid.uuid4())
         class InterruptedProcess(BaseException):
             pass
@@ -1363,6 +1377,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         prepare = guest.operation(operation)
         assert prepare["status"] == "prepared", prepare
         assert guest.operation(operation) == prepare
+        assert reserved_head_reads == []
 
         different_draft = {**request, "name": "Different person"}
         for action in (guest.confirm, guest.operation):
@@ -1404,15 +1419,19 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         }
         assert saved_id in {node["id"] for node in created["graph"]["nodes"]}
 
-        abandoned = str(uuid.uuid4())
+        abandoned, unpublished = str(uuid.uuid4()), str(uuid.uuid4())
         with monkeypatch.context() as interrupted:
             interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_before_journal)
-            with pytest.raises(InterruptedProcess):
-                guest.prepare(dict(
-                    kind="create_object", operation_id=abandoned,
-                    expected_revision_id=created["graph"]["revision_id"],
-                    object_kind="person", name="Abandoned Visitor",
-                ))
+            for unseen in (unpublished, abandoned):
+                with pytest.raises(InterruptedProcess):
+                    guest.prepare(dict(
+                        kind="create_object", operation_id=unseen,
+                        expected_revision_id=created["graph"]["revision_id"],
+                        object_kind="person", name="Unpublished Visitor",
+                    ))
+        assert guest.operation(unpublished) == {"operation_id": unpublished, "status": "not_found"}
+        assert guest._store.get_reservation(unpublished) is None
+        assert reserved_head_reads == [unpublished]
 
         other = next(node["id"] for node in original["nodes"] if node["name"] == "Mara")
         link_id = str(uuid.uuid4())
@@ -1482,6 +1501,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         assert exports == [(original["world_id"], linked["graph"]["revision_id"])]
         assert linked["status"] == "committed", linked
         assert guest.operation(abandoned)["code"] == "stale_revision"
+        assert reserved_head_reads == [unpublished, abandoned]
         assert repo.get_head(original["world_id"]).head_revision_id == linked["graph"]["revision_id"]
         edge = next(edge for edge in linked["graph"]["edges"]
                     if edge["source_id"] == saved_id and edge["target_id"] == other)
