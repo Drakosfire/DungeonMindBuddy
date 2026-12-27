@@ -282,6 +282,13 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · actor equipment](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md)** — Open. Bind accepted weapon occurrences, compile Gold properties,
+share ordinary and granted strikes, then freeze for all 38 weapons.
+Require both sheets, six mastery consequences and parity with both
+prior grants. Record base and mastery outcomes separately in the
+[single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+Offline only.
+
 **[H4 · direction](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md)** Commander’s Strike passed for two separate owners.
 A fighter replaces an attack and spends a die. The statblock transfers
 through Gold alone with a Bonus Action and Advantage. The recipient

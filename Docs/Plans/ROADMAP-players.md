@@ -1,5 +1,7 @@
 # Players in Buddy
 
+H4 equipment uses accepted, revision-bound weapon rows, proficiencies and selected masteries. Combat supplies hands, ammunition and observed targets. See [Combat](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat). Offline verification only.
+
 Players owns accepted sheet revisions and grant choices. Combat owns encounter actions. [Combat integration and open gaps](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat)
 
 [H4/H5 actor applicability](../Roadmaps/ROADMAP-combat.md#actor-applicability--delivery-goal)
