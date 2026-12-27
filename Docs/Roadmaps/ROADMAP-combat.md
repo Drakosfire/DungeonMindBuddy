@@ -282,10 +282,11 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
-**[H4 · entities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-entities.md)** Start from 155 complete. Test Summon Dragon and Animate Dead,
-then every other held action under frozen consumers. Follow the existing
-statblock edges, check the source pages, and separate existence from
-command duration. Keep the Buddy provider and release untouched.
+**[H4 · entities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-entities.md)** Summon Dragon and Animate Dead qualified, then three
+of 180 holds transferred. Verify the original statblock tables.
+The actor frame must include new recipients before turn validation.
+Authority expires independently of the body. Renewal preserves
+damage and standing orders. Ten of fifteen named candidates stay held.
 
 **[H4 · predicates](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-predicates.md)** Slow and Foresight passed. Six additional transfers among
 188 holds included Haste outside the original thirteen. Separate incoming
@@ -346,7 +347,7 @@ Verified qualifying hits, granted actions and illumination in sequence.
 After each phase we froze the consumers, tested transfer and repeated
 the 339-spell audit. The final pass revisited every hold.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md) · **155 complete, two partial and 182 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md) · **160 complete, two partial and 177 held across 339.**
 
 **Final convergence verified offline.** Revisited all 242 holds with
 the compiler and RulesEngine frozen. Arcane Sword reused a priced
@@ -430,8 +431,8 @@ loss or expiry.
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 155 complete,
-two partial and 182 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 160 complete,
+two partial and 177 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
