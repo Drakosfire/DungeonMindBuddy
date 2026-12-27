@@ -34,6 +34,8 @@ def test_named_recap_and_coherent_support():
 
 def test_single_line_does_not_expand():
     choices = {"p1.1": "Mira left.", "p1.1.10": "That was a rumor.", "p1.1.29": "Unused."}
+    assert not passages("Mira?", "Port", choices, recap=False)
+    choices["p1.1.10"] = "She took the ferry."
     assert list(passages("Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.10"]
 
 
@@ -64,5 +66,7 @@ def test_multiline_qualification_is_indivisible():
     ):
         for recap in (True, False):
             assert not passages("Where did Mira go?", "Mira", rows, recap=recap)
+            single = {f"p1.1.{i}": v for i, v in enumerate(rows.values())}
+            assert not passages("Where did Mira go?", "Mira", single, recap=recap)
             page = {**rows, "p1.3": "An unrelated story about a distant castle."}
             assert passages("Where did Mira go?", "Mira", page, recap=recap) == rows

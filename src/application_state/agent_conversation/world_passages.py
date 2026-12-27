@@ -38,7 +38,7 @@ def passages(question, title, choices, *, recap):
     if len(best) == len(choices) > 1:
         # A merged correction and its original occupy the entire page.
         # Splitting either line could invert the meaning of the evidence.
-        if len(lines) > 1:
+        if len(lines) > 1 or any(_qualification(choices[k]) for k in best):
             return {}
         # A single-line page still needs a proper excerpt. Keep the strongest
         # hit with attached qualifications, or report a gap if
@@ -46,14 +46,7 @@ def passages(question, title, choices, *, recap):
         anchor = max(range(len(best)), key=lambda i: len(hits[best[i]]))
         if not hits[best[anchor]]:
             return {}
-        # An explicit correction must not be detached from the original.
-        left = anchor
-        while left and _qualification(choices[best[left]]):
-            left -= 1
-        right = anchor + 2
-        while right < len(best) and _qualification(choices[best[right]]):
-            right += 1
-        best = best[left:right]
+        best = best[anchor:anchor + 2]
         if len(best) == len(choices):
             return {}
     total = sum(len(text.encode()) for text in choices.values())
