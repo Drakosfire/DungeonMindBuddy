@@ -1851,6 +1851,16 @@ class AgentConversationService:
                 fields["graph_request"] = {"mode": "none"}
             submitted_intent = SubmittedTurnIntentV1.model_validate(fields)
         if (stored_digest and not stored_digest_v2 and isinstance(turn, Turn)
+                and turn.provenance.direct_graph_write and type(submitted_intent) is SubmittedTurnIntentV1
+                and submitted_intent.surface_id in ("build", "plan")
+                and submitted_intent.graph_request.mode != "none"):
+            # Classic direct writes discarded Graph context before fingerprinting.
+            # Recover that shape only against a journaled write in this World.
+            from .types import SubmittedGraphRequestIntentV1
+            submitted_intent = submitted_intent.model_copy(update={
+                "graph_request": SubmittedGraphRequestIntentV1(mode="none"), "graph_selection": None,
+            })
+        if (stored_digest and not stored_digest_v2 and isinstance(turn, Turn)
                 and turn.provenance.direct_graph_write and isinstance(submitted_intent, GovernedTurnIntent)
                 and submitted_intent.surface_id in ("build", "plan")):
             # Pre-transfer Graph turns stored just this v1 intent. Reconstruct

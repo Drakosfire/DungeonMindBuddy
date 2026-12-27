@@ -7932,12 +7932,9 @@ def execute_agent_turn(
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
-    # Governed requests always reach the shared opening. Only legacy requests
-    # without a Jev opening (including graphless legacy requests) use direct commands.
-    if (not _governed_graph_turn(request) and not discussion_retry and request.retry_of is None
-            and (request.surface.surface_id != "index" or request.graph_request.mode == "none")
-            and not answer and retained is None):
-        graph_command = conversation_graph_write.command_for_turn(request)
+    # Fresh Graph writes require the shared opening. Never infer a write
+    # from graphless discussion. Only a journaled v1 operation below may
+    # need its historical command reconstructed.
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
@@ -8041,6 +8038,12 @@ def execute_agent_turn(
                 return _completed_turn_replay(
                     request, owner=owner, turn=durable_turn, trace_builder=trace)
             if durable_turn is not None:
+                if (durable_turn.provenance.direct_graph_write and durable_turn.submitted_intent_fingerprint_v1
+                        and not conversation_graph_write.has_write_authority(request, native_principal)):
+                    raise AgentTurnServiceError(
+                        "A signed-in owner of the active World is required to recover this Graph write.",
+                        code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
+                    )
                 trace.bind_durable_turn(durable_turn)
                 if request.world_question and getattr(conversation_service, "continuation", None) is not None:
                     submitted_intent = conversation_service.continuation.frozen_intent(durable_turn, submitted_intent)

@@ -7091,56 +7091,6 @@ def test_clarification_cannot_dispatch_a_direct_graph_command():
     assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
 
 
-def test_complete_only_index_graphless_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    from uuid import uuid4
-
-    from apps.live_control_server.services import agent_turn_service as service
-    from apps.live_control_server.services import conversation_graph_write
-
-    request = _request(
-        surface={"surface_id": "index", "instance_id": "index-main"},
-        owner_scope={"kind": "world", "world_id": "test-world"},
-        graph_request={"mode": "none"},
-        message="Create a person named Witness and connect it to Tower as located in.",
-        conversation_baseline={"expected_active_conversation_id": None,
-                               "expected_pointer_revision": 0, "observed_reply_id": None},
-    )
-    turn = service.Turn.model_construct(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1,
-                           provenance=SimpleNamespace(graph_write_root_turn_id=None))
-    completed = object()
-    durable = SimpleNamespace(
-        reconcile_turn=lambda *_args, **_kwargs: None,
-        claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=turn),
-        admit_conversation=lambda *args, **kwargs: SimpleNamespace(
-            conversation=SimpleNamespace(conversation_id=turn.conversation_id), pointer_revision=0),
-        complete_turn=lambda result: completed if result.assistant_text == "Saved in one commit." else None,
-    )
-    monkeypatch.setattr(service, "_accept_world_turn", lambda *_args, **_kwargs: turn)
-    monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
-    calls = []
-
-    def write(command, **kwargs):
-        calls.append((command, kwargs))
-        return "Saved in one commit."
-
-    monkeypatch.setattr(conversation_graph_write, "execute", write)
-    monkeypatch.setattr("apps.live_control_server.services.agent_context_trace_collector.ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
-    principal = SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner")
-    result = service.execute_agent_turn(
-        request, root=tmp_path, pointer_store=None, operator_subject=principal.subject,
-        owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
-        work_resolver=lambda *_: pytest.fail("work resolver ran for direct Graph command"),
-        graph_resolver=lambda *_: pytest.fail("model Graph context resolver ran"),
-        runtime_factory=lambda: pytest.fail("provider runtime ran"),
-        conversation_service=durable, native_principal=principal,
-    )
-    assert result is completed
-    assert len(calls) == 1
-    assert callable(calls[0][1]["renew"])
-    assert {k:calls[0][1][k] for k in ("principal", "world_id", "turn_id")} == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
-
-
 @pytest.mark.parametrize(("world_id", "auth_method", "role"), [
     ("elsewhere", "hosted_owner", "gm"),
     ("test-world", "hosted_guest", "gm"),
