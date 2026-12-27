@@ -1419,6 +1419,29 @@ def test_reopen_guest_graph_after_record_publication(
             assert full_replay["status"] == "committed"
             assert full_replay["graph"]["revision_id"] == saved["change"]["committed_revision_id"]
         assert faults == ["read", "write", "write", "write"]
+
+        starting = editor.graph(include_order_keys=True)
+        assert all(node["name_sort_key"] == node["name"].casefold() for node in starting["nodes"])
+        assert all("name_sort_key" not in node for node in editor.graph()["nodes"])
+        cold_create = {
+            **request, "operation_id": str(uuid.uuid4()),
+            "expected_revision_id": starting["revision_id"], "name": "ßara",
+        }
+        with monkeypatch.context() as cold:
+            cold.setattr(editor, "_capacity_cache", demo.GraphCapacityCache())
+            cold.setattr(repo, "_read_record_graph", forbid_graph_read)
+            assert editor.prepare(cold_create)["status"] == "prepared"
+            saved_create = editor.confirm(
+                cold_create["operation_id"], record_receipt_only=True, draft=cold_create, include_order_keys=True,
+            )
+        new_id = saved_create["change"]["created_node_id"]
+        assert saved_create["display_patch"] == {
+            "node": {"id": new_id, "name": "ßara", "kind": "person", "name_sort_key": "ssara"},
+            "name_order_version": starting["name_order_version"],
+        }
+        latest = editor.graph(include_order_keys=True)
+        assert latest["revision_id"] == saved_create["change"]["committed_revision_id"]
+        assert saved_create["display_patch"]["node"] in latest["nodes"]
     finally:
         editor.close()
 

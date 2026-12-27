@@ -16,6 +16,7 @@ from application_state.index_graph.sessions import lookup_session
 from apps.live_control_server.routes import index_graph
 from apps.live_control_server.services import index_graph as index_graph_service
 from apps.live_control_server.native_graph_demo import NativeGraphDemoService
+from apps.live_control_server.native_graph_demo.service import GUEST_NAME_ORDER_VERSION
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
 )
@@ -112,6 +113,14 @@ def test_two_guests_get_separate_native_graphs_and_operation_namespaces(
     second_graph = second.get("/api/live/index-graph/graph").json()
     assert first_graph["world_id"] != second_graph["world_id"]
     assert first_graph["storage"] == second_graph["storage"] == "postgres"
+    ordered = first.get(
+        "/api/live/index-graph/graph", headers={"X-Buddy-Graph-Display": "name-keys-v1"},
+    ).json()
+    assert ordered == {
+        **first_graph,
+        "name_order_version": GUEST_NAME_ORDER_VERSION,
+        "nodes": [{**node, "name_sort_key": node["name"].casefold()} for node in first_graph["nodes"]],
+    }
 
     operation_id = str(uuid.uuid4())
     first_prepare = first.post(

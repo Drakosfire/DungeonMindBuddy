@@ -1826,13 +1826,20 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByText("Saved. The current graph is ready.")).not.toBeInTheDocument();
   });
 
-  it.each([true, false])("applies a matching guest node without a second graph read (matching node %s)", async match => {
+  it.each(["position", "sort key", "mismatched node"])("applies a guest node with %s", async representation => {
     const user = userEvent.setup();
+    const order = "python-casefold-v1/15.1.0";
+    const keyedGraph = { ...graph, name_order_version: order,
+      nodes: graph.nodes.map(node => ({ ...node, name_sort_key: node.name.toLowerCase() })) };
+    const node = { id: "entity:mira", name: representation === "mismatched node" ? "Different" : "Mira", kind: "person" };
+    const patch = representation === "sort key" ? {
+      node: { ...node, name_sort_key: "mira" }, name_order_version: order,
+    } : { node, node_position: 2 };
     const api = makeApi({
-      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
+      readGraph: vi.fn().mockResolvedValueOnce(representation === "sort key" ? keyedGraph : graph).mockResolvedValueOnce(createdGraph),
       confirmChange: vi.fn(async operation => ({
         ...savedCreate(operation), world_id: graph.world_id,
-        guest_display_patch: { node: { id: "entity:mira", name: match ? "Mira" : "Different", kind: "person" }, node_position: 2 },
+        guest_display_patch: patch,
       })),
     });
     render(<NativeGraphDemo api={api} mode="playground" />);
@@ -1841,7 +1848,7 @@ describe("NativeGraphDemo", () => {
     await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
     expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
-    expect(api.readGraph).toHaveBeenCalledTimes(match ? 1 : 2);
+    expect(api.readGraph).toHaveBeenCalledTimes(representation === "mismatched node" ? 2 : 1);
   });
 
   it("uses the server's guest node position across case-fold table versions", () => {
@@ -1852,6 +1859,30 @@ describe("NativeGraphDemo", () => {
     const receipt = { ...savedCreate(operation), world_id: base.world_id, guest_display_patch: { node, node_position: 1 } };
     expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([...base.nodes, node]);
     expect(advanceGuestDisplay(base, operation, { ...receipt, guest_display_patch: { node, node_position: 2 } })).toBeUndefined();
+  });
+
+  it("inserts a cold guest Create using the server's exact sort keys", () => {
+    const earlier = { id: "entity:first", name: "꟎", name_sort_key: "꟎", kind: "person" };
+    const later = { id: "entity:second", name: "꟏", name_sort_key: "꟏", kind: "person" };
+    const order = "python-casefold-v1/15.1.0";
+    const base = { ...graph, name_order_version: order, nodes: [earlier, later] };
+    const operation = { kind: "create_object", expected_revision_id: base.revision_id,
+      operation_id: "cold-create", object_kind: "person", name: "꟎" } as const;
+    const node = { id: "entity:mira", name: operation.name, name_sort_key: "꟎", kind: "person" };
+    const receipt = { ...savedCreate(operation), world_id: base.world_id,
+      guest_display_patch: { node, name_order_version: order } };
+    expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([earlier, node, later]);
+    expect(advanceGuestDisplay(
+      { ...base, nodes: [{ ...earlier, name_sort_key: undefined }, later] }, operation, receipt,
+    )).toBeUndefined();
+    expect(advanceGuestDisplay(
+      { ...base, nodes: [...base.nodes, { id: "entity:third", name: "Ｔ", kind: "person" }] }, operation, receipt,
+    )).toBeUndefined();
+    expect(advanceGuestDisplay({ ...base, name_order_version: "python-casefold-v1/17.0.0" }, operation, receipt))
+      .toBeUndefined();
+    expect(advanceGuestDisplay(base, operation, {
+      ...receipt, guest_display_patch: { node: { id: node.id, name: node.name, kind: node.kind }, node_position: 1 },
+    })).toBeUndefined();
   });
 
   it("applies just the verified guest relationship to the exact base revision", () => {
