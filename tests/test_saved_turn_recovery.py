@@ -685,6 +685,50 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "index"])
+def test_graphless_prose_cannot_grant_graph_write(world_chat, monkeypatch, surface):
+    from apps.live_control_server.services import conversation_graph_write as commands
+
+    chat = world_chat
+    key = str(uuid4())
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="gm", subject="fixture", auth_method="hosted_owner"))
+    for name in ("command_for_turn", "execute"):
+        monkeypatch.setattr(commands, name, lambda *_a, **_kw: pytest.fail("graphless Graph command"))
+    payload = {**chat.payload, "turn_id": key, "client_thread_id": key,
+               "surface": {"surface_id": surface, "instance_id": key},
+               "graph_request": {"mode": "none"},
+               "message": "Create a person named Witness and connect it to Tower as located in."}
+    response = chat.client.post(TURN_URL, json=payload)
+    assert response.status_code == 200, response.text[:300]
+    saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+    assert saved["status"] == "completed"
+    assert not saved["provenance"].get("direct_graph_write")
+    assert not saved.get("graph_write_receipt")
+
+
+def _legacy_graph_interruption(chat, original):
+    # Seed the old v1 journal directly. No fresh Send can create it today.
+    from apps.live_control_server.services import agent_turn_service as service
+    from application_state.agent_conversation.types import TurnFailure
+
+    request = service.AgentTurnRequest.model_validate(original)
+    turn = service._accept_world_turn(
+        chat.service, request, world_id=chat.world,
+        provenance=service._conversation_provenance(
+            request, world_id=chat.world, work=None, playable_target=None,
+        ).model_copy(update={"direct_graph_write": True}),
+        submitted_intent=service._submitted_turn_intent(request, world_id=chat.world),
+    )
+    claimed = chat.service.claim_turn(chat.world, turn.conversation_id, turn.turn_id,
+                                      expected_revision=turn.revision, lease_seconds=120).turn
+    chat.service.fail_turn(TurnFailure(
+        world_id=chat.world, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+        expected_revision=claimed.revision, failure_code="conversation_graph_write_unverified",
+    ))
+    return str(turn.turn_id)
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "index"])
 @pytest.mark.parametrize("interrupted", [False, True, "legacy"])
 def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted, application_state_dsn):
     import json
@@ -722,10 +766,7 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
 
     def execute(command, *, principal, world_id, turn_id, **context):
         assert world_id == chat.world
-        if interrupted == "legacy":
-            assert command.name == "Witness" and not wire.calls and command.dispatch is None
-            writes.append(turn_id)
-            raise commands.GraphWriteUnverified("Legacy commit reply interrupted")
+        assert interrupted != "legacy", "recovery must only inspect"
         assert wire.calls == 2 and command.dispatch.capability == command.tool
         assert command.needs_arguments and command.message == payload["message"]
         action = GraphAction({}, None, commands._identity(world_id, turn_id), principal,
@@ -758,8 +799,11 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         # accepting v1. Resume that same key using today's World envelope.
         original = ({**payload, "working_text": None, "graph_request": {"mode": "none"}}
                     if interrupted == "legacy" else payload)
-        first = chat.client.post(TURN_URL, json=original)
-        assert first.status_code == 503, first.text[:300]
+        if interrupted == "legacy":
+            writes.append(_legacy_graph_interruption(chat, original))
+        else:
+            first = chat.client.post(TURN_URL, json=original)
+            assert first.status_code == 503, first.text[:300]
         failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert failed["status"] == "unconfirmed" and failed["provenance"]["direct_graph_write"]
         assert "graph_write_receipt" not in failed
@@ -785,6 +829,20 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                         "edges": [{"id":"witness-at-tower","source_id":"witness","target_id":"tower","predicate":"located_in"}]}}}
 
         monkeypatch.setattr(commands.explorer, "operation", lookup)
+        if interrupted == "legacy":
+            classic = dict(original)
+            if surface != "index":
+                classic["graph_request"] = {"mode": "campaign", "campaign_id": "test-campaign",
+                                            "revision_pin": None, "focus": payload["graph_request"]["focus"]}
+            pending = dict(classic, continuation=payload["continuation"])
+            mismatch = chat.client.post(TURN_URL, json=dict(pending, message="Create someone else."))
+            assert mismatch.status_code == 409, mismatch.text[:300]
+            with monkeypatch.context() as denied:
+                denied.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+                    role="player", subject="fixture", auth_method="hosted_owner"))
+                forbidden = chat.client.post(TURN_URL, json=pending)
+                assert forbidden.status_code == 403, forbidden.text[:300]
+            assert not lookups and not wire.calls and writes == [failed["turn_id"]]
         for _ in range(2):
             unavailable = chat.client.post(TURN_URL, json=payload)
             assert unavailable.status_code == 503, unavailable.text[:300]
@@ -808,6 +866,15 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     if interrupted:
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]
+    if interrupted == "legacy":
+        replay = chat.client.post(TURN_URL, json=classic)
+        assert replay.status_code == 200, replay.text[:300]
+        assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
+        with monkeypatch.context() as denied:
+            denied.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+                role="player", subject="fixture", auth_method="hosted_owner"))
+            assert chat.client.post(TURN_URL, json=classic).status_code == 403
+        assert not wire.calls
     active = chat.client.get(f"{_conversation_url(chat.world)}/active/messages")
     assert active.status_code == 200, active.text[:300]
     row, = active.json()["messages"]
