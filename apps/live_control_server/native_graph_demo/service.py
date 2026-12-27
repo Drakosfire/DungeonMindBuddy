@@ -22,6 +22,7 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
@@ -2281,7 +2282,7 @@ class NativeGraphDemoService:
             )
         if isinstance(exc, OSError):
             return DemoError("native_authority_unavailable", fallback, 503)
-        if isinstance(exc, StaleParentRevisionError):
+        if isinstance(exc, (StaleParentRevisionError, KnowledgeStaleParentRevisionError)):
             return DemoError(
                 "stale_revision",
                 "The native graph changed. Review it and prepare again.",

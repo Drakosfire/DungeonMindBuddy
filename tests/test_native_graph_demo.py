@@ -1141,6 +1141,16 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         saved_id = created["created_node_id"]
         assert saved_id in {node["id"] for node in created["graph"]["nodes"]}
 
+        abandoned = str(uuid.uuid4())
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(dict(
+                    kind="create_object", operation_id=abandoned,
+                    expected_revision_id=created["graph"]["revision_id"],
+                    object_kind="person", name="Abandoned Visitor",
+                ))
+
         other = next(node["id"] for node in original["nodes"] if node["name"] == "Mara")
         link_id = str(uuid.uuid4())
         link = guest.prepare(dict(
@@ -1150,6 +1160,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         assert link["status"] == "prepared", link
         linked = guest.confirm(link_id)
         assert linked["status"] == "committed", linked
+        assert guest.operation(abandoned)["code"] == "stale_revision"
+        assert repo.get_head(original["world_id"]).head_revision_id == linked["graph"]["revision_id"]
         assert any(edge["source_id"] == saved_id and edge["target_id"] == other
                    for edge in linked["graph"]["edges"])
     finally:
@@ -1169,3 +1181,49 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
             ).fetchone()["complete"]
     finally:
         reopened.close()
+
+
+def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_core_dsn, monkeypatch):
+    import pytest
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    options = dict(
+        allocation_id="guest:already-admitted",
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        original = guest.graph()
+        operation = str(uuid.uuid4())
+
+        class InterruptedProcess(BaseException):
+            pass
+
+        def interrupt_before_journal(*args, **kwargs):
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(guest._store, "promote_reservation", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(dict(
+                    kind="create_object", operation_id=operation,
+                    expected_revision_id=original["revision_id"],
+                    object_kind="person", name="Legacy Pending Visitor",
+                ))
+        head = repo.get_head(original["world_id"]).head_revision_id
+        assert head != original["revision_id"]
+        convert_lane(db, original["world_id"], head)
+        replay = guest.operation(operation)
+        assert replay["status"] == "rejected" and replay["code"] == "stale_revision"
+        assert "converted after source admission" in replay["error"]
+        assert repo.get_head(original["world_id"]).head_revision_id == head
+    finally:
+        guest.close()
