@@ -1186,7 +1186,28 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
             dispatch(command, database, intent)
             raise InterruptedProcess
 
+        def forbid_graph_read():
+            pytest.fail("Record-backed Create materialized the Graph during preparation")
+
+        with monkeypatch.context() as limited:
+            limited.setattr(guest, "_read_graph", forbid_graph_read)
+            limited.setattr(guest, "_max_nodes", len(original["nodes"]))
+            with pytest.raises(DemoError) as error:
+                guest.prepare(request)
+            assert error.value.code == "node_limit_reached"
+            assert guest._store.get_reservation(operation) is None
+            assert repo.get_head(original["world_id"]).head_revision_id == original["revision_id"]
+
+        with monkeypatch.context() as stale:
+            stale.setattr(guest, "_read_graph", forbid_graph_read)
+            with pytest.raises(DemoError) as error:
+                guest.prepare({**request, "expected_revision_id": "stale"})
+            assert error.value.code == "stale_revision"
+            assert guest._store.get_reservation(operation) is None
+            assert repo.get_head(original["world_id"]).head_revision_id == original["revision_id"]
+
         with monkeypatch.context() as interrupted:
+            interrupted.setattr(guest, "_read_graph", forbid_graph_read)
             interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_after_source)
             with pytest.raises(InterruptedProcess):
                 guest.prepare(request)

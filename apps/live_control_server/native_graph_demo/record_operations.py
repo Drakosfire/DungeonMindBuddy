@@ -13,6 +13,10 @@ from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionRecei
 from dungeonmind.infrastructure.postgres.database import PostgresDatabase
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
 from dungeonmind.infrastructure.postgres.record_append import _header
+from dungeonmind.infrastructure.postgres.record_head import (
+    RecordGraphCounts,
+    read_current_record_graph_counts_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
 from worldkeeper.application.commit import (
     PreparedChangeStale,
@@ -59,6 +63,20 @@ def database_for(service: NativeGraphDemoService) -> PostgresDatabase | None:
         ).fetchone():
             return db
     return None
+
+
+def current_graph_counts(service: NativeGraphDemoService) -> RecordGraphCounts | None:
+    database = native_database(service)
+    if database is None:
+        return None
+    space = service._space_id
+    assert space is not None
+    return read_current_record_graph_counts_if_active(
+        database,
+        space_id=space,
+        expected_revision_id=None,
+        authorize=lambda _, selected, pin: selected == space and pin is None,
+    )
 
 
 def is_record_review(record: dict[str, Any]) -> bool:

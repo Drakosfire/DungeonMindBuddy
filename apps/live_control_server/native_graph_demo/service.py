@@ -373,29 +373,29 @@ class NativeGraphDemoService:
                     409,
                 )
 
-            current = self._read_graph()
             if normalized["kind"] == "create_object":
-                graph = self._prepare_create(normalized, current)
+                revision_id = self._prepare_create(normalized)
             else:
-                graph = self._prepare_connect(normalized, current)
-            if graph is not None:
-                return {
-                    "status": "already_exists",
-                    "message": graph["message"],
-                    "graph": graph["graph"],
-                }
+                current = self._read_graph()
+                duplicate = self._prepare_connect(normalized, current)
+                if duplicate is not None:
+                    return {
+                        "status": "already_exists",
+                        "message": duplicate["message"],
+                        "graph": duplicate["graph"],
+                    }
+                revision_id = current["revision_id"]
             if reservation is None:
-                operation_source = self._existing_operation_source(normalized)
-                if normalized["expected_revision_id"] != current["revision_id"]:
+                if normalized["expected_revision_id"] != revision_id:
                     # An admission may have succeeded immediately before its
                     # response was lost. Recover only the exact receipt bound
                     # to this operation and original reviewed parent.
+                    operation_source = self._existing_operation_source(normalized)
                     if (
                         operation_source is None
                         or operation_source.publication_receipt.expected_parent_revision_id
                         != normalized["expected_revision_id"]
-                        or operation_source.published_revision_id
-                        != current["revision_id"]
+                        or operation_source.published_revision_id != revision_id
                     ):
                         raise DemoError(
                             "stale_revision",
@@ -1191,9 +1191,7 @@ class NativeGraphDemoService:
                     503,
                 )
 
-    def _prepare_create(
-        self, request: dict[str, str], graph: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    def _prepare_create(self, request: dict[str, str]) -> str:
         kind = request["object_kind"]
         if kind == "event":
             raise DemoError(
@@ -1207,13 +1205,45 @@ class NativeGraphDemoService:
                 "Only person and location objects are supported.",
                 400,
             )
-        if len(graph["nodes"]) >= self._max_nodes:
+        from .record_operations import current_graph_counts
+
+        try:
+            counts = current_graph_counts(self)
+        except (PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+            raise DemoError(
+                "native_authority_unavailable",
+                "The native DungeonMind graph could not be read.",
+                503,
+            ) from exc
+        if counts is None:
+            graph = self._read_graph()
+            size, revision_id = len(graph["nodes"]), graph["revision_id"]
+        else:
+            if (
+                counts.entities > self._max_nodes
+                or counts.assertions > self._max_nodes * 2 + self._max_edges
+                or counts.aliases > self._max_nodes
+                or counts.evidence > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
+            ):
+                raise DemoError(
+                    "native_graph_limit_failure",
+                    "The native revision exceeds the bounded demo graph shape.",
+                    503,
+                )
+            if counts.relationships > self._max_edges:
+                raise DemoError(
+                    "native_graph_limit_failure",
+                    "The native graph exceeds the demo relationship cap.",
+                    503,
+                )
+            size, revision_id = counts.entities, counts.revision_id
+        if size >= self._max_nodes:
             raise DemoError(
                 "node_limit_reached",
                 f"This graph supports at most {self._max_nodes} objects.",
                 409,
             )
-        return None
+        return revision_id
 
     def _prepare_connect(
         self, request: dict[str, str], graph: dict[str, Any]
