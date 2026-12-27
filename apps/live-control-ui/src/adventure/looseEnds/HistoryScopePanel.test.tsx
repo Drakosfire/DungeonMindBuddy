@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { HistoryScopePanel } from "./HistoryScopePanel";
-import { advanceHistoryScan, latestHistoryScan, listRecapReferences, reviewHistoryScope, startHistoryScan } from "./historyScopeApi";
+import { advanceHistoryScan, latestHistoryScan, listRecapReferences, readHistoryScan, reviewHistoryScope, startHistoryScan } from "./historyScopeApi";
 
 vi.mock("./historyScopeApi", () => ({
   listRecapReferences: vi.fn(),
@@ -10,9 +10,13 @@ vi.mock("./historyScopeApi", () => ({
   reviewHistoryScope: vi.fn(),
   startHistoryScan: vi.fn(),
   advanceHistoryScan: vi.fn(),
+  readHistoryScan: vi.fn(),
 }));
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(latestHistoryScan).mockResolvedValue(null);
+});
 
 it("checks saved scans before offering a one-click scan for the campaign with unread recaps", async () => {
   const scanned = { campaign_id: "coast", session: 1, document_id: "earlier", work_revision_id: "rev-1",
@@ -48,6 +52,46 @@ it("checks saved scans before offering a one-click scan for the campaign with un
   expect(startHistoryScan).toHaveBeenCalledWith("demo", expect.any(String), scope, digest, "", expect.any(AbortSignal));
   expect(advanceHistoryScan).toHaveBeenCalledOnce();
   expect(screen.getByRole("heading", {name: "Scan results"})).toBeVisible();
+});
+
+it("reopens findings and resumes an earlier campaign even when every recap was scanned", async () => {
+  const coast = {campaign_id: "coast", session: 1, document_id: "voyage", work_revision_id: "rev-1",
+    revision_n: 1, title: "First voyage", scanned: true, latest_scan: {scan_id: "coast-scan", complete: false}};
+  const river = { ...coast, campaign_id: "river", document_id: "barge", work_revision_id: "rev-2",
+    title: "Barge trip", latest_scan: {scan_id: "river-scan", complete: true} };
+  vi.mocked(listRecapReferences).mockResolvedValue([coast, river]);
+  const scan = {
+    scan_id: "river-scan", question: "", created_at: "2026-12-26T00:00:00Z", findings: [],
+    scope: {campaigns: [], boundary: null, excluded_final_recaps: 0},
+    progress: {read: 1, total: 1, reused: 0, next_source: null, preview: null},
+  };
+  vi.mocked(readHistoryScan).mockResolvedValueOnce(scan).mockResolvedValueOnce({ ...scan,
+    scan_id: "coast-scan", findings: null });
+  vi.mocked(advanceHistoryScan).mockResolvedValue({...scan, scan_id: "coast-scan"});
+  render(<HistoryScopePanel worldId="demo" active />);
+  fireEvent.click(await screen.findByRole("button", {name: "View findings for river"}));
+  expect(await screen.findByRole("heading", {name: "Scan results"})).toBeVisible();
+  expect(advanceHistoryScan).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", {name: "Resume scan for coast"}));
+  expect(await screen.findByRole("heading", {name: "Scan results"})).toBeVisible();
+  expect(readHistoryScan).toHaveBeenCalledWith("demo", "coast-scan", expect.any(AbortSignal));
+  expect(advanceHistoryScan).toHaveBeenCalledWith("demo", "coast-scan", expect.any(AbortSignal));
+  expect(startHistoryScan).not.toHaveBeenCalled();
+});
+
+it("clears recap titles and scan status after a denied catalog refresh", async () => {
+  vi.mocked(listRecapReferences).mockResolvedValueOnce([{campaign_id: "coast", session: 1,
+    document_id: "voyage", work_revision_id: "rev-1", revision_n: 1, title: "Private voyage", scanned: true,
+    latest_scan: {scan_id: "coast-scan", complete: true}}]).mockRejectedValueOnce(new Error("Catalog denied."));
+  vi.mocked(readHistoryScan).mockRejectedValueOnce(new Error("Scan denied."));
+  render(<HistoryScopePanel worldId="demo" active />);
+  fireEvent.click(await screen.findByText("Saved recaps", {exact: true}));
+  const campaign = within(screen.getByRole("region", {name: "coast recaps"}));
+  expect(campaign.getByText(/Private voyage/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name: "View findings for coast"}));
+  expect(await screen.findByText("Catalog denied.")).toBeVisible();
+  expect(screen.queryByText(/Private voyage/)).not.toBeInTheDocument();
+  expect(screen.queryByText("1 of 1 scanned")).not.toBeInTheDocument();
 });
 
 it("preserves an explicit passage cutoff as the GM reorders campaigns", async () => {

@@ -55,7 +55,13 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
       setCatalog(result);
       setRanges(prior => !prior.length ? [defaultDraft(result, result[0]?.campaign_id ?? "")] : prior);
     }).catch(error => {
-      if (!controller.signal.aborted) setCatalogError(errorMessage(error));
+      if (controller.signal.aborted) return;
+      currentReview.current?.abort();
+      currentReview.current = null;
+      setBusy(false);
+      setCatalog(undefined);
+      setReview(undefined);
+      setCatalogError(errorMessage(error));
     });
     return () => controller.abort();
   }, [worldId, active, refresh]);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
-  advanceHistoryScan, latestHistoryScan, reviewHistoryScope, startHistoryScan, type CatalogRecap,
+  advanceHistoryScan, latestHistoryScan, readHistoryScan, reviewHistoryScope, startHistoryScan, type CatalogRecap,
   type HistoricalEvidence, type HistoricalFinding, type HistoryScan, type HistoryScope,
 } from "./historyScopeApi";
 
@@ -69,7 +69,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
     return () => controller.abort();
   }, [worldId, active]);
 
-  async function run(launch: (signal: AbortSignal) => Promise<HistoryScan>) {
+  async function run(launch: (signal: AbortSignal) => Promise<HistoryScan>, advance = true) {
     if (task.current) return;
     lookup.current?.abort();
     const controller = new AbortController();
@@ -81,7 +81,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
       if (controller.signal.aborted) return;
       setScan(outcome);
       startAttempt.current = null;
-      while (outcome.findings === null && !controller.signal.aborted) {
+      while (advance && outcome.findings === null && !controller.signal.aborted) {
         outcome = await advanceHistoryScan(worldId, outcome.scan_id, controller.signal);
         if (!controller.signal.aborted) setScan(outcome);
       }
@@ -121,20 +121,32 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
     if (reviewed) start(reviewed.scope, question, reviewed.digest);
   }
 
+  function openSaved(scanId: string, complete: boolean) {
+    if (task.current) return;
+    setScan(undefined);
+    void run(signal => readHistoryScan(worldId, scanId, signal), !complete);
+  }
+
   if (!campaigns.length && !advanced && !reviewed && !scan && !error) return null;
   return <section aria-label="Historical discovery" className="loose-ends-section loose-ends-discovery">
     {campaigns.map(([campaignId, recaps]) => {
       const scanned = recaps.filter(recap => recap.scanned).length;
       const needsScan = scanned < recaps.length;
+      const saved = recaps[0].latest_scan;
+      const savedLabel = saved?.complete ? "View findings" : "Resume scan";
       return <section className="loose-ends-section" key={campaignId} aria-label={`${campaignId} recaps`}>
         <h4>{campaignId}</h4>
         <p>{scanned} of {recaps.length} scanned</p>
-        {needsScan && <button type="button" className="loose-ends-primary" disabled={busy}
-          aria-label={campaigns.length > 1 ? `Scan recaps for ${campaignId}` : undefined}
-          onClick={() => start({ campaigns: [{campaign_id: campaignId, first_session: 1,
-            last_session: recaps[recaps.length - 1].session}], cutoff: null }, "")}>
-          Scan recaps
-        </button>}
+        {(needsScan || saved) && <div className="loose-ends-actions">
+          {needsScan && <button type="button" className="loose-ends-primary" disabled={busy}
+            aria-label={campaigns.length > 1 ? `Scan recaps for ${campaignId}` : undefined}
+            onClick={() => start({ campaigns: [{campaign_id: campaignId, first_session: 1,
+              last_session: recaps[recaps.length - 1].session}], cutoff: null }, "")}>
+            Scan recaps
+          </button>}
+          {saved && <button type="button" disabled={busy} aria-label={`${savedLabel} for ${campaignId}`}
+            onClick={() => openSaved(saved.scan_id, saved.complete)}>{savedLabel}</button>}
+        </div>}
         <details>
           <summary>Saved recaps</summary>
           <ul>{recaps.map(recap => <li key={recap.document_id}>

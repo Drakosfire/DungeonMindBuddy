@@ -244,7 +244,7 @@ const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loos
 
 const looseEndOpportunitiesPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/opportunities$/;
 
-const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review|latest|scans|scans\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/advance)$/;
+const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review|latest|scans|scans\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/advance)?)$/;
 
 const looseEndRecapReviewPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/recaps\/(reviews|setting|reviews\/[1-9][0-9]*\/retry|reviews\/[1-9][0-9]*\/versions\/[1-9][0-9]*\/suggestions\/[1-9][0-9]*)$/;
 
@@ -432,6 +432,17 @@ function isRecapReviewRequest(path: string, init?: RequestInit): boolean {
     && [body.title, body.description, body.actors, body.scope_label].every(value => typeof value === "string");
 }
 
+function isLooseEndHistoryRequest(operation: string, init?: RequestInit): boolean {
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (operation.endsWith("/advance")) return method === "POST" && init?.body == null;
+  if (operation === "catalog" || operation === "latest" || operation.startsWith("scans/")) {
+    return method === "GET" && init?.body == null;
+  }
+  const body = requestBodyRecord(init?.body);
+  return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
+    : typeof body?.review_digest === "string" && typeof body.scan_id === "string");
+}
+
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
   const [base] = path.split("?", 1);
@@ -440,14 +451,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   if (looseEndRecapReviewPath.test(path)) return isRecapReviewRequest(path, init);
   const looseEndHistory = looseEndHistoryPath.exec(path);
-  if (looseEndHistory) {
-    const operation = looseEndHistory[1];
-    if (operation === "catalog" || operation === "latest") return method === "GET" && init?.body == null;
-    if (operation.endsWith("/advance")) return method === "POST" && init?.body == null;
-    const body = requestBodyRecord(init?.body);
-    return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
-      : typeof body?.review_digest === "string" && typeof body.scan_id === "string");
-  }
+  if (looseEndHistory) return isLooseEndHistoryRequest(looseEndHistory[1], init);
   if (looseEndOpportunitiesPath.test(path)) {
     const body = requestBodyRecord(init?.body);
     return method === "POST" && typeof body?.focus === "string"
@@ -1422,6 +1426,12 @@ function apiRequestTarget(
   const recapReviewFamily = /^\/api\/live\/worlds\/[^/]+\/loose-ends\/recaps(?:\/|$)/.test(normalizedPath);
   if (recapReviewFamily && !isRecapReviewRequest(path, init)) {
     throw new LiveApiError("Recap review requires an exact same-origin route and request.", 0);
+  }
+  if (/^\/api\/live\/worlds\/[^/]+\/loose-ends\/history(?:\/|$)/.test(normalizedPath)) {
+    const history = looseEndHistoryPath.exec(path);
+    if (!history || !isLooseEndHistoryRequest(history[1], init)) {
+      throw new LiveApiError("Recap scans require an exact same-origin route and request.", 0);
+    }
   }
   const manualNativeFamily = normalizedPath.startsWith("/api/live/graph-authoring/native-manual")
     || normalizedPath.startsWith("/api/live/graph-authoring/native-profile-transition");

@@ -165,6 +165,52 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     assert not recap["scanned"]
 
 
+def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    client = _client(monkeypatch)
+    world = "lantern-reach"
+    _save(world, "coast", 1, "First voyage", "The harbor bell rang.")
+    _save(world, "river", 1, "Barge trip", "The barge arrived.")
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        if schema is RecapObservations:
+            return RecapObservations(observations=[]), {}
+        assert schema is HistoricalAnalysis
+        return HistoricalAnalysis(findings=[]), {}
+
+    monkeypatch.setattr(loose_ends, "infer_history", infer)
+    scans = {}
+    for campaign in ("coast", "river"):
+        scope = {"campaigns": [{"campaign_id": campaign, "first_session": 1, "last_session": 1}], "cutoff": None}
+        review = client.post(HISTORY + "/review", headers=OWNER, json=scope)
+        scan_id = str(uuid4())
+        start = client.post(HISTORY + "/scans", headers=OWNER, json={
+            "scan_id": scan_id, "scope": scope, "review_digest": review.json()["review_digest"],
+        })
+        assert start.status_code == 200, start.text
+        scans[campaign] = scan_id
+        assert client.post(f"{HISTORY}/scans/{scan_id}/advance", headers=OWNER).status_code == 200
+
+    river_step = f"{HISTORY}/scans/{scans['river']}/advance"
+    assert client.post(river_step, headers=OWNER).json()["findings"] == []
+    catalog = client.get(HISTORY + "/catalog", headers=OWNER).json()
+    assert {item["campaign_id"]: item["latest_scan"] for item in catalog} == {
+        "coast": {"scan_id": scans["coast"], "complete": False},
+        "river": {"scan_id": scans["river"], "complete": True},
+    }
+    assert all(item["scanned"] for item in catalog)
+    coast_path = f"{HISTORY}/scans/{scans['coast']}"
+    coast = client.get(coast_path, headers=OWNER)
+    assert coast.status_code == 200 and coast.json()["findings"] is None
+    denied = {"Origin": OWNER["Origin"], "X-Test-Subject": "player"}
+    assert client.get(coast_path, headers=denied).status_code == 403
+    assert client.get(coast_path.replace("lantern-reach", "river-reach"), headers=OWNER).status_code == 404
+    assert client.get(coast_path + "?world=river-reach", headers=OWNER).status_code == 403
+    assert client.post(coast_path + "/advance", headers=OWNER).json()["findings"] == []
+    assert client.get(coast_path, headers=OWNER).json()["findings"] == []
+
+
 def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payoff(application_state_dsn, monkeypatch):
     _seed(application_state_dsn)
     client = _client(monkeypatch)
