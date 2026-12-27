@@ -308,6 +308,7 @@ def recap_admission(context, native_world, monkeypatch):
     from graph_memory.evidence.source_artifact import GraphMemorySourceArtifact
     from dungeonmind.application.vnext import publish_native_source_evidence_extension
     from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1
+    from tests.test_native_recap_source_admission import HistoricalRecapAuthority
 
     source = context.source
     source.created_at, source.media_type = NOW, "text/markdown"
@@ -322,7 +323,7 @@ def recap_admission(context, native_world, monkeypatch):
     monkeypatch.setattr(owner.config, "managed_world_data_root", lambda root: context.root)
     monkeypatch.setattr(bridge, "resolve_managed_source_identity", lambda *args, **kwargs: context.binding)
     monkeypatch.setattr(native_registry_source, "read_repository", lambda: native_world.repository)
-    authority = bridge.NativeRecapAuthority(context.root, repository=native_world.repository)
+    authority = HistoricalRecapAuthority(context.root, repository=native_world.repository)
     record = Record(
         managed_world_id="world-a", native_world_id="native-a", binding_version=2,
         campaign_id="c1", session_id="session-29", app_source_artifact_id=source.source_artifact_id,
