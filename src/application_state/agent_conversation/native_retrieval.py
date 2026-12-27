@@ -379,15 +379,14 @@ def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False, domain_t
     parent = _matching_input(turn, receipt, execution, auth, proof, pins)
     if auth.domain_step is not None:
         from .domain_history import check_domain_history, verify_domain_capture
-        from .domain_link import _opening
-        from .help_domain import prepare_domain_v1
+        from .domain_link import domain_question
         from .jev_retrieval_contract import validate_choice_wire
 
         check_domain_history((*execution.events, auth), execution.policy.action.surface_id)
         if linked:
             verify_domain_capture(turn, domain_trace, parent, auth.domain_step, original)
         else:
-            validate_choice_wire(prepare_domain_v1(_opening(parent), menu=parent.domain_menu), proof["request_json"].encode(),
+            validate_choice_wire(domain_question(parent), proof["request_json"].encode(),
                                  descriptions=True, ordered_state=True)
         return parent
     raw = proof["request_json"]
