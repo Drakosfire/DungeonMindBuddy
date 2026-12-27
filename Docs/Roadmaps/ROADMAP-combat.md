@@ -282,9 +282,13 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
-**[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Test directed crossings, exceptions, independently selected channels and
-source lifetime using Magic Circle and Private Sanctum, then freeze
-and retry 175 other holds and converge across all three families.
+**[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Magic Circle and Private Sanctum qualified. Forcecage
+transferred among 175 other holds. Under the same freeze two Gold
+corrections recovered Calm Emotions and Mage Armor among 174. Across
+the three families six controls and twelve other spells qualified,
+including Haste and Mage Armor outside the forty. Preserve separate roll,
+command, passage and lifetime decisions. The 41 new combination cases
+add no identities. H4 only. Spatial and calendar facts come from the host.
 
 **[H4 · entities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-entities.md)** Summon Dragon and Animate Dead qualified, then three
 of 180 holds transferred. Verify the original statblock tables.
@@ -295,7 +299,7 @@ damage and standing orders. Ten of fifteen named candidates stay held.
 **[H4 · predicates](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-predicates.md)** Slow and Foresight passed. Six additional transfers among
 188 holds included Haste outside the original thirteen. Separate incoming
 and outgoing roll context. Enforce costs and saves at the turn boundary.
-Keep the two field mismatches for the combined comparison.
+The combined comparison later resolved both field mismatches.
 
 **[H4 · control](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-agency-control.md)** Command and Suggestion qualified, followed by seven transfers
 among 197 holds. Three Dominate actions reuse one pair of command
@@ -351,7 +355,7 @@ Verified qualifying hits, granted actions and illumination in sequence.
 After each phase we froze the consumers, tested transfer and repeated
 the 339-spell audit. The final pass revisited every hold.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md) · **160 complete, two partial and 177 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md) · **165 complete, two partial and 172 held across 339.**
 
 **Final convergence verified offline.** Revisited all 242 holds with
 the compiler and RulesEngine frozen. Arcane Sword reused a priced
@@ -435,8 +439,8 @@ loss or expiry.
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/context/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 160 complete,
-two partial and 177 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 165 complete,
+two partial and 172 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
