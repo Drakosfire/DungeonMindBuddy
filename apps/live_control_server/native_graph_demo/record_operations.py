@@ -13,6 +13,11 @@ from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionRecei
 from dungeonmind.infrastructure.postgres.database import PostgresDatabase
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
 from dungeonmind.infrastructure.postgres.record_append import _header
+from dungeonmind.infrastructure.postgres.record_copy_link import (
+    CopiedRecordLink,
+    CopiedRecordLinkSelection,
+    read_copied_record_link,
+)
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
 from worldkeeper.application.commit import (
     PreparedChangeStale,
@@ -34,7 +39,7 @@ from apps.live_control_server.integrations.worldkeeper.record_graph_review impor
     encode_record_review,
 )
 
-from .service import DemoError, NativeGraphDemoService, _iso_now, _now
+from .service import ConnectNames, DemoError, NativeGraphDemoService, _iso_now, _now
 from .storage import canonical_json
 
 _SCHEMA = "dmb_native_demo_record_review_v1"
@@ -66,11 +71,30 @@ def is_record_review(record: dict[str, Any]) -> bool:
     return isinstance(packet, dict) and packet.get("schema") == _SCHEMA
 
 
-def _source_command(service, request, created_at):
+def copied_link(
+    service: NativeGraphDemoService, request: dict[str, str],
+) -> CopiedRecordLink | None:
+    database = native_database(service)
+    if database is None or service._source_snapshot is None:
+        return None
+    assert service._space_id is not None
+    pin = CopiedRecordLinkSelection(
+        service._allocation_id, service._space_id, request["expected_revision_id"],
+        request["source_id"], request["target_id"], "dnd5e:name",
+    )
+    return read_copied_record_link(database, selection=pin, authorize=lambda _, selected: selected == pin)
+
+
+def _source_command(service, request, created_at, *, connect_names: ConnectNames | None = None):
+    if request["kind"] == "connect" and connect_names is None:
+        link = copied_link(service, request)
+        if link is not None:
+            connect_names = (link.source_name, link.target_name)
     admission = service._operation_source_request(
         request,
         expected_parent_revision_id=request["expected_revision_id"],
         created_at=created_at,
+        connect_names=connect_names,
     )
     expected = admission.model_dump_json()
     return RecordSourceCommand(
@@ -115,13 +139,14 @@ def prepare_reserved(
     reservation: dict[str, Any],
     *,
     allow_source_admission: bool,
+    connect_names: ConnectNames | None = None,
 ) -> dict[str, Any]:
     operation_id = request["operation_id"]
     parent = reservation["parent_revision_id"]
     try:
         stamp = reservation["updated_at"]
         created_at = stamp if isinstance(stamp, datetime) else datetime.fromisoformat(stamp)
-        source = _source_command(service, request, created_at)
+        source = _source_command(service, request, created_at, connect_names=connect_names)
         source_intent = source.prepare(db)
         try:
             receipt = source.read(db, source_intent)
