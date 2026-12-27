@@ -36,14 +36,11 @@ def _legacy_event_review(world_id, space, repo, draft):
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
     from apps.live_control_server.services import pdf_adventure_event_review as service
     from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
-    from apps.live_control_server.services.native_pdf_evidence import register_pdf_regions
+    from tests.legacy_pdf_snapshot import seed_legacy_regions
 
     event = service.EventDraft.model_validate(draft)
     now = datetime.now(UTC)
-    context, access = native.access_context(repo, space)
-    context, _, evidence, _ = register_pdf_regions(
-        repo, space, (event.region,), context, access, now, authorize_write=lambda: None,
-    )
+    context, access, evidence, _ = seed_legacy_regions(repo, space, (event.region,), now)
     domain, profile = native.descriptors(repo, space, context["revision_id"])
     runtime = service.transport.runtime(repo, domain, profile, now=now, operation_id=service._publication_id(event))
     change = runtime.prepare_change(service._intent(

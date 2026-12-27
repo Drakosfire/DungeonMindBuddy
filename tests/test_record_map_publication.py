@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 
 import pytest
+from dungeonmind.application.vnext import publish_native_text_source_evidence
 
 from application_state import media
 from application_state.graph_depictions import GraphDepictionTarget, save_graph_depiction, visual_region_id
@@ -13,6 +14,8 @@ from application_state.map_publication import (
 from application_state.unit_of_work import unit_of_work
 from application_state.visual_evidence import claim_visual_reading, settle_visual_reading
 from apps.live_control_server.services import automatic_map_publication as maps
+from apps.live_control_server.services.automatic_map_grounding import MapPlaceMatch
+from apps.live_control_server.services.graph_writer import commit_prepared_graph_write
 from tests.integration.test_build_images_postgres import saved_image
 from tests.test_demo_j1_native_world_source_admission import _admit, _committed_source, native
 from tests.test_native_recap_preparation import META, PublishKnowledgeRevisionCommand
@@ -20,7 +23,35 @@ from tests.test_native_recap_source_admission import native_core_dsn as native_c
 from tests.test_record_statement_write import convert_lane
 
 
-@pytest.mark.parametrize("mode", ["record", "namesake", "converted_reply"])
+def _seed_legacy_review(monkeypatch, repo, work, head, *, commit):
+    def publish_snapshot(repository, request, domain, profile, _check, _fence):
+        return publish_native_text_source_evidence(
+            repository=repository, request=request, domain_contract=domain, semantic_profile=profile,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(maps.records, "publish_if_active", publish_snapshot)
+        maps.save_map_publication(work, "ready", head)
+        source, _ = maps._admit_label(repo, work, head)
+    space = work.target.native_world_id
+    context, access = maps.native.access_context(repo, space)
+    domain, profile = maps.native.descriptors(repo, space, context["revision_id"])
+    evidence = source.bindings[0].evidence_ref_id
+    intent = maps._change(
+        work, MapPlaceMatch(work.target.entity_id, work.label), evidence, access.parsed.graph_schema,
+    )
+    runtime = maps.transport.runtime(
+        repo, domain, profile, now=datetime.now(UTC), operation_id=maps._map_operation(work, context),
+    )
+    prepared = runtime.prepare_change(intent)
+    packet = {"parent": context, "prepared": maps.transport.encode_prepared(prepared),
+              "evidence_ref_id": evidence}
+    maps.save_map_publication(work, "prepared", context["revision_id"], packet)
+    if commit:
+        commit_prepared_graph_write(repo, prepared, confirmed_by=maps._PRODUCER)
+
+
+@pytest.mark.parametrize("mode", ["record", "namesake", "converted_reply", "converted_pending"])
 def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, monkeypatch, mode):
     namesake = mode == "namesake"
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
@@ -52,7 +83,8 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
     head = repo.get_head(world).head_revision_id
     def forbidden(*args, **kwargs):
         pytest.fail("map label reopened an entire graph")
-    if mode != "converted_reply":
+    legacy = mode.startswith("converted_")
+    if not legacy:
         convert_lane(repo.record_database, world, head)
         monkeypatch.setattr(type(repo), "get_revision", forbidden)
         monkeypatch.setattr(maps.native, "access_context", forbidden)
@@ -82,29 +114,49 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
             raise ConnectionError("fixture lost App settlement")
         save(work, state, parent, packet)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(maps, "save_map_publication", lose_settlement)
-        with pytest.raises(ConnectionError, match="lost App settlement"):
+    if legacy:
+        with pytest.raises(ValueError, match="requires record storage"):
             maps.publish_map_label(work)
+        assert repo.get_head(world).head_revision_id == head
+        assert read_map_publication(work) is None
+        _seed_legacy_review(monkeypatch, repo, work, head, commit=mode == "converted_reply")
+    else:
+        with monkeypatch.context() as patch:
+            patch.setattr(maps, "save_map_publication", lose_settlement)
+            with pytest.raises(ConnectionError, match="lost App settlement"):
+                maps.publish_map_label(work)
     assert read_map_publication(work)[0] == "prepared"
     published = repo.get_head(world).head_revision_id
     assert published != head
-    if mode == "converted_reply":
+    if legacy:
         convert_lane(repo.record_database, world, published)
         from dungeonmind.infrastructure.postgres import vnext_knowledge
         monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
-        _, parent, original = read_map_publication(work)
-        damaged = deepcopy(original)
-        damaged["prepared"]["value"]["fields"]["dungeonmind_publication_id"] = "unknown"
-        save(work, "prepared", parent, damaged)
-        with pytest.raises(ValueError, match="another region"):
-            maps.publish_map_label(work)
-        assert read_map_publication(work) == ("prepared", parent, damaged)
-        assert repo.get_head(world).head_revision_id == published
-        save(work, "prepared", parent, original)
+        monkeypatch.setattr(type(repo), "publish_prospective_publication", forbidden)
+        if mode == "converted_reply":
+            _, parent, original = read_map_publication(work)
+            damaged = deepcopy(original)
+            damaged["prepared"]["value"]["fields"]["dungeonmind_publication_id"] = "unknown"
+            save(work, "prepared", parent, damaged)
+            with pytest.raises(ValueError, match="another region"):
+                maps.publish_map_label(work)
+            assert read_map_publication(work) == ("prepared", parent, damaged)
+            assert repo.get_head(world).head_revision_id == published
+            damaged = {**original, "evidence_ref_id": "unrelated"}
+            save(work, "prepared", parent, damaged)
+            with pytest.raises(ValueError, match="evidence differs"):
+                maps.publish_map_label(work)
+            assert read_map_publication(work) == ("prepared", parent, damaged)
+            assert repo.get_head(world).head_revision_id == published
+            save(work, "prepared", parent, original)
     maps.publish_map_label(work)
     state, _, packet = read_map_publication(work)
-    assert state == "published" and repo.get_head(world).head_revision_id == published
+    assert state == "published"
+    if mode == "converted_pending":
+        assert "document_selection" in packet["parent"]
+        assert repo.get_head(world).head_revision_id != published
+    else:
+        assert repo.get_head(world).head_revision_id == published
     assert map_origin_is_current(work)
     from application_state.map_publication import MAP_SOURCE_NAMESPACE
     from apps.live_control_server.integrations.dungeonmind.native_document_support import document_support_restrictions

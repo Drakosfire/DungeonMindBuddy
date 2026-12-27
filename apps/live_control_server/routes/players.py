@@ -19,10 +19,10 @@ from apps.live_control_server.services.character_evidence import extract_evidenc
 from apps.live_control_server.services.character_structure import interpret
 from contracts.character_interpretation import Digest, Record, Source
 from apps.live_control_server.models.native_graph_explorer import (
-    NativeGraphExplorerCreateRequest,
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerOperationRequest,
     NativeWorldId,
+    PlayerCharacterDraft as CreatePC,
     RevisionId,
 )
 from apps.live_control_server.services import (
@@ -34,12 +34,6 @@ from apps.live_control_server.services.hosted_native_graph_access import (
 )
 
 router = APIRouter(prefix=hosted_auth.PLAYERS_PATH, tags=["players"])
-
-
-class CreatePC(NativeGraphExplorerCreateRequest):
-    """Internal request. Generic Explorer input keeps its existing vocabulary."""
-
-    object_kind: Literal["player_character"] = "player_character"
 
 
 class SaveMetadata(store.Record):

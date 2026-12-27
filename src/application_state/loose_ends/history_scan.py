@@ -11,7 +11,8 @@ from application_state.errors import ApplicationStateConflictError, ApplicationS
 from application_state.unit_of_work import checked_unit_of_work
 
 from .history_scan_types import (
-    ExactEvidence, Finding, HistoricalAnalysis, HistoryScan, Progress, RecapObservations, ReviewedCampaign,
+    DisplayedAccount, DisplayedComparison, ExactEvidence, Finding, HistoricalAnalysis,
+    HistoricalLinkReview, HistoricalResult, HistoryScan, Progress, RecapObservations, ReviewedCampaign, ReviewedCandidate,
     RecapPreview, ScanBoundary, ScanCoverage, StartHistoryScan,
 )
 from .history_scope import RecapReference, _AUTHORIZED, review_history_scope
@@ -94,7 +95,7 @@ def _session(row, order):
     return order[ref["campaign_id"]], ref["session"]
 
 
-def _ground_findings(analysis, indexed, coverage) -> HistoricalAnalysis:
+def _ground_findings(analysis, indexed, coverage, *, check_conflicts=True):
     order = _campaign_order(coverage)
     grounded = []
     for finding in analysis.findings:
@@ -116,13 +117,15 @@ def _ground_findings(analysis, indexed, coverage) -> HistoricalAnalysis:
                 or (row["ordinal"] == onset["ordinal"] and min(item.lines) >= min(observation.lines))
             ) for row, item in developments
         )
-        if (kind and not supported) or (finding.status == "conflict" and not developments):
+        has_comparison = isinstance(finding, ReviewedCandidate) and finding.comparison is not None
+        missing_comparison = check_conflicts and finding.status == "conflict" and not developments and not has_comparison
+        if (kind and not supported) or missing_comparison:
             finding = finding.model_copy(update={
                 "status": "uncertain",
                 "explanation": "Review the cited observations. The outcome remains uncertain at the selected cutoff.",
             })
         grounded.append(finding)
-    return HistoricalAnalysis(findings=grounded)
+    return analysis.model_copy(update={"findings": grounded})
 
 
 def exact_observation_lines(cur, world_id, indexed, keys, line_cache):
@@ -161,9 +164,19 @@ def _evidence_for(cur, world_id, rows, coverage, analysis) -> list[Finding]:
                 later[key] = item
             else:
                 associated[key] = item
+        comparison = None
+        if candidate.comparison is not None:
+            def account(claim):
+                lines = exact_observation_lines(cur, world_id, indexed, [claim.observation], line_cache)
+                return DisplayedAccount(claim=claim.claim, evidence=[line for _, line in lines])
+
+            comparison = DisplayedComparison(
+                first=account(candidate.comparison.first), second=account(candidate.comparison.second),
+                relation=candidate.comparison.relation,
+            )
         findings.append(Finding(
             title=candidate.title, status=candidate.status, explanation=candidate.explanation,
-            evidence=list(associated.values()), later_evidence=list(later.values()),
+            evidence=list(associated.values()), later_evidence=list(later.values()), comparison=comparison,
         ))
     return findings
 
@@ -184,7 +197,7 @@ def _provisional(cur, world_id, rows) -> RecapPreview | None:
 def _readback(cur, world_id, scan, rows) -> HistoryScan:
     _require_visible(cur, world_id, rows)
     coverage = ScanCoverage.model_validate(scan["coverage"])
-    analysis = HistoricalAnalysis.model_validate(scan["result"]) if scan["result"] is not None else None
+    analysis = HistoricalResult.model_validate(scan["result"]) if scan["result"] is not None else None
     missing = [row for row in rows if row["extraction"] is None]
     return HistoryScan(
         scan_id=scan["scan_id"], question=scan["question"], scope=coverage, created_at=scan["created_at"],
@@ -274,14 +287,10 @@ def _cached_extraction(cur, key):
     return row["extraction"] if row is not None else None
 
 
-def _extract(cur, world_id, scan, row, *, infer, authorize):
-    from apps.live_control_server.services.loose_end_history_model import EXTRACTION, extraction_recipe
+def extract_recap(cur, cache_key, *, read_lines, infer, authorize):
+    """Share exact, recipe-bound recap observations across discovery and review."""
+    from apps.live_control_server.services.loose_end_history_model import EXTRACTION
 
-    recipe = scan["extraction_recipe"]
-    if recipe != extraction_recipe():
-        raise ApplicationStateConflictError("The historical analysis configuration changed. Start a fresh scan.")
-    ref = RecapReference.model_validate(row["reference"])
-    cache_key = (world_id, ref.work_revision_id, row["included_sha256"], recipe)
     cur.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS locked",
                 ("loose-end-recap:" + ":".join(map(str, cache_key)),))
     if not cur.fetchone()["locked"]:
@@ -289,7 +298,7 @@ def _extract(cur, world_id, scan, row, *, infer, authorize):
     cached = _cached_extraction(cur, cache_key)
     usage = None
     if cached is None:
-        lines = _source_lines(cur, world_id, row)
+        lines = read_lines()
         if lines:
             observations, usage = infer(RecapObservations, EXTRACTION,
                 {"lines": [{"id": number, "text": text} for number, text in lines.items()]}, authorize=authorize)
@@ -306,11 +315,32 @@ def _extract(cur, world_id, scan, row, *, infer, authorize):
             """, (*cache_key, Jsonb(extraction)))
     else:
         extraction = RecapObservations.model_validate(cached).model_dump(mode="json")
+    return extraction, usage, cached is not None
+
+
+def _extract(cur, world_id, scan, row, *, infer, authorize):
+    from apps.live_control_server.services.loose_end_history_model import extraction_recipe
+
+    recipe = scan["extraction_recipe"]
+    if recipe != extraction_recipe():
+        raise ApplicationStateConflictError("The historical analysis configuration changed. Start a fresh scan.")
+    ref = RecapReference.model_validate(row["reference"])
+    cache_key = (world_id, ref.work_revision_id, row["included_sha256"], recipe)
+    extraction, usage, reused = extract_recap(
+        cur, cache_key, read_lines=lambda: _source_lines(cur, world_id, row), infer=infer, authorize=authorize,
+    )
     cur.execute("""
         UPDATE loose_ends.history_source SET extraction = %s, extraction_usage = %s, reused = %s
         WHERE world_id = %s AND scan_id = %s AND ordinal = %s
-        """, (Jsonb(extraction), Jsonb(usage) if usage is not None else None, cached is not None,
+        """, (Jsonb(extraction), Jsonb(usage) if usage is not None else None, reused,
               world_id, scan["scan_id"], row["ordinal"]))
+
+
+def _findings_to_review(analysis):
+    return {
+        number: finding for number, finding in enumerate(analysis.findings, 1)
+        if len(set(finding.onset + finding.developments)) > 1
+    }
 
 
 def _synthesize(cur, world_id, scan, rows, *, infer, authorize):
@@ -325,12 +355,120 @@ def _synthesize(cur, world_id, scan, rows, *, infer, authorize):
             for key, (row, observation) in indexed.items()
         ]}
         analysis, usage = infer(HistoricalAnalysis, SYNTHESIS, packet, authorize=authorize)
-        analysis = _ground_findings(analysis, indexed, ScanCoverage.model_validate(scan["coverage"]))
+        analysis = _ground_findings(
+            analysis, indexed, ScanCoverage.model_validate(scan["coverage"]), check_conflicts=False,
+        )
     else:
         analysis, usage = HistoricalAnalysis(findings=[]), {}
+    draft = bool(_findings_to_review(analysis))
+    result = analysis if draft else _reviewed_analysis(analysis, indexed, {})
+    data = Jsonb(result.model_dump(mode="json", exclude_none=True))
     cur.execute("""
-        UPDATE loose_ends.history_scan SET result = %s, synthesis_usage = %s WHERE world_id = %s AND scan_id = %s
-        """, (Jsonb(analysis.model_dump(mode="json")), Jsonb(usage), world_id, scan["scan_id"]))
+        UPDATE loose_ends.history_scan SET synthesis_draft = %s, result = %s, synthesis_usage = %s
+        WHERE world_id = %s AND scan_id = %s
+    """, (data if draft else None, None if draft else data, Jsonb(usage), world_id, scan["scan_id"]))
+
+
+def _review_packet(cur, world_id, indexed, candidates):
+    needed = dict.fromkeys(key for item in candidates.values() for key in item.onset + item.developments)
+    line_cache = {}
+    observations = []
+    for key in needed:
+        row, item = indexed[key]
+        lines = exact_observation_lines(cur, world_id, indexed, [key], line_cache)
+        observations.append({
+            "id": key, "account": row["ordinal"], "kind": item.kind,
+            "passages": [line.excerpt for _, line in lines],
+        })
+    return {
+        "findings": [{"id": number, **item.model_dump(mode="json")} for number, item in candidates.items()],
+        "observations": observations,
+    }
+
+
+def _reviewed_analysis(analysis, indexed, decisions):
+    verified = {}
+    for number, item in enumerate(analysis.findings, 1):
+        decision = decisions.get(number)
+        selection = item if decision is None or decision.supported else decision.repair
+        if selection is None:
+            continue
+        comparison = decision.comparison if decision is not None else None
+        finding = ReviewedCandidate(**selection.model_dump(), comparison=comparison)
+        if comparison is not None:
+            finding = finding.model_copy(update={
+                "title": comparison.subject,
+                "status": "conflict" if comparison.relation == "incompatible" else "uncertain",
+                "explanation": comparison.explanation,
+            })
+        elif finding.status == "conflict":
+            finding = finding.model_copy(update={
+                "title": indexed[finding.onset[0]][1].statement,
+                "status": "uncertain",
+                "explanation": "The cited observations do not establish two incompatible accounts of the same fact.",
+            })
+        verified[number] = finding
+
+    # Keep original leads visible when no connection can be recovered.
+    covered = {key for item in verified.values() for key in item.onset + item.developments}
+    findings = []
+    for number, item in enumerate(analysis.findings, 1):
+        if number in verified:
+            findings.append(verified[number])
+            continue
+        for key in item.onset:
+            _, observation = indexed[key]
+            if key in covered or observation.kind not in {"commitment", "unsettled_event", "planned"}:
+                continue
+            findings.append(ReviewedCandidate(
+                title=observation.statement,
+                status="uncertain",
+                explanation="This recap records the lead. Its connection to the other proposed passages is unverified.",
+                onset=[key],
+                developments=[],
+            ))
+            covered.add(key)
+    return HistoricalResult(findings=findings)
+
+
+def _bind_link_decisions(candidates, review):
+    decisions = {decision.finding: decision for decision in review.decisions}
+    if len(decisions) != len(review.decisions) or decisions.keys() != candidates.keys():
+        raise ApplicationStateConflictError("An evidence check returned an invalid finding reference. Resume to retry.")
+    for key, decision in decisions.items():
+        repair = decision.repair
+        original = candidates[key]
+        if repair is not None and (
+            decision.supported or len(set(repair.onset + repair.developments)) < 2
+            or not set(repair.onset) <= set(original.onset)
+            or not set(repair.developments) <= set(original.developments)
+        ):
+            raise ApplicationStateConflictError("An evidence check used an invalid repair. Resume to retry.")
+        comparison = decision.comparison
+        if comparison is not None:
+            selected = original if decision.supported else repair
+            accounts = {comparison.first.observation, comparison.second.observation}
+            if (selected is None or selected.status not in {"conflict", "uncertain"}
+                    or len(accounts) != 2 or not accounts <= set(selected.onset + selected.developments)):
+                raise ApplicationStateConflictError("An account comparison used an invalid evidence reference. Resume to retry.")
+    return decisions
+
+
+def _review_links(cur, world_id, scan, rows, *, infer, authorize):
+    from apps.live_control_server.services.loose_end_history_model import REVIEW_LINKS
+
+    analysis = HistoricalAnalysis.model_validate(scan["synthesis_draft"])
+    candidates = _findings_to_review(analysis)
+    indexed = _indexed_observations(rows)
+    packet = _review_packet(cur, world_id, indexed, candidates)
+    review, usage = infer(HistoricalLinkReview, REVIEW_LINKS, packet, authorize=authorize)
+    decisions = _bind_link_decisions(candidates, review)
+    verified = _reviewed_analysis(analysis, indexed, decisions)
+    verified = _ground_findings(verified, indexed, ScanCoverage.model_validate(scan["coverage"]))
+    cur.execute("""
+        UPDATE loose_ends.history_scan SET synthesis_draft = NULL, result = %s, link_review_usage = %s
+        WHERE world_id = %s AND scan_id = %s
+    """, (Jsonb(verified.model_dump(mode="json", exclude_none=True)), Jsonb(usage), world_id, scan["scan_id"]))
 
 
 def advance_history_scan(world_id: str, scan_id: UUID, *, owner_subject: str | None, authorize, infer) -> HistoryScan:
@@ -351,6 +489,8 @@ def advance_history_scan(world_id: str, scan_id: UUID, *, owner_subject: str | N
             if scan["result"] is None:
                 if next_source is not None:
                     _extract(cur, world_id, scan, next_source, infer=infer, authorize=admit)
+                elif scan["synthesis_draft"] is not None:
+                    _review_links(cur, world_id, scan, rows, infer=infer, authorize=admit)
                 else:
                     _synthesize(cur, world_id, scan, rows, infer=infer, authorize=admit)
             admit()

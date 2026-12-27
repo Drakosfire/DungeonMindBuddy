@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from application_state.loose_ends.history_scan_types import HistoricalAnalysis, RecapObservations
+from application_state.loose_ends.history_scan_types import HistoricalAnalysis, HistoricalLinkReview, RecapObservations
 from application_state.loose_ends.opportunities import IdeaSelections, OpportunitySearch
 from application_state.play.lifecycle import set_world_play_session_trash
 from application_state.play.service import get_world_play_run_aggregate
@@ -52,6 +52,8 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
                 "title": "Rin’s prize", "status": "fulfilled", "explanation": "Rin received the prize.",
                 "onset": ["1.1"], "developments": ["1.2", "1.3", "1.4"],
             }]), {}
+        if schema is HistoricalLinkReview:
+            return HistoricalLinkReview(decisions=[{"finding": 1, "supported": True}]), {}
         if schema is OpportunitySearch:
             assert set(packet) == {"adventure_focus", "scene_preparation"}
             return OpportunitySearch(terms=["kite", "paper models"]), {}
@@ -87,7 +89,8 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
     }).status_code == 200
     step = f"{history}/scans/{scan_id}/advance"
     assert client.post(step, headers=OWNER).status_code == 200
-    assert client.post(step, headers=OWNER).status_code == 200
+    assert client.post(step, headers=OWNER).json()["findings"] is None
+    assert client.post(step, headers=OWNER).json()["findings"][0]["status"] == "fulfilled"
 
     scene = {"surface": "prep", "work_id": str(document.work_object_id), "scene_id": "scene:gate",
              "source_revision": document.object_revision}
