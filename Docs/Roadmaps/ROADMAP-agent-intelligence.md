@@ -95,6 +95,39 @@ In eight candidate R04 turns the writer received the original plan, roster, play
 
 All 158 saved answers matched SQL and reopened. Immediate and reopened text matched literally on 70/79 and 71/79. Preserve source loading, citation controls and Markdown differences in the private display record. The two observed attachment families per arm were B02 chat drafts and B10 authoring suggestion. Neither demonstrates applying a document edit. All 747 exported request bodies matched the independent captures. For 59 streamed replies the outer recording ended at a prefix. Preserve the 156 interrupted trace flags separately from completed turn status.
 
+### Scoped passage results and remaining attribution work
+
+**Hold [#9681](https://github.com/Drakosfire/DungeonMindBuddy/pull/9681).** [597](https://github.com/Drakosfire/DungeonOverMind/pull/597) compared serving `05ebeb7e873` with `d6e87baa2ac` on 79 isolated Elderwyld turns each. Two independent readers had to agree. Eleven serving and four candidate splits received no credit.
+
+| Measure | Serving | Scoped |
+|---|---:|---:|
+| Agreement | 56/79 | 58/79 |
+| Creative A and B | 18/20 | 13/20 |
+| Recall | 34/52 | 39/52 |
+| Plan / prepared / played / reuse, each of 10 | 10 / 10 / 9 / 1 | 10 / 10 / 8 / 0 |
+| Fresh / controls | 2/9 and 2/3 | 8/9 and 3/3 |
+| Attribution / implicit creativity | 1/4 and 3/3 | 3/4 and 3/3 |
+| First visible median / p95 | 2.548 / 4.794 s | 2.838 / 4.817 s |
+| Durable median / p95 | 3.515 / 5.590 s | 3.602 / 5.639 s |
+| Calls / Luna input tokens | 364 / 225,780 | 374 / 204,952 |
+| Total input / output tokens | 1,257,661 / 250,825 | 665,662 / 88,347 |
+| Gateway plus estimated writer USD | 0.108608 | 0.080104 |
+
+All 20 roster questions reached Remember → read_source and cited the exact prepared roster. The scoped build lost player control of timing in A08 and carried that error forward. [Make and Graph](../Reports/REPORT-domain-action-audit.md#make-and-graph-scope-after-passage-testing) tracks B01 separately. Both arms created chat drafts and an authoring suggestion. All 158 saved outcomes matched SQL and reopened. Rendered text matched across reload in 68 and 69 cases respectively. Preserve differences involving citation controls and source loading. All 738 request captures matched. The outer recorder ended at a strict prefix for 60 responses. Private trace exports retain the gap flags.
+
+**R04 writer diagnostics.** Nine scoped histories had the plan, roster and play account. Graph had no comparable session records and remains a separate failure. Each study used 18 tool-free Luna calls, identical histories within each pair, independent blind grading and no delivery credit. The first grading packets omitted native excerpt mappings. Fresh readers reviewed all 36 retained answers in opposite orders with all three input frames. Original grades remain separate.
+
+| Comparison | Both readers passed | First prose median / p95 | Completion median / p95 | Input / output | Estimated USD |
+|---|---:|---:|---:|---:|---:|
+| [603](https://github.com/Drakosfire/DungeonOverMind/pull/603) scoped | 0/9 | 1.425 / 1.860 s | 2.145 / 3.507 s | 31,766 / 3,523 | 0.00837 |
+| 603 plus main comparison guidance | 2/9 | 1.395 / 2.404 s | 2.256 / 3.579 s | 32,738 / 3,865 | 0.01012 |
+| [604](https://github.com/Drakosfire/DungeonOverMind/pull/604) main guidance again | 0/9 | 1.367 / 2.198 s | 2.414 / 3.466 s | 32,738 / 3,730 | 0.00439 |
+| 604 ground each recommendation in its history | 4/9 | 1.865 / 2.235 s | 3.128 / 3.885 s | 32,873 / 4,685 | 0.01096 |
+
+Neither instruction met 8/9. Same-input main scores varied across runs. Estimates use reported cache hits and fast rates without a separate cache write adjustment. The 604 control had 32,711 cached tokens versus 1,654. Do not attribute the price difference to wording alone.
+
+**Next boundary.** In four revised failures the chosen handle did not support the claimed event, even when evidence existed elsewhere. One other answer split. Distinguish intent, preparation and observed events at claim selection. Check support against each selected passage, preserve exact quote reproduction and keep conditional advice separate. Do not expand the page set to repair citation selection.
+
 ### Roster comparison on populated copies
 
 [Comparison 515](https://github.com/Drakosfire/DungeonOverMind/pull/515) used isolated Elderwyld copies with restored pages, reconstructed sessions and a simulated hosted GM. Both builds ran Jev 1.14.0 for Domain and Action and Luna for answers. Preserve private artifacts under receipt `f44a3dc8f7a7f2e2db0a1fd1`.
