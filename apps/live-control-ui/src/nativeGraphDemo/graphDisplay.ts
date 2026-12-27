@@ -80,22 +80,23 @@ export function advanceGuestDisplay(graph: NativeGraph, operation: NativePrepare
     const { node, node_position } = patch;
     const name = operation.name.trim();
     if (!record(node) || node.id !== change.created_node_id || node.name !== name
-      || node.kind !== operation.object_kind || graph.nodes.some(existing => existing.id === node.id)) return undefined;
+      || node.kind !== operation.object_kind) return undefined;
     const created = { id: change.created_node_id, name, kind: operation.object_kind };
     const key = node.name_sort_key;
     const keyed = Object.keys(patch).length === 2 && typeof key === "string"
       && typeof patch.name_order_version === "string" && patch.name_order_version === graph.name_order_version;
+    if (graph.nodes.some(existing => existing.id === node.id
+      || (keyed && existing.name_sort_key === undefined))) return undefined;
     let position: number | undefined;
     if (keyed) {
       position = guestNodePosition(graph.nodes, key, created.id);
-    } else if (Object.keys(patch).length === 2 && typeof node_position === "number"
+    } else if (graph.name_order_version === undefined && Object.keys(patch).length === 2 && typeof node_position === "number"
       && Number.isSafeInteger(node_position)) {
       position = node_position;
     }
     if (position === undefined || position < 0 || position > graph.nodes.length) return undefined;
     const inserted = keyed ? { ...created, name_sort_key: key } : created;
     return { ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
-      ...(!keyed && graph.name_order_version !== undefined ? { name_order_version: undefined } : {}),
       nodes: [...graph.nodes.slice(0, position), inserted, ...graph.nodes.slice(position)] };
   }
   if (change.kind === "connect" && operation.kind === "connect" && Object.keys(patch).length === 1) {
