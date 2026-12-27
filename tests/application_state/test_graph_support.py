@@ -212,6 +212,14 @@ def test_restore_retains_support_and_reinstalls_triggers(catalog, application_st
         report = authority.restore_authority(source_dsn=None, target_dsn=target, backup_path=backup)
         assert report.ready and not report.mismatches
         assert _read() == old
+        with psycopg.connect(target) as conn:
+            conn.execute(
+                "UPDATE workspace.graph_support_generation SET generation=DEFAULT WHERE world_id IS NULL"
+            )
+        rotated = _read()
+        assert rotated.shared != old.shared
+        assert rotated.local == old.local
+        assert authority.compute_fingerprint(target) == report.fingerprint
         pages.create_page(world_id="harbor", title="New page")
         assert _read().local != old.local
 
