@@ -85,11 +85,11 @@ def flow(request, monkeypatch):
         if case.lost:
             raise TimeoutError
 
-    def review(db, source, pin, receipt, payload, *args):
-        assert receipt is case.receipt
+    def review(db, source, pin, payload, *args):
+        assert case.receipt is not None
         assert payload["name"] == "Écho"
         seen.append("review")
-        return {"review": "one"}
+        return {"review": "one"}, case.receipt
 
     case.run = run
     monkeypatch.setattr(store, "bind_turn", seen.append, raising=False)
@@ -119,7 +119,7 @@ def test_prepare_binds_turn_before_evidence_and_verifies_reply(flow, lost):
         "checkpoint",
         "pin",
         "publish",
-        "read",
+        *(["read"] if lost else []),
         "review",
     ]
     with pytest.raises(ValueError, match="pre-review"):
@@ -178,26 +178,23 @@ def test_worldkeeper_lookup_is_limited_to_the_admitted_source(flow, monkeypatch)
         source,
         source_intent,
         authorize,
-        space_id,
-        expected_parent_revision_id,
         entity_ids,
-        evidence_ref_ids,
     ):
         exact = service.AddLookup(
             "space:A", "rev:source", frozenset(), frozenset(), frozenset({"ref"})
         )
-        assert authorize(None, exact)
-        assert not authorize(None, replace(exact, revision_id="other"))
-        assert not authorize(None, replace(exact, evidence_ids=frozenset({"other"})))
-        assert not authorize(None, replace(exact, entity_ids=frozenset({"hidden"})))
+        assert authorize(None, exact, flow.receipt)
+        assert not authorize(None, replace(exact, revision_id="other"), flow.receipt)
+        assert not authorize(None, replace(exact, evidence_ids=frozenset({"other"})), flow.receipt)
+        assert not authorize(None, replace(exact, entity_ids=frozenset({"hidden"})), flow.receipt)
         raise service.KnowledgeStaleParentRevisionError(
-            space_id=space_id,
-            expected_parent_revision_id=expected_parent_revision_id,
+            space_id=exact.space_id,
+            expected_parent_revision_id=exact.revision_id,
             actual_head_revision_id="other",
         )
 
     monkeypatch.setattr(service, "_review", flow.real_review)
-    monkeypatch.setattr(service, "read_record_preparation", select)
+    monkeypatch.setattr(service, "read_native_source_preparation", select)
     assert flow.run()["status"] == "rejected"
     assert flow.saved()["prepared"] is None
 
@@ -304,38 +301,35 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
         source,
         source_intent,
         authorize,
-        space_id,
-        expected_parent_revision_id,
         entity_ids,
-        evidence_ref_ids,
     ):
         selected = service.AddLookup(
-            space_id,
-            expected_parent_revision_id,
+            source_intent.space_id,
+            flow.child.revision_id,
             entity_ids,
             frozenset(),
-            evidence_ref_ids,
+            frozenset(binding.evidence_ref_id for binding in flow.receipt.bindings),
         )
         if connected:
             assert entity_ids == {"entity:A"}
-            assert not authorize(None, replace(selected, entity_ids=frozenset()))
+            assert not authorize(None, replace(selected, entity_ids=frozenset()), flow.receipt)
             assert not authorize(
-                None, replace(selected, entity_ids=entity_ids | {"entity:B"})
+                None, replace(selected, entity_ids=entity_ids | {"entity:B"}), flow.receipt,
             )
-        assert authorize(None, selected) and source.authorize(None, source.request)
+        assert authorize(None, selected, flow.receipt) and source.authorize(None, source.request)
         return RecordPreparation(
             flow.child,
             source_intent,
             AddDependencies(
                 selected, entity_ids, frozenset(), tuple(flow.parts.evidence)
             ),
-        )
+        ), flow.receipt
 
     monkeypatch.setattr(service.admission, "_read_head", read)
     monkeypatch.setattr(service, "_review", flow.real_review)
     monkeypatch.setattr(RecordSourceCommand, "prepare", prepare)
     monkeypatch.setattr(RecordSourceCommand, "dispatch", dispatch)
-    monkeypatch.setattr(service, "read_record_preparation", lookup)
+    monkeypatch.setattr(service, "read_native_source_preparation", lookup)
     identity = graph.NativeGraphExplorerOperationRequest(
         managed_world_id="example", operation_id=request.operation_id
     )
@@ -384,6 +378,12 @@ def test_never_save_a_review_after_a_failed_boundary(flow, monkeypatch, issue):
             flow.run()
     else:
         monkeypatch.setattr(RecordSourceCommand, "dispatch", publish)
+        monkeypatch.setattr(service, "_review", flow.real_review)
+
+        def missing(*args, **kwargs):
+            raise service.NativeSourceReceiptUnavailable
+
+        monkeypatch.setattr(service, "read_native_source_preparation", missing)
         with pytest.raises(graph.NativeGraphExplorerError) as error:
             flow.run()
         assert error.value.code == (
@@ -846,11 +846,11 @@ def link(flow, monkeypatch):
         flow.seen.append("select")
         return flow.endpoints
 
-    def review(db, source, pin, receipt, payload, *args):
+    def review(db, source, pin, payload, *args):
         assert payload["predicate"] == "visited"
         assert (payload["source_id"], payload["target_id"]) == ("entity:A", "entity:B")
         flow.seen.append("review")
-        return {"review": "link"}
+        return {"review": "link"}, flow.receipt
 
     monkeypatch.setattr(service.admission, "_read_endpoints", select)
     monkeypatch.setattr(service, "_review", review)
@@ -954,12 +954,12 @@ def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
 def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
     link, monkeypatch
 ):
-    def select(db, *, entity_ids, evidence_ref_ids, authorize, **kwargs):
-        assert entity_ids == {"entity:A", "entity:B"} and evidence_ref_ids == {"ref"}
+    def select(db, *, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A", "entity:B"}
         exact = service.AddLookup(
-            "space:A", "rev:source", entity_ids, frozenset(), evidence_ref_ids
+            "space:A", "rev:source", entity_ids, frozenset(), frozenset({"ref"})
         )
-        assert authorize(None, exact)
+        assert authorize(None, exact, link.receipt)
         for edits in (
             {"entity_ids": entity_ids | {"extra"}},
             {"entity_ids": frozenset({"entity:A"})},
@@ -967,7 +967,7 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
             {"assertion_ids": frozenset({"edge:one"})},
             {"revision_id": "rev:1"},
         ):
-            assert not authorize(None, replace(exact, **edits))
+            assert not authorize(None, replace(exact, **edits), link.receipt)
         raise service.KnowledgeStaleParentRevisionError(
             space_id="space:A",
             expected_parent_revision_id="rev:source",
@@ -975,7 +975,7 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
         )
 
     monkeypatch.setattr(service, "_review", link.real_review)
-    monkeypatch.setattr(service, "read_record_preparation", select)
+    monkeypatch.setattr(service, "read_native_source_preparation", select)
     assert link.run(link.link)["code"] == "stale_revision"
     assert link.saved()["prepared"] is None
 
@@ -1486,11 +1486,11 @@ def connected(link, monkeypatch):
         link.seen.append(request.revision_id)
         return link.endpoints
 
-    def review(db, source, pin, receipt, payload, *args):
+    def review(db, source, pin, payload, *args):
         assert payload["existing_id"] == "entity:A"
         assert payload["predicate"] == "visited"
         link.seen.append("review")
-        return {"review": "combined"}
+        return {"review": "combined"}, link.receipt
 
     monkeypatch.setattr(service.admission, "_read_endpoints", select)
     monkeypatch.setattr(service, "_review", review)
