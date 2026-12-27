@@ -1185,6 +1185,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     tmp_path, native_core_dsn, monkeypatch,
 ):
     import pytest
+    from apps.live_control_server.native_graph_demo import record_operations
+    from apps.live_control_server.native_graph_demo.service import GraphCapacityCache
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from dungeonmind.application.vnext.world_copy import copy_native_world
     from graph_memory.vnext.domain_runtime import GM_LABEL
@@ -1201,6 +1203,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     options = dict(
         allocation_id="guest:record-edits",
         source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+        capacity_cache=GraphCapacityCache(),
     )
     copy_native_world(
         repository=repo,
@@ -1261,17 +1264,80 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
 
         other = next(node["id"] for node in original["nodes"] if node["name"] == "Mara")
         link_id = str(uuid.uuid4())
-        link = guest.prepare(dict(
+        link_request = dict(
             kind="connect", operation_id=link_id, expected_revision_id=created["graph"]["revision_id"],
             source_id=saved_id, target_id=other, predicate="knows",
-        ))
+        )
+
+        def unavailable(*args):
+            raise PersistenceIntegrityError("native authority unavailable")
+
+        with monkeypatch.context() as fault:
+            fault.setattr(record_operations, "copied_link", unavailable)
+            with pytest.raises(DemoError) as warm:
+                guest.prepare(link_request)
+            fault.setattr(guest, "_capacity_cache", None)
+            fault.setattr(guest, "_read_pinned_payload", unavailable)
+            with pytest.raises(DemoError) as cold:
+                guest.prepare(link_request)
+        assert (warm.value.code, warm.value.status, str(warm.value)) == (
+            cold.value.code, cold.value.status, str(cold.value),
+        ) == ("native_authority_unavailable", 503, "The native DungeonMind graph could not be read.")
+        assert guest._store.get_reservation(link_id) is None
+
+        def forbid_graph_read(*args):
+            pytest.fail("record Connect exported the Graph during prepare or recovery")
+
+        with monkeypatch.context() as capped:
+            capped.setattr(guest, "_max_edges", len(created["graph"]["edges"]))
+            assert guest.graph() == created["graph"]
+            capped.setattr(repo, "_read_record_graph", forbid_graph_read)
+            with pytest.raises(DemoError) as full:
+                guest.prepare(link_request)
+            assert full.value.code == "edge_limit_reached"
+            assert guest._store.get_reservation(link_id) is None
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(repo, "_read_record_graph", forbid_graph_read)
+            unknown_id = str(uuid.uuid4())
+            with pytest.raises(DemoError) as unknown:
+                guest.prepare({**link_request, "operation_id": unknown_id, "target_id": "ent:missing"})
+            assert unknown.value.code == "unknown_endpoint"
+            assert guest._store.get_reservation(unknown_id) is None
+            with monkeypatch.context() as interrupted:
+                interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_after_source)
+                with pytest.raises(InterruptedProcess):
+                    guest.prepare(link_request)
+            link = guest.operation(link_id)
+            assert guest.prepare(link_request) == link
         assert link["status"] == "prepared", link
-        linked = guest.confirm(link_id)
+
+        read = repo._read_record_graph
+        exports = []
+
+        def observe(space, revision):
+            exports.append((space, revision))
+            return read(space, revision)
+
+        with monkeypatch.context() as traced:
+            traced.setattr(repo, "_read_record_graph", observe)
+            linked = guest.confirm(link_id)
+        assert exports == [(original["world_id"], linked["graph"]["revision_id"])]
         assert linked["status"] == "committed", linked
         assert guest.operation(abandoned)["code"] == "stale_revision"
         assert repo.get_head(original["world_id"]).head_revision_id == linked["graph"]["revision_id"]
         assert any(edge["source_id"] == saved_id and edge["target_id"] == other
                    for edge in linked["graph"]["edges"])
+        duplicate_id = str(uuid.uuid4())
+        duplicate = guest.prepare({
+            **link_request, "operation_id": duplicate_id,
+            "expected_revision_id": linked["graph"]["revision_id"],
+        })
+        assert duplicate == {
+            "status": "already_exists", "message": "That directed relationship already exists.",
+            "graph": linked["graph"],
+        }
+        assert guest._store.get_reservation(duplicate_id) is None
     finally:
         guest.close()
 
