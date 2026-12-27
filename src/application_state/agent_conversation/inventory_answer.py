@@ -1,14 +1,15 @@
 """Render and verify a saved name lookup directly from its authorized selection."""
 from uuid import uuid4
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InventoryQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     records: Literal["pages", "statblocks", "both"]
-    terms: tuple[str, ...]
+    # [] is meaningful. A blank item is never a valid search string.
+    terms: tuple[Annotated[str, Field(pattern=r"\S")], ...]
 
     @field_validator("terms")
     @classmethod
