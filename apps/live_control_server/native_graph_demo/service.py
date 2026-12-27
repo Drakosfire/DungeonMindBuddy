@@ -839,7 +839,8 @@ class NativeGraphDemoService:
     def _ensure_snapshot(self) -> bool:
         """Bind a session once and recover the same copy after interruption."""
         assert self._source_snapshot is not None
-        binding = self._store.get_metadata("source_snapshot")
+        bindings = self._store.get_metadata_values("source_snapshot", "space_id", "genesis_revision_id")
+        binding = bindings.get("source_snapshot")
         if binding is None:
             space_id, revision_id, created_at = self._source_snapshot
             binding = canonical_json({"space_id": space_id, "revision_id": revision_id,
@@ -859,8 +860,8 @@ class NativeGraphDemoService:
         from .record_operations import native_database
 
         database = native_database(self)
-        saved_id = self._store.get_metadata("space_id")
-        saved_revision = self._store.get_metadata("genesis_revision_id") if saved_id else None
+        saved_id = bindings.get("space_id")
+        saved_revision = bindings.get("genesis_revision_id") if saved_id else None
         if database is not None and self._read_source_record_metadata and saved_id and saved_revision:
             try:
                 opened = reopen_bound_record_native_world(
