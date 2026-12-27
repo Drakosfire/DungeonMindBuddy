@@ -58,7 +58,7 @@ All 20 roster requests chose Remember → read_source. Production excluded the r
 
 **Signed-in verification.** In an isolated Adventure, prepare three combatants of two kinds and end play with a different threat recorded in closing reflections. On the shipped release, Home returned the exact prepared counts and then only the played threat. The first citation opened the three roster entries. Both replies survived reload and the second citation opened the original reflection. Both first attempts showed Remember → Read source. The first trace included the new choice description. Retain the private traces for review. This smoke check is separate from Elderwyld grading.
 
-**Next · catalog and downstream owners.** [Right Action 533](https://github.com/Drakosfire/DungeonOverMind/pull/533) verified all 52 historical Domain inputs and 44 retained Actions byte for byte. Both builds produced identical packets under the original capabilities. Eight changed Actions passed 8/8 again. Their median/p95 rose from 173/205 to 199/266 ms, gateway USD from 0.000439 to 0.000468. Reconstructed accuracy remains 50/52. This cannot establish argument accuracy or user-visible latency. Require separate end-to-end evidence before promoting the typed catalog path. Flash remains experimental.
+**Routing evidence.** [Right Action 533](https://github.com/Drakosfire/DungeonOverMind/pull/533) verified all 52 historical Domain inputs and 44 retained Actions byte for byte. Both builds produced identical packets under the original capabilities. Eight changed Actions passed 8/8 again. Their median/p95 rose from 173/205 to 199/266 ms, gateway USD from 0.000439 to 0.000468. Reconstructed accuracy remains 50/52. This cannot establish argument accuracy or user-visible latency. See the [catalog comparison](#catalog-execution) for end-to-end evidence. Flash remains experimental.
 
 **First acceptance journey.** Ask which enemies were prepared for the encounter and how many of each. From every existing Elderwyld R02 origin, Buddy should read the authorized preparation record and cite the exact composition. A catalog of available creatures cannot answer who was placed in an encounter. Keep the plan, prepared roster and events during play distinct. Use a recap for what happened when it supplies that evidence. Never infer participation from preparation.
 
@@ -167,13 +167,39 @@ All roster positions used Remember → read_source. Seven controls rejected the 
 
 Both arms returned chat drafts and a plan proposal at B02 and B10. A10 omitted settled constraints despite receiving the messages. Creative answers already diverged on identical A01 requests. The Adventure Prep correction completed without commentary. Chromium lost the Combat Tracker R04 trace fetch after delivery on a network change. Its saved frame and usage remain. Four candidate SQL and reload checks are missing. Immediate and reloaded strings matched on 70/79 and 68/75 observed positions. Citation loading explains some differences. Private exports covered 157 turns and 737 matched requests. Only 682 responses matched byte for byte. Saved-frame time bounds persistence. Costs include gateway charges and estimated writer usage.
 
-**Catalog work stays independent.** [#9598](https://github.com/Drakosfire/DungeonMindBuddy/pull/9598) preserves Jev Find and List, binds only records and terms and returns names and counts locally. Right Action and mounted delivery evidence must distinguish routing from actual results. A name match cannot establish participation.
+### Catalog execution
+
+[Main #9598](https://github.com/Drakosfire/DungeonMindBuddy/pull/9598) and [serving #9605](https://github.com/Drakosfire/DungeonMindBuddy/pull/9605) preserve Jev Domain → Find or List. Luna resolves the record types and literal terms. Buddy searches the authorized catalog and renders counts and names. [The naming rule](../Design/DESIGN-jev-first-pi.md#model-facing-action-names) also applies to future tools. The Flash branch in #9447 remains experimental.
+
+[Right Action #539](https://github.com/Drakosfire/DungeonOverMind/pull/539) ran 20 existing Elderwyld catalog questions per build. Compare serving `bb1f59f02c5` with its #9605 integration `b983c0103ad`. Isolated restores used the same retained catalog snapshot, controlled conversation prefix and simulated signed-in GM. Live models handled the measured Send. Keep these cases separate from the 52 routing checks. Neither snapshot timing nor simulated permissions establishes hosted storage performance or access.
+
+| Measure | Serving | Typed |
+|---|---:|---:|
+| Independent answer agreement on a pass | 17/20 | 18/20 |
+| Strict Find versus List | 19/20 | 19/20 |
+| First text median / p95 ms | 1311.5 / 2148 | 1801 / 2080 |
+| Saved acknowledgment median / p95 ms | 1671.5 / 2539 | 1821.5 / 2099 |
+| Browser completion median / p95 ms | 1853 / 2857 | 1852 / 2355 |
+| Calls | 60 | 60 |
+| Input / output tokens | 196970 / 7882 | 163691 / 5869 |
+| Jev gateway USD | 0.005013 | 0.005013 |
+| Luna estimated USD | 0.022528 | 0.012194 |
+| Total estimated USD | 0.027540 | 0.017207 |
+| Estimated USD per Send median / p95 | 0.001321 / 0.001503 | 0.000857 / 0.000887 |
+
+The 20 paired Domain and Action requests matched byte for byte. Both builds chose Find on 44 where List was expected. Both answers covered the requested records. Two independent readers agreed on all 40 grades. SQL matched saved messages. All 40 displayed replies matched after reload. Markdown list and bold formatting explain the 19 raw text differences. No observed page or draft changes or action attachments. All 120 live calls matched exported requests and responses.
+
+**Decision.** [Promote the typed execution change](https://github.com/Drakosfire/DungeonMindBuddy/pull/9605#issuecomment-8127544508). It fixed the omission in 40 and duplicate in 47. The tradeoffs are slower median first text, slower median save and a new failure in 30. Preserve the original hold on Flash. After new typed results, keep compatible readers and recover forward.
+
+**[Production verification](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52153440674).** Serving `b06b48e158a` differs from the measured candidate only in Core and WorldKeeper pins. Eight catalog and six mounted checks passed on that serving preview. In an isolated signed-in World, Home listed seven page titles, then filtered them to two and found a named page. All three replies survived reload. The open client initially failed to load Trace Explorer. After reload, each first attempt showed Remember, List or Find, one Luna call, Buddy `search_corpus_catalog` and the saved answer.
+
+**Open work.** In 30 an empty filter returned every title for a category request. In 36 neither answer clarified competing referents. The typed resolver treated both possible objects as spelling alternatives. Distinguish a requested complete list, a constrained search and an unresolved reference in argument binding. Preserve dialogue corrections and genuine alternative spellings. Recheck the existing contrasts and both latency tails. Keep corpus contents and played events on scoped source reads.
 
 ## Delivery order
 
 Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
 
-1. **Remember.** Reconstruct all ten R02 paths from the original turns. Compare actual menus, selected action, typed arguments, executed reads, evidence reaching the writer, citations and reopened reply. Distinguish catalog counts and names from facts inside records. Buddy executes typed catalog queries and presents deterministic results. Keep evidence scoped to authorized passages. Target 10/10 grounded roster answers, retain 12/12 fresh recall and recover 4/4 attribution. Report every loss separately. No prompt-specific routing.
+1. **Remember.** Reconstruct all ten R02 paths from the original turns. Compare actual menus, selected action, typed arguments, executed reads, evidence reaching the writer, citations and reopened reply. Distinguish catalog counts and names from facts inside records. Buddy executes typed catalog queries and presents deterministic results. Keep evidence scoped to authorized passages. Preserve the delivered 10/10 grounded roster answers and 4/4 attribution. Improve fresh recall from 6/9 across surfaces and 2/3 on missing, tied and inaccessible controls. Keep the earlier 12/12 comparison separate. Report every loss separately. No prompt-specific routing.
 2. **Close downstream conflicts.** Recheck rows 01–07 against shipped creation, editing and Undo. Preserve the Session 32 refresh versus open creation contrast. Check Graph and Combat rows 08–10 including ambiguous sheets and cross-page follow-ups. Resolve rows 11–17 across proposals, drafts, previews, read scope, pending instructions, recovery and specialist entry paths. Retain justified safeguards with proof. A later component may resolve arguments, access or missing information but cannot silently elect a different intent.
 3. **Verify all seven domains.** For Remember, Understand, Imagine, Decide, Make, Change and Run, record offered and effective actions, correct execution and restraint. Link each audit disposition to code, an existing case and a replayable private Trace Explorer export. Keep compound planning deferred.
 4. **Ship and verify.** Compare with serving Buddy using matched histories, settings and World snapshots. Report first divergence, independent answer grades, unintended effects, first visible and durable latency (median and p95), calls, input/output tokens and cost including pricing gaps. Keep routing scores separate from delivered outcomes. Verify signed-in on isolated data including reload and appropriate Undo.
