@@ -203,14 +203,17 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
     assert run(None, AsyncMock(return_value="committed")) == "committed"
 
 
-def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None, reviewer=None):
+def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None, reviewer=None, domain="remember", answer=None):
     from types import SimpleNamespace
 
-    adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
+    adapter = SimpleNamespace(request=SimpleNamespace(
+        message="Make a legend.", conversation_baseline=SimpleNamespace(question_answer=answer)))
     opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
                               selection_event=object(), world_work=work,
                               world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), [], [], ()))
-    rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
+    rounds = SimpleNamespace(current=opening, pending_answer=answer is not None, decide=AsyncMock(),
+                             decide_domain=AsyncMock(return_value=dict(selected=domain, receipt="a" * 64)),
+                             apply=Mock(), close=AsyncMock())
     driver = Mock(prepare_rounds=Mock(return_value=rounds))
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
     async def write(proof, *, project):
@@ -233,14 +236,14 @@ def test_same_owner_cannot_exchange_direct_preview_and_pending_authority(workers
     from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
 
     invoke = Mock()
-    send, rounds, writer = _world_turn(work, invoke=invoke)
+    send, rounds, writer = _world_turn(work, invoke=invoke, answer=object())
     owner = "revise_passage"
-    rounds.pending_answer = True
     rounds.current.selection_event = (NativeRetrievalSelectedV1.model_construct(preview_capability=owner)
         if work == owner else NativeRetrievalSelectedV1.model_construct(world_action=owner))
     rounds.current.world_menu = lambda: (("discuss", owner, "preview_" + owner), (), [], [dict(work=work, owner=owner)], ())
     with pytest.raises(pi.PiUnavailable, match="admitted owner"):
         send()
+    rounds.decide_domain.assert_not_awaited()
     invoke.assert_not_called()
     writer.assert_not_called()
 
@@ -269,7 +272,7 @@ def test_cancellation_drains_started_owner_before_returning_lease(workers, monke
         return step
 
     monkeypatch.setattr(workers[0], "exchange", record)
-    _, rounds, writer = _world_turn(work)
+    _, rounds, writer = _world_turn(work, domain="run")
     rounds.current.selection_event = NativeRetrievalSelectedV1.model_construct(world_action=work)
     rounds.current.world_menu = lambda: (("discuss", work), (), [], [dict(work=work, owner=work)], ())
 
@@ -283,12 +286,12 @@ def test_cancellation_drains_started_owner_before_returning_lease(workers, monke
             for _ in range(2):
                 task.cancel()
                 await asyncio.sleep(0)
-                assert not task.done() and observed == ["world", "action"]
+                assert not task.done() and observed == ["domain", "world", "action"]
         finally:
             release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert observed == ["world", "action", "complete"]
+        assert observed == ["domain", "world", "action", "complete"]
 
     asyncio.run(cancel())
     writer.assert_not_called()
@@ -303,7 +306,7 @@ def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch,
     work = "prepare_combat"
     turn = SimpleNamespace(status="completed")
     invoke = Mock(return_value=Resolution(turn, "committed" if mode == "lost_ack" else mode))
-    send, rounds, writer = _world_turn(work, invoke=invoke)
+    send, rounds, writer = _world_turn(work, domain="run", invoke=invoke)
     event = NativeRetrievalSelectedV1.model_construct(world_action=work)
     rounds.current.selection_event = event
     actions = [] if mode == "missing" else [dict(work=work, owner="revise_passage" if mode == "wrong_owner" else work)]
@@ -330,11 +333,11 @@ def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch,
         with pytest.raises(asyncio.CancelledError):
             send()
         invoke.assert_called_once_with(event, receipt=True)
-        assert observed == ["world", "action", "cancelled"]
+        assert observed == ["domain", "world", "action", "cancelled"]
     else:
         assert send() is turn
         invoke.assert_called_once_with(event, receipt=True)
-        assert observed == ["world", "action", "complete"]
+        assert observed == ["domain", "world", "action", "complete"]
     writer.assert_not_called()
     rounds.apply.assert_not_called()
 
@@ -364,7 +367,7 @@ def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, wor
 
 @pytest.mark.parametrize("corrupt", ["duplicate_opening", "wrong_handoff", "unbound_writer"])
 def test_world_worker_must_advance_once_before_writer(workers, monkeypatch, corrupt):
-    """Corrupt the actual second frame before the host can authorize another dispatch."""
+    """Corrupt the context frame following Domain and Action before the host can authorize another dispatch."""
     seen = []
     recv = pi.socket.socket.recv
 
@@ -372,7 +375,8 @@ def test_world_worker_must_advance_once_before_writer(workers, monkeypatch, corr
         frame = recv(channel, *args)
         if workers and channel is workers[0].channel:
             seen.append(frame)
-            if len(seen) == 2:
+            if len(seen) == 3:
+                assert b'"event":"domain"' in seen[0] and b'"event":"world"' in seen[1]
                 assert b'"event":"context"' in frame
                 if corrupt == "duplicate_opening":
                     return frame.replace(b'"context"', b'"world"')
@@ -465,7 +469,7 @@ def test_pi_preserves_large_admitted_history_after_json_escaping(workers):
 
 @pytest.mark.parametrize("before,after", [
     (b'"digest":"', b'"digest":"0'),
-    (b'"sequence":3', b'"sequence":2'),
+    (b'"sequence":4', b'"sequence":3'),
     (b'"event":"write"', b'"event":"world"'),
     (b'"input":', b'"input":[],"input":'),
 ])
@@ -520,7 +524,7 @@ def test_pi_read_refresh_and_finish(workers, monkeypatch):
     monkeypatch.setattr(workers[0], "exchange", capture)
     monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("Second loop"))
     assert send() == "saved"
-    assert events == ["world", "read", "choose", "read", "choose", "context", "write", "complete"]
+    assert events == ["domain", "world", "read", "choose", "read", "choose", "context", "write", "complete"]
     assert rounds.decide.await_count == rounds.apply.call_count == 3
     writer.assert_awaited_once()
 
@@ -555,7 +559,7 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     name = "propose_build_edit_with_source" if source else "propose_adventure_edit"
     chat = mode == "chat"
     place = AsyncMock(return_value=mode != "missing")
-    send, rounds, writer = _world_turn("discuss" if chat else name, place=place)
+    send, rounds, writer = _world_turn("discuss" if chat else name, domain="change", place=place)
     rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)], [], ())
     rounds.current.selection_event = SimpleNamespace(
         world_action=None if chat or mode == "mismatch" else name, model_dump_json=lambda: "selected")
@@ -586,7 +590,7 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     assert send() == "saved"
     assert len(workers) == 1
     reads = ["read", "choose"] if mode == "source" else ["read"] if source else []
-    assert events == ["world", *reads, *([] if chat else ["place"]), "context", "write", "complete"]
+    assert events == ["domain", "world", *reads, *([] if chat else ["place"]), "context", "write", "complete"]
     assert place.await_count == int(not chat)
     assert rounds.decide.await_count == 1 + int(mode == "source")
     writer.assert_awaited_once()
@@ -629,8 +633,6 @@ def test_catalog_finishes_on_selected_opening_without_writer(workers, monkeypatc
     from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
 
     send, rounds, writer = _world_turn(work)
-    rounds.pending_answer = False
-    rounds.decide_domain = AsyncMock(return_value=dict(selected="remember", receipt="a" * 64))
     rounds.calls = []
     opening = rounds.current
     opening.adapter = object()

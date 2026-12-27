@@ -4927,6 +4927,7 @@ def test_targeted_plan_service_accepts_shortest_canonical_beat_id(
 def test_completed_targeted_retry_replays_frozen_receipt_without_resolving_or_dispatching(
     tmp_path: Path,
 ) -> None:
+    from application_state.agent_conversation.types import ConversationBaseline, world_turn_key
     request = _pinned_plan_request().model_copy(update={
         "playable_target": SubmittedPlanPlayableTargetV1(
             schema="dmb_plan_playable_target_v1", kind="scene", id="scene:arrival"
@@ -4961,7 +4962,7 @@ def test_completed_targeted_retry_replays_frozen_receipt_without_resolving_or_di
         turn_id=uuid4(),
         conversation_id=uuid4(),
         world_id="world:one",
-        idempotency_key=uuid4(),
+        idempotency_key=world_turn_key("world:one", request.turn_id),
         sequence=3,
         revision=4,
         status="completed",
@@ -4976,10 +4977,18 @@ def test_completed_targeted_retry_replays_frozen_receipt_without_resolving_or_di
         updated_at=now,
     )
 
+    request = request.model_copy(update={"conversation_baseline": ConversationBaseline(
+        expected_active_conversation_id=completed.conversation_id,
+        expected_pointer_revision=1,
+        observed_reply_id=None,
+    )})
+
     class CompletedConversationService:
         submitted_intent = None
 
-        def reconcile_turn(self, _world_id: str, _key: Any, submitted_intent: Any) -> Turn:
+        def reconcile_turn(self, _world_id: str, _key: Any, submitted_intent: Any, *, conversation_baseline) -> Turn:
+            assert (_world_id, _key) == (completed.world_id, completed.idempotency_key)
+            assert conversation_baseline == request.conversation_baseline
             self.submitted_intent = submitted_intent
             return completed
 
@@ -4987,6 +4996,7 @@ def test_completed_targeted_retry_replays_frozen_receipt_without_resolving_or_di
     runtime = FakeRuntime()
     response = execute_agent_turn(
         request,
+        operator_subject="local_operator:test",
         root=tmp_path,
         pointer_store=HermesSessionPointerStore(tmp_path / "pointers"),
         owner_resolver=lambda _request: {"kind": "world", "id": "world:one", "name": "The Glass Orchard"},
