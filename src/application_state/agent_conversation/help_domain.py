@@ -25,7 +25,10 @@ def _domains_v1():
     }
 
 
-def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None, graph_creation: bool = False) -> DecisionRequest:
+def prepare_domain_v1(
+    opening: DecisionRequest, *, menu: str | None = None,
+    graph_creation: bool = False, catalog_lookup: bool = False,
+) -> DecisionRequest:
     """Reuse the compiled conversation exactly. Do not reveal the downstream menu."""
     if (opening.provider != PROVIDER or opening.model != MODEL or opening.max_transport_retries != 0
             or opening.state.get("surface") not in ("world", "play")
@@ -56,6 +59,16 @@ def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None, grap
         domains["run"] += (
             " Linking existing people or places is an operation. Creating a new one belongs to Make,"
             " even when the user mentions connections."
+        )
+    if catalog_lookup:
+        domains["remember"] = (
+            "Help me Remember. Find or look up existing material. Locate a saved page or statblock,"
+            " list matches, count them, or report recorded facts and events. A command to find something"
+            " asks for information even when phrased as an instruction. Explaining why belongs to Understand."
+        )
+        domains["run"] += (
+            " Choose Run when the requested outcome is a game or interface action such as navigating"
+            " to a screen. Requests to find, search or list existing material belong to Remember."
         )
     question = ChoiceDecisionQuestion(
         name="domain", question="What kind of help is the user asking for right now?",

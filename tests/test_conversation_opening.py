@@ -718,6 +718,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+    assert dispatch.parent.inventory_menu == "v2"
     assert dispatch.parent.draft_action_wording == ("v1" if expected == "request_v2" else None)
     if expected == "request_v2" and "revise_passage" not in menu:
         from application_state.agent_conversation.jev_retrieval_contract import OpeningPresentation
@@ -728,6 +729,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
         local = PlanJevDispatch(adapter, (), dialogue=history,
                                 allowed_operations=("discover_more", "finish_retrieval"))
         assert local.parent.source_scope is None
+        assert local.parent.inventory_menu is None
         assert local.parent.draft_action_wording == "v1"
     assert dispatch.parent.combat_note_wording == ("v1" if "edit_document" in menu else None)
     assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
