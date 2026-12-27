@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -200,12 +202,16 @@ def _run_response(scan: HistoryScan, task: asyncio.Task[str | None] | None):
 
 
 def _start_history_run(request: Request, world_id: str, scan_id: UUID):
+    limiter = getattr(request.app.state, "loose_end_history_workers", None)
+    if limiter is None:
+        # Keep slow model calls out of the thread capacity that serves navigation and progress reads.
+        limiter = request.app.state.loose_end_history_workers = CapacityLimiter(4)
+    step = partial(_call, request, Response(), world_id, history_scan.advance_history_scan, scan_id, model_work=True)
+
     async def run():
         try:
             while True:
-                scan = await run_in_threadpool(
-                    _call, request, Response(), world_id, history_scan.advance_history_scan, scan_id, model_work=True,
-                )
+                scan = await to_thread.run_sync(step, limiter=limiter)
                 if scan.findings is not None:
                     return None
         except HTTPException as exc:

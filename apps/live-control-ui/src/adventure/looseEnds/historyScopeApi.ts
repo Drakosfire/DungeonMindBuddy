@@ -111,9 +111,11 @@ export async function advanceHistoryScan(worldId: string, id: string, signal: Ab
       const body: unknown = await response.json();
       signal.throwIfAborted();
       assertCurrent();
+      const scan = isRecord(body) ? body.scan : undefined;
       if (!response.headers.get("content-type")?.startsWith(historyRunType) || !isRecord(body)
-          || !isRecord(body.scan) || body.scan.scan_id !== id
-          || !["idle", "running", "failed"].includes(String(body.state))
+          || !isRecord(scan) || scan.scan_id !== id || !isRecord(scan.scope) || !Array.isArray(scan.scope.campaigns)
+          || !isRecord(scan.progress) || !(scan.findings === null || Array.isArray(scan.findings))
+          || (body.state !== "idle" && body.state !== "running" && body.state !== "failed")
           || !(body.error === null || typeof body.error === "string")) {
         throw new Error("Could not read the saved scan. Reopen it to resume.");
       }
@@ -139,7 +141,12 @@ export async function advanceHistoryScan(worldId: string, id: string, signal: Ab
   } catch (cause) {
     signal.throwIfAborted();
     if (!temporaryLoss(cause)) throw cause;
+    // A lost acknowledgement can arrive before the original POST finishes admission.
     run = await readProgress();
+    for (let check = 0; check < 2 && run.state === "idle" && run.scan.findings === null; check++) {
+      await pauseBetweenReads(signal);
+      run = await readProgress();
+    }
     if (run.state === "idle" && run.scan.findings === null) throw cause;
   }
   while (run.state === "running") {

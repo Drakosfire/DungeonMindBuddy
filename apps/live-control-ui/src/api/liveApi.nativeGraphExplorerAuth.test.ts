@@ -2416,10 +2416,13 @@ it("watches a background historical scan with one bodyless command and retryable
   const scanId = "11111111-1111-4111-8111-111111111111";
   const path = "/api/live/worlds/lantern-harbor/loose-ends/history/scans/" + scanId;
   const headers = { "content-type": "application/vnd.buddy.history-run+json" };
-  const partial = { scan_id: scanId, findings: null };
-  const scan = { scan_id: scanId, findings: [] };
+  const partial = {
+    scan_id: scanId, findings: null, scope: { campaigns: [] }, progress: { read: 1, total: 1 },
+  };
+  const scan = { ...partial, findings: [] };
   const fetch = vi.spyOn(globalThis, "fetch")
     .mockRejectedValueOnce(new TypeError("Dispatch connection dropped"))
+    .mockResolvedValueOnce(Response.json({ scan: partial, state: "idle", error: null }, { headers }))
     .mockResolvedValueOnce(Response.json({ scan: partial, state: "running", error: null }, { headers }))
     .mockRejectedValueOnce(new TypeError("Read connection dropped"))
     .mockResolvedValueOnce(Response.json({ scan, state: "idle", error: null }, { headers }));
@@ -2428,7 +2431,7 @@ it("watches a background historical scan with one bodyless command and retryable
   vi.useFakeTimers();
   try {
     const pending = advanceHistoryScan("lantern-harbor", scanId, signal, onProgress);
-    await vi.advanceTimersByTimeAsync(4000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(await pending).toEqual(scan);
   } finally {
     vi.useRealTimers();
@@ -2436,17 +2439,17 @@ it("watches a background historical scan with one bodyless command and retryable
   expect(onProgress).toHaveBeenCalledOnce();
   expect(onProgress).toHaveBeenCalledWith(partial);
   expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-    [path + "/advance", "POST"], [path, "GET"], [path, "GET"], [path, "GET"],
+    [path + "/advance", "POST"], [path, "GET"], [path, "GET"], [path, "GET"], [path, "GET"],
   ]);
   for (const [, init] of fetch.mock.calls) {
     expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store", signal });
     expect(init?.body).toBeUndefined();
     expect(new Headers(init?.headers).get("Accept")).toBe(headers["content-type"]);
   }
-  fetch.mockResolvedValueOnce(Response.json({
-    scan: { scan_id: "elsewhere", findings: [] }, state: "idle", error: null,
-  }, { headers }));
-  await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow(/Could not read the saved scan/);
+  for (const invalid of [{ ...scan, scan_id: "elsewhere" }, { scan_id: scanId }]) {
+    fetch.mockResolvedValueOnce(Response.json({ scan: invalid, state: "idle", error: null }, { headers }));
+    await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow(/Could not read the saved scan/);
+  }
   fetch.mockResolvedValueOnce(Response.json({
     scan: partial, state: "failed", error: "Scope changed.",
   }, { headers }));
