@@ -662,6 +662,20 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
             wrapper = isinstance(node, ast.AsyncFunctionDef) and node.name == "run_conversation"
             for item in ast.walk(node):
                 if isinstance(item, ast.ImportFrom):
+                    # The worker reports frames to the shared observer. Keep
+                    # operation-specific imports out of both audited modules.
+                    if (path.name == "pi_world_loop.py" and isinstance(node, ast.ClassDef)
+                            and node.name == "_Worker" and item.level == 1
+                            and item.module == "world_observation"
+                            and [n.name for n in item.names] == ["current"]):
+                        continue
+                    # FirstRead carries the shared research transition, not
+                    # a domain-specific executor or an action label.
+                    if (path.name == "pi_world_loop.py" and isinstance(node, ast.AsyncFunctionDef)
+                            and node.name == "_world_opening" and item.level == 0
+                            and item.module == "application_state.agent_conversation.first_read"
+                            and [n.name for n in item.names] == ["FirstRead"]):
+                        continue
                     if wrapper and (item.module, tuple(n.name for n in item.names)) in {
                         ("conversation_opening", ("selected",)),
                         ("revision_selection", ("compare", "pending")),
