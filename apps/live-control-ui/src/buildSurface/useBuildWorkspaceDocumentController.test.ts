@@ -127,9 +127,62 @@ describe("useBuildWorkspaceDocumentController", () => {
       await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
       expect(result.current.activeRecord?.campaign_id).toBe(campaign_id);
       expect(window.location.hash).toBe("#dmb-ref:graph-node:ent:gate");
-      expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledWith({worldId:"world"}, undefined);
+      expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
       expect(liveApi.admitNativeWorldSource).not.toHaveBeenCalled();
     } finally { selected.mockRestore(); }
+  });
+
+  it("opens a saved World Page without inventory and shares its first requested read", async ({onTestFinished}) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind:"managed", worldId:"world", name:"World", documentId:DOC_A,
+    });
+    onTestFinished(() => selected.mockRestore());
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_A, {world_id:"world"}));
+    window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+    const {result} = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_A));
+    expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.loadDocuments();
+      result.current.loadDocuments();
+    });
+    await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+    act(() => result.current.loadDocuments());
+    expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledExactlyOnceWith({worldId:"world"}, undefined);
+  });
+
+  it("keeps a late inventory response from the previously selected World out of the picker", async ({onTestFinished}) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind:"managed", worldId:"first", name:"First", documentId:DOC_A,
+    });
+    onTestFinished(() => selected.mockRestore());
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockImplementation(async id =>
+      mockSnapshot(id, {world_id:id === DOC_A ? "first" : "second"}));
+    window.history.replaceState({}, "", `/build?world=first&documentId=${DOC_A}`);
+    const first = {schema_version:"dmb_workspace_document_registry_v1" as const,
+      campaign_tags:["longmont-c1"], next_before_updated_at:null, next_before_document_id:null,
+      records:[buildRecord(DOC_A,{world_id:"first"})]};
+    let finishFirst!: () => void;
+    const inventory = vi.mocked(liveApi.listWorkspacePageInventory).mockReturnValueOnce(new Promise(resolve => {
+      finishFirst = () => resolve(first);
+    })).mockResolvedValue({...first, campaign_tags:[], records:[buildRecord(DOC_B,{world_id:"second"})]});
+
+    const {result, rerender} = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_A));
+    act(() => result.current.loadDocuments());
+    expect(inventory).toHaveBeenCalledExactlyOnceWith({worldId:"first"}, undefined);
+
+    selected.mockReturnValue({kind:"managed", worldId:"second", name:"Second", documentId:DOC_B});
+    window.history.replaceState({}, "", `/build?world=second&documentId=${DOC_B}`);
+    rerender();
+    await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_B));
+    expect(result.current.documents).toBeNull();
+    act(() => result.current.loadDocuments());
+    await waitFor(() => expect(result.current.documents?.[0].document_id).toBe(DOC_B));
+    await act(async () => finishFirst());
+    expect(result.current.documents?.map(page => page.document_id)).toEqual([DOC_B]);
+    expect(inventory).toHaveBeenCalledTimes(2);
   });
 
   it("uses the admitted Page on entry and reads it fresh on a subsequent history event", async ({ onTestFinished }) => {
@@ -159,7 +212,8 @@ describe("useBuildWorkspaceDocumentController", () => {
     vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_A, {world_id: "world"}));
     window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
     const { result } = renderHook(() => useBuildWorkspaceDocumentController());
-    await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+    await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_A));
+    expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
     expect(liveApi.listWorldContainers).not.toHaveBeenCalled();
     expect(result.current.suggestedDestinationValue).toBe("world:world");
 
@@ -174,6 +228,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       .toEqual(["world", GLASS_ORCHARD_WORLD.world_id]);
     expect(result.current.suggestedDestinationValue).toBe("world:world");
     expect(result.current.loadDestinationOptions).toBeUndefined();
+    expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledExactlyOnceWith({worldId:"world"}, undefined);
     expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
   });
 

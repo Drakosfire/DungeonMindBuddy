@@ -17,6 +17,7 @@ const BuildRunReview = deferredComponent(() => import("./BuildRunReview").then(m
 
 interface BuildIngestToolbarProps {
   documents?: WorkspaceDocumentRecord[] | null;
+  loadPageInventory?: () => void;
   documentId: string;
   target?: HTMLElement | null;
   reviewTarget?: HTMLElement | null;
@@ -31,7 +32,7 @@ export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
     if (!worldId || canvas.record?.world_id !== worldId || canvas.record.document_id !== props.documentId) return null;
     if (compactBuild() && canvas.snapshot) {
       const controls = <CompactProcessing key={JSON.stringify([worldId,props.documentId])}
-        worldId={worldId} documentId={props.documentId} documents={props.documents}
+        worldId={worldId} documentId={props.documentId} documents={props.documents} loadPageInventory={props.loadPageInventory}
         revision={canvas.snapshot.loaded_revision} digest={canvas.snapshot.content_sha256} />;
       return props.target === undefined ? controls : props.target && createPortal(controls,props.target);
     }

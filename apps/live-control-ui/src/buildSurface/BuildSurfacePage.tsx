@@ -152,7 +152,8 @@ export function BuildSurfacePage() {
         >
           <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} pageDetailsRef={setPageDetails} />
           <BuildReferenceCapability documentId={controller.activeDocumentId} detailsHost={pageDetails}>
-            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} documents={controller.documents} target={extractionTarget} reviewTarget={reviewTarget} />}
+            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} documents={controller.documents}
+              loadPageInventory={controller.loadDocuments} target={extractionTarget} reviewTarget={reviewTarget} />}
             {!compactBuild() && import.meta.env.VITE_BUILD_RECEIPTS === "1" && !guestBuildActive() && worldId && documentHeader && (
               <BuildProcessingReceipt worldId={worldId} documentId={controller.activeDocumentId} target={documentHeader} />
             )}
