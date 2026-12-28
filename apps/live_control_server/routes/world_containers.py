@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application_state.world_catalog.purge import WorldLibraryImpact
@@ -74,11 +75,24 @@ def world_inventory(body: WorldInventoryRequest, request: Request) -> dict[str, 
 @router.get("/world-containers/lookup", response_model=WorldContainerPublicRecord)
 def lookup_hosted_world_container(
     request: Request, response: Response, managed_world_id: str
-) -> WorldContainerPublicRecord:
+) -> WorldContainerPublicRecord | JSONResponse:
     from apps.live_control_server.services.hosted_native_graph_access import read_hosted_world_lookup
 
+    world = read_hosted_world_lookup(request, managed_world_id)
     response.headers["Cache-Control"] = "no-store"
-    return read_hosted_world_lookup(request, managed_world_id)
+    if request.headers.getlist("x-buddy-world-entry") == ["1"]:
+        principal = request.state.dms_principal
+        return JSONResponse(
+            content={
+                "schema_version": "dmb_hosted_world_entry_v1",
+                "status": "authenticated",
+                "subject": principal.subject,
+                "display_name": principal.display_name,
+                "world": world.model_dump(mode="json"),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    return world
 
 
 @router.post("/world-containers", response_model=WorldContainerPublicRecord)

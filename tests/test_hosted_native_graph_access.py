@@ -2574,6 +2574,39 @@ def test_exact_world_lookup_returns_the_same_public_record(hosted):
     assert response.json() == hosted.client.request("GET", COLLECTION).json()["records"][0]
 
 
+def test_world_entry_reuses_one_session_and_returns_the_owner_filtered_record(hosted):
+    path = f"{COLLECTION}/lookup?managed_world_id=managed"
+    response = hosted.client.request("GET", path, headers={"X-Buddy-World-Entry": "1"})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert len(hosted.client.dms_requests) == 1
+    assert hosted.catalog_reads == ["managed"]
+    ordinary = hosted.client.request("GET", path)
+    assert response.json() == {
+        "schema_version": "dmb_hosted_world_entry_v1",
+        "status": "authenticated",
+        "subject": OWNER,
+        "display_name": None,
+        "world": ordinary.json(),
+    }
+
+
+@pytest.mark.parametrize(("session", "selector", "status"), [
+    (None, "managed_world_id=managed", 401),
+    ("unavailable-session", "managed_world_id=managed", 503),
+    ("other-session", "managed_world_id=managed", 403),
+    ("owner-session", "managed_world_id=unowned", 403),
+    ("owner-session", "managed_world_id=managed&managed_world_id=foreign", 403),
+])
+def test_world_entry_preserves_authentication_and_exact_owner_scope(hosted, session, selector, status):
+    response = hosted.client.request(
+        "GET", f"{COLLECTION}/lookup?{selector}", session=session, headers={"X-Buddy-World-Entry": "1"}
+    )
+    assert response.status_code == status, response.text
+    assert "subject" not in response.json()
+    assert "world" not in response.json()
+
+
 @pytest.mark.parametrize("query", [
     "managed_world_id=unowned",
     "managed_world_id=managed&managed_world_id=managed",
@@ -2591,7 +2624,8 @@ def test_exact_world_lookup_denies_invalid_allowlisted_id_without_catalog_read(h
     assert hosted.catalog_reads == []
 
 
-def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch):
+@pytest.mark.parametrize("entry", [False, True])
+def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch, entry):
     original = access.hosted_auth._resolve_authoritative_world_id
 
     async def transfer_after_admission(request, resolver):
@@ -2601,8 +2635,12 @@ def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, mo
         return world_id
 
     monkeypatch.setattr(access.hosted_auth, "_resolve_authoritative_world_id", transfer_after_admission)
-    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
+    response = hosted.client.request(
+        "GET", f"{COLLECTION}/lookup?managed_world_id=managed",
+        headers={"X-Buddy-World-Entry": "1"} if entry else None,
+    )
     assert response.status_code == 403, response.text
+    assert "world" not in response.json() and "subject" not in response.json()
     assert hosted.catalog_reads == ["managed"]
 
 

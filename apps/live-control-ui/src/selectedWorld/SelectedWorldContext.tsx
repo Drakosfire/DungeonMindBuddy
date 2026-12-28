@@ -109,7 +109,9 @@ export function verifyManagedWorldSelection(input: {
   };
 }
 
-function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
+function useManagedWorldSelection(
+  locationSnapshot: string, enabled: boolean, initialHostedWorld?: WorldContainerRecord,
+) {
   const auth = useHostedAuthStatus();
   const hosted = auth.status === "authenticated";
   const selection = requestedWorldSelection(locationSnapshot);
@@ -212,8 +214,10 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     let cancelled = false;
     const lookupWorld=async (id:string)=>{
       try {
-        const record=hosted ? await getHostedWorldContainer(id,catalogRequest.signal)
-          : (await listWorldContainers(catalogRequest.signal)).records.find(item=>item.world_id===id);
+        const initial = retryGeneration === 0 && initialHostedWorld?.world_id === id
+          ? initialHostedWorld : undefined;
+        const record = hosted ? initial ?? await getHostedWorldContainer(id, catalogRequest.signal)
+          : (await listWorldContainers(catalogRequest.signal)).records.find(item => item.world_id === id);
         if (!record) throw new Error(`Unknown managed World: ${id}`);
         // A mismatched response revokes the old receipt immediately, even
         // if the concurrent page lookup never settles.
@@ -335,7 +339,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
       }
     })();
     return () => { cancelled = true; catalogRequest.abort(); };
-  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, enabled]);
+  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, enabled, initialHostedWorld, retryGeneration]);
 
   const planSnapshot = loaded?.scope === selectionScope && hostedPlanDocument
     ? loaded.planSnapshot ?? null : null;
@@ -441,12 +445,13 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
   return { state: admission.kind === "loading" && currentWorld ? currentWorld : admission, admission, retry };
 }
 
-export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, children }: {
+export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, children, initialHostedWorld }: {
   locationSnapshot: string;
   guestBuild?: boolean;
   children: ReactNode;
+  initialHostedWorld?: WorldContainerRecord;
 }) {
-  const managed = useManagedWorldSelection(locationSnapshot, !guestBuild);
+  const managed = useManagedWorldSelection(locationSnapshot, !guestBuild, initialHostedWorld);
   const guest = useGuestWorldSelection(locationSnapshot, guestBuild);
   const { state, admission, retry } = guestBuild ? guest : managed;
 
