@@ -62,6 +62,12 @@ Expand in place for the item, then disclose rules and history separately.
 Keep a single report as a small session footnote with Graph’s numbered marker. Group multiple reports under History. Only GM edits expose
 the property picker. A comparison never grants an action or a light source.
 
+For a verified sheet attack, show its printed total and compatible ammunition
+inside the existing item disclosure. Keep the action with the item and wrap
+on narrow screens. Off turn, show when the action becomes available.
+Use the tracker to target and the roll dialog for missing inputs. Preserve
+the user's ability to override a match in Players.
+
 ## Shared navigation and page identity
 
 **Stable navigation from first paint is mandatory.** Reserve the final route's

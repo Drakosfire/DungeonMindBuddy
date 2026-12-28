@@ -8,10 +8,11 @@ import type {Definition} from './ItemBinding';
 
 type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
-export type ItemAttempt={wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
+export type ItemAttempt={opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands:number;feet:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
 function binding(item:Entry){
+  if(item.recognition&&item.quantity!==0)return item.recognition.binding;
   if(item.available&&!item.stale&&!item.uncertain&&item.state==="carried"&&item.quantity){
     const last=item.reviews.at(-1);
     if(last?.observation.binding?.ready)return last.observation.binding;
@@ -22,11 +23,21 @@ export function ItemAction({item,view}:{item:Entry;view:View}){
   const [mode,useMode]=useState('');
   const b=binding(item);
   const d=b&&view.definitions?.[b.definition];
-  if(!d||!host?.casting||!view.stock_pin||!['attack','restore'].includes(d.kind))return null;
-  if(host.actor.id!==host.draft.active_turn_entity_id)return <small>Available on {host.actor.name}’s turn</small>;
-  const ammo=d.ammo?view.items.filter(row=>binding(row)?.definition==='ammo/'+b.definition):[];
-  if(d.ammo&&!ammo.length)return <small>Ready {d.ammo} ammunition for {d.name} in Players.</small>;
+  if(!d||!b||!['attack','restore'].includes(d.kind))return null;
+  const ammo=d.ammo?view.items.filter(row=>binding(row)?.definition==='ammo/'+b.definition||
+    (row.quantity!==0&&row.recognition?.for_weapons?.includes(b.definition))):[];
+  const summary=d.ammo&&ammo.length>0&&<small>{ammo.length===1
+    ?ammo[0].name+(ammo[0].quantity==null?" · count needed":" · "+ammo[0].quantity+" left")
+    :ammo.length+" compatible stacks"}</small>;
+  if(!host?.casting||!view.stock_pin)return <>{summary}</>;
+  if(d.ammo&&!ammo.length)return <small>Check {d.ammo.toLowerCase()} stock in Players.</small>;
+  if(host.actor.id!==host.draft.active_turn_entity_id)return <>
+    {summary}
+    {item.recognition&&<button type="button" className="spell-cast" disabled>Attack</button>}
+    <small>Available on {host.actor.name}’s turn</small>
+  </>;
   return <>
+    {summary}
     {d.kind==="attack"?d.modes?.map(m=><button type="button" className="spell-cast" key={m} onClick={()=>useMode(m)}>{m==='thrown'?'Throw':'Attack'}</button>):
       ["Drink","Administer"].map(label=><button type="button" className="spell-cast" key={label} onClick={()=>useMode(label.toLowerCase())}>{label}</button>)}
     {mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} cancel={()=>useMode('')}/>}
@@ -36,6 +47,8 @@ export function ItemAction({item,view}:{item:Entry;view:View}){
 function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casting:Casting;mode:string;item:Entry;pin:string;rule:Definition;cancel:()=>void;ammo:Entry[]}){
   const tracker=useContext(TrackerTargets);
   const self=mode==="drink";
+  const [stack,selectStack]=useState("");
+  const paid=mode==="thrown"?item:ammo.length===1?ammo[0]:ammo.find(a=>a.key===stack);
   const [target,pick]=useState(self?actor.id:"");
   const [ask,question]=useState<Ask>();
   const [request,remember]=useState<ItemAttempt>();
@@ -48,7 +61,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
   const publish=tracker?.set;
   useLayoutEffect(()=>{
     if(dock&&publish){
-      publish({eligible:eligible.map(e=>e.id),limit:1,targets:target?[target]:[],choose:(id,add)=>pick(add?id:""),cancel,busy});
+      publish({eligible:eligible.map(e=>e.id),limit:1,targets:target?[target]:[],choose:(id,add)=>{if(!lock.current){warn("");pick(add?id:"")}},cancel,busy});
       return ()=>publish(null);
     }
     const node=dialog.current!;
@@ -71,8 +84,8 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
     <header><strong>{item.name} · {selected?.name||"Choose a target"}</strong>
       <button type="button" aria-label="Cancel item action" disabled={busy} onClick={cancel}>×</button>
     </header>
-    {error&&<div role="alert">{error} {request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
-    <fieldset disabled={busy}>
+    {error&&<div role="alert">{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
+    <fieldset disabled={busy} onChange={()=>warn("")}>
     {ask&&request?<form key={ask.request} onSubmit={e=>{
       e.preventDefault();
       const value=new FormData(e.currentTarget).getAll("face").map(Number);
@@ -86,6 +99,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
       e.preventDefault();if(!target)return;
       const f=new FormData(e.currentTarget);
       void run({wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
+        opening:f.has("opening")?Number(f.get("opening")):undefined,
         ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),hands:Number(f.get('hands')??0),feet:Number(f.get('feet')??0),
         defense:String(f.get('defense')??'normal'),roll:String(f.get('roll')??'normal')});
     }}>
@@ -94,9 +108,11 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
       {rule.kind==="attack"&&<>
         <label>Hands available <select name="hands" required defaultValue="">
           <option value="">Choose…</option>{rule.grip===1&&!rule.ammo&&<option>1</option>}<option>2</option></select></label>
-        {ammo.length===1&&<small>Spend 1 {ammo[0].name} · {ammo[0].quantity} left before attack</small>}
-        {ammo.length>1&&<label>Ammunition<select name="ammo" required defaultValue=""><option value="">Choose…</option>
-          {ammo.map((v,i)=><option key={v.key} value={v.key}>{i+1} · {v.name} × {v.quantity}</option>)}</select></label>}
+        {ammo.length>1&&<label>Ammunition<select name="ammo" required value={stack} onChange={e=>selectStack(e.target.value)}><option value="">Choose…</option>
+          {ammo.map((v,i)=><option key={v.key} value={v.key}>{i+1} · {v.name}{v.quantity!=null?" × "+v.quantity:""}</option>)}</select></label>}
+        {paid&&(paid.quantity==null
+          ?<label key={paid.key}>How many {paid.name} before this attack?<input type="number" name="opening" min="1" max={2147483647} required/></label>
+          :<small>Spend 1 · {paid.name} · {paid.quantity} left before attack</small>)}
         <details><summary>Roll and {rule.damage} defense</summary>
           <label>Attack <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
           <label>Defense <select name="defense"><option>normal</option><option>resistance</option><option>immunity</option><option>vulnerability</option></select></label>
