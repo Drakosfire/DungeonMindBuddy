@@ -1,5 +1,5 @@
 import * as receipts from "../api/documentReceipts";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -206,6 +206,97 @@ describe("BuildIngestToolbar", () => {
         vi.unstubAllEnvs();
       }
     });
+
+    it.each(["recap", "worldbuilding"] as const)(
+      "waits for an explicit %s processing request before reading the campaign catalog", async kind => {
+        vi.stubEnv("VITE_BUILD_AUTHORING", "1");
+        vi.stubEnv("VITE_BUILD_RECEIPTS", "1");
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:kind === "recap" ? "recap" : "lore",
+          ...(kind === "recap" && {recap_campaign_id:"winter-campaign", recap_session:31})};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        const read = vi.spyOn(receipts, "readDocumentReceipts").mockResolvedValue({
+          document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state:"ready", current:null,
+        });
+        let resolveListing!: (value:typeof catalog) => void;
+        const list = vi.mocked(campaigns.listBuildCampaigns).mockReturnValueOnce(
+          new Promise(resolve => {resolveListing = resolve;}),
+        );
+        const request = vi.mocked(liveApi.authenticatedApiFetch).mockResolvedValue({
+          response:Response.json({operation_id:RUN_ID, page_revision:2, binding, content_sha256:digest}),
+          csrf:null, requestEpoch:1,
+        });
+        try {
+          renderToolbar();
+          const process = await screen.findByRole("button", {name:new RegExp("Process " + kind)});
+          expect(list).not.toHaveBeenCalled();
+          expect(process).toBeEnabled();
+          await userEvent.click(process);
+          expect(list).toHaveBeenCalledTimes(1);
+          expect(request).not.toHaveBeenCalled();
+          resolveListing(catalog);
+          await screen.findByText("Processing request received.");
+          expect(request).toHaveBeenCalledTimes(1);
+          expect(JSON.parse(request.mock.calls[0][1]?.body as string)).toMatchObject({
+            document_id:DOC_ID, expected_revision:2, expected_content_sha256:digest, binding, kind,
+          });
+        } finally {
+          read.mockRestore();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
+
+    it.each(["denied", "campaign absent", "offline"] as const)(
+      "does not keep a processing intent after a deferred lookup is %s", async scenario => {
+        vi.stubEnv("VITE_BUILD_AUTHORING", "1");
+        vi.stubEnv("VITE_BUILD_RECEIPTS", "1");
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        const read = vi.spyOn(receipts, "readDocumentReceipts").mockResolvedValue({
+          document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state:"ready", current:null,
+        });
+        let resolveListing!: (value:typeof catalog | "denied") => void;
+        const list = vi.mocked(campaigns.listBuildCampaigns).mockReturnValueOnce(
+          new Promise(resolve => {resolveListing = resolve;}),
+        );
+        try {
+          renderToolbar();
+          const process = await screen.findByRole("button", {name:/Process recap/});
+          expect(list).not.toHaveBeenCalled();
+          await userEvent.click(process);
+          if (scenario === "offline") fireEvent(window, new Event("offline"));
+          resolveListing(scenario === "denied" ? "denied"
+            : scenario === "campaign absent" ? {...catalog, campaign_ids:[]} : catalog);
+          await screen.findByText(/Processing didn’t start/);
+          expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+          if (scenario === "offline") {
+            fireEvent(window, new Event("online"));
+            await waitFor(() => expect(screen.getByRole("button", {name:/Process recap/})).toBeEnabled());
+            expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+          } else {
+            await userEvent.click(await screen.findByRole("button", {name:/Check settings/}));
+            expect(screen.getByRole("dialog", {name:"Document type and target"})).toBeVisible();
+            if (scenario === "denied") {
+              await userEvent.click(screen.getByRole("button", {name:"Refresh campaigns"}));
+              await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+              await waitFor(() => expect(screen.getByRole("button", {name:/Process recap/})).toBeEnabled());
+              expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+            }
+          }
+        } finally {
+          read.mockRestore();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
 
     it("rechecks a delayed reservation without replaying a lost request", async () => {
       const state = "queued";

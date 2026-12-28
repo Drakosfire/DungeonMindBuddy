@@ -9,8 +9,9 @@ import {useMarkdownCanvasSession} from "../markdownCanvas/MarkdownCanvasSession"
 import {campaignLabels, suggestedSession} from "./BuildRecapConfiguration";
 import {buildSaveStateFor} from "./useBuildAutosave";
 
-export function BuildProcessing({worldId, documentId, documents, result}: {
+export function BuildProcessing({worldId, documentId, documents, result, inlineSettingsVisible = false}: {
   worldId:string; documentId:string; documents?: WorkspaceDocumentRecord[] | null; result?:ReceiptResult;
+  inlineSettingsVisible?: boolean;
 }) {
   const canvas = useMarkdownCanvasSession();
   const {record: page, settings, snapshot} = canvas;
@@ -18,7 +19,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
-  const [intent, setIntent] = useState<string | null>(null);
+  const [intent, setIntent] = useState<{selection: string; binding?: string} | null>(null);
   const [newCampaign,setNewCampaign] = useState("");
   const [registering,setRegistering] = useState(false);
   const [registrationError,setRegistrationError] = useState(false);
@@ -29,9 +30,10 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const recap = fields?.mode === "recap";
   const listing = typeof catalog === "object" ? catalog : null;
   const campaigns = listing?.campaign_ids ?? [];
-  const valid = !!fields?.mode && !settings?.invalid && !!listing && (!recap ||
-    (campaigns.includes(fields.campaign) && (!fields.binding || fields.binding === listing.binding)));
-  const selection = JSON.stringify([fields?.title.trim(), fields?.mode, fields?.campaign, Number(fields?.session), listing?.binding, canvas.documentKey]);
+  const canProcess = !!fields?.mode && !settings?.invalid && catalog !== "unavailable" &&
+    (!recap || !listing || (campaigns.includes(fields.campaign) && (!fields.binding || fields.binding === listing.binding)));
+  const selection = JSON.stringify([fields?.title.trim(), fields?.mode, fields?.campaign, Number(fields?.session), canvas.documentKey]);
+  const needsCatalog = (recap && (editing || inlineSettingsVisible)) || settings?.needsBinding || !!intent;
 
   const current = result?.data?.current;
   const mismatch = result?.data && (result.data.revision !== snapshot?.loaded_revision ||
@@ -49,14 +51,19 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
     reserved === snapshot?.loaded_revision || (current && !changes));
 
   useEffect(() => {
-    let current = true;
+    if (needsCatalog) setAttempt(previous => previous || 1);
+  }, [needsCatalog]);
+
+  useEffect(() => {
+    if (!attempt) return;
+    const request = new AbortController();
     setCatalog(null);
-    listBuildCampaigns(documentId,worldId).then(
-      value => {if (current) setCatalog(value === "denied" ? "unavailable" : value);},
-      () => {if (current) setCatalog("unavailable");},
+    listBuildCampaigns(documentId, worldId, request.signal).then(
+      value => {if (!request.signal.aborted) setCatalog(value === "denied" ? "unavailable" : value);},
+      () => {if (!request.signal.aborted) setCatalog("unavailable");},
     );
-    return () => {current = false;};
-  }, [documentId,worldId,attempt]);
+    return () => request.abort();
+  }, [documentId, worldId, attempt]);
 
   useEffect(() => {
     const editor = canvas.editor;
@@ -84,13 +91,16 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   useEffect(() => {
     if (!intent || submitted.current) return;
     const stop = () => {setIntent(null); settings?.setFlush(false);};
-    if (blocked || !settings || settings.offline || settings.failed || settings.storageError || !valid ||
-        !page || !snapshot || !listing || page.world_id !== worldId || page.document_id !== documentId ||
-        !page.require_processing_intent || selection !== intent || canvas.error || canvas.phase === "conflict") {
+    if (blocked || !settings || settings.offline || settings.failed || settings.storageError || !canProcess ||
+        !page || !snapshot || page.world_id !== worldId || page.document_id !== documentId ||
+        !page.require_processing_intent || selection !== intent.selection ||
+        (listing && intent.binding && listing.binding !== intent.binding) || canvas.error || canvas.phase === "conflict") {
       stop();
       setMessage("Processing didn’t start. Check your changes and try again.");
       return;
     }
+    if (!listing) return;
+    if (settings.pending) settings.setFlush(true);
     if (canvas.activeCommand || settings.pending) return;
     if (canvas.dirty) {
       if (canvas.saveDisabled && canvas.statusLabel === "Saving local copy…") return;
@@ -143,7 +153,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
         setSending(false);
       }
     })();
-  }, [blocked, result, canvas, documentId, fields, intent, listing, page, recap, selection, settings, snapshot, valid, worldId]);
+  }, [blocked, canProcess, result, canvas, documentId, fields, intent, listing, page, recap, selection, settings, snapshot, worldId]);
 
   if (!page || !settings || !fields) return null;
   const suggestion = suggestedSession(fields.title);
@@ -171,8 +181,9 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const firstCampaign = listing?.can_create && !campaigns.length;
   const staleRegistration = !!fields.binding && fields.binding !== listing?.binding;
   const setup = <>
+    {recap && (editing || inlineSettingsVisible) && !catalog && <p role="status">Loading campaigns…</p>}
     {recap && <fieldset disabled={registering} className="build-recap-settings"><legend>Recap details</legend>
-      {!firstCampaign && <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
+      {!firstCampaign && <label>Campaign<select aria-label="Campaign" disabled={!listing} value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
         <option value="">Choose a campaign</option>
         {campaignLabels(campaigns).map(({id,label}) => <option key={id} value={id} disabled={!!pinned && id !== pinned}>{label}</option>)}
       </select></label>}
@@ -199,7 +210,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
             }
           }}>Create campaign and apply details</button>
       </> : listing && !campaigns.length ? <p>No campaigns here. Ask the World owner to register one. You can keep writing.</p> : reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
-        : (!valid && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
+        : (!canProcess && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
       {registrationError && <p role="alert">Couldn’t confirm campaign creation. Check the campaign list and saved page before retrying.</p>}
     </fieldset>}
     {catalog === "unavailable" && <button type="button" onClick={() => setAttempt(n => n+1)}>Refresh campaigns</button>}
@@ -213,21 +224,24 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
     </div>}
   </>;
   const prior = !!current || !!result?.data?.history.length;
-  const command = intent ? "Confirming save…" : sending ? "Requesting…" : prior ? "Process changes" : recap ? "Process recap" : "Process worldbuilding";
+  const command = intent ? (listing ? "Confirming save…" : "Checking target…")
+    : sending ? "Requesting…" : prior ? "Process changes" : recap ? "Process recap" : "Process worldbuilding";
   const process = fields.mode && <button type="button" className="surface-context-action"
-      disabled={!!blocked || !valid || settings.offline || settings.failed || settings.storageError || !!intent || sending || !!canvas.error || canvas.phase === "conflict"}
-      onClick={() => {setMessage(""); settings.setFlush(true); setIntent(selection);}}>
-      {result ? <><span className="full-process">{command}</span><span className="short-process">{intent ? "Saving…" : sending ? "Starting…" : "Process"}</span></> : command}
+      disabled={!!blocked || !canProcess || settings.offline || settings.failed || settings.storageError || !!intent || sending || !!canvas.error || canvas.phase === "conflict"}
+      onClick={() => {setMessage(""); setIntent({selection, binding: listing?.binding});}}>
+      {result ? <><span className="full-process">{command}</span><span className="short-process">{intent ? (listing ? "Saving…" : "Checking…") : sending ? "Starting…" : "Process"}</span></> : command}
     </button>;
   if (!result || !snapshot) return <section className="build-ingest-toolbar" aria-label="Build source processing">
     {modes}{setup}{process}{message && <p role="status">{message}</p>}
   </section>;
 
-  const selected = campaignLabels(campaigns).find(c=>c.id===fields.campaign);
+  const visibleCampaigns = !catalog && page.recap_campaign_id === fields.campaign && fields.campaign
+    ? [fields.campaign] : campaigns;
+  const selected = campaignLabels(visibleCampaigns).find(c=>c.id===fields.campaign);
   const attention = settings.failed || settings.storageError || reselect || catalog==="unavailable";
   const target = attention ? "Check settings" : !fields.mode ? "Choose type" : !recap ? "Worldbuilding"
     : selected ? selected.label+" · "+(fields.session ? "S"+fields.session : "Session?") : "Choose campaign";
-  const showReceipt = blocked || !result.data || (!changes && !!result.data.blockers.length && valid);
+  const showReceipt = blocked || !result.data || (!changes && !!result.data.blockers.length && canProcess);
   const uncertain = reserved === snapshot.loaded_revision && !current;
   const recent = current && !changes;
   return <div className="build-process-strip" aria-label="Page processing">

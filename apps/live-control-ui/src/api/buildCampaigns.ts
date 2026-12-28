@@ -6,10 +6,10 @@ export type CampaignListing = {
   can_create: boolean;
 };
 
-export async function listBuildCampaigns(documentId: string, worldId: string): Promise<CampaignListing | "denied"> {
+export async function listBuildCampaigns(documentId: string, worldId: string, signal?: AbortSignal): Promise<CampaignListing | "denied"> {
   const { response } = await authenticatedApiFetch(
     `/api/live/workspace-documents/${encodeURIComponent(documentId)}/recap-campaigns`,
-    { cache: "no-store" },
+    { cache: "no-store", signal },
   );
   if (response.status === 403 || response.status === 401) return "denied";
   if (!response.ok) throw new Error("Campaign listing unavailable.");
