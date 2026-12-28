@@ -8,6 +8,7 @@ import {
   parseGraphConfirmation,
   parseGraphOperation,
   parseVerifiedGraphChange,
+  readCompactNativeGraph,
   readNativeGraph,
   type VerifiedGraphChange,
   type NativeGraph,
@@ -176,30 +177,6 @@ function graphEnvelope(value: unknown, managedWorldId: string): GraphEnvelope | 
     || (value.binding_version as number) < 1
     || !isRecord(value.graph) || value.graph.world_id !== value.native_world_id) return null;
   return value as unknown as GraphEnvelope;
-}
-
-function expandGraphRead(value: unknown): unknown {
-  if (!isRecord(value) || value.schema !== "dmb_native_graph_explorer_compact_v1") return value;
-  const snapshot = value.graph;
-  if (!isRecord(snapshot) || !Array.isArray(snapshot.nodes) || !Array.isArray(snapshot.edges)) return null;
-  const nodes = [];
-  for (const row of snapshot.nodes) {
-    if (!Array.isArray(row) || row.length !== 5) return null;
-    const [id, name, kind, names, terms] = row;
-    if (typeof id !== "string" || typeof name !== "string" || typeof kind !== "string"
-      || (names !== null && !Array.isArray(names)) || !Array.isArray(terms)) return null;
-    nodes.push({ id, name, kind, presentation: {
-      recorded_names: names === null ? [name] : names, classification_terms: terms,
-    } });
-  }
-  const edges = [];
-  for (const row of snapshot.edges) {
-    if (!Array.isArray(row) || row.length !== 4) return null;
-    const [id, source, target, predicate] = row;
-    if (!Number.isSafeInteger(source) || !Number.isSafeInteger(target) || !nodes[source] || !nodes[target]) return null;
-    edges.push({ id, source_id: nodes[source].id, target_id: nodes[target].id, predicate });
-  }
-  return { ...value, schema: "dmb_native_graph_explorer_v1", graph: { ...snapshot, nodes, edges } };
 }
 
 function bindingFromEnvelope(envelope: GraphEnvelope): ManagedBinding {
@@ -619,17 +596,19 @@ export function createManagedNativeGraphApi(
       if (!response.ok) return throwManagedResponseError(response, body);
 
       const validator = headers?.get("X-Buddy-Graph-Projection");
+      const compact = response.status !== 204 && isRecord(body) && body.schema === "dmb_native_graph_explorer_compact_v1";
       const envelope = response.status === 204
         ? retained && validator === retained.validator ? retained.envelope : null
-        : graphEnvelope(expandGraphRead(body), managedWorldId);
+        : graphEnvelope(compact ? { ...body, schema: "dmb_native_graph_explorer_v1" } : body, managedWorldId);
       if (!envelope) throw invalidManagedGraph("The managed graph response did not match the selected World.");
       const receivedBinding = bindingFromEnvelope(envelope);
       if (binding && !sameBinding(binding, receivedBinding)) {
         throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
       }
       // Only the snapshot already accepted and frozen by this client can skip shape validation.
-      const graph = response.status === 204 && envelope.graph === lastSnapshot
-        ? lastSnapshot : readNativeGraph(envelope.graph);
+      const graph = response.status === 204 && envelope.graph === lastSnapshot ? lastSnapshot
+        : compact ? readCompactNativeGraph(envelope.graph) : readNativeGraph(envelope.graph);
+      if (!graph) throw invalidManagedGraph("The managed graph response did not match the selected World.");
       binding = receivedBinding;
       const snapshot = registerSnapshot(graph, startedGeneration, true);
       display = openDisplay(snapshot, headers?.get("X-Buddy-Graph-Display"), display);
