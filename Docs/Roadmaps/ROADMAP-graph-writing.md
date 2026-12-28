@@ -14,7 +14,7 @@ verified.
 
 ## Current follow-up · vocabulary consistency
 
-The [World audit and delivery goal](../Reports/REPORT-world-vocabulary.md) found producer drift after the original delivery. Establish a single current vocabulary, migrate by verified revision on a copy first, then close the writer, reader and identity gaps. Production migration is pending.
+**Migrated and verified 2026-12-28.** [World vocabulary results and recovery](../Reports/REPORT-world-vocabulary.md#production-cutover) cover canonical producers, Core 0055, profile 5, the live copy comparison, history and signed-in inventory. Zero current terms still need replacement. Preserve the 209 historical endpoint exceptions until narrower evidence supports a decision. Old descriptors remain for historical reads and receipt verification only.
 
 ## PostgreSQL document publication
 
