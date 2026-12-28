@@ -143,3 +143,23 @@ def test_prestart_only_after_successful_hosted_startup(monkeypatch, environment,
         assert prestart.call_count == count
 
     asyncio.run(hosted_worker.with_startup_gc(app)({"type": "lifespan"}, None, forward))
+
+
+@pytest.mark.parametrize("environment,key,override,expected", [
+    ("production", "configured", None, "1"),
+    ("production", "configured", "0", "0"),
+    ("production", "  ", None, None),
+    ("development", "configured", None, None),
+])
+def test_remember_enrollment(monkeypatch, environment, key, override, expected):
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", environment)
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    monkeypatch.setenv("DUNGEONBUDDY_OPENROUTER", key)
+    monkeypatch.delenv("DMB_REMEMBER_FLASH", raising=False)
+    if override is not None:
+        monkeypatch.setenv("DMB_REMEMBER_FLASH", override)
+
+    async def app(scope, receive, send):
+        assert hosted_worker.os.environ.get("DMB_REMEMBER_FLASH") == expected
+
+    asyncio.run(hosted_worker.with_startup_gc(app)({"type": "lifespan"}, None, None))
