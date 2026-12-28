@@ -46,7 +46,8 @@ def publish_page_passages(
     snapshot, body, _, key, binding = owner._load_exact_snapshot(
         root, document_id, revision, digest, expected_campaign_id=campaign,
     )
-    if snapshot.record.world_id != world_id or snapshot.record.document_class == "recap":
+    if (snapshot.record.world_id != world_id or snapshot.record.document_class == "recap"
+            or snapshot.record.recap_session is not None):
         raise ValueError("Expected an ordinary Page in the authorized World")
 
     def check_world(selected):

@@ -75,3 +75,47 @@ def test_current_passages_without_graph(tmp_path, monkeypatch, application_state
     passage = open_admitted_native_span(context.access, match.pin)
     assert "Indigo" in passage.text and passage.text != saved.markdown
     assert passage.text.encode() == saved.markdown.encode()[match.pin.start_byte:match.pin.end_byte]
+
+
+@pytest.mark.parametrize("classification,session", [("recap", None), ("lore", 31)])
+def test_recap_cannot_enter_ordinary_publication(monkeypatch, tmp_path, classification, session):
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(world_id="world", document_class=classification, recap_session=session)
+    snapshot = SimpleNamespace(record=record)
+    monkeypatch.setattr(native, "_load_exact_snapshot", lambda *a, **kw: (snapshot, b"text", "", "", None))
+    monkeypatch.setattr(native, "admit_native_world_source", lambda *a, **kw: pytest.fail("ordinary write"))
+    with pytest.raises(ValueError, match="ordinary Page"):
+        publish_page_passages(tmp_path, "page", world_id="world", revision=1, digest="digest",
+                              campaign="campaign", authorize_world=lambda _: None)
+
+
+def test_resume_after_first_extension(application_state_dsn, record_core_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services import saved_page_passages as publisher
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_SPANS
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True,
+                                    markdown=("night " * 150 + "\n\n") * (MAX_NATIVE_TEXT_SPANS + 2))
+    saved = native.get_committed_page_snapshot(tmp_path, page.document_id)
+    original = publisher.register_intervals
+    first = set()
+
+    def interrupted(*args, **kwargs):
+        _, refs = original(*args, **kwargs)
+        first.update(refs)
+        raise TimeoutError("lost extension acknowledgement")
+
+    def publish():
+        return publish_page_passages(tmp_path, page.document_id, world_id=world.world_id,
+                                     revision=saved.loaded_revision, digest=saved.content_sha256,
+                                     campaign=world.world_id, authorize_world=lambda _: None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(publisher, "register_intervals", interrupted)
+        with pytest.raises(TimeoutError):
+            publish()
+    assert len(first) == MAX_NATIVE_TEXT_SPANS
+    result = publish()
+    assert result.complete and first < result.evidence
+    assert publish() == result
