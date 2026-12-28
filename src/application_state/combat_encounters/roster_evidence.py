@@ -12,6 +12,10 @@ from .scene_template_types import PlanScenePin
 from .service import _require_integrity
 
 
+class LineupChanged(Conflict):
+    """The authorized encounter no longer matches the revision at Send."""
+
+
 class RosterTarget(BaseModel):
     """Tracker supplies the encounter directly. Adventure also pins the original card."""
 
@@ -59,7 +63,7 @@ def read_saved_lineup(conn, *, world_id: str, target: RosterTarget, authorize) -
               else repository.get_encounter(conn, **keys, for_share=True))
     if (record is None or record.world_id != world_id
             or record.encounter_id != expected.encounter_id or record.revision != expected.revision):
-        raise Conflict("The saved encounter is unavailable or has changed")
+        raise LineupChanged("The saved encounter is unavailable or has changed")
     _require_integrity(record)
     check_access()
     return SavedLineup(target=target, title=record.draft.title,

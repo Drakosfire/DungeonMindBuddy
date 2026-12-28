@@ -57,12 +57,20 @@ class LineupResult(BaseModel):
     world_id: str
     encounter_id: UUID
     revision: int = Field(strict=True, gt=0)
-    title: str
-    names: tuple[str, ...]
+    title: str | None
+    names: tuple[str, ...] | None
+
+    @model_validator(mode="after")
+    def require_complete_lineup(self):
+        if (self.title is None) != (self.names is None):
+            raise ValueError("Partial saved lineup")
+        return self
 
 
 def render(inventory):
     if isinstance(inventory, LineupResult):
+        if inventory.names is None:
+            return "I couldn’t verify that saved lineup. Reopen the encounter to check the latest roster."
         heading = (f"Saved lineup for {literal(inventory.title)} (revision {inventory.revision})"
                    f" — {len(inventory.names)} combatant{'' if len(inventory.names) == 1 else 's'}.")
         return "\n".join([heading, *(f"- {literal(name)}" for name in inventory.names)])
@@ -147,7 +155,7 @@ def bind(turn, result):
 
 
 def read_lineup(conn, intent, authorize_current_access):
-    from application_state.combat_encounters.roster_evidence import RosterTarget, read_saved_lineup
+    from application_state.combat_encounters.roster_evidence import LineupChanged, RosterTarget, read_saved_lineup
     from application_state.combat_encounters.scene_template_types import PlanScenePin
     from application_state.content.playable_admission import admit_playable_revision
     from application_state.errors import ApplicationStateConflictError as Conflict
@@ -171,7 +179,11 @@ def read_lineup(conn, intent, authorize_current_access):
             revision_n=work.expected_revision_n, content_sha256=work.expected_content_sha256,
             work_revision_id=admitted.work_revision.work_revision_id)
     target = RosterTarget(world_id=intent.world_id, encounter=pin.model_dump(), card=card)
-    row = read_saved_lineup(conn, world_id=intent.world_id, target=target, authorize=authorize)
+    try:
+        row = read_saved_lineup(conn, world_id=intent.world_id, target=target, authorize=authorize)
+    except LineupChanged:
+        authorize(intent.world_id)
+        return LineupResult(world_id=intent.world_id, **pin.model_dump(), title=None, names=None)
     if row.target != target:
         raise Conflict("Wrong encounter")
     return LineupResult(world_id=intent.world_id, **pin.model_dump(), title=row.title, names=row.names)

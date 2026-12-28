@@ -1322,7 +1322,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None,
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = draft_choice == "read_saved_lineup"
@@ -1491,6 +1491,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if domain == "remember":
                     assert {"find", "list"} <= choices.keys()
                     assert ("read_saved_lineup" in choices) == lineup
+                    if change_lineup:
+                        change_lineup()
                     assert "editable_chat_drafts" not in choices
                 else:
                     assert "editable_chat_drafts" in choices and draft_choice in choices
@@ -2617,8 +2619,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert not received and not wire.calls and not queries and not draft_requests
                 assert saved == replay["saved_turn"]
                 row, = read_active_messages(world, retry_lineage=True)["messages"]
-                assert row["assistant_text"] == saved["assistant_text"] == (
-                    "Saved lineup for Baths (revision 2) — 2 combatants.\n- Brute\n- Brute")
+                expected_lineup = (
+                    "I couldn’t verify that saved lineup. Reopen the encounter to check the latest roster."
+                    if change_lineup else "Saved lineup for Baths (revision 2) — 2 combatants.\n- Brute\n- Brute")
+                assert row["assistant_text"] == saved["assistant_text"] == expected_lineup
                 turn = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
                 execution = turn.graph_context_execution
                 opening, binding = execution.events[-2:]
@@ -4777,7 +4781,8 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
     assert len(sent) == 1
 
 
-def test_world_saved_lineup(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("stale", [False, True])
+def test_world_saved_lineup(application_state_dsn, monkeypatch, tmp_path, request, stale):
     from application_state.combat_encounters.service import create_encounter, save_encounter
     from application_state.combat_encounters.types import (
         CombatEncounterDraft, CombatEntity, CreateCombatEncounterRequest, SaveCombatEncounterRequest,
@@ -4788,6 +4793,11 @@ def test_world_saved_lineup(application_state_dsn, monkeypatch, tmp_path, reques
         CombatEntity(id=f"e{i}", name="Brute", order=i, team="enemy") for i in (1, 2)])
     saved = save_encounter(world_id="managed", encounter_id=created.encounter_id,
                            request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    def change():
+        save_encounter(world_id="managed", encounter_id=created.encounter_id,
+                       request=SaveCombatEncounterRequest(expected_revision=2, draft=CombatEncounterDraft(title="Changed")))
+
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
                       lineup_pin=dict(encounter_id=str(saved.encounter_id), revision=saved.revision),
+                      change_lineup=change if stale else None,
                       draft_choice="read_saved_lineup", message_override="Who's in this saved encounter?")
