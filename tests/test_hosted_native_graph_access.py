@@ -674,6 +674,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/combat/encounters"): access.resolve_hosted_combat_cast,
             ("GET", "/api/live/combat/encounters/placements"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/encounters/{encounter_id}/placement"): access.resolve_hosted_combat_cast,
+            ("POST", "/api/live/combat/encounters/{encounter_id}/inventory"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/encounters/saved-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/accepted-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/world-mechanics/preview"): access.resolve_hosted_combat_encounter,

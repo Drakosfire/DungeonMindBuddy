@@ -160,7 +160,7 @@ def _reviewed_identity(row, campaign):
     )
 
 
-def facts(assertions, pc, campaign, through):
+def facts(assertions, pc, campaign, through, *, verified_holders=None):
     """Admitted exact identities and relevant evidence within one campaign."""
     labels = defaultdict(set)
     types = defaultdict(set)
@@ -237,6 +237,8 @@ def facts(assertions, pc, campaign, through):
             and roles[character] == {"dungeonbuddy:character"}
         ):
             holders.add(character)
+    if verified_holders is not None:
+        verified_holders.update(holders)
     candidates = {
         t
         for a, s, t, _ in edges
