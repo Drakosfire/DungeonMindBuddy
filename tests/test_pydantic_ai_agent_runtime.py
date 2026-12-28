@@ -22,8 +22,6 @@ from apps.live_control_server.services.agent_runtime import (
     AgentRetrievalSession,
     AgentRunOptions,
     AgentRuntimeInvocation,
-    AgentRuntimeResult,
-    AgentRuntimeToolEvent,
     AgentWorldScope,
 )
 from apps.live_control_server.services.agent_graph_policy import GRAPH_SYSTEM_POLICY
@@ -31,7 +29,6 @@ from apps.live_control_server.services.hermes_graph_interaction_tools import (
     ORDERED_MODEL_VISIBLE_TOOL_NAMES,
     hermes_model_visible_tool_definitions,
 )
-from apps.live_control_server.services.hermes_graph_query import run_hermes_graph_query
 from apps.live_control_server.services.pydantic_ai_agent_runtime import (
     CREDENTIALS_MISSING,
     PROVIDER_ERROR,
@@ -48,33 +45,6 @@ from apps.live_control_server.services.pydantic_ai_agent_runtime import (
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ROOT / "apps/live_control_server/services"
 ROUTES = ROOT / "apps/live_control_server/routes"
-
-READY_ENVELOPE = {
-    "schema": "dmb_agent_world_graph_query_context_v1",
-    "status": "ready",
-    "world_id": "world:eldyrwild",
-    "campaign_id": "campaign:c1",
-    "revision_id": "revision:resolved-server",
-    "head_revision_id": "revision:resolved-server",
-    "is_head": True,
-    "focus": {"kind": "session", "session_id": "session-21", "campaign_id": None},
-    "admissibility": "gm",
-    "query_text": "Where is Tripod?",
-    "matched_node_ids": ["threat:tripod-null-calf"],
-    "nodes": [],
-    "relationships": [],
-    "attributes": [],
-    "projection_truncated": False,
-    "diagnostics": [],
-    "warning_codes": [],
-    "trust_boundary": {
-        "graph_role": "structured_campaign_memory_and_navigation",
-        "citation_authority": "corpus_source_evidence",
-        "graph_citations_permitted": False,
-    },
-}
-
-PACKET = {"campaign_id": "campaign:c1", "session": 22}
 
 IN_SCOPE_EXPAND_JSON = json.dumps(
     {
@@ -407,28 +377,6 @@ def test_two_model_calls_and_one_tool_are_observed() -> None:
     assert executor.calls[0][0] == "expand_graph_retrieval"
 
 
-def test_product_path_uses_pydantic_ai_descriptor_and_grounds(tmp_path: Path) -> None:
-    adapter, _executor, _captured = _adapter_for(_expand_then_answer())
-    response = run_hermes_graph_query(
-        text="Where is Tripod?",
-        packet=PACKET,
-        graph_envelope=READY_ENVELOPE,
-        agent_thread_id="agent-thread-pai",
-        turn_id="turn-pai",
-        root=tmp_path,
-        agent_runtime=adapter,
-    )
-    trace = response["agent_trace"]
-    assert trace["backend"] == "pydantic_ai"
-    assert trace["runtime"] == "in_process"
-    assert trace["mode"] == "pydantic_ai_graph_agent"
-    assert trace["backend"] != "hermes"
-    assert len(trace["model_calls"]) == 2
-    assert response["grounding"]["state"] == "grounded"
-    assert response["answer"].startswith("Tripod")
-    assert trace["schema"] == "dmb_agent_turn_trace_v1"
-
-
 def test_conversation_context_journey() -> None:
     steps = [
         ModelResponse(
@@ -446,75 +394,8 @@ def test_conversation_context_journey() -> None:
     result = adapter.run(_invocation(message="What did I just ask?"))
     assert result.status == "ok"
     assert result.answer_scope == "conversation_context"
+    assert result.final_text == "We were discussing the previous question."
     assert executor.calls[0][0] == "declare_conversation_context"
-
-
-def test_conversation_context_product_classification(tmp_path: Path) -> None:
-    steps = [
-        ModelResponse(
-            parts=[ToolCallPart(tool_name="declare_conversation_context", args={})],
-            usage=RequestUsage(input_tokens=40, output_tokens=5),
-        ),
-        ModelResponse(
-            parts=[TextPart(content="We were discussing the previous question.")],
-            usage=RequestUsage(input_tokens=50, output_tokens=8),
-        ),
-    ]
-    adapter, _executor, _ = _adapter_for(
-        steps, executor=_RecordingExecutor(default=DECLARE_JSON)
-    )
-    response = run_hermes_graph_query(
-        text="What did I just ask?",
-        packet=PACKET,
-        graph_envelope=READY_ENVELOPE,
-        agent_thread_id="agent-thread-ctx",
-        turn_id="turn-ctx",
-        root=tmp_path,
-        agent_runtime=adapter,
-    )
-    assert response["grounding"]["state"] == "conversation_context"
-    assert "campaign-fact" not in str(response.get("answer") or "").lower()
-
-
-def test_foreign_scope_product_still_rejects(tmp_path: Path) -> None:
-    class _ForeignRuntime:
-        descriptor = PYDANTIC_AI_RUNTIME_DESCRIPTOR
-
-        def run(self, invocation: AgentRuntimeInvocation) -> AgentRuntimeResult:
-            del invocation
-            return AgentRuntimeResult(
-                status="ok",
-                final_text="foreign prose",
-                tool_events=[
-                    AgentRuntimeToolEvent(
-                        tool_name="expand_graph_retrieval",
-                        state="completion",
-                        duration_ms=4.0,
-                        attributes={
-                            "world_id": "world:foreign",
-                            "campaign_id": "campaign:other",
-                            "focus": {"kind": "session", "session_id": "session-21"},
-                            "admissibility": "gm",
-                            "revision_pin": "revision:other",
-                            "outcome": "enough",
-                            "matched_node_ids": ["threat:tripod-null-calf"],
-                            "source_anchor_ids": ["anchor:a1"],
-                        },
-                    )
-                ],
-            )
-
-    response = run_hermes_graph_query(
-        text="Where is Tripod?",
-        packet=PACKET,
-        graph_envelope=READY_ENVELOPE,
-        agent_thread_id="agent-thread-foreign",
-        turn_id="turn-foreign",
-        root=tmp_path,
-        agent_runtime=_ForeignRuntime(),
-    )
-    assert response["status"] == "error"
-    assert "hermes_tool_event_scope_mismatch" in response["grounding"]["diagnostic_codes"]
 
 
 def test_cache_semantics_do_not_double_count() -> None:
@@ -614,7 +495,6 @@ def test_no_production_selection_imports() -> None:
     forbidden = "pydantic_ai_agent_runtime"
     for path in (
         SERVICES / "live_agent_loop.py",
-        SERVICES / "hermes_graph_query.py",
         *ROUTES.glob("*.py"),
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))

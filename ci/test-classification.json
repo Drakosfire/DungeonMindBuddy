@@ -813,7 +813,6 @@
       "tests/test_graph_writer_evidence.py",
       "tests/test_jev_retrieval_contract.py",
       "tests/test_live_combat_encounters.py",
-      "tests/test_live_query_hermes_graph.py",
       "tests/test_live_recap_ingest_api.py",
       "tests/test_live_recap_ingest_graph_preview_api.py",
       "tests/test_live_recap_ingest_process_review_persistence.py",

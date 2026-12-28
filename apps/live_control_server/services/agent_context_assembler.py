@@ -1,7 +1,6 @@
 """Neutral DungeonBuddy graph-Agent context composition (A5).
 
-Owns the accepted World-scope / retrieval-session / admitted-recap assembly that
-previously lived inside ``hermes_graph_query.build_hermes_graph_turn_request``.
+Owns accepted World scope, retrieval sessions and admitted recap composition.
 
 This is the product seam future QueryContext / ResolvedSurfaceContext /
 WorldContext / InteractionContext work will enter. A5 preserves today's
