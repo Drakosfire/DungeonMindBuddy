@@ -52,7 +52,13 @@ from application_state.agent_conversation.types import (
     request_fingerprint as model_fingerprint,
 )
 from .rules_authority_reads import MixedCompletedTurnV1, MixedHistoryAttributionV1, TurnReadModel
-from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError
+from application_state.cli import assert_observed_schema_at_head
+from application_state.errors import (
+    ApplicationStateConflictError,
+    ApplicationStateIntegrityError,
+    ApplicationStateNotFoundError,
+    ApplicationStateUnavailableError,
+)
 from application_state.storage_observation import storage_phase
 
 _CONVERSATION_COLS = """
@@ -1468,21 +1474,45 @@ def advance_conversation_for_turn(
 
 
 def get_active_conversation_snapshot(
-    conn: psycopg.Connection, world_id: str
+    conn: psycopg.Connection, world_id: str, *, check_schema: bool = False
 ) -> tuple[WorldPointer | None, Conversation | None]:
     columns = ", ".join(f"c.{column.strip()}" for column in _CONVERSATION_COLS.split(","))
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""
-            SELECT w.active_conversation_id, w.pointer_revision, {columns}
-            FROM agent.world_state AS w
-            LEFT JOIN agent.conversation AS c
-              ON c.conversation_id = w.active_conversation_id AND c.world_id = w.world_id
-            WHERE w.world_id = %s
-            """,
-            (world_id,),
-        )
-        row = cur.fetchone()
+    source = "agent.world_state AS w"
+    selector = "WHERE w.world_id = %s"
+    if check_schema:
+        columns = f"""
+            w.world_id AS pointer_world_id,
+            ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2) AS schema_revisions,
+            {columns}
+        """
+        source = """(VALUES (%s::text)) AS requested(world_id)
+            LEFT JOIN agent.world_state AS w ON w.world_id = requested.world_id"""
+        selector = ""
+    try:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT w.active_conversation_id, w.pointer_revision, {columns}
+                FROM {source}
+                LEFT JOIN agent.conversation AS c
+                  ON c.conversation_id = w.active_conversation_id AND c.world_id = w.world_id
+                {selector}
+                """,
+                (world_id,),
+            )
+            row = cur.fetchone()
+    except psycopg.Error as exc:
+        if not check_schema:
+            raise
+        if isinstance(exc, (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn)):
+            assert_observed_schema_at_head([])
+        raise ApplicationStateUnavailableError("Active conversation storage is unavailable.") from exc
+    if check_schema:
+        # The anchored query reads the stamp even when there is no pointer.
+        with storage_phase("history_schema_readiness"):
+            assert_observed_schema_at_head(row.pop("schema_revisions"))
+        if row.pop("pointer_world_id") is None:
+            return None, None
     if row is None:
         return None, None
     pointer = WorldPointer(
