@@ -1649,6 +1649,16 @@ def _target_id(assertion: Any) -> str:
     ).strip()
 
 
+def _require_unambiguous_edges(contribution: Any) -> None:
+    # Check the original label, including prequalified sealed requests.
+    for assertion in _accepted_assertions(contribution):
+        if assertion.assertion_kind == "edge" and assertion.predicate == "belongs_to":
+            raise WorldGraphWriteError(
+                "Choose explicit ownership or membership before publishing.",
+                code="governed_write_inexpressible",
+            )
+
+
 def _accepted_assertions(contribution: Any) -> list[Any]:
     partition = getattr(contribution, "partition_assertions", None)
     if callable(partition):
@@ -2393,6 +2403,7 @@ def confirm_extract_promote_via_dungeonmind(
         if semantic_binding is not None
         else parent_envelope.created_at
     )
+    _require_unambiguous_edges(contribution)
     candidate, verdict_states = _build_v2_candidate(
         contribution,
         context=mutation_context,
@@ -3001,6 +3012,7 @@ def publish_contribution_via_dungeonmind(
     _reprove_source_extraction(bundle, world_id, contribution)
     pair_to_dm = _build_pair_to_dm(bundle, world_id, contribution)
     reviewed_at = parent_envelope.created_at
+    _require_unambiguous_edges(contribution)
     candidate, verdict_states = _build_v2_candidate(
         contribution,
         context=mutation_context,

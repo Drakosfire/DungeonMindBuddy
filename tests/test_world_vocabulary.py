@@ -207,3 +207,19 @@ def test_current_graph_profile_and_no_extension_escape():
             graph._native_predicate(label, runtime.dungeonbuddy_dnd5e_custom_predicate_profile())
     assert directed("north_of", "one", "two") == ("two", "dnd5e:south_of", "one")
     assert directed("within", "one", "two") == ("one", "dnd5e:located_in", "two")
+
+
+def test_previous_ownership_guess_cannot_be_dispatched_as_a_new_write():
+    from apps.live_control_server.integrations.dungeonmind.world_graph_writes import (
+        WorldGraphWriteError, _require_unambiguous_edges,
+    )
+    from apps.live_control_server.services.graph_object_authoring_prepare import (
+        GraphObjectAuthoringError, validate_graph_review_predicates,
+    )
+
+    with pytest.raises(GraphObjectAuthoringError):
+        validate_graph_review_predicates([Row(assertion_kind="relationship", relationship_type="belongs_to")])
+    with pytest.raises(WorldGraphWriteError):
+        _require_unambiguous_edges(Row(accepted_assertions=[
+            Row(assertion_kind="edge", predicate="belongs_to", value='{"dm_predicate":"dnd5e:owns"}')
+        ]))

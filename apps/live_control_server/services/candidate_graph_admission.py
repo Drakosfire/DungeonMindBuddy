@@ -172,6 +172,8 @@ def project_candidate_graph_for_admission(
             to_buddy_kind=buddy_kind_by_node_id.get(to_id, ""),
             vocabulary=vocabulary,
         )
+        if predicate == "belongs_to" and endpoint_reason is None:
+            endpoint_reason = "unmapped_predicate"
         if endpoint_reason is not None:
             edge_id = str(edge.get("edge_id") or "")
             not_admitted_ids.add(edge_id)

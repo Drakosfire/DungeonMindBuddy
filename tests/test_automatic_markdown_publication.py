@@ -126,6 +126,7 @@ def test_grounding_prepares_one_source_and_preserves_each_context(monkeypatch):
 @pytest.mark.parametrize(("predicate", "subject", "object_", "error"), [
     ("located_in", "keeper", "tower", None),
     ("located_in", "tower", "keeper", "endpoint_kind_not_admitted"),
+    ("part_of", "keeper", "tower", "endpoint_kind_not_admitted"),
     ("located_in", "keeper", "held", "relationship_endpoint_unavailable"),
     ("made_up", "keeper", "tower", "unmapped_predicate"),
     ("belongs_to", "tower", "keeper", "ownership_or_membership"),
