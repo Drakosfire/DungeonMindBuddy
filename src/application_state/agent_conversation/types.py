@@ -975,6 +975,23 @@ class DiscussionOriginWorkV1(StrictModel):
             raise ValueError("Run focus requires a Run")
 
 
+class SavedLineupOrigin(StrictModel):
+    """Untrusted coordinates at Send. Never grants access or supplies evidence."""
+
+    model_config = ConfigDict(frozen=True)
+    encounter_id: UUID
+    revision: int = Field(strict=True, gt=0)
+
+    def require_origin(self, surface, instance, origin, state, pending, working_text):
+        if state != "none" or pending is not None or working_text is not None:
+            raise ValueError("A saved lineup requires a settled origin")
+        if surface == "workspace" and instance == "admission-combat" and origin is None:
+            return
+        if surface == "plan" and origin and origin.scene_saved and not origin.text_selection:
+            return
+        raise ValueError("Expected Combat Tracker or a saved Adventure card")
+
+
 class PendingSceneSave(StrictModel):
     """A pending client edit, never saved evidence or authority."""
 
@@ -1010,6 +1027,7 @@ class SavedSceneReply(StrictModel):
 
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     authored_references: AuthoredReferencesV2 | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_lineup: SavedLineupOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1036,6 +1054,9 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
             if not self.authored_references.references:
                 raise ValueError("Omit an empty World reference selection")
             self.authored_references.require_world(self.world_id)
+        if self.saved_lineup:
+            self.saved_lineup.require_origin(self.surface_id, self.surface_instance_id, self.origin_work,
+                                             self.client_work_state, self.pending_scene, self.working_text)
         if self.pending_scene and (self.surface_id != "plan" or self.client_work_state != "none"
                                    or not self.pending_scene.compatible(self.origin_work) or self.working_text):
             raise ValueError("Pending card identity requires an independent Adventure turn")
