@@ -157,3 +157,49 @@ def test_save_reopen_and_protect_position(client, monkeypatch):
     saved = http.get(base, params=params).json()
     assert saved["revision"] == 3 and saved["placement"] == placed.json()["placement"]
     assert saved["campaign_id"] == "second"
+
+
+def test_parent_survives_correction_and_has_no_effect_on_replay(monkeypatch):
+    from copy import deepcopy
+    from apps.live_control_server.services import combat_time_projection as clock
+
+    obj = SimpleNamespace
+    identity = obj(managed_world_id="elderwyld", campaign_scope="second",
+                   node_id="pc", label="Caelynn", graph_revision_id="g", **BASE)
+    monkeypatch.setattr(clock.creatures, "catalog", lambda _: object())
+    monkeypatch.setattr(clock.creatures, "match_target", lambda actor, *_a, **_k: actor)
+    monkeypatch.setattr(clock.creatures, "require_binding", lambda _: None)
+    draft = obj(title="Old Bath House", effects=None,
+                entities=[obj(id="a", world_identity=identity)])
+    record = obj(world_id="elderwyld", encounter_id="fight", revision=289, draft=draft)
+    choice = Position(**{**WHEN, "session": 32, "relation": "session", "event": None})
+    view = {**BASE, **port.catalog(graph())}
+    record.placement = port.resolve(choice, view)
+    event = clock.project(record)["occurrence"]
+    assert event["stream"] is None and event["placement"]["event"] is None
+    assert [link["target"] for link in event["links"]] == ["id:second", "location"]
+    assert event["links"][0]["temporal_scope"]["payload"] == {"start": {"session": 32}}
+    history = obj(stream="same", ticks=[obj(id="t", number=8)],
+                  intervals=[obj(source="a", targets=[], began=0, applied=0,
+                                 stop_after=None, ended=None, effect="x", name="Held")])
+    draft.effects = obj(history=history)
+    snapshot = deepcopy(history)
+    record.placement = None
+    old = clock.project(record)
+    assert "occurrence" not in old
+    record.placement = port.resolve(Position(**WHEN), view)
+    draft.title = "Corrected"
+    record.revision += 1
+    projected = clock.project(record)
+    assert projected["occurrence"]["id"] == event["id"]
+    assert projected["occurrence"]["stream"] == history.stream
+    assert projected["occurrence"]["placement"]["witness"] == "edge"
+    assert projected["edges"][0]["temporal_scope"]["payload"].pop("parent") == event["id"]
+    assert projected["edges"] == old["edges"] and history == snapshot
+    identity.campaign_scope = "first"
+    assert clock.project(record)["local"] == 1
+    identity.campaign_scope = None
+    identity.binding_version += 1
+    assert clock.project(record)["edges"] == []
+    record.encounter_id = "another"
+    assert clock.project(record)["occurrence"]["id"] != event["id"]
