@@ -74,7 +74,7 @@ def _selection(admission, head):
     )
 
 
-def _resolve(repo, allowed, pin, spans):
+def _resolve(repo, pin, spans, *, allowed):
     from .automatic_markdown_evidence import AutomaticSupportRoleConflict
 
     pairs = tuple((s.start_byte, s.end_byte) for s in spans)
@@ -112,7 +112,7 @@ def register_intervals(repo, admission, spans, head, *, allowed, refresh):
     from .automatic_markdown_commit import AutomaticPublicationPinChanged
 
     pin = _selection(admission, head)
-    used, missing = _resolve(repo, allowed, pin, spans)
+    used, missing = _resolve(repo, pin, spans, allowed=allowed)
     if missing:
         packet = [admission.admission_id, [span.model_dump(mode="json") for span in missing]]
         operation = "automatic-markdown-support:" + sha256(transport.canonical(packet)).hexdigest()
@@ -139,7 +139,7 @@ def register_intervals(repo, admission, spans, head, *, allowed, refresh):
             raise AutomaticPublicationPinChanged("Document changed during passage registration")
         pin = _selection(admission, head)
         expected = used | {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
-        used, missing = _resolve(repo, allowed, pin, spans)
+        used, missing = _resolve(repo, pin, spans, allowed=allowed)
         if missing or used != expected:
             raise ValueError("Document support readback differs")
     if len(used) != len(spans) or len(set(used.values())) != len(spans):

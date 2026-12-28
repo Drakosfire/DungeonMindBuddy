@@ -161,7 +161,9 @@ def _prepare_record(repo, bound, source, review, now, check):
         head.space_id, head.revision_id, head.source_epoch, source.admission_id, review.source_evidence_id,
         review.source_artifact_id, review.source_revision_id, review.body_sha256,
     )
-    used, missing = document._resolve(repo, bound, pin, source.spans)
+    used, missing = document._resolve(
+        repo, pin, source.spans, allowed=lambda: document._allowed(bound),
+    )
     require(not missing and used == {"whole-draft": review.source_evidence_id}, "Creature source changed")
     context = {"space_id": pin.space_id, "revision_id": pin.revision_id,
                "source_epoch": pin.source_epoch, "document_selection": asdict(pin)}

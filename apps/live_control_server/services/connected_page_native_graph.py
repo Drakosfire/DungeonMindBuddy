@@ -201,7 +201,9 @@ def _record_prepare(repo, root, state, intent, principal, declarations, bound, a
     require(head is not None and (head.revision_id, head.source_epoch)
             == (context["revision_id"], context["source_epoch"]), "Page graph changed during preparation")
     require(validate_identities(intent, principal, repository=repo) == bound, "World binding changed")
-    used, missing = document._resolve(repo, bound, document._selection(admitted, head), spans)
+    used, missing = document._resolve(
+        repo, document._selection(admitted, head), spans, allowed=lambda: document._allowed(bound),
+    )
     require(not missing and set(used.values()) == ids, "Page support changed during preparation")
     bindings = [{"client_ref": span.client_ref, "evidence_ref_id": used[span.client_ref]} for span in spans]
     packet = {"schema": PURPOSE, "binding": bound, "extension_receipt": {"bindings": bindings}}
