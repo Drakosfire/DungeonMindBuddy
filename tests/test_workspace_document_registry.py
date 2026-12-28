@@ -506,6 +506,7 @@ def test_snapshot_api_returns_committed_markdown(
 ) -> None:
     from unittest.mock import Mock
     from fastapi import HTTPException
+    from application_state.content import pages
     from apps.live_control_server.routes import workspace_documents
     from apps.live_control_server.services import conversation_warmup
 
@@ -522,26 +523,59 @@ def test_snapshot_api_returns_committed_markdown(
         visibility_state="internal",
     )
     assert created.target_relpath is None
+    path = f"/api/live/workspace-documents/{created.document_id}/snapshot"
+    header = {"X-Buddy-Compact-Editor-Snapshot": "1"}
+    uncommitted = client.get(path, headers=header)
+    assert uncommitted.status_code == 200
+    assert uncommitted.json()["committed_markdown"] is None
+    assert "committed_markdown_from_editor" not in uncommitted.json()
+    schedule.reset_mock()
+
     body = "# Lore\n\nHello snapshot.\n"
     created = save_page(root, created.document_id, body)
     get_workspace_document(root, created.document_id)
 
-    response = client.get(
-        f"/api/live/workspace-documents/{created.document_id}/snapshot"
-    )
+    response = client.get(path)
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["markdown"] == body.replace("\r\n", "\n").replace("\r", "\n")
     assert payload["file_exists"] is False
     assert payload["loaded_revision"] == payload["record"]["revision"]
     assert payload["content_sha256"]
-    schedule.assert_called_once()
+    assert payload["committed_markdown"] == body
+    assert "committed_markdown_from_editor" not in payload
+    assert "X-Buddy-Compact-Editor-Snapshot" in response.headers["vary"]
+
+    compact = client.get(path, headers=header)
+    assert compact.status_code == 200
+    packet = compact.json()
+    assert packet.pop("committed_markdown_from_editor") is True
+    assert "committed_markdown" not in packet
+    assert {**packet, "committed_markdown": packet["markdown"]} == payload
+    assert "X-Buddy-Compact-Editor-Snapshot" in compact.headers["vary"]
+    assert schedule.call_count == 2
+
+    assert created.world_id is not None
+    draft = "# Draft\n\nDifferent editor text.\n"
+    pages.save_draft(
+        created.document_id, draft, world_id=created.world_id,
+        expected_revision=created.revision,
+        expected_working_copy_revision=payload.get("working_copy_revision"),
+    )
+    divergent = client.get(path, headers=header)
+    assert divergent.status_code == 200
+    assert divergent.json()["markdown"] == draft
+    assert divergent.json()["committed_markdown"] == body
+    assert "committed_markdown_from_editor" not in divergent.json()
+
     schedule.reset_mock()
-    path = f"/api/live/workspace-documents/{created.document_id}/snapshot"
     for view in ("passage", "committed"):
-        assert client.get(path, params={"view": view}).status_code == 200
+        saved = client.get(path, params={"view": view}, headers=header)
+        assert saved.status_code == 200
+        assert saved.json()["committed_markdown"] == body
+        assert "committed_markdown_from_editor" not in saved.json()
     monkeypatch.setattr(workspace_documents, "_require_document_read", Mock(side_effect=HTTPException(403)))
-    assert client.get(path).status_code == 403
+    assert client.get(path, headers=header).status_code == 403
     schedule.assert_not_called()
 
 
