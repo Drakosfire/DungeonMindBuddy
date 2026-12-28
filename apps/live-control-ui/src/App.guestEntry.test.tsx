@@ -850,6 +850,7 @@ describe("canonical local guest entry", () => {
       expect(await screen.findByRole("button", { name: "Save Adventure", exact: true })).toBeVisible();
       expect(fetchMock.mock.calls.map(([path]) => String(path))
         .filter(path => path.startsWith("/api/live/plan-view?") ||
+          path.startsWith("/api/live/workspace-documents/world-plans?") ||
           [lookup, snapshotPath, "/api/auth/session"].includes(path))).toEqual([lookup, snapshotPath]);
     });
 
