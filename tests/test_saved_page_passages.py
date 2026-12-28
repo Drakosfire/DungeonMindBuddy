@@ -515,3 +515,40 @@ def test_brand_new_catalog_without_head(tmp_path, monkeypatch, application_state
     world = create_world_container(name="Empty")
     principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
     assert catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None) == ()
+
+
+def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from tests.page_fixtures import save_page
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def refresh():
+        assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        return prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+
+    def lookup(context):
+        sources, complete = current_page_passages(context)
+        assert complete
+        (pair, (_, refs, size)), = sources.items()
+        assert len(refs) > 1
+        return pair, refs
+
+    original = refresh()
+    first, original_refs = lookup(original)
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Arrival")
+    assert current_page_passages(original) == ({}, False)
+    second, _ = lookup(refresh())
+    assert first != second
+    save_page(tmp_path, page.document_id, "South.\n\nViolet arrived.")
+    current = refresh()
+    third, current_refs = lookup(current)
+    assert third not in (first, second) and set(current_refs).isdisjoint(original_refs)
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="x")
+    remaining, complete = current_page_passages(current)
+    assert not complete and set(remaining) == {third}
+    assert remaining[third][1] == current_refs
