@@ -30,8 +30,9 @@ reader. Keep technical keys internal.
 
 **Carried illumination · deployed.** [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination) · [Combat results](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat).
 In Inventory, open the item and choose **Update item**. Review the
-campaign, session and carrying state. Under **Light source** enter the
-radius, intensity, exposure and origin. Bright sources can have a further
+campaign, session and carrying state. For a new light choose **+ Add property** then **Emits light**.
+Enter the radius, intensity, exposure and origin. Use **Remove light** to
+clear that property on the next observation. Bright sources can have a further
 dim radius. Record the evidence or GM ruling. A possession report alone
 does not establish carrying, visibility or brightness. Preserve unknowns
 until the table can decide. A stored or consumed item stops emitting on

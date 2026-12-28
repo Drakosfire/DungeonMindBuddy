@@ -31,6 +31,14 @@ the entire sheet. Compare a compact player switcher and a history control
 beside the current level. Keep Add player visible. These measurements
 describe one sheet and serve as a baseline for comparing designs.
 
+### Inventory on character sheets
+
+Use one item card in Players and Combat. Keep the collapsed row to name,
+quantity if known and a short status. Reuse spellbook paper and typography.
+Expand in place for the item, then disclose rules and history separately.
+Cite original passages with Graph's numbered marker. Only GM edits expose
+the property picker. A comparison never grants an action or a light source.
+
 ## Shared navigation and page identity
 
 **Stable navigation from first paint is mandatory.** Reserve the final route's
