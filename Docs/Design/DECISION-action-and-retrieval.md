@@ -182,6 +182,12 @@ Its designation alone grants no additional text. A matching title or generic
 word overlap is navigation evidence only. Preserve qualifications and corrections
 with the selected passage. If the evidence is insufficient, state the gap.
 
+For a direct recap lookup, use Core term search across all admitted passage
+references before opening text. An older recap with only support references
+needs a substantive extent for those reads. A miss on published passages
+never authorizes a second search of older support text. A Core batch size
+limits a single request, not the number of references searched.
+
 Check the actual provider bodies for discovery, review, writing and any repeated
 rounds. Splitting the entire source into individually numbered passages and
 forwarding every passage still transfers the entire source. Include unrelated
