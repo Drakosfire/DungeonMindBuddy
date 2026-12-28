@@ -285,6 +285,7 @@
       "apps/live-control-ui/src/combat/combatProjection.test.tsx",
       "apps/live-control-ui/src/combat/combatRecovery.test.ts",
       "apps/live-control-ui/src/combat/EffectPanel.test.tsx",
+      "apps/live-control-ui/src/combat/CombatLight.test.tsx",
       "apps/live-control-ui/src/combat/ongoingEffects.test.ts",
       "apps/live-control-ui/src/fictionalTime/mechanical.test.ts",
       "apps/live-control-ui/src/combat/ManualCombatRecovery.test.ts",
