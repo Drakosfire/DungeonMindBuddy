@@ -543,7 +543,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 scoped_access = replace(access, source_view=source_view)
                 if named_recaps:
                     published_recaps, incomplete = _capture_named_recap_passages(
-                        prepared, scoped_access, named_recaps, reserve_transfer=reserve_transfer,
+                        prepared, scoped_access, named_recaps, user_text, source_scope_text=selection_text,
+                        reserve_transfer=reserve_transfer,
                     )
                     published_recaps_incomplete |= incomplete
                 if published_sources:
@@ -1475,21 +1476,20 @@ def _search_window_section_tails(access, tokens, offered_tails, *, scope_text, h
             result.complete and len(requested) == len(offered_tails))
 
 
-def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
-    from itertools import islice, zip_longest
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
-
-    groups = [sorted(ref for ref in source.evidence_ref_ids
-                     if not _recap_context_types(scoped_access, ref) & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE})
-              for source in sources.values()]
-    by_ref = {ref: source for source, refs in zip(sources.values(), groups, strict=True) for ref in refs}
-    interleaved = zip_longest(*groups)
-    order = tuple(islice((ref for row in interleaved for ref in row if ref is not None),
-                         MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS))
-    passages, complete = _open_recap_passages(
-        prepared, scoped_access, by_ref, order, reserve_transfer=reserve_transfer,
+def _capture_named_recap_passages(prepared, scoped_access, sources, user_text, *,
+                                  source_scope_text=None, reserve_transfer=None):
+    # Explicit names establish scope only. Legacy supports have no publication
+    # coverage proof, even when every matching passage was available.
+    excluded = {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE, ADJACENT_RECAP_PASSAGE}
+    candidates = {
+        pair: (source, tuple(sorted(ref for ref in source.evidence_ref_ids
+                                    if not _recap_context_types(scoped_access, ref) & excluded)), False)
+        for pair, source in sources.items()
+    }
+    return _search_published_recaps(
+        prepared, scoped_access, candidates, user_text, source_scope_text=source_scope_text,
+        reserve_transfer=reserve_transfer,
     )
-    return passages, not complete or len(order) != len(by_ref) or not passages
 
 
 def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,

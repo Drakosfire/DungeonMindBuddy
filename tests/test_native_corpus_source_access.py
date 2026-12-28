@@ -564,21 +564,28 @@ def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored
 def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
 
-    left = SimpleNamespace(evidence_ref_ids={f'a{i:02d}' for i in range(64)})
-    right = SimpleNamespace(evidence_ref_ids={f'b{i:02d}' for i in range(65)})
+    revision = SimpleNamespace(content_sha256='digest')
+    left = SimpleNamespace(source_revision=revision, evidence_ref_ids={f'a{i:02d}' for i in range(64)})
+    right = SimpleNamespace(source_revision=revision, evidence_ref_ids={f'b{i:02d}' for i in range(65)})
     evidence = SimpleNamespace(domain_metadata=())
     scoped_access = SimpleNamespace(parsed=SimpleNamespace(get_evidence=lambda _: evidence))
-    sample = SimpleNamespace(text='A published passage.', pin=SimpleNamespace(
-        evidence_ref_id='a00', source_artifact_id='a', source_revision_id='revision', start_byte=1, end_byte=21))
+    pin = SimpleNamespace(evidence_ref_id='b64', source_artifact_id='b', source_revision_id='revision',
+                          start_byte=1, end_byte=21)
+    sample = SimpleNamespace(text='A published passage.', pin=pin)
+
+    def search(access, refs, tokens):
+        assert refs == (*tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab'), 'b64')
+        return (SimpleNamespace(pin=pin, matched_terms=('dragon',)),), True
 
     def open_batch(access, refs, *, reserve_transfer):
-        assert reserve_transfer is None
-        assert refs == tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab')
+        assert refs == ('b64',)
         return SimpleNamespace(passages=(sample,), complete=True)
 
+    monkeypatch.setattr(core, '_published_term_matches', search)
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda prepared, source, passage: passage)
-    passages, incomplete = core._capture_named_recap_passages(None, scoped_access, {'a': left, 'b': right})
+    passages, incomplete = core._capture_named_recap_passages(SimpleNamespace(source_presentation={}), scoped_access,
+        {('a', 'revision'): left, ('b', 'revision'): right}, 'dragon')
     assert passages == (sample,)
     assert incomplete
 
