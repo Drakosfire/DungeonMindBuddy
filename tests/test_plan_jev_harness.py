@@ -1669,7 +1669,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if not first_read and response_move == "read_source":
                     progress.append(dict(type="message", id="msg_progress", role="assistant",
                         phase="commentary", status="completed",
-                        content=[dict(type="output_text", text="Checking the record.", annotations=[])]))
+                        content=[dict(type="output_text", text="" if review_move == "read_source" else "Checking the record.", annotations=[])]))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
                     output=[*progress, dict(type="function_call", id="fc_review", name="read_source",
@@ -2356,7 +2356,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         return
     if review_move == "invalid":
         assert events[-1]["kind"] == "error" and not wire.calls
+        assert events[-1]["status"] == 502, events[-1]
+        assert events[-1]["detail"]["code"] == "malformed_provider_response"
+        original = wire.adapter.fence.turn
+        saved = next(t for t in service.list_turns(world, original.conversation_id) if t.turn_id == original.turn_id)
+        assert saved.status == "interrupted" and saved.assistant_text is None
+        assert saved.failure_code == "malformed_provider_response"
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        assert any(o.kind == "failure" and o.code == "malformed_provider_response" for o in trace.observations)
         auth, failed = [o for o in trace.observations if getattr(o, "review_basis", None)]
         assert (auth.outcome, failed.outcome) == ("authorized", "failed")
         assert failed.provider_attempt_id == auth.provider_attempt_id
