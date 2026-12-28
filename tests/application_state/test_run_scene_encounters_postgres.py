@@ -579,3 +579,17 @@ def test_session_time_inherits_without_changing_template(scene_case):
     assert result["encounter"].placement.session == 32
     assert result["encounter"].campaign_id == "second"
     assert service.materialize_encounter(**params, request=request) == result
+
+    # Sight can read only in the exact Play scope. Normal casting stays fenced.
+    from apps.live_control_server.services import combat_cast as cast
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+    from apps.live_control_server.services.combat_illumination import LightQuery
+    run = {"run_id": str(run_id), "scene_id": "scene:gate"}
+    query = LightQuery.model_validate({"revision": 1, "illumination": True, "run": run})
+    encounter = result["encounter"].encounter_id
+    with cast.checked_unit_of_work() as conn:
+        assert cast._standard(conn, "elderwyld", encounter, query.run).session == 32
+        with pytest.raises(ApplicationStateConflictError):
+            cast._standard(conn, "elderwyld", encounter)
+        with pytest.raises(ApplicationStateNotFoundError):
+            cast._standard(conn, "elderwyld", encounter, query.run.model_copy(update={"run_id":uuid4()}))

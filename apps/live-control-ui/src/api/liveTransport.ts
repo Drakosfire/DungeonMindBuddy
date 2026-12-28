@@ -1160,7 +1160,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const corpusSheet = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/participants\/[^/?#]+\/corpus-sheet\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
   if (corpusSheet) return method === "GET" && init?.body == null;
-  const cast = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(?:cast|placement)\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
+  const cast = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(?:cast|placement|inventory)\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
   if (cast) return method === "POST" && !!requestBodyRecord(init?.body);
   const combatEncounter = /^\/api\/live\/combat\/encounters(\/placements|\/picker|\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/effect-history)?)?\?/.exec(path);
   if (combatEncounter) {

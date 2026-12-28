@@ -1,7 +1,13 @@
-import {useState, type FormEvent} from "react";
+import {createContext,useContext,useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
 import {ItemCard} from "./ItemCard";
 import "./inventory.css";
+
+import type {AnyCombatRecord} from "../combat/ManualCombatTypes";
+import type {RunEncounterScope} from "../combat/runEncountersApi";
+
+type Encounter={saved:AnyCombatRecord|null;run?:RunEncounterScope};
+export const EncounterInventory=createContext<Encounter|undefined>(undefined);
 
 type Props={historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
@@ -9,12 +15,13 @@ interface Finding {
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
 export interface Entry {
+  uncertain?:boolean;continued_from?:string;
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
   stale:boolean;available:boolean;
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-type View={items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["carried","stored","consumed","transferred","unknown"];
 
 function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
@@ -58,17 +65,28 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
 
 export function Inventory(props:Props){
   const {world,catalog,record}=props;
-  if(props.historical)return <details className="pc-inventory">
+  const combat=useContext(EncounterInventory);
+  const saved=combat?.saved;
+  if(combat&&(!saved?.placement||saved.world_id!==world))return <details className="pc-inventory">
+    <summary>Inventory</summary>
+    <small>Place this encounter in time to include World items.</small>
+    <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
+    <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
+  </details>;
+  if(props.historical&&!combat)return <details className="pc-inventory">
     <summary>Inventory</summary>
     <small>Sheet v{record.revision} · Read only. Open the current sheet in Players to review World items.</small>
     <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
     <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
   </details>;
-  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id]);
+  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.placement,combat?.run]);
   return <BoundInventory key={key} {...props}/>;
 }
 
 function BoundInventory({world,record,catalog}:Props){
+  const combat=useContext(EncounterInventory);
+  const saved=combat?.saved;
+  const position=saved?.placement;
   const [scope,select]=useState<string>();
   const [view,show]=useState<View>();
   const [busy,wait]=useState(false),[error,warn]=useState(""),[notice,announce]=useState("");
@@ -77,6 +95,7 @@ function BoundInventory({world,record,catalog}:Props){
   async function load(campaign?:string,time="",write?:object){
     wait(true);warn("");announce("");
     try{
+      if(combat&&write)throw Error("Review inventory in Players.");
       if(write){
         await api(world,"/inventory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...identity,...write})});
         edit(undefined);announce("Observation saved.");
@@ -85,13 +104,18 @@ function BoundInventory({world,record,catalog}:Props){
       const q=new URLSearchParams(Object.entries(identity).map(([k,v])=>[k,String(v)]));
       if(campaign!==undefined)q.set("campaign",campaign);
       if(time)q.set("through",time);
-      const response=await api(world,"/inventory?"+q);
-      const result:View=await response.json();
+      const result:View=saved
+        ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
+        :await (await api(world,"/inventory?"+q)).json();
+      if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
+        result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
+        throw Error("Encounter changed. Reload inventory.");
+      }
       // A location can contain several joined Graph labels. An unresolved
       // endpoint is neither a place to print nor a GM default to persist.
       // The server admits one World revision, then filters its records by campaign.
       // Never turn that filter into a different Graph inspection scope.
-      if(result.items.some(i=>i.history.some(h=>h.campaign&&h.campaign!==result.campaign))){
+      if(result.items.some(i=>i.history.some(h=>h.campaign&&h.campaign!==result.campaign&&h.campaign!==position?.prior?.campaign))){
         throw Error("Campaign changed. Reload inventory.");
       }
       const items=result.items.map(item=>{
@@ -128,13 +152,16 @@ function BoundInventory({world,record,catalog}:Props){
   }}><summary>Inventory</summary>
     <div className="inv-tools"><span>Sheet gold · {record.sheet.gold??"—"} gp</span>
       <button disabled={busy||!!editing} onClick={()=>load(scope,through)}>{view?"Refresh":"Load World"}</button>
-      {!view&&!busy&&error&&(scope||through)&&<button onClick={()=>load("")}>Show World only</button>}
+      {!combat&&!view&&!busy&&error&&(scope||through)&&<button onClick={()=>load("")}>Show World only</button>}
       {view?.can_review&&<button disabled={busy||!!editing} onClick={()=>edit("new")}>+ Item</button>}
     </div>
     {busy&&<p role="status">Checking inventory…</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
     {view&&<>
+      {position?<small>{position.campaign} · S{position.session}
+        {position.prior&&<> · Earlier inventory from {position.prior.campaign} through S{position.prior.through}</>}
+        {" · Review in Players"}</small>:<>
       <form className="inv-tools" key={view.campaign+":"+through} onSubmit={e=>{
         e.preventDefault();const data=new FormData(e.currentTarget);void load(view.campaign,String(data.get("time")??""));
       }}>
@@ -146,6 +173,7 @@ function BoundInventory({world,record,catalog}:Props){
       </form>
       <small>{through?"Through session "+through+" · Read only":"Last reported · Counts shown only if known."}</small>
       {!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
+      </>}
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
     </>}

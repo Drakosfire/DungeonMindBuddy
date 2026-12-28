@@ -9,6 +9,14 @@ and keep source footnotes. Players retains independent historical inspection.
 An earlier campaign contributes only on a GM-declared continuation and
 verified actor identity. Possession alone never turns on a light.
 
+**Implemented** · Combat resolves the exact pinned sheet and encounter
+revision on the server. Printed items remain reference material. Open
+Players to review an observation. The read-only encounter view keeps the
+earlier source and the current position separate. A missing position
+leaves printed equipment visible and Sight ambient. A report on the
+fight’s own session may have happened later. Flag uncertain custody and
+exclude it from Sight until its order is known.
+
 ## Shared inventory inspection
 
 **Goal** · Give Players and the pinned Combat sheet one compact item reader.

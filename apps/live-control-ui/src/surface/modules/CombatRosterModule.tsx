@@ -1,3 +1,4 @@
+import {EncounterInventory} from '../../players/Inventory';
 import {EncounterTime,type Position} from '../../combat/EncounterTime';
 import {placeEncounter} from '../../combat/combatApi';
 import {usePublishLineup} from "../../agentInteraction/savedLineup";
@@ -909,7 +910,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
     : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
-  const light=useCombatLight(casting?visibleRecord:null,dirty||replacingDraft||!!pendingSave.current);
+  const light=useCombatLight(casting||scope?.runScope?visibleRecord:null,dirty||replacingDraft||!!pendingSave.current,scope?.runScope);
   const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
     draftRef.current===before&&updateDraft(()=>next),
     visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>,
@@ -1035,6 +1036,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   );
 
   return (
+    <EncounterInventory.Provider value={{saved:showSample?null:preparedRecord,run:scope?.runScope}}>
     <div ref={panelRef} className="module-panel combat-roster" data-module-id="combat_roster">
       {light.modal}
       <CombatTourObservation record={visibleRecord} runScope={scope?.runScope??null} acknowledged={tourAcknowledged} blocked={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current||adoptionBlocked} error={error}/>
@@ -1159,5 +1161,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         </>
       ) : null}
     </div>
+    </EncounterInventory.Provider>
   );
 }

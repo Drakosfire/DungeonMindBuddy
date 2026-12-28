@@ -272,6 +272,16 @@ export async function readLight(world:string,id:string,revision:number,body:obje
   }));
 }
 
+export async function readEncounterInventory(record:AnyCombatRecord, sheet:{pc_id:string;revision:number;operation_id:string},scope?:RunEncounterScope){
+  const run=scope?{run_id:scope.runId,scene_id:scope.sceneId}:undefined;
+  return readJson<import('../players/Inventory').View>(await fetchCombat(
+    scopedPath(record.world_id,'/'+encodeURIComponent(record.encounter_id)+'/inventory'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({expected_revision:record.revision,run,
+        pc_id:sheet.pc_id,revision:sheet.revision,operation_id:sheet.operation_id}),
+    }));
+}
+
 export async function placementOptions(world:string):Promise<Options>{
   return readJson(await fetchCombat(scopedPath(world,'/placements')));
 }
