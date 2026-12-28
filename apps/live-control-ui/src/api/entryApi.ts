@@ -125,13 +125,13 @@ export async function getWorkspaceDocumentAny(
   );
 }
 
-async function readPageSnapshot(documentId: string, view: "editor" | "committed"): Promise<WorkspaceDocumentSnapshot> {
+async function readPageSnapshot(documentId: string, view: "editor" | "committed", signal?: AbortSignal): Promise<WorkspaceDocumentSnapshot> {
   const query = view === "committed" ? "?view=committed" : "";
   const { committed_markdown_from_editor: sharedMarkdown, ...snapshot } = await apiFetch<
     WorkspaceDocumentSnapshot & { committed_markdown_from_editor?: true }
   >(
     `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot${query}`,
-    { headers: { "X-Buddy-Compact-Editor-Snapshot": "1" } },
+    { headers: { "X-Buddy-Compact-Editor-Snapshot": "1" }, ...(signal ? { signal } : {}) },
   );
   if (sharedMarkdown === undefined) return snapshot;
   if (sharedMarkdown !== true || snapshot.schema_version !== "dmb_workspace_document_snapshot_v1" ||
@@ -142,8 +142,8 @@ async function readPageSnapshot(documentId: string, view: "editor" | "committed"
   return { ...snapshot, committed_markdown: snapshot.markdown };
 }
 
-export function getWorkspaceDocumentSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
-  return readPageSnapshot(documentId, "editor");
+export function getWorkspaceDocumentSnapshot(documentId: string, signal?: AbortSignal): Promise<WorkspaceDocumentSnapshot> {
+  return readPageSnapshot(documentId, "editor", signal);
 }
 
 export function getCommittedPageSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {

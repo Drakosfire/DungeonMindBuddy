@@ -804,6 +804,61 @@ describe("canonical local guest entry", () => {
         .filter(path => path === lookup || path === "/api/auth/session")).toEqual([lookup]);
     });
 
+    it("opens a cold saved Build Page using only its protected editor snapshot", async () => {
+      const lookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
+      const pageId = "11111111-1111-4111-8111-111111111111";
+      const documentPath = `/api/live/workspace-documents/${pageId}`;
+      const snapshotPath = `${documentPath}/snapshot`;
+      const record = {
+        schema_version: "dmb_workspace_document_record_v1",
+        document_id: pageId,
+        title: "Arrival Page",
+        world_id: "world-a",
+        campaign_id: "world-a",
+        target_session: null,
+        kind: "worldbuilding_source",
+        target_relpath: null,
+        status: "active",
+        content_status: "committed",
+        revision: 2,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      };
+      const fallback = managedServerFetch({ authStatus: "authenticated" });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === lookup && new Headers(init?.headers).get("X-Buddy-World-Entry") === "1") {
+          return Promise.resolve(hostedWorldEntry("world-a", "World A"));
+        }
+        if (path === documentPath) return Promise.resolve(Response.json(record));
+        if (path === snapshotPath) {
+          return Promise.resolve(Response.json({
+            schema_version: "dmb_workspace_document_snapshot_v1",
+            record,
+            markdown: "# Arrival Page",
+            committed_content_sha256: "a".repeat(64),
+            committed_markdown_from_editor: true,
+            content_sha256: "a".repeat(64),
+            file_fingerprint: "fixture",
+            file_exists: true,
+            loaded_revision: 2,
+          }));
+        }
+        return fallback(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", `/build?world=world-a&documentId=${pageId}`);
+
+      render(<App />);
+
+      expect(await screen.findByTestId("build-markdown-editor", undefined, { timeout: 4000 })).toBeVisible();
+      expect(fetchMock.mock.calls.map(([path]) => String(path))
+        .filter(path => [lookup, documentPath, snapshotPath, "/api/auth/session"].includes(path)))
+        .toEqual([lookup, snapshotPath]);
+      const snapshotCall = fetchMock.mock.calls.find(([path]) => String(path) === snapshotPath);
+      expect(new Headers(snapshotCall?.[1]?.headers).get("X-Buddy-Compact-Editor-Snapshot")).toBe("1");
+    });
+
     it("admits a cold Adventure link and reads the exact Plan separately", async () => {
       const lookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
       const planId = "11111111-1111-4111-8111-111111111111";
