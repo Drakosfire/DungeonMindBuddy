@@ -342,7 +342,8 @@ def _preview(conn, world_id, run_id, scene_id, receipt, *, allow_empty=False):
     }
     # The template pin covers these read-only details. Keep the Start
     # digest compatible with intents retained before inspection existed.
-    return {**preview, 'preview_digest': digest(preview),
+    position = receipt['request'].get('position')
+    return {**preview, **({'position': position} if position else {}), 'preview_digest': digest(preview),
             'saved_mechanics': list(snapshots.values())}
 
 
@@ -381,7 +382,7 @@ def _existing_materialization(conn, *, world_id, run_id, scene_id, request, prep
     return None
 
 
-def materialize_encounter(*, world_id, run_id, scene_id, request, authorize=None):
+def materialize_encounter(*, world_id, run_id, scene_id, request, authorize=None, resolve_position=None):
     from uuid import uuid4
     from application_state.combat_encounters import repository as encounters
     from application_state.combat_encounters.access import lock_session
@@ -406,9 +407,14 @@ def materialize_encounter(*, world_id, run_id, scene_id, request, authorize=None
                 or request.preview_digest != digest(preview)
                 or request.initialization_policy != preview['initialization_policy']):
             raise ApplicationStateConflictError('Encounter initialization differs from the confirmed preview')
+        position = request.position or WorldSessionCreateRequest.model_validate(owned_run.preparation['request']).position
+        if position and resolve_position is None:
+            raise ApplicationStateConflictError('Review the session timeline before starting combat')
+        placement = resolve_position(position) if position else None
         draft, actor_map, _ = initialize_draft(source, fresh_ids=True)
         now = repo.now_utc()
         record = type(source)(encounter_id=uuid4(), world_id=world_id, revision=1,
+            placement=placement, campaign_id=placement and placement.campaign, session=placement and placement.session,
             ruleset=source.ruleset, ruleset_digest=source.ruleset_digest, draft=draft, created_at=now, updated_at=now)
         if authorize is not None:
             authorize()

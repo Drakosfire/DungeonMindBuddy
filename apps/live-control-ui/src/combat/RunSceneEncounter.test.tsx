@@ -10,7 +10,7 @@ vi.mock('./CombatMechanicsInspection',()=>({
   <button type="button">{presentation} · {snapshot.snapshot_digest}</button>,
 }));
 const context={worldId:'elderwyld',runId:'run-a',sceneId:'scene:gate',sceneTitle:'Gate'};
-const preview={world_id:'elderwyld',run_id:'run-a',scene_id:'scene:gate',title:'Gate guardians',preparation_digest:'sha256:a',template:{encounter_id:'template-a',revision:2,digest:'sha256:b'},initialization_policy:'dmb_fresh_scene_encounter_v1',preview_digest:'sha256:c',actors:[{actor_id:'guard',name:'Gate guard',hp_before:2,hp_after:20,typed_maximum:true,temp_hp_before:7,conditions_before:['Prone'],defeated_before:true}]};
+const preview={position:{native_world_id:'native',binding_version:1,graph_revision:'v1',campaign:'second',session:32,relation:'session',location:null,event:null,prior:null},world_id:'elderwyld',run_id:'run-a',scene_id:'scene:gate',title:'Gate guardians',preparation_digest:'sha256:a',template:{encounter_id:'template-a',revision:2,digest:'sha256:b'},initialization_policy:'dmb_fresh_scene_encounter_v1',preview_digest:'sha256:c',actors:[{actor_id:'guard',name:'Gate guard',hp_before:2,hp_after:20,typed_maximum:true,temp_hp_before:7,conditions_before:['Prone'],defeated_before:true}]};
 beforeEach(()=>{Object.defineProperty(navigator,"locks",{configurable:true,value:testCombatLocks()});localStorage.clear();vi.resetAllMocks();api.read.mockResolvedValue({state:'prepared',preview});});
 afterEach(cleanup);
 it('requires an explicit start and retains the exact request before dispatch',async()=>{

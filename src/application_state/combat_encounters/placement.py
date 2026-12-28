@@ -1,6 +1,6 @@
 """One occurrence per played encounter. Stable across GM corrections and stream resets."""
 
-from application_state.play.session_encounter_types import RunEncounterScope
+from uuid import UUID
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,7 +23,7 @@ class Position(Closed):
     graph_revision: Key
     campaign: Key = Field(max_length=128)
     session: Session
-    relation: Literal["during", "after", "start", "end"]
+    relation: Literal["session", "during", "after", "start", "end"]
     event: Key | None = None
     location: Key | None = None
     prior: Continuation | None = None
@@ -44,6 +44,11 @@ class Placement(Position):
     label: Key | None = None
     place: Key | None = None
 
+
+class RunEncounterScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    run_id: UUID
+    scene_id: str = Field(pattern=r"^scene:[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
 class Assign(Closed):
     run: RunEncounterScope | None = None

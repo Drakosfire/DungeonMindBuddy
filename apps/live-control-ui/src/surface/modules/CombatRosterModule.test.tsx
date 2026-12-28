@@ -738,6 +738,7 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.clear(screen.getByRole("textbox", { name: "New encounter title" }));
     await userEvent.type(screen.getByRole("textbox", { name: "New encounter title" }), "New encounter");
+    await userEvent.click(screen.getByRole("checkbox",{name:"Practice only"}));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
 
     expect(title).toBeDisabled();
@@ -808,6 +809,7 @@ describe("CombatRosterModule", () => {
     await screen.findByText(/No encounters yet/i);
     await userEvent.clear(screen.getByRole("textbox", { name: "New encounter title" }));
     await userEvent.type(screen.getByRole("textbox", { name: "New encounter title" }), "Night ambush");
+    await userEvent.click(screen.getByRole("checkbox",{name:"Practice only"}));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
 
     const setup = await screen.findByText("…", {selector: "summary"});
@@ -843,11 +845,13 @@ describe("CombatRosterModule", () => {
     const view = mount();
 
     await screen.findByText(/No encounters yet/i);
+    await userEvent.click(screen.getByRole("checkbox",{name:"Practice only"}));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     view.setWorld("conks-and-cons");
     await screen.findByText(/No encounters yet/i);
     view.setWorld("elderwyld");
     await screen.findByText(/No encounters yet/i);
+    await userEvent.click(screen.getByRole("checkbox",{name:"Practice only"}));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(createSpy).toHaveBeenCalledTimes(2);
 
