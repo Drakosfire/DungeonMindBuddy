@@ -89,6 +89,11 @@ function BoundInventory({world,record,catalog}:Props){
       const result:View=await response.json();
       // A location can contain several joined Graph labels. An unresolved
       // endpoint is neither a place to print nor a GM default to persist.
+      // The server admits one World revision, then filters its records by campaign.
+      // Never turn that filter into a different Graph inspection scope.
+      if(result.items.some(i=>i.history.some(h=>h.campaign&&h.campaign!==result.campaign))){
+        throw Error("Campaign changed. Reload inventory.");
+      }
       const items=result.items.map(item=>{
         const unknown=item.history.some(h=>
           (h.subject&&h.from_name===h.subject&&item.place?.includes(h.subject))||
@@ -146,7 +151,7 @@ function BoundInventory({world,record,catalog}:Props){
     </>}
     {(view?.items??printed).map(item=><ItemCard key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
-          revision_id:view?.graph_revision??"",scope_mode:view?.campaign?"campaign":"world",campaign_id:view?.campaign||null}}>
+          revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
         {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
       </ItemCard>)}
     {error&&!view&&!busy&&!through&&!printed.length&&<small>No sheet items recorded</small>}

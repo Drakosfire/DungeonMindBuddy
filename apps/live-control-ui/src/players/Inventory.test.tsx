@@ -1,4 +1,4 @@
-import * as live from "../api/liveApi";
+// @vitest-environment-options {"url":"https://buddy.example/players"}
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Inventory} from "./Inventory";
@@ -120,12 +120,12 @@ it("compares each sheet occurrence independently and never gives a Light weapon 
 
 it("reads only requested custody evidence, hides keys and rejects a changed pin",async()=>{
   const ref="ev:private",assertion="asrt:private";
-  const pin={managed_world_id:"test",native_world_id:"space",binding_version:1,revision_id:"r",scope_mode:"campaign",campaign_id:"a"};
+  const pin={managed_world_id:"test",native_world_id:"space",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
   const packet={schema:"dmb_native_graph_source_v1",scope:pin,source:{text:"A scout found glowing mushrooms.",status:"available",
     evidence_ref_id:ref,source_revision_id:"edition",body_sha256:"hash",span_start_byte:3}};
-  const inspect=vi.spyOn(live,"inspectNativeGraph").mockResolvedValueOnce(packet as never)
-    .mockResolvedValueOnce({...packet,source:{...packet.source,evidence_ref_id:"different",text:"Wrong record"}} as never)
-    .mockResolvedValueOnce({...packet,scope:{...pin,revision_id:"wrong"},source:{...packet.source,text:"Do not show"}} as never);
+  const inspect=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(json(packet))
+    .mockResolvedValueOnce(json({...packet,source:{...packet.source,evidence_ref_id:"different",text:"Wrong record"}}))
+    .mockResolvedValueOnce(json({...packet,scope:{...pin,revision_id:"wrong"},source:{...packet.source,text:"Do not show"}}));
   const history=[{...item.history[0],campaign:"a",confirmed:true,refs:[ref],identity_refs:["ev:identity"],assertion}];
   vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
   const {container}=render(<Inventory {...props}/>);open();
@@ -136,7 +136,8 @@ it("reads only requested custody evidence, hides keys and rejects a changed pin"
   const marker=screen.getByRole("button",{name:/Read source 1/});
   fireEvent.click(marker);
   expect(await screen.findByText(packet.source.text)).toBeVisible();
-  expect(inspect).toHaveBeenCalledWith(pin,{kind:"source",assertion_id:assertion,evidence_ref_id:ref});
+  expect(inspect).toHaveBeenCalledWith("/api/live/native-graph-inspection/read",expect.objectContaining({method:"POST",credentials:"same-origin"}));
+  expect(JSON.parse(String(inspect.mock.calls[0][1]?.body))).toEqual({scope:pin,selection:{kind:"source",assertion_id:assertion,evidence_ref_id:ref}});
   fireEvent.click(screen.getByText("Close passage"));
   fireEvent.click(marker);
   await screen.findByText(/original passage is unavailable/);
@@ -189,4 +190,12 @@ it("keeps unmatched entity keys and fallback text out of edited locations",async
   fireEvent.click(screen.getByText("Save observation"));
   await screen.findByText("Gem");
   expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation.place).toBe("");
+});
+
+it("rejects evidence from a campaign outside the inventory projection",async()=>{
+  const history=[{...item.history[0],campaign:"other"}];
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
+  render(<Inventory {...props}/>);open();
+  expect(await screen.findByText("Campaign changed. Reload inventory.")).toBeVisible();
+  expect(screen.queryByText("Gem")).toBeNull();
 });
