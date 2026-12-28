@@ -3,6 +3,18 @@ const scope={managed_world_id:'w',native_world_id:'n',binding_version:1,revision
 const selected={source_artifact_id:'source',source_revision_id:'saved',evidence_ref_id:'evidence'};
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();});
 async function setup(base=''){vi.stubEnv('VITE_LIVE_API_BASE_URL',base);vi.resetModules();return import('./liveApi');}
+it('uses the world session for an exact Build document and no catalog request',async()=>{
+ const api=await setup();api.setNativeGraphAccessToken('synthetic-source-token');
+ const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({}));
+ await api.readNativeSourceDocument('w','saved');
+ expect(fetch).toHaveBeenCalledTimes(1);const [url,init]=fetch.mock.calls[0];
+ expect(url).toBe('/api/live/native-source-inspection/document');
+ expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer synthetic-source-token');
+ expect(init).toMatchObject({method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store'});
+ expect(JSON.parse(String(init?.body))).toEqual({
+  scope:{managed_world_id:'w',scope_mode:'world',campaign_id:null},source_revision_id:'saved',
+ });
+});
 it.each(['catalog','read'] as const)('authenticates the exact source %s wrapper without redirects',async kind=>{
  const api=await setup();api.setNativeGraphAccessToken('synthetic-source-token');
  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({}));

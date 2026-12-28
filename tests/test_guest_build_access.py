@@ -761,6 +761,15 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
     opened_source = client.post('/api/live/native-source-inspection/read', headers=headers, json=source_read)
     assert opened_source.status_code == 200, opened_source.text
     assert 'A reports that B fled' in opened_source.text
+    document_path = '/api/live/native-source-inspection/document'
+    document = {'scope': inspection_scope, 'source_revision_id': source_read['source_revision_id']}
+    assert client.post(document_path, json=document).status_code == 403
+    opened_document = client.post(document_path, headers=headers, json=document)
+    assert opened_document.status_code == 200, opened_document.text
+    assert opened_document.json()['source'] == opened_source.json()['source']
+    assert client.post(document_path, headers=headers, json={
+        **document, 'scope': {**inspection_scope, 'managed_world_id': 'foreign-world'},
+    }).status_code == 403
     foreign_source = {**source_read, 'scope': {**source_read['scope'], 'managed_world_id': 'foreign-world'}}
     assert client.post('/api/live/native-source-inspection/read', headers=headers, json=foreign_source).status_code == 403
     forged_source = {**source_read, 'scope': {**source_read['scope'], 'native_world_id': lane.world.world_id}}

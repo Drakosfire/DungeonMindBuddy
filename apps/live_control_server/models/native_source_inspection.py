@@ -3,6 +3,7 @@
 from apps.live_control_server.models.native_graph_inspection import (
     Closed,
     InspectionPin,
+    InspectionScope,
     Text,
 )
 
@@ -14,6 +15,11 @@ class NativeSourceRead(Closed):
     evidence_ref_id: Text
     include_recap_passages: bool = False
     include_sections: bool = True
+
+
+class NativeSourceDocumentRead(Closed):
+    scope: InspectionScope
+    source_revision_id: Text
 
 
 class PublishedRecapRead(Closed):

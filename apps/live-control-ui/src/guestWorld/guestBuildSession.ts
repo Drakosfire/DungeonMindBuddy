@@ -23,11 +23,13 @@ export function markGuestBuildWorldStale(requestEpoch: number): void {
   if (active && epoch === requestEpoch) active.reusableUntil = 0;
 }
 
+const sourceInspection = /^\/api\/live\/native-(?:(?:graph|source)-inspection\/(?:catalog|read)|source-inspection\/document)$/;
+
 export function guestBuildRequestEpoch(path: string, method: string): number | null {
   if (!active) return null;
   const pathname = path.split("?", 1)[0];
   const conversation = import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" &&
-    ((/^\/api\/live\/native-(?:graph|source)-inspection\/(?:catalog|read)$/.test(pathname)) && method === "POST" ||
+    (sourceInspection.test(pathname) && method === "POST" ||
       pathname === "/api/live/agent/turn" && method === "POST" ||
       pathname === `/api/live/agent/worlds/${active.worldId}/conversation` && method === "GET" ||
       pathname === `/api/live/agent/worlds/${active.worldId}/conversations/active/messages` && method === "GET" ||
@@ -62,7 +64,7 @@ export function guestBuildCsrf(path: string, method: string): string | null {
   if (!active || method === "GET" || method === "HEAD") return null;
   const pathname = path.split("?", 1)[0];
   if (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" && method === "POST" &&
-      (pathname === "/api/live/agent/turn" || /^\/api\/live\/native-(?:graph|source)-inspection\/(?:catalog|read)$/.test(pathname) || pathname === `/api/live/agent/worlds/${active.worldId}/conversation/new`)) return active.csrf;
+      (pathname === "/api/live/agent/turn" || sourceInspection.test(pathname) || pathname === `/api/live/agent/worlds/${active.worldId}/conversation/new`)) return active.csrf;
   if (import.meta.env.VITE_HOSTED_GUEST_BUILD_PROPOSALS === "1" && method === "POST" &&
       pathname.startsWith(`/api/live/agent/worlds/${active.worldId}/build-proposals/`) &&
       /^\/api\/live\/agent\/worlds\/guest-[0-9a-f]{32}\/build-proposals\/[0-9a-f-]{36}\/review$/.test(pathname)) return active.csrf;

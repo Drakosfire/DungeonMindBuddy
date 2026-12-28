@@ -50,6 +50,13 @@ export type NativeSourceBody={section_catalog:NativeSourceSections|null;schema:'
  source:{status:'available';source_artifact_id:string;source_revision_id:string;
  body_text:string;body_sha256:string;evidence_ref_id:string;source_authority_epoch:number}};
 
+export type NativeSourceDocument = {
+ schema: 'dmb_native_source_document_v1';
+ scope: InspectionPin;
+ title: string;
+ source: NativeSourceBody['source'];
+};
+
 export type PublishedNativeRecap = {
  evidence_ref_ids: string[];
  schema: 'dmb_native_published_recap_v1';
