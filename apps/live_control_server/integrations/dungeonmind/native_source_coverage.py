@@ -154,10 +154,9 @@ def current_page_passages(prepared):
     admitted = [item for item in catalog.sources if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
     pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
     ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
-    indices = current_page_refs(ordinary, (), dict(catalog_complete=catalog.complete,
-                                                 sources=[_identity(item) for item in admitted]))
-    if indices is None:
-        raise ValueError("Incomplete current Page source membership")
+    metadata_catalog = dict(catalog_complete=catalog.complete, sources=[_identity(item) for item in admitted])
+    indices = current_page_refs(ordinary, (), metadata_catalog, require_complete=False)
+    complete = catalog.complete and len(indices) == len(ordinary)
     result = {}
     selected = (admitted[index] for group in indices.values() for index in group)
     for item, refs, records in _batches(access, selected):
@@ -165,10 +164,11 @@ def current_page_passages(prepared):
         metadata = _source(access, item, refs, records, passage_ids=ranges)
         size = metadata["body_bytes"]
         if not ranges or metadata["unresolved_refs"] or _geometry(ranges) != size:
-            raise ValueError("Incomplete current Page passage coverage")
+            complete = False
+            continue
         key = metadata["artifact_id"], metadata["revision_id"]
         result[key] = (item, tuple(ranges[extent] for extent in sorted(ranges)), size)
     if prepared.resolve_identity(authority.managed_world_id) != prepared.binding:
         raise ValueError("Page search binding changed")
     corpus.check_record_source_release(prepared)
-    return result
+    return result, complete

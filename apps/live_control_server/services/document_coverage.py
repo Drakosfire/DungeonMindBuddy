@@ -46,13 +46,13 @@ def _is_recap(page):
     return page["document_class"] == "recap" or page.get("session") is not None
 
 
-def current_page_refs(pages, verified, catalog):
+def current_page_refs(pages, verified, catalog, *, require_complete=True):
     """Return authorized Core source positions by Page, or None for incomplete membership.
 
     Multiple sources for the same committed Page still represent one document.
     Passage coverage is a separate condition for reading content.
     """
-    if not catalog["catalog_complete"]:
+    if require_complete and not catalog["catalog_complete"]:
         return None
     documents, current, _, _ = _membership(pages, verified, catalog)
     result = {}
@@ -67,9 +67,10 @@ def current_page_refs(pages, verified, catalog):
                     and source["classification"] == classification
                     and page["sha256"] and source["sha256"] == page["sha256"]):
                 matches.append(index)
-        if not matches:
+        if matches:
+            result[doc] = tuple(matches)
+        elif require_complete:
             return None
-        result[doc] = tuple(matches)
     return result
 
 

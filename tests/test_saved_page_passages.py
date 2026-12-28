@@ -504,22 +504,24 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
         assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
         return prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
 
-    def lookup(context, term):
-        (pair, (_, refs, size)), = current_page_passages(context).items()
-        result = search_admitted_native_spans(context.access, refs, (term,))
-        assert result.complete and result.scanned_spans == len(refs)
-        assert all(row.pin.end_byte - row.pin.start_byte < size for row in result.matches)
-        return pair, len(result.matches)
+    def lookup(context):
+        sources, complete = current_page_passages(context)
+        assert complete
+        (pair, (_, refs, size)), = sources.items()
+        assert len(refs) > 1
+        return pair, refs
 
     original = refresh()
-    first, count = lookup(original, "indigo")
-    assert count == 1
+    first, original_refs = lookup(original)
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Arrival")
-    with pytest.raises(ValueError, match="membership"):
-        current_page_passages(original)
-    second, count = lookup(refresh(), "indigo")
-    assert second != first and count == 1
+    assert current_page_passages(original) == ({}, False)
+    second, _ = lookup(refresh())
+    assert first != second
     save_page(tmp_path, page.document_id, "South.\n\nViolet arrived.")
     current = refresh()
-    assert lookup(current, "indigo")[1] == 0
-    assert lookup(current, "violet")[1] == 1
+    third, current_refs = lookup(current)
+    assert third not in (first, second) and set(current_refs).isdisjoint(original_refs)
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="x")
+    remaining, complete = current_page_passages(current)
+    assert not complete and set(remaining) == {third}
+    assert remaining[third][1] == current_refs
