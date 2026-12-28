@@ -382,7 +382,7 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   const stack={...bow,key:"my bolts",name:"Bolt",quantity:4,reviews:[{observation:{binding:{definition:"ammo/ranged",ready:true}}}]};
   const data={...view,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",hp:20}]};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:"ask",request:"r2",decision:{kind:"damage",pools:[{dice:1,sides:8},{dice:1,sides:4}]}}).mockResolvedValueOnce({status:"saved"});
   const set=vi.fn();
@@ -437,7 +437,7 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   const actor={id:"a",name:"Scout"};
   const data={...recognized,items:[printedWeapon,{...bolts,quantity}]};
   const body=(id:string)=>{
-    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",hp:10}]};
+    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
     return <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
       <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
     </ItemHost.Provider>;
@@ -461,7 +461,7 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",hp:10},{id:"c",name:"Second",hp:12}]};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
   const send=vi.fn().mockRejectedValueOnce(Error("Check hands")).mockResolvedValue({status:"saved"});
   const data={...recognized,items:[printedWeapon,bolts,{...bolts,key:"other",quantity:null}]};
   render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
@@ -506,6 +506,7 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
   const actor={id:"a",name:"Scout",team:"pc"};
   const draft={active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
+    {id:"x",name:"Unknown",hp:8,team:"enemy",ac:"varies"},{id:"y",name:"Zero",hp:7,team:"enemy",ac:0},
     {id:"b",name:"Hybrid",hp:10,team:"enemy",ac:13},{id:"gone",name:"Defeated",hp:2,team:"enemy",defeated:true}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
   const record={...props.record,sheet:{...props.record.sheet,inventory:weapon.name,attacks:weapon.name+" · "+weapon.recognition.attack+"\nUnarmed Strike"}};
@@ -524,7 +525,9 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   expect(read).toHaveBeenCalledTimes(1);
   fireEvent.click(trigger);
   const dialog=within(screen.getByRole("dialog",{name:"Use Crossbow, Light"}));
-  expect(dialog.getByText("Enemies · 1")).toBeVisible();
+  expect(dialog.getByText("Enemies · 3")).toBeVisible();
+  expect(dialog.getByRole("button",{name:/Unknown Needs AC/})).toBeDisabled();
+  expect(dialog.getByRole("button",{name:/Zero Needs AC/})).toBeDisabled();
   expect(dialog.getByText("Bard")).not.toBeVisible();
   expect(dialog.queryByText("Defeated")).toBeNull();
   fireEvent.click(dialog.getByText("Hybrid"));

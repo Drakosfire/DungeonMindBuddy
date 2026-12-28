@@ -56,6 +56,7 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
 
 function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:CombatEntity;target:string;pick:(id:string)=>void;attack:boolean}){
   const side=(e:CombatEntity)=>e.team==="neutral"?"Neutral":(e.team==="enemy")===(actor.team==="enemy")?"Allies":"Enemies";
+  const needsAC=(e:CombatEntity)=>attack&&!(typeof e.ac==="number"&&Number.isInteger(e.ac)&&e.ac>0);
   const groups=attack?["Enemies","Allies","Neutral"]:["Allies","Enemies","Neutral"];
   const primary=groups.find(g=>rows.some(e=>side(e)===g));
   return <div className="item-targets">
@@ -64,9 +65,9 @@ function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:Comb
       const choices=rows.filter(e=>side(e)===g);
       return choices.length>0&&<details key={g} open={g===primary}>
         <summary>{g} · {choices.length}</summary>
-        <div>{choices.map(e=><button key={e.id} type="button" disabled={attack&&e.ac===null} aria-pressed={e.id===target} onClick={()=>pick(e.id)}>
+        <div>{choices.map(e=><button key={e.id} type="button" disabled={needsAC(e)} aria-pressed={e.id===target} onClick={()=>pick(e.id)}>
           <span>{e.id===target?"✓ ":""}{e.name}</span>
-          <span>{attack&&e.ac===null?"Needs AC":<>AC <ArmorValue entity={e}/> · {e.hp??"?"} HP</>}</span>
+          <span>{needsAC(e)?"Needs AC":<>AC <ArmorValue entity={e}/> · {e.hp??"?"} HP</>}</span>
         </button>)}</div>
       </details>;
     })}
