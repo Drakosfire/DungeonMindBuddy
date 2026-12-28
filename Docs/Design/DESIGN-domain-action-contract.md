@@ -136,3 +136,15 @@ An insertion points to the added blocks. A move can point to the relocated
 blocks when the preceding insertion and the result share a base and identical
 payload. Other edits show the affected line interval. A pure deletion with no
 surviving line has no highlight. The original document link remains available.
+
+### Current saved lineup
+
+A settled Combat Tracker encounter or a saved Adventure scene with a linked
+encounter can supply an encounter ID and revision at Send. Only an eligible
+GM Remember ballot can offer `read_saved_lineup`. These coordinates confer no
+authority. Buddy checks the original World, current access, exact encounter
+revision and any original card binding inside the completion transaction.
+It renders the saved title, revision, count and names in order, retaining
+duplicates. No catalog query, writer call or encounter mutation is needed.
+An unavailable or changed target cannot substitute another encounter or
+session. Earlier preparation and played events still use session evidence.

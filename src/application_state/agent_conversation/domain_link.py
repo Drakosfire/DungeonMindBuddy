@@ -46,7 +46,7 @@ def domain_question(parent, opening=None):
     return prepare_domain_v1(
         _opening(parent) if opening is None else opening, menu=parent.domain_menu,
         graph_creation=getattr(parent, "graph_domain_wording", None) == "v1",
-        catalog_lookup=getattr(parent, "inventory_menu", None) == "v2",
+        catalog_lookup=getattr(parent, "inventory_menu", None) in ("v2", "lineup_v1"),
     )
 
 
@@ -87,7 +87,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         action = segment_action(action, link.selected)
         if link.selected == "remember" and getattr(parent, "inventory_menu", None):
             from .remember_action import remember
-            return remember(action, link.selected)
+            return remember(action, link.selected, lineup=parent.inventory_menu == "lineup_v1")
         if parent.domain_menu in ("make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "make":
             from .make_action import describe_make
             return describe_make(action)

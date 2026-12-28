@@ -310,7 +310,8 @@ class PlanJevDispatch:
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
                     if inventory_available(adapter):
-                        fields["inventory_menu"] = "v2"
+                        fields["inventory_menu"] = (
+                            "lineup_v1" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
                     if "edit_document" in fields["capabilities"]:
@@ -452,13 +453,15 @@ class PlanJevDispatch:
         menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
         if getattr(self.parent, "inventory_menu", None):
             menu = (*menu, "find", "list")
+            if self.parent.inventory_menu == "lineup_v1":
+                menu = (*menu, "read_saved_lineup")
         reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
         proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
         from application_state.agent_conversation.surface_action_catalog import (
             ACCENT_PREVIEWS, EDITABLE_CHAT,
         )
         session_responses = ("clarify_request", "play_edit", "different_destination") if session else ()
-        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k in (EDITABLE_CHAT, "find", "list") or k in session_responses)
+        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k in (EDITABLE_CHAT, "find", "list", "read_saved_lineup") or k in session_responses)
         from .conversation_opening import registered_actions
         actions = registered_actions(self.adapter, menu)
         return menu, reads, proposals, actions, responses
@@ -467,14 +470,18 @@ class PlanJevDispatch:
     domain_evidence = None
 
     async def deliver_inventory(self, event, dialogue, calls):
-        """Execute only the catalog operation retained on this opening."""
+        """Execute only the local read retained on this opening."""
         from .pi_world_loop import PiUnavailable
         from .world_inventory import complete, lookup
 
         if (event is not self.selection_event or getattr(event, "inventory", None) != "local_v1"
                 or not getattr(self.parent, "inventory_menu", None)
-                or self.world_work not in ("find", "list") or event.world_action != self.world_work):
+                or self.world_work not in ("find", "list", "read_saved_lineup") or event.world_action != self.world_work):
             raise PiUnavailable("Missing local inventory selection")
+        if self.world_work == "read_saved_lineup":
+            if self.parent.inventory_menu != "lineup_v1":
+                raise PiUnavailable("Missing saved lineup offer")
+            return complete(self.adapter, None)
         result = await lookup(self.adapter, dialogue, self.world_work, calls)
         return complete(self.adapter, result)
 
@@ -933,7 +940,7 @@ class PlanJevDispatch:
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
-                    if selected_fields["world_action"] in ("find", "list"):
+                    if selected_fields["world_action"] in ("find", "list", "read_saved_lineup"):
                         selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
