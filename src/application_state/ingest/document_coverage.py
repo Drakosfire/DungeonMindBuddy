@@ -4,10 +4,10 @@ from psycopg.rows import dict_row
 from application_state.content.pages import page_read_snapshot
 
 
-def saved_coordinates(world, native_world):
+def saved_coordinates(world, native_world, *, catalog=False):
     with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
         pages = cur.execute("""
-            SELECT p.work_object_id::text AS document_id, p.object_revision AS revision,
+            SELECT CASE WHEN %s THEN p.title END AS catalog_title, m.require_processing_intent, p.work_object_id::text AS document_id, p.object_revision AS revision,
                    p.current_revision_id::text AS work_revision, r.content_sha256 AS sha256,
                    m.document_class, m.visibility_state, m.authority_state,
                    coalesce(m.recap_campaign_id, p.campaign_id) AS campaign, m.recap_session AS session
@@ -17,7 +17,13 @@ def saved_coordinates(world, native_world):
                 AND r.world_id=p.world_id AND r.work_object_id=p.work_object_id
             WHERE p.world_id=%s AND p.kind='worldbuilding_source' AND p.status='active'
             ORDER BY p.work_object_id
-        """, (world,)).fetchall()
+        """, (catalog, world)).fetchall()
+        if catalog:
+            pages = [page for page in pages if page["work_revision"] and (
+                page["document_class"] or page["document_class"] is None and page["require_processing_intent"])]
+        else:
+            for page in pages:
+                del page["catalog_title"], page["require_processing_intent"]
         # Published recap origins are immutable source revisions, not Page IDs.
         # A matching digest or title alone cannot establish the producer.
         links = cur.execute("""
@@ -57,3 +63,11 @@ def active_build_recap_links(native_world: str, artifacts: set[str]):
               AND NOT EXISTS (SELECT FROM workspace.purge_operation op
                   WHERE op.world_id = p.world_id AND op.request->>'target_kind' = 'world')
         """, (native_world, list(artifacts))).fetchall()
+
+
+def has_committed_pages(world):
+    with page_read_snapshot() as conn:
+        return conn.execute("""
+                SELECT EXISTS (SELECT FROM content.work_object WHERE world_id=%s
+                    AND kind='worldbuilding_source' AND status='active' AND current_revision_id IS NOT NULL)
+        """, (world,)).fetchone()[0]

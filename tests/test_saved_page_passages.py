@@ -457,3 +457,34 @@ def test_cancelled_search_does_not_start_next_page(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "publish_pending_page", publish)
     asyncio.run(run())
     assert calls == [1]
+
+
+def test_immediate_page_catalog(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from application_state.content import pages
+    from apps.live_control_server.services import core_page_catalog as catalog
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True)
+    _, recap = _committed_source(tmp_path, world=world, provisioned=True, markdown="Arrival.\n\nDeparture.")
+    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
+                      title="Arrival", recap_session=2, recap_campaign_id="river-campaign")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def titles():
+        return catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None)
+
+    assert sorted(titles()) == ["Arrival", "Test Source"]
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="River")
+    assert sorted(titles()) == ["Arrival", "River"]
+    monkeypatch.setattr(catalog, "membership", lambda _: dict(sources=[], catalog_complete=True))
+    assert titles() is None
+
+
+def test_brand_new_catalog_without_head(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.services.world_container_registry import create_world_container
+    from apps.live_control_server.services import core_page_catalog as catalog
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world = create_world_container(name="Empty")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None) == ()
