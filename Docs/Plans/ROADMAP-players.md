@@ -29,6 +29,14 @@ and properties with provenance. Adoption of a generator, automatic
 interpretation of lore, trading, crafting and encumbrance stay outside
 this goal. No additional catalog or parallel inventory authority.
 
+[Projection #9694](https://github.com/Drakosfire/DungeonMindBuddy/pull/9694),
+[private reviews #9696](https://github.com/Drakosfire/DungeonMindBuddy/pull/9696)
+and [Players #9698](https://github.com/Drakosfire/DungeonMindBuddy/pull/9698)
+merged. [Controls, limits and future producer contract](../../apps/live_control_server/services/player_inventory/README.md)
+cover the offline handoff. The session view is scoped to one campaign.
+Cross-campaign identity repair and generator adoption remain deferred.
+
+## Character equipment and actor applicability
 
 [H4 equipment](https://github.com/Drakosfire/RulesIngestion/blob/b58baec/evals/semantic_lifting/srd_effects/composition/equipment/README.md) verified nine weapon rows and two damaging unarmed strikes
 from two private fixed-layout exports. Pin printed totals, proficiency

@@ -24,3 +24,79 @@ Writes serialize with sheet changes. A stale version or duplicate operation
 requires refresh. The graph and App database do not share a transaction.
 A concurrent graph publication invalidates changed evidence on the next
 read. Use the App reader fence for rollout and forward recovery.
+
+## What the controls established
+
+The private replay used manually reviewed assertions and source pins. It
+checked an acquisition, an offer two sessions later, an unrelated cultivation
+report, a trapped creature and another bottle in the next campaign. The
+sheet extraction named neither example. This is evidence about the sources
+reviewed, not a claim that every assertion exists in the hosted World.
+
+- A stack of unknown weight and count stays unknown. The weight on a card
+  describes one specimen. An offer to exchange some proves no subtraction.
+- A bottle can be held without its contents becoming a controlled creature.
+  Similar names, lore and an unrelated summon grant no action.
+- No cross-campaign continuity follows from a repeated label. Distinct
+  occurrences remain separate even if a person believes they refer to the
+  same item. A GM note can record that judgment. Graph identity resolution
+  remains a separate World edit.
+- The earlier session identifier is meaningful only inside its campaign.
+  The session filter uses the latest admitted evidence about that time,
+  not an archival copy of the entire graph at an earlier wall-clock date.
+
+## Offline illumination handoff
+
+The item port accepts a freshly authorized projection and host-observed
+distances in feet. Use one scope per World, native binding, campaign and
+actor. Never accept a client-supplied inventory or reuse a projection after
+a relevant edit. A sheet line alone supplies no light. A graph or GM item
+needs reviewed carrying, a positive radius, intensity, origin, exposure
+and an in-range sample. Unknown, covered, transferred, consumed, stored
+or stale items contribute nothing. Suppression, priority and darkvision
+remain with the existing RulesEngine observer. No spell is cast by an item.
+
+The original five-foot description lacks intensity and whether the light
+is magical. The positive tests use explicit hypothetical GM answers. At
+five feet a dim source contributes Dim Light, perceived as Bright Light
+within darkvision. At six feet it contributes nothing. No luminosity
+is inferred from artwork or narrative effects.
+
+Reproduce from the [H4 equipment artifacts](https://github.com/Drakosfire/RulesIngestion/tree/6b23efb6431a15b42f60ec26d8aed9993bbc3c0f/evals/semantic_lifting/srd_effects/composition/equipment)
+using the environment and build in that README. Use the exact admitted
+transfer export, RulesEngine 347c01a and Buddy's allocation, subscription
+and life policies. The adapter is offline. It adds no live Combat action,
+compiler special case, source registration or catalog entry.
+
+    packages=$(mktemp -d)
+    ln -s "$BU/apps" "$packages/apps"
+    cd "$RI"
+    PYTHONPATH="$RI:$packages:$BU/src" python "$BU/scripts/verify_inventory_light.py" \
+      "$EQ/transfer17.gold" "$D/target/debug/composition-probe" \
+      "$BU/apps/live_control_server/services/attack_bundle"
+
+The isolated apps path avoids the repositories' conflicting evals
+packages. The first attempt looked for brightness on the action. The
+actual roles belong to the rule nodes reached through has_rule. The
+control compiles Gold, verifies those links, then samples the external
+source beyond the separate control lamp's reach. The test action identity
+belongs only to that fixture.
+
+## Future item producer contract (design only)
+
+A producer may offer a definition revision. A World author decides
+whether to associate it with a particular instance. The minimal proposal
+has these fields.
+
+| Field | Meaning |
+| --- | --- |
+| producer, definition_id, revision_id, sha256 | Immutable definition and integrity pin, separate from the World instance key |
+| name, description, unit_weight | Display facts, with units explicit. No implied stack count |
+| depiction | Optional existing media reference, digest, attribution and rights. Authorize the World association separately |
+| provenance | Source artifact, revision and supporting passage or region for each claim, with visibility |
+| properties | Optional typed value, unit, evidence and proposed Gold role for each property. Unreviewed or unsupported values stay descriptive |
+
+A new definition revision requires fresh review. Supplying a card cannot
+create possession, merge two items, publish hidden artwork, assign a
+creature or execute code. Generation, card import and automatic rules
+extraction are deferred.

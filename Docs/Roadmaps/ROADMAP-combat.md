@@ -21,8 +21,10 @@ See the [standing goal and latest verification](#standing-h4h5-goal--determinist
 ## Rules graph and Combat
 
 [Inventory from the World Graph](../Plans/ROADMAP-players.md#inventory-from-the-world-graph)
-feeds Combat item observations. Verify the offline lighting boundary,
-unknown custody and contained creatures before live admission. Equipment
+provides [reviewed offline item observations](../../apps/live_control_server/services/player_inventory/README.md#offline-illumination-handoff).
+Eight light samples passed against the existing Gold and Rust observer.
+A contained creature supplies no command or summon grant. Live Combat
+admission remains open. Equipment
 use still requires an eligible actor and current encounter facts.
 
 [Cross-repository decisions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation) · [Source, RB and SL register](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md#current-decisions-for-rules-work)
