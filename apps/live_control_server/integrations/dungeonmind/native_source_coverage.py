@@ -31,7 +31,7 @@ def _source_refs(access, item):
     return refs
 
 
-def _source(access, item, refs, records):
+def _source(access, item, refs, records, *, passage_ids=None):
     artifact, revision = item.source_artifact, item.source_revision
     pair = artifact.source_artifact_id, revision.source_revision_id
     unresolved = 0
@@ -72,6 +72,8 @@ def _source(access, item, refs, records):
             oversized += 1
         else:
             spans.append((proof.start_byte, proof.end_byte))
+            if passage_ids is not None and width <= corpus.recap_coverage_limit(size):
+                passage_ids.setdefault((proof.start_byte, proof.end_byte), ref)
 
     start = substantive_start or 0
     covered = _geometry((max(a, start), b) for a, b in spans if b > start)
@@ -110,10 +112,8 @@ def membership(access):
     return dict(catalog_complete=catalog.complete, sources=[_identity(item) for item in catalog.sources])
 
 
-def inventory(access):
-    catalog = _catalog(access)
-    sources = []
-    for batch in batched(catalog.sources, _SOURCES_PER_BATCH):
+def _batches(access, sources):
+    for batch in batched(sources, _SOURCES_PER_BATCH):
         refs_by_source = [_source_refs(access, item) for item in batch]
         keys = tuple(dict.fromkeys(
             key for refs in refs_by_source for _, key in refs if key is not None
@@ -123,12 +123,52 @@ def inventory(access):
             # Buddy's projection evaluates each exact origin independently.
             metadata = access.source_view.get_native_span_metadata(keys)
             records = dict(zip(keys, metadata, strict=True))
-        sources.extend(
-            _source(access, item, refs, records)
-            for item, refs in zip(batch, refs_by_source, strict=True)
-        )
+        for item, refs in zip(batch, refs_by_source, strict=True):
+            yield item, refs, records
+
+
+def inventory(access):
+    catalog = _catalog(access)
+    sources = [_source(access, item, refs, records)
+               for item, refs, records in _batches(access, catalog.sources)]
     return dict(
         space_id=catalog.space_id, revision_id=catalog.revision_id,
         epoch=catalog.source_authority_epoch, catalog_complete=catalog.complete,
         sources=sources,
     )
+
+
+def current_page_passages(prepared):
+    """Return only proper Core ranges for current ordinary Build revisions.
+
+    Missing or stale origins have no eligible ranges. A coverage gap must
+    never turn into permission to open the complete document.
+    """
+    from application_state.ingest.document_coverage import saved_coordinates
+    from ...services.document_coverage import current_page_refs
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+
+    authority = prepared.authority
+    access = prepared.access
+    catalog = _catalog(access)
+    admitted = [item for item in catalog.sources if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
+    pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
+    ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
+    indices = current_page_refs(ordinary, (), dict(catalog_complete=catalog.complete,
+                                                 sources=[_identity(item) for item in admitted]))
+    if indices is None:
+        raise ValueError("Incomplete current Page source membership")
+    result = {}
+    selected = (admitted[index] for group in indices.values() for index in group)
+    for item, refs, records in _batches(access, selected):
+        ranges = {}
+        metadata = _source(access, item, refs, records, passage_ids=ranges)
+        size = metadata["body_bytes"]
+        if not ranges or metadata["unresolved_refs"] or _geometry(ranges) != size:
+            raise ValueError("Incomplete current Page passage coverage")
+        key = metadata["artifact_id"], metadata["revision_id"]
+        result[key] = (item, tuple(ranges[extent] for extent in sorted(ranges)), size)
+    if prepared.resolve_identity(authority.managed_world_id) != prepared.binding:
+        raise ValueError("Page search binding changed")
+    corpus.check_record_source_release(prepared)
+    return result
