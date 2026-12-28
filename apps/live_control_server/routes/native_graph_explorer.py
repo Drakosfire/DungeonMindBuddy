@@ -25,7 +25,6 @@ from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.hosted_native_graph_access import (
     HostedGuestGraphPrincipal,
     native_graph_explorer_dependency,
-    require_explorer_access,
 )
 
 
@@ -55,11 +54,8 @@ def _call(operation, body, principal, *, service_guards_read=False):
     try:
         if service_guards_read:
             return operation(body, principal)
-        require_explorer_access(principal, body.managed_world_id)
         with service.hosted_response_binding(principal, body.managed_world_id):
-            result = operation(body, principal)
-        require_explorer_access(principal, body.managed_world_id)
-        return result
+            return operation(body, principal)
     except HTTPException:
         raise
     except service.NativeGraphExplorerError as exc:
