@@ -17,8 +17,9 @@ type View={items:Entry[];campaign:string;campaigns:string[];expected:number;grap
 const statuses=["carried","stored","consumed","transferred","unknown"];
 
 function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
-  const old=row?.reviews.at(-1)?.observation;
-  const last=Math.max(old?.session??0,...(row?.history.map(h=>h.session??0)??[]));
+  const previous=row?.reviews.at(-1)?.observation;
+  const old=row?.stale?undefined:previous;
+  const last=Math.max(previous?.session??0,...(row?.history.map(h=>h.session??0)??[]));
   const light=old?.light;
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
@@ -45,7 +46,14 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
   </fieldset></form>;
 }
 
-export function Inventory({world,record,catalog}:Props){
+export function Inventory(props:Props){
+  const {world,catalog,record}=props;
+  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id]);
+  return <BoundInventory key={key} {...props}/>;
+}
+
+function BoundInventory({world,record,catalog}:Props){
+  const [scope,select]=useState<string>();
   const [view,show]=useState<View>();
   const [busy,wait]=useState(false),[error,warn]=useState(""),[notice,announce]=useState("");
   const [editing,edit]=useState<Entry|"new">(),[through,at]=useState("");
@@ -57,12 +65,12 @@ export function Inventory({world,record,catalog}:Props){
         await api(world,"/inventory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...identity,...write})});
         edit(undefined);announce("Observation saved.");
       }
-      show(undefined);
+      show(undefined);select(campaign);at(time);
       const q=new URLSearchParams(Object.entries(identity).map(([k,v])=>[k,String(v)]));
       if(campaign!==undefined)q.set("campaign",campaign);
       if(time)q.set("through",time);
       const response=await api(world,"/inventory?"+q);
-      show(await response.json());at(time);
+      const result:View=await response.json();show(result);select(result.campaign);
     }catch(err){warn(message(err));}
     finally{wait(false);}
   }
@@ -80,19 +88,20 @@ export function Inventory({world,record,catalog}:Props){
   }
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   return <details className="pc-inventory" onToggle={e=>{
-    if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load();
+    if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load(scope,through);
   }}><summary>Inventory</summary>
     <div className="inv-tools"><span>Sheet gold · {record.sheet.gold??"—"} gp</span>
-      <button disabled={busy||!!editing} onClick={()=>load(view?.campaign,through)}>{view?"Refresh":"Load World"}</button>
+      <button disabled={busy||!!editing} onClick={()=>load(scope,through)}>{view?"Refresh":"Load World"}</button>
       {view?.can_review&&<button disabled={busy||!!editing} onClick={()=>edit("new")}>+ Item</button>}
     </div>
     {busy&&<p role="status">Checking inventory…</p>}
     {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert">{error}</p>}
     {view&&<>
       <form className="inv-tools" key={view.campaign+":"+through} onSubmit={e=>{
         e.preventDefault();const data=new FormData(e.currentTarget);void load(view.campaign,String(data.get("time")??""));
       }}>
-        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>load(e.target.value)}>
+        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>load(e.target.value,through)}>
           <option value="">World only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}</select>}
         <input aria-label="Through session" placeholder="Session" name="time" disabled={!!editing||busy} type="number" min="1" defaultValue={through}/>
         <button disabled={!!editing||busy}>Show</button>
@@ -115,7 +124,6 @@ export function Inventory({world,record,catalog}:Props){
         {item.available&&view.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
       </details>)}
     </>}
-    {error&&<p role="alert">{error}</p>}
     {!view&&(record.sheet.level!==null||error)&&<div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>}
   </details>;
 }
