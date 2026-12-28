@@ -117,3 +117,9 @@ alliance declaration. Historical receipts do not authorize creating a new
 assertion under that spelling. Profile 4 retains its original manual capabilities.
 Older, restricted Worlds require profile adoption before a newly canonical
 predicate can be published. Do not downgrade it to a custom edge.
+
+First-World review preserves a role-neutral character, clue or quest through
+materialization. The compiler qualifies each reviewed type and checks directed
+endpoints before binding. Source-only preparation requests the additive World
+profile for additional domain relationships. Neither an ambiguous label nor
+an incompatible endpoint is permission to create a custom relationship.
