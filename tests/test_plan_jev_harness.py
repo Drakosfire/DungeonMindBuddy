@@ -4771,7 +4771,7 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
     monkeypatch.setattr(flash_transport, "decide", isolated)
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
-    from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    from apps.live_control_server.services import world_inventory, statblock_saved_revision
     import httpx
 
     sent = []
@@ -4801,8 +4801,7 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
 
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
-    monkeypatch.setattr(build_related_pages, "discover", lambda request: [
-        dict(world_id=request.owner_scope.world_id, title="Example")])
+    monkeypatch.setattr(world_inventory, "current_titles", lambda *args: ("Example",))
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
                         lambda *a, **kw: [("Example", "a", None), ("Example", "b", None)])
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:

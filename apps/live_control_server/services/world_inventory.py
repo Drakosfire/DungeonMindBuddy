@@ -1,4 +1,5 @@
 """GM-only name inventory. Never open individual page bodies or run discovery."""
+import asyncio
 from types import SimpleNamespace
 from unicodedata import normalize
 
@@ -10,8 +11,8 @@ from application_state.agent_conversation.inventory_answer import InventoryMatch
 from .action_arguments import resolve_arguments
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.routes.statblock_storage import statblock_data_root
-from . import build_related_pages, statblock_saved_revision
-from .workspace_document_registry import WorkspaceDocumentRegistryError
+from . import statblock_saved_revision
+from .core_page_catalog import current_titles
 
 
 def available(adapter):
@@ -44,9 +45,11 @@ def snapshot(adapter, records="both"):
 
 def _pages(adapter, world):
     try:
-        return tuple(p["title"] for p in build_related_pages.discover(adapter.request)
-                     if p["world_id"] == world)
-    except (WorkspaceDocumentRegistryError, psycopg.Error, OSError):
+        titles = current_titles(adapter.root, world, adapter.native_principal, adapter.authorize_saved_context)
+        _authorize(adapter)
+        return titles
+    except (ApplicationStateError, ValueError, psycopg.Error, OSError):
+        _authorize(adapter)
         return None
 
 
@@ -108,7 +111,7 @@ async def lookup(adapter, dialogue, action, calls):
                         "or guess a record type to disambiguate. Keep variants of one name and multiple "
                         "explicitly requested targets. Honor the latest correction." if action == "find" else ""),
         schema=InventoryQuery.model_json_schema(), validate=validate)
-    return typed_lookup(adapter, action, query)
+    return await asyncio.to_thread(typed_lookup, adapter, action, query)
 
 
 def typed_lookup(adapter, action, query):
