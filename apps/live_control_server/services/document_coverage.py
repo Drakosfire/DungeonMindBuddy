@@ -9,7 +9,7 @@ from ..integrations.dungeonmind.build_recap_origin import verified_links as _ver
 from .native_source_inspection import _pinned, _response
 
 
-def reconcile(pages, links, catalog):
+def _membership(pages, links, catalog):
     by_origin = defaultdict(list)
     for link in links:
         by_origin[link["artifact"], link["revision"]].append(link)
@@ -38,6 +38,39 @@ def reconcile(pages, links, catalog):
                 matched = True
         if not matched:
             unlinked.append(index)
+
+    return documents, current, older, unlinked
+
+
+def current_page_refs(pages, verified, catalog):
+    """Return authorized Core source positions by Page, or None for incomplete membership.
+
+    Multiple sources for the same committed Page still represent one document.
+    Passage coverage is a separate condition for reading content.
+    """
+    if not catalog["catalog_complete"]:
+        return None
+    documents, current, _, _ = _membership(pages, verified, catalog)
+    result = {}
+    for doc, page in documents.items():
+        recap = page["document_class"] == "recap" or page["session"] is not None
+        namespace = "dungeonbuddy.app-recap-source.v1" if recap else ORIGIN_NAMESPACE
+        classification = CLASSIFICATION if recap else SOURCE_CLASSIFICATION
+        matches = []
+        for index in sorted(set(current[doc])):
+            source = catalog["sources"][index]
+            if (source["origin"]["namespace"] == namespace and source["authority"] == "primary"
+                    and source["classification"] == classification
+                    and page["sha256"] and source["sha256"] == page["sha256"]):
+                matches.append(index)
+        if not matches:
+            return None
+        result[doc] = tuple(matches)
+    return result
+
+
+def reconcile(pages, links, catalog):
+    documents, current, older, unlinked = _membership(pages, links, catalog)
 
     def row(doc, page):
         refs = sorted(set(current[doc]))
