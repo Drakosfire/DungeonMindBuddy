@@ -87,13 +87,16 @@ function BoundInventory({world,record,catalog}:Props){
       if(time)q.set("through",time);
       const response=await api(world,"/inventory?"+q);
       const result:View=await response.json();
-      for(const item of result.items){
-        if(item.key==="graph:"+item.name)item.name="Unnamed item";
-        for(const h of item.history){
-          if(item.place===h.subject||item.place===h.target)item.place="Unnamed location";
-        }
-      }
-      show(result);select(result.campaign);
+      // A location can contain several joined Graph labels. An unresolved
+      // endpoint is neither a place to print nor a GM default to persist.
+      const items=result.items.map(item=>{
+        const unknown=item.history.some(h=>
+          (h.subject&&h.from_name===h.subject&&item.place?.includes(h.subject))||
+          (h.target&&h.to_name===h.target&&item.place?.includes(h.target)));
+        return {...item,place:unknown?"":item.place,
+          name:item.key==="graph:"+item.name?"Unnamed item":item.name};
+      });
+      show({...result,items});select(result.campaign);
     }catch(err){warn(message(err));}
     finally{wait(false);}
   }
