@@ -156,6 +156,27 @@ export function graphBubbleRadius(count: number): number {
 
 export interface GraphFallbackOptions {
   readonly savedPositions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>>;
+  readonly reuseConnected?: { readonly previous?: GraphFallbackPositions };
+}
+
+type ConnectedPlacement = {
+  readonly worldId: LocalWorldGraphIndex["snapshot"]["worldId"];
+  readonly neighbors: LocalWorldGraphIndex["neighbors"];
+  readonly relationshipCounts: LocalWorldGraphIndex["relationshipCounts"];
+  readonly count: number;
+  readonly pins: GraphFallbackPositions;
+  readonly positions: GraphFallbackPositions;
+};
+
+const connectedPlacements = new WeakMap<GraphFallbackPositions, ConnectedPlacement>();
+
+function samePins(previous: GraphFallbackPositions, current: GraphFallbackPositions): boolean {
+  if (previous.size !== current.size) return false;
+  for (const [id, point] of current) {
+    const prior = previous.get(id);
+    if (prior?.x !== point.x || prior.y !== point.y) return false;
+  }
+  return true;
 }
 
 /** Packing uses undirected adjacency, distinct relationship counts and saved coordinates.
@@ -198,32 +219,25 @@ export function createGraphFallbackPositions(
   const ids = [...index.objects.keys()].sort();
   const degree = (id: Id) => index.relationshipCounts.get(id) ?? 0;
   const radius = (id: Id) => graphBubbleRadius(degree(id));
-  const rank = (a: Id, b: Id) => degree(b) - degree(a) || (a < b ? -1 : a > b ? 1 : 0);
-  const adjacency = new Map(ids.map(id => [id, [...new Set(index.neighbors.get(id) ?? [])].filter(other => other !== id).sort(rank)]));
-  const visited = new Set<Id>();
-  const groups: Id[][] = [];
+  const connected: Id[] = [];
   const isolated: Id[] = [];
+  const pins = new Map<Id, Point>();
   for (const id of ids) {
-    if (visited.has(id)) continue;
-    if (!degree(id)) { isolated.push(id); visited.add(id); continue; }
-    const component = [id];
-    visited.add(id);
-    for (let cursor = 0; cursor < component.length; cursor += 1) {
-      for (const neighbor of adjacency.get(component[cursor])!) {
-        if (!visited.has(neighbor)) { visited.add(neighbor); component.push(neighbor); }
-      }
+    if (degree(id)) connected.push(id);
+    else isolated.push(id);
+    const pin = options.savedPositions?.[id];
+    if (pin && Number.isFinite(pin.x) && Number.isFinite(pin.y)) {
+      pins.set(id, { x: coordinate(pin.x), y: coordinate(pin.y) });
     }
-    component.sort(rank);
-    const ordered = [component[0]];
-    const discovered = new Set(ordered);
-    for (let cursor = 0; cursor < ordered.length; cursor += 1) {
-      for (const neighbor of adjacency.get(ordered[cursor])!) {
-        if (!discovered.has(neighbor)) { discovered.add(neighbor); ordered.push(neighbor); }
-      }
-    }
-    groups.push(ordered);
   }
-  groups.sort((a, b) => b.length - a.length || rank(a[0], b[0]));
+  const previous = options.reuseConnected?.previous;
+  const candidate = previous && connectedPlacements.get(previous);
+  const retained = candidate
+    && candidate.worldId === index.snapshot.worldId
+    && candidate.neighbors === index.neighbors
+    && candidate.count === connected.length
+    && connected.every(id => candidate.relationshipCounts.get(id) === degree(id))
+    && samePins(candidate.pins, pins) ? candidate : undefined;
   const result = new Map<Id, Point>();
   const buckets = new Map<number, Bubble[]>();
   const cell = 128;
@@ -242,12 +256,11 @@ export function createGraphFallbackPositions(
   }
   // A short phrase needs 40 units plus endpoint padding. Taper the extra
   // clearance as connected graphs grow, keeping large overviews compact.
-  const connectedCount = ids.length - isolated.length;
-  const edgeGap = 4 + Math.min(60, Math.max(0, 32 - connectedCount) * 3);
-  function available(point: Point, r: number, id?: Id): boolean {
+  const edgeGap = 4 + Math.min(60, Math.max(0, 32 - connected.length) * 3);
+  function available(point: Point, r: number, adjacent?: readonly Id[]): boolean {
     if (point.x < 0 || point.y < 0 || point.x > MAX_GRAPH_COORDINATE || point.y > MAX_GRAPH_COORDINATE) return false;
     // Only buckets reachable by the two radii and their separation gap can collide.
-    const neighbors = id !== undefined && edgeGap > 4 ? adjacency.get(id) : undefined;
+    const neighbors = edgeGap > 4 ? adjacent : undefined;
     const reach = r + maximumOccupiedRadius + (neighbors ? edgeGap : 4);
     const minX = Math.floor(Math.max(0, point.x - reach) / cell);
     const maxX = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.x + reach) / cell);
@@ -265,10 +278,6 @@ export function createGraphFallbackPositions(
     }
     return true;
   }
-  for (const id of ids) {
-    const pin = options.savedPositions?.[id];
-    if (pin && Number.isFinite(pin.x) && Number.isFinite(pin.y)) occupy(id, { x: coordinate(pin.x), y: coordinate(pin.y) });
-  }
   // A separate monotonic emergency grid bounds work even for exhausted domains.
   let emergencyCursor = 0;
   const emergencyColumns = Math.max(2, Math.ceil(Math.sqrt(ids.length)));
@@ -277,90 +286,135 @@ export function createGraphFallbackPositions(
     return { x: 40 + (slot % emergencyColumns) * 5920 / emergencyColumns,
       y: 40 + Math.floor(slot / emergencyColumns) * 5920 / emergencyColumns };
   }
-  let rootCursor = 0;
-  const origin = { x: 640, y: 640 };
-  const maximumRootDistance = Math.hypot(
-    Math.max(origin.x, MAX_GRAPH_COORDINATE - origin.x),
-    Math.max(origin.y, MAX_GRAPH_COORDINATE - origin.y),
-  );
-  function placeRoot(id: Id): Point {
-    const r = radius(id);
-    for (let attempt = 0; attempt < 2048; attempt += 1) {
-      const slot = rootCursor++;
-      const distance = 70 * Math.sqrt(slot);
-      // Beyond the furthest corner, every subsequent point is outside the domain.
-      // Leave one coordinate unit for floating-point rounding.
-      if (distance > maximumRootDistance + 1) break;
-      const angle = slot * 2.399963229728653;
-      const point = { x: origin.x + distance * Math.cos(angle), y: origin.y + distance * Math.sin(angle) };
-      if (available(point, r, id)) return point;
+  function packConnected() {
+    const rank = (a: Id, b: Id) => degree(b) - degree(a) || (a < b ? -1 : a > b ? 1 : 0);
+    const adjacency = new Map(connected.map(id => [id, [...new Set(index.neighbors.get(id) ?? [])].filter(other => other !== id).sort(rank)]));
+    const visited = new Set<Id>();
+    const groups: Id[][] = [];
+    for (const id of connected) {
+      if (visited.has(id)) continue;
+      const component = [id];
+      visited.add(id);
+      for (let cursor = 0; cursor < component.length; cursor += 1) {
+        for (const neighbor of adjacency.get(component[cursor])!) {
+          if (!visited.has(neighbor)) { visited.add(neighbor); component.push(neighbor); }
+        }
+      }
+      component.sort(rank);
+      const ordered = [component[0]];
+      const discovered = new Set(ordered);
+      for (let cursor = 0; cursor < ordered.length; cursor += 1) {
+        for (const neighbor of adjacency.get(ordered[cursor])!) {
+          if (!discovered.has(neighbor)) { discovered.add(neighbor); ordered.push(neighbor); }
+        }
+      }
+      groups.push(ordered);
     }
-    return emergency();
-  }
-  const cosine = new Float64Array(48);
-  const sine = new Float64Array(48);
-  for (const group of groups) {
-    const rootId = group[0];
-    if (!result.has(rootId)) occupy(rootId, placeRoot(rootId));
-    const root = result.get(rootId)!;
-    for (const id of group.slice(1)) {
-      if (result.has(id)) continue;
-      const neighbors = adjacency.get(id)!.filter(other => result.has(other));
-      const scoringPoints = neighbors.slice(0, 32).map(other => result.get(other)!);
-      const anchorId = neighbors[0] ?? rootId;
-      const anchor = result.get(anchorId)!;
+    groups.sort((a, b) => b.length - a.length || rank(a[0], b[0]));
+    let rootCursor = 0;
+    const origin = { x: 640, y: 640 };
+    const maximumRootDistance = Math.hypot(
+      Math.max(origin.x, MAX_GRAPH_COORDINATE - origin.x),
+      Math.max(origin.y, MAX_GRAPH_COORDINATE - origin.y),
+    );
+    function placeRoot(id: Id): Point {
       const r = radius(id);
-      const anchorRadius = radius(anchorId);
-      const outward = Math.atan2(anchor.y - root.y, anchor.x - root.x);
-      let chosen: Point | undefined;
-      for (let shell = 0; shell < 16 && !chosen; shell += 1) {
-        const distance = r + anchorRadius + (edgeGap + 0.1) + shell * 12;
-        let best = Infinity;
-        for (let step = 0; step < 48; step += 1) {
-          if (shell === 0) {
-            const angle = outward + step * 2 * Math.PI / 48;
-            cosine[step] = Math.cos(angle);
-            sine[step] = Math.sin(angle);
-          }
-          const point = { x: anchor.x + distance * cosine[step], y: anchor.y + distance * sine[step] };
-          if (!available(point, r, id)) continue;
-          // All admitted neighbors contribute, with bounded work for dense hubs.
-          let score = 0;
-          for (const other of scoringPoints) {
-            score += (point.x - other.x) ** 2 + (point.y - other.y) ** 2;
-          }
-          score += 0.02 * ((point.x - root.x) ** 2 + (point.y - root.y) ** 2);
-          if (score < best) { best = score; chosen = point; }
-        }
+      const adjacent = adjacency.get(id);
+      for (let attempt = 0; attempt < 2048; attempt += 1) {
+        const slot = rootCursor++;
+        const distance = 70 * Math.sqrt(slot);
+        // Beyond the furthest corner, every subsequent point is outside the domain.
+        // Leave one coordinate unit for floating-point rounding.
+        if (distance > maximumRootDistance + 1) break;
+        const angle = slot * 2.399963229728653;
+        const point = { x: origin.x + distance * Math.cos(angle), y: origin.y + distance * Math.sin(angle) };
+        if (available(point, r, adjacent)) return point;
       }
-      occupy(id, chosen ?? placeRoot(id));
+      return emergency();
     }
-  }
-  // Bounded settling pulls each real component inward without moving pins or
-  // sacrificing radius separation. Rebuild only affected spatial-hash buckets.
-  for (let pass = 0; pass < 24; pass += 1) {
-    let moved = false;
+    const cosine = new Float64Array(48);
+    const sine = new Float64Array(48);
     for (const group of groups) {
-      const root = result.get(group[0])!;
-      for (const id of group.slice(1).reverse()) {
-        const pin = options.savedPositions?.[id];
-        if (pin && Number.isFinite(pin.x) && Number.isFinite(pin.y)) continue;
-        const point = result.get(id)!;
-        const distance = Math.hypot(point.x - root.x, point.y - root.y);
-        if (distance < 1) continue;
-        const oldKey = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
-        buckets.set(oldKey, buckets.get(oldKey)!.filter(bubble => bubble.id !== id));
-        let settled = point;
-        for (const step of [32, 16, 8, 4]) {
-          if (step >= distance) continue;
-          const candidate = { x: point.x + (root.x - point.x) * step / distance, y: point.y + (root.y - point.y) * step / distance };
-          if (available(candidate, radius(id), id)) { settled = candidate; moved = true; break; }
+      const rootId = group[0];
+      if (!result.has(rootId)) occupy(rootId, placeRoot(rootId));
+      const root = result.get(rootId)!;
+      for (const id of group.slice(1)) {
+        if (result.has(id)) continue;
+        const adjacent = adjacency.get(id)!;
+        const neighbors = adjacent.filter(other => result.has(other));
+        const scoringPoints = neighbors.slice(0, 32).map(other => result.get(other)!);
+        const anchorId = neighbors[0] ?? rootId;
+        const anchor = result.get(anchorId)!;
+        const r = radius(id);
+        const anchorRadius = radius(anchorId);
+        const outward = Math.atan2(anchor.y - root.y, anchor.x - root.x);
+        let chosen: Point | undefined;
+        for (let shell = 0; shell < 16 && !chosen; shell += 1) {
+          const distance = r + anchorRadius + (edgeGap + 0.1) + shell * 12;
+          let best = Infinity;
+          for (let step = 0; step < 48; step += 1) {
+            if (shell === 0) {
+              const angle = outward + step * 2 * Math.PI / 48;
+              cosine[step] = Math.cos(angle);
+              sine[step] = Math.sin(angle);
+            }
+            const point = { x: anchor.x + distance * cosine[step], y: anchor.y + distance * sine[step] };
+            if (!available(point, r, adjacent)) continue;
+            // All admitted neighbors contribute, with bounded work for dense hubs.
+            let score = 0;
+            for (const other of scoringPoints) {
+              score += (point.x - other.x) ** 2 + (point.y - other.y) ** 2;
+            }
+            score += 0.02 * ((point.x - root.x) ** 2 + (point.y - root.y) ** 2);
+            if (score < best) { best = score; chosen = point; }
+          }
         }
-        occupy(id, settled);
+        occupy(id, chosen ?? placeRoot(id));
       }
     }
-    if (!moved) break;
+    // Bounded settling pulls each real component inward without moving pins or
+    // sacrificing radius separation. Rebuild only affected spatial-hash buckets.
+    for (let pass = 0; pass < 24; pass += 1) {
+      let moved = false;
+      for (const group of groups) {
+        const root = result.get(group[0])!;
+        for (const id of group.slice(1).reverse()) {
+          if (pins.has(id)) continue;
+          const point = result.get(id)!;
+          const distance = Math.hypot(point.x - root.x, point.y - root.y);
+          if (distance < 1) continue;
+          const oldKey = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
+          buckets.set(oldKey, buckets.get(oldKey)!.filter(bubble => bubble.id !== id));
+          let settled = point;
+          const adjacent = adjacency.get(id);
+          for (const step of [32, 16, 8, 4]) {
+            if (step >= distance) continue;
+            const candidate = { x: point.x + (root.x - point.x) * step / distance, y: point.y + (root.y - point.y) * step / distance };
+            if (available(candidate, radius(id), adjacent)) { settled = candidate; moved = true; break; }
+          }
+          occupy(id, settled);
+        }
+      }
+      if (!moved) break;
+    }
   }
+
+  if (retained) {
+    for (const [id, point] of retained.positions) occupy(id, point);
+  } else {
+    for (const [id, point] of pins) occupy(id, point);
+    packConnected();
+  }
+  // The emergency grid depends on total graph size. Capture only a prefix that
+  // never used it, and leave isolate placement to the current snapshot.
+  if (options.reuseConnected && emergencyCursor === 0) {
+    connectedPlacements.set(result, retained ?? {
+      worldId: index.snapshot.worldId, neighbors: index.neighbors,
+      relationshipCounts: index.relationshipCounts, count: connected.length,
+      pins, positions: new Map(result),
+    });
+  }
+
   // Isolates do not set connected-component spacing or placement. Their own
   // revealable band follows the connected bubbles; extreme counts shrink it.
   if (!isolated.length) return result;

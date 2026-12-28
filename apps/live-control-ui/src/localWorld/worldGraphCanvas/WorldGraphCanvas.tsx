@@ -494,18 +494,21 @@ export function WorldGraphCanvas({
     ...(revealObjectId ? [revealObjectId] : []),
   ])], [showUnconnected, useCompactLayout, selectedHiddenKey, projectionOptions?.revealObjectIds, cameraFocusRequest?.nodeId, revealObjectId]);
   const fallbackRef = useRef<{ inputs: PackingInputs; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
-  const fallbackPositions = useMemo(() => {
-    if (!fullCorpus || useCompactLayout) return undefined;
+  const fallback = useMemo(() => {
+    if (!fullCorpus || useCompactLayout) return null;
     const inputs = {
       worldId: record.snapshot.worldId, pins: record.layout.positions,
       neighbors: index.neighbors, relationshipCounts: index.relationshipCounts,
     };
     const previous = fallbackRef.current;
-    const positions = previous && samePackingInputs(previous.inputs, inputs)
-      ? previous.positions : createGraphFallbackPositions(index, { savedPositions: inputs.pins });
-    fallbackRef.current = { inputs, positions };
-    return positions;
+    if (previous && samePackingInputs(previous.inputs, inputs)) return previous;
+    const positions = createGraphFallbackPositions(index, {
+      savedPositions: inputs.pins, reuseConnected: { previous: previous?.positions },
+    });
+    return { inputs, positions };
   }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions]);
+  useLayoutEffect(() => { if (fallback) fallbackRef.current = fallback; }, [fallback]);
+  const fallbackPositions = fallback?.positions;
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
   const retainedSelectionId = layoutControls && !clearingSelection ? selectedIds.at(-1) : undefined;
   const previewObjectId = cameraFocusRequest?.selectNode === false ? cameraFocusRequest.nodeId ?? undefined : undefined;
