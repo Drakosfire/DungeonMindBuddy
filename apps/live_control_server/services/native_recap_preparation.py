@@ -25,7 +25,7 @@ from apps.live_control_server import config
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as world_admission
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
-from apps.live_control_server.integrations.worldkeeper.graph_authoring_consumer import _predicate
+from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, directed, validate_endpoints
 from apps.live_control_server.services import native_recap_source_admission as admission
 from apps.live_control_server.services import automatic_record_document as document
 from apps.live_control_server.services.automatic_record_identity import CandidateReader
@@ -50,9 +50,8 @@ from graph_memory.vnext.domain_runtime import (
 )
 from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE, source_precedence_endpoints_admitted
 
-# Product representation only. Classification does not establish role or source truth.
-_KINDS = {kind: f"dungeonbuddy:{kind}" for kind in NODE_TYPES}
-_KINDS["location"] = "dnd5e:location"
+# Keep candidate labels out of stored classification terms.
+_KINDS = {kind: classification(kind) for kind in NODE_TYPES}
 PRODUCER = "dungeonbuddy:reviewed-recap"
 WORLD_CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
 DESCRIPTION_SELECTION = "candidate_description_selection"
@@ -239,7 +238,7 @@ _INCOMPATIBLE_OCCURRENCE_KINDS = {
 }
 _INCOMPATIBLE_OCCURRENCE_TERMS = {
     _KINDS[kind] for kind in _INCOMPATIBLE_OCCURRENCE_KINDS
-} | {"dnd5e:npc", "dungeonbuddy:campaign"}
+} | {"dnd5e:npc", "dnd5e:player_character", "dungeonbuddy:campaign"}
 
 
 def _validate_occurrence_identities(durable_ids, access, space, campaign, code):
@@ -348,6 +347,17 @@ def _validate_placement(review, session_id):
         _require(isinstance(position, dict) and set(position) == {"session"}
                  and type(position["session"]) is int and position["session"] == int(match[1]),
                  "event_placement_requires_source_session")
+
+
+def _existing_edge(access, edge, decision):
+    subject, predicate, target = directed(
+        edge.relationship_type, decision["subject_entity_id"], decision["target_entity_id"],
+    )
+    parsed = next((item for item in access.facts(subject)
+                   if item.assertion_id == decision["assertion_id"]), None)
+    if parsed is None:
+        raise ValueError("Reviewed assertion is absent from the pinned parent")
+    return parsed, subject, predicate, target
 
 
 def _intent(preview, selections, space, campaign, admitted, data, access, *,
@@ -477,14 +487,34 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
         if description_selection is not None:
             inventory[-1]["selected_description_extent"] = description_selection
             inventory[-1]["held_description_extents"] = held_description_extents
+    def selected_kinds(endpoint):
+        terms = {
+            fact.value.term for op in operations if isinstance(op, (wk.CreateObject, wk.UseExisting))
+            and (wk.ResultOf(op.client_op_id) if isinstance(op, wk.CreateObject)
+                 else wk.DurableObjectRef(op.durable_object_id)) == endpoint
+            for fact in op.facts if fact.predicate == "dnd5e:classification"
+            and isinstance(fact.value, wk.TermRefFactValue)
+        }
+        if isinstance(endpoint, wk.DurableObjectRef) and isinstance(access, _RecordReview):
+            terms.update(f.value.term for f in access.facts(endpoint.durable_object_id)
+                         if f.predicate == "dnd5e:classification" and f.value.kind == "term_ref")
+        return terms
+
     precedences = []
     for index, edge in enumerate(preview.edges):
         selection = by_key.get(("edge", edge.edge_id))
         if selection and selection.action == "create":
             _require(edge.from_node_id in endpoints and edge.to_node_id in endpoints, "selected_edge_endpoint_held")
-            predicate = _predicate(edge.relationship_type)
+            try:
+                source, predicate, target = directed(
+                    edge.relationship_type, endpoints[edge.from_node_id], endpoints[edge.to_node_id]
+                )
+                if predicate.startswith("dnd5e:"):
+                    validate_endpoints(predicate, selected_kinds(source), selected_kinds(target))
+            except ReviewRequired as exc:
+                raise ReviewRefused("relationship_requires_review") from exc
             _require(predicate != TIMELINE_PREDICATE, "timeline_edge_requires_reviewed_placement")
-            if predicate == _predicate(SOURCE_PRECEDENCE_PREDICATE):
+            if edge.relationship_type == SOURCE_PRECEDENCE_PREDICATE:
                 _require(producer == PRODUCER, "precedence_requires_recap")
                 _require(capabilities.source_precedence,
                          "precedence_profile_not_adopted")
@@ -498,8 +528,7 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                              "precedence_requires_selected_description")
                 precedences.append((endpoints[edge.from_node_id], endpoints[edge.to_node_id]))
             operations.append(wk.CreateRelationship(
-                f"edge:{index}", endpoints[edge.from_node_id], predicate,
-                endpoints[edge.to_node_id], metadata(selection.metadata, campaign,
+                f"edge:{index}", source, predicate, target, metadata(selection.metadata, campaign,
                     _support_refs(selection.metadata, edge_witnesses[edge.edge_id], access, admitted)),
             ))
     timeline = None
@@ -842,19 +871,17 @@ def prepare(request, principal):
             for decision in request.cohort_edge_review["edge_decisions"]:
                 if decision["decision"] != "already_present":
                     continue
-                parsed = next((item for item in access.facts(decision["subject_entity_id"])
-                               if item.assertion_id == decision["assertion_id"]), None)
-                if parsed is None:
-                    raise ValueError("Reviewed assertion is absent from the pinned parent")
+                parsed, source_id, predicate, target_id = _existing_edge(
+                    access, edges[decision["edge_id"]], decision,
+                )
                 assertion = native.assertion_contract(parsed)
-                predicate = _predicate(edges[decision["edge_id"]].relationship_type)
                 if (
-                    assertion.subject_entity_id != decision["subject_entity_id"]
+                    assertion.subject_entity_id != source_id
                     or assertion.predicate != predicate
                     or [(binding.axis, binding.value) for binding in assertion.metadata.scope]
                     != [(CAMPAIGN_SCOPE_AXIS, request.campaign_id)]
                     or assertion.value.kind != "entity_ref"
-                    or assertion.value.entity_id != decision["target_entity_id"]
+                    or assertion.value.entity_id != target_id
                 ):
                     raise ValueError("Reviewed assertion differs from the candidate relationship")
                 cited = set(decision["evidence_ref_ids"])

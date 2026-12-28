@@ -239,7 +239,6 @@ def _catalog():
             for label in sorted(
                 set(mapping._DIRECT_PREDICATE_MAP)
                 | set(mapping._RENAME_PREDICATE_MAP)
-                | set(mapping._REVERSE_ENDPOINT_PREDICATE_MAP)
                 | set(TARGET.predicate_map_additions or {})
             )
             for term, reverse in [
@@ -260,9 +259,9 @@ def context(body, principal):
         domain_ref=parsed.domain_contract_ref, profile_ref=parsed.semantic_profile_ref
     )
     # Resolution is exact; a revision number alone never grants capabilities.
-    from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_dnd5e_world_profile
 
-    manual = profile == dungeonbuddy_dnd5e_manual_profile()
+    manual = profile in (dungeonbuddy_dnd5e_manual_profile(), dungeonbuddy_dnd5e_world_profile())
     spans = []
     lines = raw.decode("utf-8").splitlines(keepends=True)
     for span in data.span_index.spans:
@@ -619,10 +618,10 @@ def prepare(body, principal):
         domain_ref=access.parsed.domain_contract_ref,
         profile_ref=access.parsed.semantic_profile_ref,
     )
-    from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_dnd5e_world_profile
 
     _require(
-        profile == dungeonbuddy_dnd5e_manual_profile(),
+        profile in (dungeonbuddy_dnd5e_manual_profile(), dungeonbuddy_dnd5e_world_profile()),
         "manual_profile_transition_required",
     )
     basis = _basis(repo, body, admitted, access)

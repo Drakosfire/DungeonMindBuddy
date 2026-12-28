@@ -199,6 +199,18 @@ def test_lost_commit_acknowledgement_recovers_same_native_identity(creature, mon
     from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
 
     c = creature
+    from apps.live_control_server.services import native_threat_creation as creator
+    from dataclasses import replace
+    current = creator.intent
+
+    def before_cutover(*args, **kwargs):
+        plan = current(*args, **kwargs)
+        obj, = plan.operations
+        name, kind = obj.facts
+        legacy = replace(kind, value=creator.wk.TermRefFactValue("dungeonbuddy:creature"))
+        return replace(plan, operations=(replace(obj, facts=(name, legacy)),))
+
+    monkeypatch.setattr(creator, "intent", before_cutover)
     packet = prepare(c)
     dispatch = RecordAddCommand.dispatch
 
@@ -209,6 +221,7 @@ def test_lost_commit_acknowledgement_recovers_same_native_identity(creature, mon
     monkeypatch.setattr(RecordAddCommand, "dispatch", lost)
     first = confirm(c, packet)
     assert first.status_code == 503
+    monkeypatch.setattr(creator, "intent", current)
     retained = c.client.get(c.url + "?world_id=managed").json()
     recovered = confirm(c, packet)
     assert recovered.status_code == 200, recovered.text

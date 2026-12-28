@@ -4,11 +4,10 @@ from worldkeeper.application import contracts as wk
 
 from apps.live_control_server.integrations.dungeonmind.assertion_qualification import (
     QualificationTarget,
-    edge_endpoint_kind_admission_reason,
     resolve_buddy_predicate_mapping_v4,
 )
 from graph_memory.candidate_graph_preview import CandidateEdge
-from graph_memory.candidate_graph_to_contribution import kernel_kind_for_node_type
+from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, qualify
 from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE, source_precedence_endpoints_admitted
 
 
@@ -46,22 +45,24 @@ def automatic_relationship_operation(
     target: QualificationTarget,
 ) -> wk.CreateRelationship:
     """Resolve independently published endpoints and enforce native direction and kinds."""
+    if edge.relationship_type == "belongs_to":
+        raise ValueError("ownership_or_membership")
     source = endpoints.get(edge.from_node_id)
     destination = endpoints.get(edge.to_node_id)
     if source is None or destination is None or source[0] == destination[0]:
         raise ValueError("relationship_endpoint_unavailable")
-    reason = edge_endpoint_kind_admission_reason(
-        buddy_predicate=edge.relationship_type,
-        from_buddy_kind=kernel_kind_for_node_type(source[1]),
-        to_buddy_kind=kernel_kind_for_node_type(destination[1]),
-        target=target,
-    )
-    if reason is not None:
-        raise ValueError(reason)
     mapping = resolve_buddy_predicate_mapping_v4(edge.relationship_type, target=target)
     if mapping is None or mapping[0] is None:
         raise ValueError("unmapped_predicate")
     predicate, reverse = mapping
+    if not any(rule.term == predicate for rule in target.world_object_loader().predicates):
+        raise ValueError("vocabulary_missing_predicate")
+    try:
+        rule = qualify(edge.relationship_type, classification(source[1]), classification(destination[1]))
+    except ReviewRequired as exc:
+        raise ValueError("endpoint_kind_not_admitted") from exc
+    if (rule.term, rule.reverse) != mapping:
+        raise ValueError("unmapped_predicate")
     subject, obj = (destination, source) if reverse else (source, destination)
     return wk.CreateRelationship(
         edge.edge_id, wk.DurableObjectRef(subject[0]), predicate, wk.DurableObjectRef(obj[0]), metadata,

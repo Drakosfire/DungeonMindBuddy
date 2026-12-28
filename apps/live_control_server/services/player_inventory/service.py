@@ -6,7 +6,7 @@ from pydantic import Field
 from application_state import player_inventory as db, player_sheets as sheets
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
 from apps.live_control_server.services import native_graph_inspection as inspection
-from .projection import Observation, LINKS, campaign_of, active, facts, project
+from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project
 
 
 class Correction(sheets.Record):
@@ -43,7 +43,7 @@ def admitted(scope, version, principal):
             inspection.native.assertion_contract(r)
             for r in records
             if r.predicate in LINKS
-            or r.predicate in ("dnd5e:name", "dnd5e:classification")
+            or r.predicate in (SAME_CHARACTER, "dnd5e:name", "dnd5e:classification")
         ]
         campaigns = sorted(
             {campaign_of(a) for a in rows if active(a) and campaign_of(a)}

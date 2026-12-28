@@ -253,11 +253,10 @@ def test_operation_order_and_fixed_predicate_preserve_exact_mapping() -> None:
     assert {item.client_op_id: item for item in ordered.operations} == {
         item.client_op_id: item for item in reversed_intent.operations
     }
-    fixed = consumer.build_intent(
-        context=_context(), proposals=(_brewery(), _relationship("dnd5e:located_in"))
-    )
-    assert isinstance(fixed.operations[1], CreateRelationship)
-    assert fixed.operations[1].predicate == "dnd5e:located_in"
+    with pytest.raises(PlayAuthoringMappingError, match="relationship_requires_review"):
+        consumer.build_intent(
+            context=_context(), proposals=(_brewery(), _relationship("dnd5e:located_in"))
+        )
 
 
 def test_explicit_create_operation_matches_implicit_create_for_both_kinds() -> None:

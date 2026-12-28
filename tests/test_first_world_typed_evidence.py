@@ -206,7 +206,7 @@ def _first_world_effect(*, reject=False, source_index=None, predicate="knows", n
         source_span_ref_id=source_index.spans[0].source_span_id if source_index else "span:one",
     ),)
     nodes = tuple(CandidateNode(
-        node_id=identifier, label=label, node_type=node_type, description="Reviewed description",
+        node_id=identifier, label=label, node_type=("location" if predicate == "located_in" and label == "Bob" else node_type), description="Reviewed description",
         importance="high", semantic_state=state, evidence_refs=evidence,
         proposed_action="create", confidence="high", aliases=(label, label.upper(), "  "),
     ) for identifier, label in (("candidate:a", "Alice"), ("candidate:b", "Bob")))
@@ -634,7 +634,8 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     assert sorted(a.value.value for a in all_assertions if a.predicate == "dnd5e:name") == ["Alice", "Bob"]
     assert [a.value.value for a in all_assertions if a.predicate == "dnd5e:summary"] == ["Reviewed description"] * 2
     classifications = {a.value.term for a in all_assertions if a.predicate == "dnd5e:classification"}
-    assert classifications == {"dnd5e:npc" if node_type == "character" else f"dungeonbuddy:{node_type}"}
+    expected = {"dungeonbuddy:character" if node_type == "character" else f"dnd5e:{node_type}"}
+    assert classifications == (expected if custom else expected | {"dnd5e:location"})
     edge = next(a for a in all_assertions if a.value.kind == "entity_ref")
     assert edge.predicate == ("dungeonbuddy.custom:knows" if custom else "dnd5e:located_in")
     names = {a.subject_entity_id: a.value.value for a in all_assertions if a.predicate == "dnd5e:name"}
@@ -1177,3 +1178,27 @@ def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, 
     assert repo.get_revision(space, head.head_revision_id).revision.graph_schema == expected
     assert service._stage_genesis(repo, plan, {}, recovery_only=True) == head.head_revision_id
     assert len(repo.head_events(space)) == 1
+
+
+def test_reviewed_first_world_directs_domain_edges_and_refuses_ambiguous_roles():
+    from apps.live_control_server.models.native_first_world_compilation import FirstWorldCompilationError
+    from apps.live_control_server.services.native_first_world_compilation import compile_first_world_native_intent
+
+    case = _native_compilation_case()
+
+    def audit(predicate, node_type="location"):
+        effect = _first_world_effect(source_index=case.index, predicate=predicate, node_type=node_type)
+        return compile_first_world_native_intent(
+            effect, world_id="world", source_text=case.text, span_index=case.index
+        ).audit
+
+    review = audit("north_of")
+    assert review["required_profile_revision"] == "5"
+    edge, = review["edges"]
+    assert (edge["subject"], edge["predicate"], edge["target"]) == (
+        "candidate:b", "dnd5e:south_of", "candidate:a"
+    )
+    with pytest.raises(FirstWorldCompilationError, match="unsupported_predicate"):
+        audit("belongs_to")
+    with pytest.raises(FirstWorldCompilationError, match="unsupported_edge_endpoints"):
+        audit("north_of", "item")

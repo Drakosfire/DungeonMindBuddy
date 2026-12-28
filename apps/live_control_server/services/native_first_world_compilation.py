@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from datetime import datetime
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
@@ -26,7 +25,11 @@ from graph_memory.source_span import (
     SourceSpanIndex, SourceSpanIndexEntry, source_span_index_to_dict,
     validate_source_span_index,
 )
+from graph_memory.vnext.world_vocabulary import (
+    ReviewRequired, classification as canonical_kind, directed, validate_endpoints,
+)
 from graph_memory.vnext.domain_runtime import (
+    DUNGEONBUDDY_WORLD_PROFILE_DIGEST,
     DUNGEONBUDDY_DOMAIN_ID, DUNGEONBUDDY_DOMAIN_REVISION, DUNGEONBUDDY_DOMAIN_DIGEST,
     DUNGEONBUDDY_PROFILE_ID, DUNGEONBUDDY_PROFILE_DIGEST,
     DUNGEONBUDDY_CUSTOM_PROFILE_DIGEST, GM_LABEL, PLAYER_LABEL,
@@ -34,8 +37,7 @@ from graph_memory.vnext.domain_runtime import (
 
 POLICY = "dmb_native_first_world_compiler_v1"
 _CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
-_LOCAL = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
-_KINDS = frozenset({"npc", "pc", "item", "location", "party", "faction", "organization", "creature", "group",
+_KINDS = frozenset({"character", "clue", "quest", "npc", "pc", "item", "location", "party", "faction", "organization", "creature", "group",
                     "event", "threat", "mystery", "thread", "job", "encounter"})
 
 
@@ -59,15 +61,6 @@ def _sha(value):
 def _id(role, *parts):
     # Caller-owned correlations only. Allocated entity/assertion IDs remain opaque.
     return "dmb-first-world:" + role + ":" + _sha(_json(list(parts)))
-
-
-def _predicate(raw):
-    fixed = {"located_in": "dnd5e:located_in", "dnd5e:located_in": "dnd5e:located_in",
-             "allied_with": "dungeonbuddy:allied_with", "dungeonbuddy:allied_with": "dungeonbuddy:allied_with"}
-    if raw in fixed:
-        return fixed[raw], False
-    _require(type(raw) is str and _LOCAL.fullmatch(raw), "unsupported_predicate")
-    return "dungeonbuddy.custom:" + raw, True
 
 
 def _span_requirements(effect, source_text, span_index, world_id):
@@ -169,7 +162,7 @@ def compile_first_world_native_intent(effect, *, world_id, source_text, span_ind
     digest, requirements, index_data, index_digest = _span_requirements(effect, source_text, span_index, world_id)
     nodes, edges = [], []
     owner_by_assertion = {identifier: candidate for candidate, identifiers in effect["candidate_effect_map"].items() for identifier in identifiers}
-    custom = False
+    required = "1"
     for row in effect["accepted_proposals"]:
         owner = owner_by_assertion[row["assertion_id"]]
         choice = decisions_by_candidate[owner]
@@ -195,7 +188,7 @@ def compile_first_world_native_intent(effect, *, world_id, source_text, span_ind
             _require(type(kind) is str and kind in _KINDS and value.get("role") == kind and row["target_node_id"] is None
                      and row["predicate"] is None and row["identity_resolution_outcome"] == "created_new",
                      "unsupported_node_effect")
-            classification = ("dnd5e:" if kind in {"npc", "location"} else "dungeonbuddy:") + kind
+            classification = canonical_kind(kind)
             _require(("dm_kind" not in value or value["dm_kind"] == classification)
                      and ("label" not in value or value["label"] == row["label"]), "conflicting_node_operands")
             aliases, seen = [], set()
@@ -215,23 +208,36 @@ def compile_first_world_native_intent(effect, *, world_id, source_text, span_ind
             _require(row["identity_resolution_outcome"] == "accepted_by_operator"
                      and value.get("direction") == "outbound" and value.get("predicate") == row["predicate"],
                      "unsupported_edge_effect")
-            predicate, needs_custom = _predicate(row["predicate"])
+            _require(type(row["predicate"]) is str, "unsupported_predicate")
+            try:
+                source, predicate, target = directed(row["predicate"], row["subject_node_id"], row["target_node_id"])
+            except ReviewRequired as exc:
+                raise FirstWorldCompilationError("unsupported_predicate") from exc
             _require(value.get("edge_id") == f"edge:{row['subject_node_id']}:{row['predicate']}:{row['target_node_id']}"
                      and value.get("extract_edge_id") == owner_by_assertion[row["assertion_id"]]
                      and ("dm_predicate" not in value or value["dm_predicate"] == predicate), "conflicting_edge_operands")
-            custom |= needs_custom
-            native.update(target=row["target_node_id"], predicate=predicate)
+            if predicate.startswith("dungeonbuddy.custom:"):
+                required = max(required, "2")
+            elif predicate != "dnd5e:located_in":
+                required = "5"
+            native.update(subject=source, target=target, predicate=predicate)
             edges.append(native)
     subjects = {n["subject"] for n in nodes}
     _require(len(subjects) == len(nodes), "duplicate_node_identity")
     _require(all(e["subject"] in subjects and e["target"] in subjects for e in edges), "edge_endpoint_not_created")
+    kinds = {n["subject"]: {n["classification"]} for n in nodes}
+    for edge in edges:
+        try:
+            validate_endpoints(edge["predicate"], kinds[edge["subject"]], kinds[edge["target"]])
+        except ReviewRequired as exc:
+            raise FirstWorldCompilationError("unsupported_edge_endpoints") from exc
     audit = {"policy": POLICY, "world_id": world_id, "reviewed_effect": effect,
              "effect_sha256": inventory.inventory.effect_sha256,
              "source_text": source_text, "source_body_sha256": digest,
              "source_span_index": index_data,
              "source_span_index_sha256": index_digest,
              "source_requirements": requirements, "nodes": nodes, "edges": edges,
-             "required_profile_revision": "2" if custom else "1"}
+             "required_profile_revision": required}
     wire = _json(audit)
     return FirstWorldNativeIntent(wire, _sha(wire))
 
@@ -252,7 +258,14 @@ def _revalidate_intent(intent):
 
 def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings, produced_at):
     """Bind immutable source proofs, not live admission or initialization authority."""
-    audit = _revalidate_intent(intent)
+    _revalidate_intent(intent)
+    return _bind_sealed(intent, parent=parent, native_space_id=native_space_id,
+                        bindings=bindings, produced_at=produced_at)
+
+
+def _bind_sealed(intent, *, parent, native_space_id, bindings, produced_at):
+    """Pure correspondence for a revalidated intent or an existing signed receipt."""
+    audit = intent.audit
     _require(audit["nodes"], "non_publishing_intent")
     _require(isinstance(parent, ParsedKnowledgeRevision) and parent.space_id == native_space_id
              and type(native_space_id) is str and bool(native_space_id.strip()), "native_space_mismatch")
@@ -263,8 +276,9 @@ def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings,
              (DUNGEONBUDDY_DOMAIN_ID, DUNGEONBUDDY_DOMAIN_REVISION, DUNGEONBUDDY_DOMAIN_DIGEST), "descriptor_drift")
     _require(profile.profile_id == DUNGEONBUDDY_PROFILE_ID and
              (profile.profile_revision, profile.descriptor_sha256) in
-             {("1", DUNGEONBUDDY_PROFILE_DIGEST), ("2", DUNGEONBUDDY_CUSTOM_PROFILE_DIGEST)}, "descriptor_drift")
-    _require(audit["required_profile_revision"] != "2" or profile.profile_revision == "2", "profile_transition_required")
+             {("1", DUNGEONBUDDY_PROFILE_DIGEST), ("2", DUNGEONBUDDY_CUSTOM_PROFILE_DIGEST),
+              ("5", DUNGEONBUDDY_WORLD_PROFILE_DIGEST)}, "descriptor_drift")
+    _require(profile.profile_revision >= audit["required_profile_revision"], "profile_transition_required")
     _require(isinstance(produced_at, datetime) and produced_at.utcoffset() is not None, "invalid_produced_at")
     expected = {r["reviewed_evidence_ref_id"]: r for r in audit["source_requirements"]}
     resolved, proofs, owners, source_pairs, source_records = {}, {}, {}, set(), {}
