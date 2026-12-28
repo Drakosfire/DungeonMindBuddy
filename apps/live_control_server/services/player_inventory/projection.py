@@ -160,6 +160,10 @@ def facts(assertions, pc, campaign, through):
     links = defaultdict(list)
     players = defaultdict(set)
     characters = defaultdict(set)
+    # A timeless reviewed identity can be corroborated by a later role
+    # declaration. Never backdate names, item kinds or possession events.
+    roles = defaultdict(set)
+    role_proofs = defaultdict(list)
     scoped = set()
     identity = defaultdict(list)
     for a in assertions:
@@ -172,6 +176,16 @@ def facts(assertions, pc, campaign, through):
         }
         if unsupported and (through is not None or a.predicate not in LINKS):
             continue
+        if (
+            a.predicate == "dnd5e:classification"
+            and a.value.kind == "term_ref"
+            and qualified(a)
+            and not unsupported
+        ):
+            roles[a.subject_entity_id].add(a.value.term)
+            if campaign_of(a) == campaign:
+                scoped.add(a.subject_entity_id)
+            role_proofs[a.subject_entity_id].append(digest(a.model_dump(mode="json")))
         if through is not None and when is not None and when > through:
             continue
         s = a.subject_entity_id
@@ -182,8 +196,6 @@ def facts(assertions, pc, campaign, through):
             and qualified(a)
         ):
             types[s].add(v.term)
-            if campaign_of(a) == campaign:
-                scoped.add(s)
             identity[s].append(digest(a.model_dump(mode="json")))
         elif (
             a.predicate == "dnd5e:name"
@@ -214,7 +226,7 @@ def facts(assertions, pc, campaign, through):
         if (
             players[character] == {pc}
             and character in scoped
-            and types[character] == {"dungeonbuddy:character"}
+            and roles[character] == {"dungeonbuddy:character"}
         ):
             holders.add(character)
     candidates = {
@@ -233,7 +245,7 @@ def facts(assertions, pc, campaign, through):
         if item not in items:
             continue
         if s in holders and s != pc:
-            linked_proofs[item].update(identity[s])
+            linked_proofs[item].update(role_proofs[s])
             linked_proofs[item].update(
                 digest(link.model_dump(mode="json")) for link in links[pc, s]
             )
