@@ -1636,3 +1636,55 @@ def test_ranked_search_keeps_best_fitting_pair_under_shared_limit(priority, star
     revision = SimpleNamespace(source_revision_id='revision', content_sha256='digest')
     reserved = [p for p in ordered if budget.reserve(artifact, revision, p, 7000)]
     assert [p.evidence_ref_id for p in reserved] == expected
+
+
+@pytest.mark.parametrize("last, drift, incomplete", [
+    (False, None, "first"), (True, None, "first"), (True, None, "second"), (True, None, "over-limit"),
+    (True, "graph_revision_id", None), (True, "source_authority_epoch", None),
+])
+def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, drift, incomplete):
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_MATCHES
+    from dungeonmind.application.vnext.native_source_access import NativeTextSpanSearch
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    limit = core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES * core.MAX_NATIVE_TEXT_PASSAGE_WAVES
+    count = MAX_NATIVE_SPAN_SEARCH_MATCHES if incomplete == "over-limit" else 2
+    refs = tuple(str(i) for i in range(limit + int(last)))
+    access = object()
+    batches = []
+    opened = []
+    source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256="digest"))
+
+    def search(scoped, batch, tokens, *, transfer_waves, max_matches):
+        assert scoped is access and set(tokens) == {"silver", "bell"}
+        assert transfer_waves * core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES == max_matches == limit
+        batches.append(batch)
+        second = batch[0] == str(limit)
+        hits = [SimpleNamespace(pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id="a",
+                                source_revision_id="r"), matched_terms=tokens if second else ("bell",))
+                for ref in batch[:count]]
+        complete = incomplete != ("second" if second else "first")
+        return NativeTextSpanSearch("changed" if second and drift == "graph_revision_id" else "g",
+            2 if second and drift == "source_authority_epoch" else 1, tuple(hits), complete, len(batch), len(batch))
+
+    def acquire(_prepared, scoped, _sources, order, **kwargs):
+        assert scoped is access
+        opened.append(order)
+        return (), True
+
+    monkeypatch.setattr(core, "search_admitted_native_spans", search)
+    monkeypatch.setattr(core, "_open_recap_passages", acquire)
+
+    def run():
+        return core._search_published_recaps(SimpleNamespace(source_presentation={}), access,
+            {("a", "r"): (source, refs, True)}, "silver bell")
+
+    if drift:
+        with pytest.raises(ValueError, match="snapshot"):
+            run()
+        assert not opened
+    else:
+        assert run() == ((), True)
+        ranked = ((str(limit),) if last else ()) + refs[:count]
+        assert opened == [ranked[:MAX_NATIVE_SPAN_SEARCH_MATCHES]]
+    assert batches == [refs[:limit]] + ([refs[limit:]] if last else [])

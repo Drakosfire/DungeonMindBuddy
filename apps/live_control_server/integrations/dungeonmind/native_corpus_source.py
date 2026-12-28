@@ -1295,6 +1295,31 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published, section_tails
 
 
+def _published_term_matches(access, candidates, tokens):
+    """Page through Core pins in one read scope before selecting any prose."""
+    waves = MAX_NATIVE_TEXT_PASSAGE_WAVES
+    limit = MAX_NATIVE_SPAN_SEARCH_CANDIDATES * waves
+    batches = batched(candidates, limit)
+    first = search_admitted_native_spans(access, next(batches), tokens,
+        transfer_waves=waves, max_matches=limit)
+    if len(candidates) <= limit:
+        return first.matches, first.complete
+
+    matches = list(first.matches)
+    complete = first.complete
+    for batch in batches:
+        result = search_admitted_native_spans(access, batch, tokens,
+            transfer_waves=waves, max_matches=limit)
+        if (result.graph_revision_id != first.graph_revision_id
+                or result.source_authority_epoch != first.source_authority_epoch):
+            raise ValueError("Core term search crossed a source snapshot")
+        matches.extend(result.matches)
+        complete &= result.complete
+    # Restore Core's stable term order across batches, retaining candidate order on ties.
+    matches.sort(key=lambda match: -len(match.matched_terms))
+    return tuple(matches), complete
+
+
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None,
                              recap_session_cutoff=None, balance_recap_window=False, section_tails=None,
                              reserve_transfer=None):
@@ -1303,8 +1328,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     from itertools import zip_longest
     from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
-        MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
-        MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
+        MAX_NATIVE_SPAN_SEARCH_MATCHES,
+        MAX_NATIVE_SPAN_SEARCH_TERMS,
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
@@ -1330,16 +1355,14 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     ordered_sources = sorted(sources, key=lambda pair: (positions.get(pair, ('', -1)), pair))
     candidates = tuple(ref for wave in zip_longest(*(sources[pair][1] for pair in ordered_sources))
                        for ref in wave if ref is not None)
-    waves = MAX_NATIVE_TEXT_PASSAGE_WAVES
-    result = search_admitted_native_spans(scoped_access, candidates, tokens, transfer_waves=waves,
-        max_matches=MAX_NATIVE_SPAN_SEARCH_CANDIDATES * waves)
-    hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
+    matches, complete_search = _published_term_matches(scoped_access, candidates, tokens)
+    hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in matches}
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
-                 for match in result.matches}
+                 for match in matches}
     scope_text = source_scope_text or user_text
     priority, explicit_route = chronological_passage_handles(scope_text, hits, addresses, displays)
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
-    eligible = tuple(match for match in result.matches if budget.allows_pin(match.pin)) if budget else result.matches
+    eligible = tuple(match for match in matches if budget.allows_pin(match.pin)) if budget else matches
     over_limit = len(eligible) > MAX_NATIVE_SPAN_SEARCH_MATCHES
     if priority and over_limit and not explicit_route:
         # Inferred chronology breaks ties when the passage limit forces a choice.
@@ -1413,7 +1436,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                                         fallback = {'section_tail_fallback': (tuple(pin.evidence_ref_id for pin in shortlist), replacements)}
                     shortlist = balanced
     selected = tuple(pin.evidence_ref_id for pin in shortlist)
-    incomplete |= not result.complete or len(selected) != len(result.matches)
+    incomplete |= not complete_search or len(selected) != len(matches)
     if not selected:
         return (), incomplete
     passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, selected,
