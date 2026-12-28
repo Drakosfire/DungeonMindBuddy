@@ -181,7 +181,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
     scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
     host = sheets.append(scope, pc_id="pc", expected=0, operation_id=uuid4(), pdf=b"%PDF-test",
         sheet=sheets.Sheet(name="Scout",level=3,extraction="manual"))
-    pin = PlayerSheetPin(pc_id="pc", revision=1, operation_id=host.operation_id, native_world_id=scope.native_world_id)
+    pin = PlayerSheetPin(pc_id="pc",initiative_bonus=None, revision=1, operation_id=host.operation_id, native_world_id=scope.native_world_id)
     draft = CombatEncounterDraft(title="Trial",active_turn_entity_id="a",entities=[
         CombatEntity(id="a",name="Scout",order=1,player_sheet=pin,hp=5,max_hp=12,team="pc")])
     world=scope.world_id
@@ -212,6 +212,10 @@ def test_item_transaction(application_state_dsn, monkeypatch):
         return c.handle(scope,3,None,enc,op,check)
     def reopen():
         return service.get_encounter(world_id=world,encounter_id=enc)
+    monkeypatch.setattr(c.inventory,"sheet_facts",lambda *_:("new",[],[]))
+    with pytest.raises(ApplicationStateConflictError,match="World changed"):
+        execute()
+    monkeypatch.setattr(c.inventory,"sheet_facts",lambda *_:("g",[],[]))
     calls=[]
     def stop():
         calls.append(True)
@@ -229,3 +233,8 @@ def test_item_transaction(application_state_dsn, monkeypatch):
     undo=combat_cast.Undo(revision=4,undo=op.cast)
     assert combat_cast.handle(scope,"owner",enc,undo,lambda:None)==combat_cast.handle(scope,"owner",enc,undo,lambda:None)
     assert units()==2 and reopen().draft.entities[0].hp==5
+    db.append(*args,revision=1,graph="g",expected=3,operation=uuid4(),
+        payload=dict(key="graph:item",observation=dict(session=2,state="carried")))
+    with checked_unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError,match="competing"):
+            db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)

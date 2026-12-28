@@ -8,7 +8,7 @@ import type {Definition} from './ItemBinding';
 
 type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
-export type ItemAttempt={item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
+export type ItemAttempt={wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands:number;feet:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
 function binding(item:Entry){
@@ -43,7 +43,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
   const lock=useRef(false);
   const dialog=useRef<HTMLDialogElement>(null);
   const selected=draft.entities.find(row=>row.id===target);
-  const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id);
+  const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&(rule.kind!=="attack"||Number(e.hp)>0));
   const dock=!self&&!ask?tracker?.host.current:null;
   const publish=tracker?.set;
   useLayoutEffect(()=>{
@@ -85,7 +85,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
     </form>:<form onSubmit={e=>{
       e.preventDefault();if(!target)return;
       const f=new FormData(e.currentTarget);
-      void run({actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
+      void run({wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
         ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),hands:Number(f.get('hands')??0),feet:Number(f.get('feet')??0),
         defense:String(f.get('defense')??'normal'),roll:String(f.get('roll')??'normal')});
     }}>
@@ -102,7 +102,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
           <label>Defense <select name="defense"><option>normal</option><option>resistance</option><option>immunity</option><option>vulnerability</option></select></label>
         </details>
       </>}
-      {selected?.hp===0&&<label><input type="checkbox" required/> Alive and unconscious only from zero HP</label>}
+      {selected?.hp===0&&<label key={target}><input name="wake" type="checkbox" required/> Alive and unconscious only from zero HP</label>}
       <button type="submit" className="primary" disabled={!target}>{mode==="administer"?"Administer":self?"Drink":"Attack"} →</button>
     </form>}
     </fieldset>

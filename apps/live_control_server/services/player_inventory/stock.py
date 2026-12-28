@@ -44,6 +44,9 @@ def subtract(items, rows, through, continued=False):
             if r["basis"] != item["basis"] or event["origin"] != review["version"]:
                 item.update(stale=True, light=None)
                 continue
+            item["stock_session"] = max(
+                item.get("stock_session", 0), r["observation"]["session"]
+            )
             offset += event["units"]
         if offset:
             if item["quantity"] is None or not 0 <= offset <= item["quantity"]:

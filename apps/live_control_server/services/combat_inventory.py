@@ -144,6 +144,10 @@ def items_at(rows, pc, p, decisions, sheet=None):
                 light=None,
             ),
         )
+    # At session start, exclude current-session acquisition facts but
+    # retain stock already spent at the table, including this encounter.
+    if cutoff < p.session:
+        subtract(result.values(), [r for r in now if r.get("stock_event") and r["observation"]["session"]==p.session], p.session)
     subtract(result.values(),now,p.session,continued=True)
     for key in uncertain & result.keys():
         result[key].update(

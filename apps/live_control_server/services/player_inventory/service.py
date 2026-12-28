@@ -116,7 +116,7 @@ def read(
             raise HTTPException(409, "Item unavailable. Reload inventory.")
         if any(
             r["observation"]["session"] > correction.observation.session
-            for r in item["reviews"]
+            for r in reviews if r["key"]==key
         ):
             raise HTTPException(422, "Use the latest GM session or later.")
         if any(

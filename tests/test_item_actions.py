@@ -93,12 +93,19 @@ def test_live_item_worker():
     assert draft.entities[0].hp == 21 and n == 1 and activation == "Bonus Action"
     saved.draft.entities[1].hp = 0
     saved.draft.entities[1].conditions = ["Unconscious", "Prone"]
+    with pytest.raises(Conflict, match="unconsciousness"):
+        run(drink.model_copy(update=dict(target="b", mode="administer", feet=5)))
     draft, *_ = run(
-        drink.model_copy(update=dict(target="b", mode="administer", feet=5)), [4, 4]
+        drink.model_copy(update=dict(target="b", mode="administer", feet=5, wake="b")),
+        [4, 4],
     )
     assert draft.entities[1].hp == 10 and draft.entities[1].conditions == ["Prone"]
     with pytest.raises(Conflict):
-        run(drink.model_copy(update=dict(target="b", mode="administer", feet=6)))
+        run(
+            drink.model_copy(
+                update=dict(target="b", mode="administer", feet=6, wake="b")
+            )
+        )
 
 
 def test_stock_safety():
@@ -126,3 +133,16 @@ def test_stock_safety():
     assert stock.subtract(items, rows, 3)[1]["quantity"] == 1
     assert not stock.available(rows, saved.encounter_id, 1, "Action")
     assert stock.available(rows, uuid4(), 1, "Action")
+
+
+@pytest.mark.skipif(
+    not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed worker replay"
+)
+@pytest.mark.parametrize("field,key", [("item", "bow"), ("ammunition", "stack")])
+def test_quote_pins_stack(field, key):
+    saved, sheet, x, items = setup()
+    items.append(next(i for i in items if i["key"] == key) | dict(key="another"))
+    ask = c.resolve(saved, sheet, x, items, [])
+    x.answers.append(c.Answer(request=ask["request"], value=[1]))
+    with pytest.raises(Conflict):
+        c.resolve(saved, sheet, x.model_copy(update={field: "another"}), items, [])

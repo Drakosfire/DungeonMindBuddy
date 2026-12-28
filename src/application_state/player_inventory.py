@@ -78,3 +78,24 @@ def campaigns(scope, binding, pc):
                 (*scope.params(), binding, pc),
             )
         }
+
+
+def require_uncontested(conn,scope,version,pc,key,position):
+    """Under the Players lock, withhold an item claimed by another holder."""
+    if not key.startswith("graph:"):
+        return
+    axes=[(position.campaign,position.session)]
+    if position.prior:
+        axes.append((position.prior.campaign,position.prior.through))
+    for campaign,cutoff in axes:
+        for (payload,) in conn.execute(
+            """SELECT DISTINCT ON (pc_id) payload FROM public.player_inventory_observation
+              WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
+                AND pc_id<>%s AND campaign=%s AND payload->>'key'=%s
+                AND NOT (payload ? 'stock_event')
+                AND (payload->'observation'->>'session')::integer<=%s
+              ORDER BY pc_id,version DESC""",
+            (*scope.params(),version,pc,campaign,key,cutoff),
+        ):
+            if payload["observation"]["state"] in {"carried","possessed"}:
+                raise ApplicationStateConflictError("Review competing item holders in Players.")

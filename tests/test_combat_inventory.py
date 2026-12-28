@@ -316,3 +316,15 @@ def test_possessed_card_facts_continue_without_granting_sight(bath):
     assert item["light"] is None and item["quantity"] is None
     assert item["reviews"][0]["observation"]["light"]["feet"] == 5
     assert item["history"] == original["history"]
+
+
+def test_start_inventory_deducts_spent_stock(bath):
+    position,rows,sheet=bath
+    start=position.model_copy(update=dict(relation="start"))
+    original=port.items_at(rows,"pc",start,([],[]))[0]
+    review=dict(version=1,name=original["name"],key=original["key"],basis=original["basis"],
+        observation=dict(session=5,state="carried",quantity=1,place="",light=None))
+    debit=dict(version=1,key=original["key"],basis=original["basis"],observation=dict(session=32),
+        stock_event=dict(origin=1,units=1))
+    item=next(i for i in port.items_at(rows,"pc",start,([debit],[review]),sheet) if i["key"]==original["key"])
+    assert item["quantity"]==0 and item["state"]=="consumed"

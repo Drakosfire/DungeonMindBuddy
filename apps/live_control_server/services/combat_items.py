@@ -29,6 +29,7 @@ class Use(Closed):
     hands: int = Field(strict=True, ge=0, le=2)
     defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
+    wake: str | None = Field(None, max_length=128)
     commit: Literal[True]
     answers: list[Answer] = Field(max_length=2)
 
@@ -81,6 +82,10 @@ def resolve(saved, sheet, x, items, rows):
     check(
         source and dest and source.id == draft.active_turn_entity_id,
         "Use an item on its owner's turn.",
+    )
+    check(
+        x.wake == (dest.id if dest.hp == 0 else None),
+        "Confirm unconsciousness is from zero HP only.",
     )
     state = draft.effects
     check(
@@ -156,7 +161,7 @@ def resolve(saved, sheet, x, items, rows):
         target=x.target,
         definition=b.definition,
         answers=[v.model_dump() for v in x.answers],
-        review=x.stock_pin,
+        review=digest([x.stock_pin, x.item, x.ammunition, x.mode]),
     )
     debit = item
     if attack:
@@ -339,6 +344,8 @@ def handle(scope, version, principal, encounter_id, x, authorize):
     if isinstance(result, dict):
         return result
     draft, debit, units, activation = result
+    graph, _, _ = inventory.sheet_facts(scope, version, principal)
+    check(graph == view["graph_revision"], "World changed. Review inventory again.")
     with checked_unit_of_work() as conn:
         check(
             _standard(conn, scope.world_id, encounter_id) == saved,
@@ -348,6 +355,10 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("players:" + scope.world_id,),
         )
+        for key in {x.item, debit["key"]}:
+            stock.db.require_uncontested(
+                conn, scope, version, pin.pc_id, key, saved.placement
+            )
         stock.pay(
             conn,
             scope,
