@@ -251,7 +251,9 @@ it('opens the shared features and saves a reviewed inventory light from the pinn
   const choose=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
   choose('Session','5');
   choose('State','carried');
-  fireEvent.click(screen.getByText('Light source'));
+  expect(screen.queryByText('Light source')).toBeNull();
+  fireEvent.click(screen.getByText('+ Add property'));
+  fireEvent.click(screen.getByText('Emits light'));
   choose('Radius in feet','5');
   choose('Intensity','dim');
   choose('Exposure','exposed');
