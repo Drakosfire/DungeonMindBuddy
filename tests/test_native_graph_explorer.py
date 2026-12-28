@@ -1436,6 +1436,32 @@ def test_compact_graph_retains_exact_projection(explorer, monkeypatch):
     assert limited.json()["detail"]["code"] == "native_graph_response_limit"
 
 
+def test_compact_graph_keeps_exact_utf8_bytes_and_previous_validator(explorer):
+    name = 'Café 🧙 "北"\\' + "".join(map(chr, range(32))) + "\u2028\u2029"
+    _seed_objects(explorer, person=name)
+    route = "/api/live/native-graph-explorer/graph"
+    request = {"managed_world_id": "managed", "compact": True}
+    header = "x-buddy-graph-projection"
+
+    first = explorer.client.post(route, json=request, headers={header: "1"})
+    assert first.status_code == 200, first.text
+    payload = first.json()
+    assert any(row[1] == name for row in payload["graph"]["nodes"])
+    previous_bytes = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+    ).encode("utf-8")
+    assert first.content == previous_bytes
+    previous_validator = hashlib.sha256(previous_bytes).hexdigest()
+    assert first.headers[header] == previous_validator
+    assert first.headers["content-type"] == "application/json"
+    assert first.headers["cache-control"] == "private, no-store"
+
+    unchanged = explorer.client.post(route, json=request, headers={header: previous_validator})
+    assert unchanged.status_code == 204
+    assert unchanged.content == b""
+    assert unchanged.headers[header] == previous_validator
+
+
 def test_graph_return_can_recheck_provenance_without_listing_entities(explorer):
     from apps.live_control_server.models.native_graph_inspection import InspectionScope
     from apps.live_control_server.services.native_graph_inspection import _pinned
