@@ -30,3 +30,30 @@ def saved_coordinates(world, native_world):
               AND s.lineage->>'workspace_document_id' IS NOT NULL
         """, (native_world,)).fetchall()
     return pages, links
+
+
+def active_build_recap_links(native_world: str, artifacts: set[str]):
+    """Read only the requested immutable origins and their active Page owners."""
+    if not artifacts:
+        return []
+    with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute("""
+            SELECT a.source_artifact_id AS artifact, s.source_revision_id::text AS revision,
+                   s.lineage->>'workspace_document_id' AS document_id,
+                   s.lineage->'workspace_document_revision' AS page_revision,
+                   a.campaign_id AS campaign, a.session_id AS session, s.content_sha256 AS sha256,
+                   p.world_id, p.object_revision, m.visibility_state, r.content_sha256 AS current_sha256,
+                   m.recap_campaign_id, m.recap_session
+            FROM source.artifact a JOIN source.revision s USING(source_artifact_id)
+            JOIN workspace.world_native_binding b ON b.native_world_id = a.world_id
+            JOIN content.work_object p ON p.world_id = b.world_id
+                AND p.work_object_id::text = s.lineage->>'workspace_document_id'
+            JOIN content.page_metadata m ON m.work_object_id = p.work_object_id
+            JOIN content.work_revision r ON r.work_revision_id = p.current_revision_id
+                AND r.world_id = p.world_id AND r.work_object_id = p.work_object_id
+            WHERE a.source_domain = 'recap' AND a.world_id = %s AND a.source_artifact_id = ANY(%s)
+              AND b.status IN ('active','provisioning')
+              AND p.kind = 'worldbuilding_source' AND p.status = 'active'
+              AND NOT EXISTS (SELECT FROM workspace.purge_operation op
+                  WHERE op.world_id = p.world_id AND op.request->>'target_kind' = 'world')
+        """, (native_world, list(artifacts))).fetchall()

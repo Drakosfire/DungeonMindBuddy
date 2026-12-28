@@ -179,3 +179,50 @@ def test_build_sources_freeze_document_names_across_later_renames(tmp_path, sour
     assert new_recap.source_artifact_id != recap.source_artifact_id
     assert new_worldbuilding.source_artifact_id != worldbuilding.source_artifact_id
     assert page_text(tmp_path, record.document_id) == text
+
+
+def test_build_recap_support_follows_page_access(tmp_path, source, context):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from application_state.content import pages
+    from application_state.source.service import get_source_revision_metadata
+    from dungeonmind.contracts.vnext.common import LabelsAllVisibility
+    from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import (
+        document_support_restrictions, project_current_document_sources,
+    )
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    origin = NativeTextSourceOriginV1(namespace="dungeonbuddy.app-recap-source.v1",
+                                      object_id=key, revision_id=str(revision.source_revision_id))
+
+    def access():
+        restriction, = document_support_restrictions("native-a", [(origin, digest)])
+        return restriction
+
+    assert access().labels == [GM_LABEL]
+    assert document_support_restrictions("native-a", [(origin, "0" * 64)]) == (False,)
+    assert document_support_restrictions("another", [(origin, digest)]) == (False,)
+    save_page(tmp_path, record.document_id, "Replacement.\n")
+    assert access().labels == [GM_LABEL]  # Historical access to the immutable revision.
+    original = SourceArtifactV3.model_construct(status="active", visibility=LabelsAllVisibility(labels=[GM_LABEL]))
+    pinned = SourceRevisionV2.model_construct(content_sha256=digest)
+
+    def project():
+        projected, = project_current_document_sources("native-a", [(original, pinned, origin)])
+        return projected
+
+    current = pages.get_page(record.document_id, world_id="managed-a")
+    visible = pages.update_page(
+        record.document_id, world_id="managed-a", expected_revision=current.page.object_revision,
+        metadata=current.metadata.model_copy(update={"visibility_state": "player_safe"}),
+    )
+    assert access() is None
+    assert project() is original
+    pages.update_page(record.document_id, world_id="managed-a",
+                      expected_revision=visible.page.object_revision, status="discarded")
+    assert access() is False
+    assert project().status == "retracted"

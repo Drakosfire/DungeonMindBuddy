@@ -593,6 +593,7 @@ def test_coverage_distinguishes_history_whole_and_repeated_passages(inspection, 
 
 @pytest.mark.usefixtures("span_inventory")
 def test_coverage_recap_requires_exact_producer_and_current_session(inspection, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.build_recap_origin import binding_digest
     from apps.live_control_server.services import document_coverage as audit
 
     page = dict(document_id="page", revision=4, sha256=sha256(BODY.encode()).hexdigest(),
@@ -601,7 +602,7 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     binding = dict(schema="dmb_build_recap_source_v1", mode="recap", document_id="page",
                    document_revision=4, content_sha256=page["sha256"], managed_world_id="managed",
                    native_world_id="world:test", campaign_id="c", session_id="session-7")
-    artifact = f"artifact:recap:build:page:r4:{audit._sha(binding)}"
+    artifact = f"artifact:recap:build:page:r4:{binding_digest(binding)}"
     admit(inspection.lane, "native", recap=True, multiple=True, origin=dict(
         namespace="dungeonbuddy.app-recap-source.v1", object_id=artifact, revision_id="saved"))
     monkeypatch.setattr(audit, "saved_coordinates", lambda *args: ([page], links))
