@@ -1645,37 +1645,42 @@ def test_idle_turn_connection_resets_between_authorized_transactions(application
             with reuse_turn_connection(idle=idle), service._transaction() as concurrent:
                 assert concurrent is not first
         assert first.closed and not concurrent.closed
-        with pytest.raises(RuntimeError, match="rollback"):
+        with pytest.raises(psycopg.OperationalError, match="turn work failed"):
             with reuse_turn_connection(idle=idle), service._transaction() as failed:
                 assert failed is concurrent
-                raise RuntimeError("rollback")
+                raise psycopg.OperationalError("turn work failed")
         assert failed.closed
     finally:
         idle.close()
 
 
-def test_idle_turn_probes_once_outside_the_next_transaction(application_state_dsn, monkeypatch):
+def test_idle_turn_begins_without_a_separate_probe(application_state_dsn, tmp_path):
     from psycopg.pq import TransactionStatus
-    from application_state.agent_conversation.service import IdleTurnConnection
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
 
     idle = IdleTurnConnection()
-    conn = idle.take(application_state_dsn)
+    service = AgentConversationService()
     try:
-        idle.release(application_state_dsn, conn)
-        calls = []
-        execute = conn.execute
+        with reuse_turn_connection(idle=idle), service._transaction() as first:
+            pid = first.info.backend_pid
 
-        def observe(query, *args, **kwargs):
-            calls.append((query, conn.autocommit))
-            return execute(query, *args, **kwargs)
+        wire_log = tmp_path / "idle-turn-commands.log"
+        with wire_log.open("wb") as wire:
+            first.pgconn.trace(wire.fileno())
+            try:
+                with reuse_turn_connection(idle=idle), service._transaction(check_schema=True) as reused:
+                    assert reused is first and reused.info.backend_pid == pid
+                    assert reused.info.transaction_status == TransactionStatus.INTRANS
+                    assert not reused.autocommit
+            finally:
+                first.pgconn.untrace()
 
-        monkeypatch.setattr(conn, "execute", observe)
-        assert idle.take(application_state_dsn) is conn
-        assert calls == [("SELECT 1", True)]
-        assert not conn.autocommit
-        assert conn.info.transaction_status == TransactionStatus.IDLE
+        sent = [line for line in wire_log.read_text().splitlines() if "\tF\t" in line]
+        assert not any('"SELECT 1"' in line for line in sent), sent
+        begin = next(i for i, line in enumerate(sent) if '"BEGIN"' in line)
+        schema = next(i for i, line in enumerate(sent) if "SELECT version_num FROM" in line)
+        assert begin < schema
     finally:
-        conn.close()
         idle.close()
 
 
