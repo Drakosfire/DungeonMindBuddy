@@ -293,3 +293,26 @@ def test_warm_sheet_still_requires_world_access(hosted_inventory, monkeypatch):
     with pytest.raises(HTTPException) as failure:
         s.read()
     assert failure.value.status_code == 403 and s.calls == 1
+
+
+def test_possessed_card_facts_continue_without_granting_sight(bath):
+    from apps.live_control_server.services.player_inventory.projection import Observation
+
+    position, rows, sheet = bath
+    original = port.items_at(rows, "pc", position, ([], []))[0]
+    note = Observation(
+        session=5, state="possessed", note="Tingling when eaten.",
+        light={"feet": 5, "band": "unknown", "exposure": "unknown"},
+    )
+    with pytest.raises(ValueError, match="Empty stack"):
+        Observation(**{**note.model_dump(), "quantity": 0})
+    review = dict(
+        version=1, name=original["name"], key=original["key"],
+        basis=original["basis"], observation=note.model_dump(),
+    )
+    items = port.items_at(rows, "pc", position, ([], [review]), sheet)
+    item, = [entry for entry in items if entry["key"] == original["key"]]
+    assert item["state"] == "possessed" and item["continued_from"] == "first"
+    assert item["light"] is None and item["quantity"] is None
+    assert item["reviews"][0]["observation"]["light"]["feet"] == 5
+    assert item["history"] == original["history"]
