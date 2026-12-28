@@ -484,3 +484,15 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[1][0]).toMatchObject({target:"c",ammunition:bolts.key,opening:undefined});
 });
+
+it("retains the unique inferred ammunition rule when correcting the printed count",async()=>{
+  const definitions={...recognized.definitions,"ammo/bow":{kind:"ammo",name:"Bolt · Light Crossbow"}};
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...recognized,definitions}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Crossbow Bolts"));
+  fireEvent.click(screen.getByRole("button",{name:"Update item"}));
+  expect(screen.getByLabelText("Use as")).toHaveValue("ammo/bow");
+  expect(screen.getByLabelText("Count")).toHaveValue(20);
+  expect(screen.getByLabelText("State")).toHaveValue("carried");
+  expect(screen.getByLabelText("Ready in Combat")).toBeChecked();
+});

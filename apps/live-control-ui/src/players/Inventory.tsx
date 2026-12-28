@@ -30,7 +30,20 @@ export interface Entry {
 export type View={stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
-function Editor({definitions,row,save,cancel,busy}:{definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
+function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
+  const match=row?.recognition;
+  if(!match)return;
+  if(match.binding)return match.binding;
+  const weapons=new Set<string>();
+  for(const item of items){
+    const key=item.recognition?.binding?.definition;
+    if(key&&match.for_weapons?.includes(key))weapons.add(key);
+  }
+  if(weapons.size===1)return {definition:"ammo/"+[...weapons][0],ready:true};
+}
+
+function Editor({definitions,row,items,save,cancel,busy}:{items:Entry[];definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
+  const suggestion=suggestedBinding(row,items);
   const previous=row?.reviews.at(-1)?.observation;
   const old=row?.stale?undefined:previous;
   const last=Math.max(row?.stock_session??0,previous?.session??0,...(row?.history.map(h=>h.session??0)??[]));
@@ -44,13 +57,14 @@ function Editor({definitions,row,save,cancel,busy}:{definitions:Definitions;row?
   return <form onSubmit={submit} aria-label="Record item"><fieldset disabled={busy}>
     <legend>{row?"Review "+row.name:"Record an item"}</legend>
     {!row&&<label className="full">Item name<input name="name" required maxLength={256}/></label>}
+    {row?.recognition&&<small className="full">{suggestion?"Saving replaces the sheet match. Check count and readiness.":"Choose the weapon for this stack before saving an override."}</small>}
     <label>Session<input name="session" type="number" required min={last||1} max={2147483647} defaultValue={last||""}/></label>
-    <label>State<select name="state" defaultValue={statuses.includes(row?.state??"")?row?.state:"unknown"}>
+    <label>State<select name="state" defaultValue={suggestion?"carried":statuses.includes(row?.state??"")?row?.state:"unknown"}>
       {statuses.map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={row?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
-    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding?{...old.binding,ready:!!row?.quantity&&old.binding.ready}:row?.recognition?.binding&&{...row.recognition.binding,ready:false}} definitions={definitions} apply={(d,lowered)=>{
+    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding?{...old.binding,ready:!!row?.quantity&&old.binding.ready}:suggestion&&{...suggestion,ready:row?.quantity!==0}} definitions={definitions} apply={(d,lowered)=>{
       const source=d.light!;
       const band=lowered?"dim":"bright";
       setLight({feet:lowered?source.lowered!:source.feet,additional_dim:lowered?0:source.additional_dim,band,magical:null,exposure:"unknown"});
@@ -192,7 +206,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     {title:"World items",items:rows.filter(item=>item.source!=="sheet")},
     {title:"Sheet gear",items:rows.filter(item=>item.source==="sheet")},
   ];
-  const editor=<Editor definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
+  const editor=<Editor items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
     showFilter(false);
     filterButton.current?.focus();
