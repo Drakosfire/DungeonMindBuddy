@@ -28,6 +28,7 @@ def upgrade():
         REVOKE ALL ON public.player_inventory_observation FROM PUBLIC;
         DO $$ BEGIN
             IF EXISTS (SELECT FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                GRANT USAGE ON SCHEMA public TO dmb_app_runtime;
                 REVOKE ALL ON public.player_inventory_observation FROM dmb_app_runtime;
                 GRANT SELECT, INSERT ON public.player_inventory_observation TO dmb_app_runtime;
             END IF;
