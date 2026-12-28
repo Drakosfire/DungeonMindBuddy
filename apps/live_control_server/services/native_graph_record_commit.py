@@ -677,7 +677,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
         # The summary contains the endpoint IDs. The source epoch can
         # change independently of the revision after preparation.
         if has_endpoint and not preparation.link_available(
-            request, review.expected_parent_revision_id, principal, bound, database
+            request, review.expected_parent_revision_id, principal, bound, database, context=context
         ):
             return preparation._stale(store, operation)
         return graph._status_response(
