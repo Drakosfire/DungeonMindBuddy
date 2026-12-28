@@ -1747,6 +1747,7 @@
       "tests/test_run_scene_encounters.py",
       "tests/test_runtime_preflight.py",
       "tests/test_s28_native_predicate_adoption.py",
+      "tests/test_saved_page_passages.py",
       "tests/test_sbw06a_server_revise_transcripts.py",
       "tests/test_sbw07a_capture_output.py",
       "tests/test_sbw07a_server_transcripts.py",
