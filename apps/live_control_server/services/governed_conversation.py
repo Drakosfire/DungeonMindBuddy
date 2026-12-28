@@ -6,6 +6,9 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
+from generationengine import GenerationEngineError
+from generationengine.failures import FailureCode
+
 from .agent_runtime import AgentRuntimeDescriptor
 
 if TYPE_CHECKING:
@@ -65,6 +68,10 @@ class GovernedConversationRuntime(ABC):
             # diagnostic, never completion/evidence or permission to retry.
             surface = adapter.request.surface.surface_id
             failure_code = f"{surface}_{self.delivery_failure_suffix}"
+            malformed = (isinstance(exc, GenerationEngineError)
+                         and exc.failure.code == FailureCode.MALFORMED_PROVIDER_RESPONSE)
+            if malformed:
+                failure_code = "malformed_provider_response"
             code = exc.code if isinstance(exc, AgentTurnServiceError) else failure_code
             if (
                 not isinstance(code, str)
@@ -91,7 +98,7 @@ class GovernedConversationRuntime(ABC):
                             current,
                             trace=trace,
                             output_limit_exceeded=self.output_limit_exceeded,
-                            failure_code_override=exc.code
+                            failure_code_override=failure_code if malformed else exc.code
                             if isinstance(exc, AgentTurnServiceError)
                             and exc.code
                             in {
@@ -110,6 +117,11 @@ class GovernedConversationRuntime(ABC):
                 )
             if isinstance(exc, AgentTurnServiceError):
                 raise
+            if malformed:
+                raise AgentTurnServiceError(
+                    "The model returned an invalid response. Buddy stopped without replaying the request.",
+                    code=failure_code, status_code=502,
+                ) from exc
             raise AgentTurnServiceError(
                 f"The {surface.title()} reply could not complete safely. No request was replayed.",
                 code=failure_code,
