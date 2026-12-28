@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 from application_state.combat_encounters import service as encounter_state
 from application_state.combat_encounters.placement import Assign
-from apps.live_control_server.services import combat_inventory, combat_placement
+from apps.live_control_server.services import combat_inventory, combat_placement, combat_items
 from apps.live_control_server.services.combat_illumination import LightQuery
 from apps.live_control_server.services.combat_cast import Armor, Attempt, Offers, Settlement, Sight, Undo
 
@@ -374,7 +374,7 @@ def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_
 
 
 @router.post("/{encounter_id}/cast")
-def cast_spell(encounter_id: UUID, body: LightQuery | Armor | Attempt | Offers | Settlement | Sight | Undo, request: Request,
+def cast_spell(encounter_id: UUID, body: combat_items.Use | LightQuery | Armor | Attempt | Offers | Settlement | Sight | Undo, request: Request,
                world_id: Annotated[str, Query(min_length=1, max_length=63)]) -> dict:
     from .players import authorized, check
     from apps.live_control_server.services.combat_cast import handle
@@ -383,6 +383,8 @@ def cast_spell(encounter_id: UUID, body: LightQuery | Armor | Attempt | Offers |
         def recheck():
             require_combat_encounter_access(request, world_id)
             check(request, scope, version)
+        if isinstance(body, combat_items.Use):
+            return combat_items.handle(scope,version,principal,encounter_id,body,recheck)
         if isinstance(body, LightQuery):
             from apps.live_control_server.services.combat_cast import saved_light
             return saved_light(scope, version, principal, encounter_id, body, recheck)
