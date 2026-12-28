@@ -40,7 +40,7 @@ def catalog():
             for prefix in ("", name + " ", name.split()[-1] + " "):
                 for suffix in ("", "s"):
                     ammo[prefix + label(unit) + suffix].add(key)
-    return {n: keys[0] for n, keys in weapons.items() if len(keys) == 1}, ammo
+    return {n: keys[0] for n, keys in weapons.items() if len(keys) == 1}, dict(ammo)
 
 
 def counts(text):
@@ -61,17 +61,23 @@ def counts(text):
                 ]
                 continue
             for start, qty, weight in columns:
-                if len(line) <= qty or (start and not line[start - 1].isspace()):
+                if len(line) <= start or (start and not line[start - 1].isspace()):
                     continue
                 name = canonical(line[start:qty])
                 amount = line[qty:weight].strip()
-                if (
-                    name
-                    and line[qty - 1].isspace()
-                    and re.fullmatch(r"\d{1,9}", amount)
-                ):
-                    found[name].append(int(amount))
-    return {name: values[0] for name, values in found.items() if len(values) == 1}
+                if name:
+                    complete = (
+                        len(line) > qty
+                        and line[qty - 1].isspace()
+                        and (len(line) <= weight or line[weight - 1].isspace())
+                        and re.fullmatch(r"\d{1,9}", amount)
+                    )
+                    found[name].append(int(amount) if complete else None)
+    return {
+        name: values[0]
+        for name, values in found.items()
+        if len(values) == 1 and values[0] is not None
+    }
 
 
 def source_counts(scope, sheet):
@@ -164,6 +170,7 @@ def recognize(items, snapshot, rows, *, scope=None, valid=True, prior=(), throug
         and not r["key"].startswith(f"sheet:{snapshot.revision}:")
         and r.get("name")
     }
+    prior_weapons = {k for n in tracked for k in ammo.get(n, ())}
     for item, name, count in candidates:
         key = item["key"]
         records = [r for r in (*prior, *rows) if r["key"] == key]
@@ -173,7 +180,7 @@ def recognize(items, snapshot, rows, *, scope=None, valid=True, prior=(), throug
             or any(not r.get("stock_event") for r in records)
         ):
             continue
-        if name in tracked:
+        if name in tracked or prior_weapons.intersection(ammo.get(name, ())):
             item["hold"] = "Check this stack against the earlier sheet in Players."
             continue
         if name in weapons:
@@ -188,6 +195,11 @@ def recognize(items, snapshot, rows, *, scope=None, valid=True, prior=(), throug
                 continue
             result["ammo"] = rule.get("ammo")
         else:
+            # The release collapses sling and firearm ammunition to the
+            # same unit. A bare bullet has insufficient physical identity.
+            if name in {"bullet", "bullets"} and len(ammo[name]) > 1:
+                item["hold"] = "Specify the ammunition type in Players."
+                continue
             result = dict(for_weapons=sorted(ammo[name]))
         if names[name] == 1 and name in pdf:
             if count is not None and count != pdf[name]:
