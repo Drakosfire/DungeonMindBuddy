@@ -2,7 +2,7 @@ import { guestBuildActive } from "./guestWorld/guestBuildSession";
 import {SavedStatblockProvider} from './statblocks/SavedStatblockSession';
 import { DocumentReferenceSurfaceHost } from './documentReference/DocumentReferenceSurfaceHost';
 import type { ComponentType, ReactNode } from "react";
-import { warmGraphStartupForTiming } from "./nativeGraphDemo/graphStartupTiming";
+import { graphStartupTimingEnabled, warmGraphStartupForTiming } from "./nativeGraphDemo/graphStartupTiming";
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
@@ -44,8 +44,11 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
   const auth = useHostedAuthStatus();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const graphStatus = selectedWorld.kind === "managed" ? selectedWorld.graphStatus : undefined;
-  const warmGraph = warmGraphStartupForTiming && route !== "players" && route !== "combat" && route !== "statblock"
-    && (graphStatus === undefined || graphStatus === "active");
+  const graphReady = graphStatus === undefined || graphStatus === "active";
+  // Start the read while the admitted Graph's renderer is still loading.
+  const warmGraph = graphReady && (graphStartupTimingEnabled
+    ? warmGraphStartupForTiming && route !== "players" && route !== "combat" && route !== "statblock"
+    : route === "graph" && pageAdmitted);
   const graphOwner = auth.status === "authenticated" ? auth.subject : auth.status;
   const graphWorldId = auth.status === "local_operator" || (auth.status === "authenticated" && auth.subject)
     ? worldId : null;
