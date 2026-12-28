@@ -2734,3 +2734,14 @@ def test_first_world_preparation_declines_automatic_run_before_compile(monkeypat
     with pytest.raises(first.ExtractPromoteError, match="Automatic ingestion") as error:
         first.prepare_native_first_world(request, principal_subject="fixture-owner")
     assert error.value.code == "manual_prepare_requires_manual_run"
+
+
+def test_inverse_cohort_replay_reads_stored_parent():
+    from types import SimpleNamespace as Row
+
+    claim = Row(assertion_id="r")
+    access = Row(facts=lambda key: [claim] if key == "parent" else [])
+    assert service._existing_edge(
+        access, Row(relationship_type="child_of"),
+        dict(subject_entity_id="child", target_entity_id="parent", assertion_id="r"),
+    ) == (claim, "parent", "dnd5e:parent_of", "child")

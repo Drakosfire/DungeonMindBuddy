@@ -349,6 +349,17 @@ def _validate_placement(review, session_id):
                  "event_placement_requires_source_session")
 
 
+def _existing_edge(access, edge, decision):
+    subject, predicate, target = directed(
+        edge.relationship_type, decision["subject_entity_id"], decision["target_entity_id"],
+    )
+    parsed = next((item for item in access.facts(subject)
+                   if item.assertion_id == decision["assertion_id"]), None)
+    if parsed is None:
+        raise ValueError("Reviewed assertion is absent from the pinned parent")
+    return parsed, subject, predicate, target
+
+
 def _intent(preview, selections, space, campaign, admitted, data, access, *,
             projector, candidate_sha256, operation_id, producer=PRODUCER):
     descriptors = access.reader.head if isinstance(access, _RecordReview) else access.parsed
@@ -860,15 +871,10 @@ def prepare(request, principal):
             for decision in request.cohort_edge_review["edge_decisions"]:
                 if decision["decision"] != "already_present":
                     continue
-                parsed = next((item for item in access.facts(decision["subject_entity_id"])
-                               if item.assertion_id == decision["assertion_id"]), None)
-                if parsed is None:
-                    raise ValueError("Reviewed assertion is absent from the pinned parent")
-                assertion = native.assertion_contract(parsed)
-                source_id, predicate, target_id = directed(
-                    edges[decision["edge_id"]].relationship_type,
-                    decision["subject_entity_id"], decision["target_entity_id"],
+                parsed, source_id, predicate, target_id = _existing_edge(
+                    access, edges[decision["edge_id"]], decision,
                 )
+                assertion = native.assertion_contract(parsed)
                 if (
                     assertion.subject_entity_id != source_id
                     or assertion.predicate != predicate

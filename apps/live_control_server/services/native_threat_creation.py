@@ -287,8 +287,7 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
         audience = request.prepared["schema"] == transport.AUDIENCE_CODEC
     reviewed_intent = intent(review, audience_schema=audience)
     require(prepared.space_id == bound["native_world_id"] and prepared.producer == PRODUCER
-            and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(draft_id)
-            and prepared.prepared_operations == reviewed_intent.operations,
+            and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(draft_id),
             "The prepared creature differs from the reviewed intent")
     def check():
         require(native.binding(review.world_id) == bound, "The World binding changed")
@@ -302,6 +301,9 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
 
         @contextmanager
         def first_commit():
+            # A signed older packet may prove a saved change but cannot create a new one.
+            require(prepared.prepared_operations == reviewed_intent.operations,
+                    "The prepared creature differs from the reviewed intent")
             decode_publication_intent(request.token)
             draft = owned_draft(root, draft_id, review.world_id)
             require(draft.version == review.draft_version and sha256(body(draft).encode()).hexdigest() == review.body_sha256,
