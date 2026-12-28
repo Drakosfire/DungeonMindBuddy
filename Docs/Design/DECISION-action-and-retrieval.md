@@ -214,3 +214,21 @@ Persist acceptance and ownership, provider authorization before dispatch, observ
 ## Trace the whole turn from Send to visible reply
 
 Keep correlated marks for browser Send, POST, acceptance, claim, each Jev wire and response, batch I/O and settlement, verified writer-ready, local transport, first visible fragment, save and reopen. Attribute waits and overlapping intervals once. Report missing spans and clock uncertainty. Instrumentation adds no provider calls, storage reads or durable writes. Keep Gold local.
+
+### Ordinary Page passage publication
+
+`saved_page_passages.publish_page_passages` reconciles one authorized, committed
+ordinary Page. The initial whole-body receipt remains the immutable identity
+used by existing editing and processing tools. Register proper UTF-8 ranges
+on that admission through Core record extensions and verify each interval.
+Reuse the existing paragraph geometry and support intervals. The saved revision
+fence covers the extension writes, including rechecking source ownership on
+a reserved World. No semantic extraction or Graph activation is required.
+Recaps retain their dedicated publisher and campaign/session annotations.
+
+Publication completeness describes byte coverage only. A scalar with no
+proper text range remains incomplete. A complete set of intervals does
+not imply that a term lookup examined them all or that a writer may read them
+all. Check search completeness separately and retain cumulative transfer
+limits. This entry point alone does not schedule work on save or migrate
+old Worlds.
