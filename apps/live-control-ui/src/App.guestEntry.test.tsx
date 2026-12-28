@@ -847,9 +847,10 @@ describe("canonical local guest entry", () => {
       render(<App />);
 
       await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain(planId));
-      expect(await screen.findByRole("button", { name: "Save Adventure", exact: true })).toBeVisible();
+      expect(await screen.findByRole("button", { name: "Save Adventure", exact: true }, { timeout: 4000 })).toBeVisible();
       expect(fetchMock.mock.calls.map(([path]) => String(path))
         .filter(path => path.startsWith("/api/live/plan-view?") ||
+          path.startsWith("/api/live/workspace-documents/world-plans?") ||
           [lookup, snapshotPath, "/api/auth/session"].includes(path))).toEqual([lookup, snapshotPath]);
     });
 

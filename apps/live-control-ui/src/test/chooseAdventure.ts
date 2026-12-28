@@ -1,10 +1,14 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 
-export function chooseAdventure(id: string, trigger = screen.getByLabelText("Load Adventure")) {
+export async function chooseAdventure(id: string, trigger = screen.getByLabelText("Load Adventure")) {
   fireEvent.click(trigger);
   const dialog = screen.getByRole("dialog", { name: "Saved adventures" });
-  const row = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button[data-document-id]"))
+  const matchingRow = () => Array.from(dialog.querySelectorAll<HTMLButtonElement>("button[data-document-id]"))
     .find(button => button.dataset.documentId === id);
-  if (!row) throw new Error(`No saved adventure with ID ${id}`);
+  const row = matchingRow() ?? await waitFor(() => {
+    const match = matchingRow();
+    if (!match) throw new Error(`No saved adventure with ID ${id}`);
+    return match;
+  });
   fireEvent.click(row);
 }

@@ -50,11 +50,8 @@ it("opens the normal Plan surface in the session World", async () => {
   vi.stubGlobal("fetch", fetchMock);
   window.history.replaceState({}, "", "/plan");
   const rendered = render(<App />);
-  await waitFor(() => {
-    if (!fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/workspace-documents/world-plans?"))) {
-      throw new Error(`Requests: ${fetchMock.mock.calls.map(([path]) => String(path)).join(", ")}; view: ${document.body.textContent?.slice(-1200)}`);
-    }
-  }, { timeout: 8000 });
+  const saveAdventure = await screen.findByRole("button", { name: "Save Adventure" }, { timeout: 8000 });
+  expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/workspace-documents/world-plans?"))).toBe(false);
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
   expect(screen.getAllByText("New Adventure").length).toBeGreaterThan(0);
   expect(screen.getByLabelText("Adventure title")).toHaveValue("");
@@ -66,7 +63,7 @@ it("opens the normal Plan surface in the session World", async () => {
   });
   act(() => { editor.commands.insertContent("<h1>Guest Plan</h1><p>A clue.</p>"); });
   expect(host).toHaveTextContent("A clue.");
-  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
+  fireEvent.click(saveAdventure);
   await waitFor(() => expect(saved).toContain("A clue."));
   expect(title).toBe("Untitled Adventure");
   for (const path of ["/api/live/workspace-documents/world-plans", "/api/live/tiptap/markdown-write/prepare", "/api/live/tiptap/markdown-write/commit"]) {

@@ -726,8 +726,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const [rejected, setRejected] = useState(false);
   const [records, setRecords] = useState<WorldPlanOption[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const inventoryRequested = useRef(false);
   const inventoryRequest = useRef<Map<string, WorldPlanOption> | null>(null);
   const loadPlanInventory = useCallback(async () => {
+    inventoryRequested.current = true;
     const edits = new Map<string, WorldPlanOption>();
     inventoryRequest.current = edits;
     setInventoryStatus("loading");
@@ -852,7 +854,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const fidelityBlocked = fidelityWarnings.length > 0;
   const trashInventoryVersion = useWorkspaceInventoryVersion(worldId);
   useEffect(() => {
-    void loadPlanInventory().catch(() => undefined);
+    if (inventoryRequested.current) void loadPlanInventory().catch(() => undefined);
     return () => { inventoryRequest.current = null; };
   }, [loadPlanInventory, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
@@ -3360,6 +3362,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         localDraftId={localDraftId}
         records={records}
         inventoryStatus={inventoryStatus}
+        onOpenInventory={() => {
+          if (!inventoryRequested.current) void loadPlanInventory().catch(() => undefined);
+        }}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
         rejected={canRecover}
         disabled={saving || (status !== "ready" && !canRecover)}
