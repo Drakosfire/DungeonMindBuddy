@@ -36,7 +36,8 @@ def retain_map_origin(conn, asset_id: UUID) -> None:
     conn.execute("INSERT INTO media.map_original(asset_id) VALUES (%s) ON CONFLICT DO NOTHING", (asset_id,))
 
 
-def current_map_regions(after: tuple[str, str, UUID] | None = None) -> tuple[list[MapRegionWork], tuple[str, str, UUID] | None]:
+def pending_map_regions(after: tuple[str, str, UUID] | None = None) -> tuple[list[MapRegionWork], tuple[str, str, UUID] | None]:
+    """Return unresolved labels and a cursor over current depictions."""
     boundary = "AND (d.world_id, d.entity_id, d.asset_id) > (%s, %s, %s)" if after else ""
     with unit_of_work() as conn:
         rows = conn.execute(
@@ -56,14 +57,24 @@ def current_map_regions(after: tuple[str, str, UUID] | None = None) -> tuple[lis
             """ + boundary + " ORDER BY d.world_id, d.entity_id, d.asset_id LIMIT 25",
             (READER_VERSION, *(after or ())),
         ).fetchall()
-    work = []
-    for world, native, binding, entity, asset, digest, reading in rows:
-        for region in reading["regions"]:
-            if region["kind"] == "visible_text":
-                region_id = visual_region_id(asset, digest, reading["width"], reading["height"], region)
-                work.append(MapRegionWork(GraphDepictionTarget(world, native, binding, entity), asset, digest, region_id, region["text"]))
+        candidates = []
+        for world, native, binding, entity, asset, digest, reading in rows:
+            target = GraphDepictionTarget(world, native, binding, entity)
+            for region in reading["regions"]:
+                if region["kind"] == "visible_text":
+                    region_id = visual_region_id(asset, digest, reading["width"], reading["height"], region)
+                    work = MapRegionWork(target, asset, digest, region_id, region["text"])
+                    candidates.append((work.origin_id, work))
+        published = set()
+        if candidates:
+            published = {origin_id for origin_id, in conn.execute(
+                "SELECT origin_id FROM media.map_publication "
+                "WHERE state = 'published' AND origin_id = ANY(%s)",
+                ([origin_id for origin_id, _ in candidates],),
+            ).fetchall()}
+    # Advance even when every label in this page already has a receipt.
     cursor = (rows[-1][0], rows[-1][3], rows[-1][4]) if len(rows) == 25 else None
-    return work, cursor
+    return [work for origin_id, work in candidates if origin_id not in published], cursor
 
 
 def read_map_publication(work: MapRegionWork):

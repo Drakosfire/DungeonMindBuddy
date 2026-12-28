@@ -71,19 +71,21 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
     assert len(addressed["region_id"]) == 64
     assert list_graph_depictions(other, media_owner=owner) == (depiction,)
     from application_state.map_publication import (
-        current_map_regions, map_origin_is_current, read_map_publication, retain_map_origin, save_map_publication,
+        pending_map_regions, map_origin_is_current, read_map_publication, retain_map_origin, save_map_publication,
     )
 
     with unit_of_work() as conn:
         retain_map_origin(conn, private)
-    candidates, cursor = current_map_regions()
+    candidates, cursor = pending_map_regions()
     assert not cursor
     candidate, = candidates
     assert candidate.target == other and candidate.region_id == addressed["region_id"]
     save_map_publication(candidate, "held", "rev:one")
     assert not map_origin_is_current(candidate)
+    assert pending_map_regions() == ([candidate], None)
     save_map_publication(candidate, "ready", "rev:one")
     assert map_origin_is_current(candidate)
+    assert pending_map_regions() == ([candidate], None)
     save_map_publication(candidate, "prepared", "rev:two", {"prepared": "test"})
     assert read_map_publication(candidate) == ("prepared", "rev:two", {"prepared": "test"})
     save(other, previous_asset_id=private)
@@ -118,6 +120,67 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
             (world,),
         )
     assert links(other) == []
+
+
+def test_map_sweep_skips_a_published_page_and_reaches_prepared_work(application_state_dsn, monkeypatch):
+    from threading import Event
+
+    from psycopg import Connection
+
+    from application_state.map_publication import pending_map_regions, retain_map_origin, save_map_publication
+    from application_state.visual_evidence import claim_visual_reading, settle_visual_reading
+    from apps.live_control_server.services import automatic_map_publication as maps
+
+    world = create_world(name="Map sweep test", owner_subject="subject:owner").record.world_id
+    owner = f"hosted_world:{world}"
+    asset = saved_image(owner)["asset_id"]
+    with unit_of_work() as conn:
+        native_world, version = conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = clock_timestamp(),
+                   validated_head_revision_id = 'fixture', initialization_revision_id = 'fixture'
+               WHERE world_id = %s
+               RETURNING native_world_id, binding_version""",
+            (world,),
+        ).fetchone()
+        retain_map_origin(conn, asset)
+    for number in range(26):
+        target = GraphDepictionTarget(world, native_world, version, f"ent:place-{number:02}")
+        save_graph_depiction(target, media_owner=owner, asset_id=asset, authorize=lambda _: None)
+    reading = claim_visual_reading()
+    assert reading.asset_id == asset
+    assert settle_visual_reading(reading, {
+        "width": 8, "height": 80,
+        "regions": [{"kind": "visible_text", "text": "Gate", "left": 1, "top": 35, "right": 5, "bottom": 70}],
+    })
+
+    first_page, cursor = pending_map_regions()
+    assert cursor and len(first_page) == 25
+    tail, end = pending_map_regions(cursor)
+    prepared, = tail
+    assert end is None
+    for work in first_page:
+        save_map_publication(work, "published", "rev:published", {"receipt": "fixture"})
+    save_map_publication(prepared, "prepared", "rev:prepared", {"prepared": "fixture"})
+
+    submitted = []
+    queries = []
+    execute = Connection.execute
+
+    def record_query(conn, statement, *args, **kwargs):
+        if isinstance(statement, str) and (
+            "FROM media.graph_depiction AS d" in statement or "FROM media.map_publication" in statement
+        ):
+            queries.append(statement)
+        return execute(conn, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Connection, "execute", record_query)
+    monkeypatch.setattr(maps, "publish_map_label", submitted.append)
+    maps.reconcile_map_publications(Event())
+
+    assert submitted == [prepared]
+    assert sum("FROM media.graph_depiction AS d" in query for query in queries) == 2
+    assert sum("FROM media.map_publication" in query for query in queries) == 2
 
 
 def test_visual_reading_reclaims_work_and_preserves_original(application_state_dsn):
