@@ -19,6 +19,8 @@ interface Finding {
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
 export interface Entry {
+  weapon?:string;hold?:string;
+  recognition?:{binding?:Binding;attack?:string;ammo?:string;for_weapons?:string[]};
   stock_session?:number;uncertain?:boolean;continued_from?:string;
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
   stale:boolean;available:boolean;
@@ -48,7 +50,7 @@ function Editor({definitions,row,save,cancel,busy}:{definitions:Definitions;row?
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={row?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
-    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding&&{...old.binding,ready:!!row?.quantity&&old.binding.ready}} definitions={definitions} apply={(d,lowered)=>{
+    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding?{...old.binding,ready:!!row?.quantity&&old.binding.ready}:row?.recognition?.binding&&{...row.recognition.binding,ready:false}} definitions={definitions} apply={(d,lowered)=>{
       const source=d.light!;
       const band=lowered?"dim":"bright";
       setLight({feet:lowered?source.lowered!:source.feet,additional_dim:lowered?0:source.additional_dim,band,magical:null,exposure:"unknown"});
@@ -263,7 +265,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
         {item.reviews.at(-1)?.observation.binding&&<small>{view?.definitions?.[item.reviews.at(-1)!.observation.binding!.definition]?.name}</small>}
-        {position&&view&&<ItemAction item={item} view={view}/>}
+        {view&&<ItemAction item={item} view={view}/>}
         {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>{showFilter(false);edit(item);}}>Update item</button>)}
       </ItemCard>)}
     </details>)}

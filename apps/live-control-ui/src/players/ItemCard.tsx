@@ -106,7 +106,7 @@ function Ruling({review,current=false}:{review:Entry["reviews"][number];current?
 export function ItemCard({item,scope,revision,children}:{item:Entry;scope:InspectionPin;revision:number;children?:ReactNode}){
   const [open,toggle]=useState(false);
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion);
-  const weapon=open?compareWeapon(item.source,item.name):undefined;
+  const weapon=open?compareWeapon(item.source,item.weapon??item.name):undefined;
   const single=item.history.length===1?item.history[0]:undefined;
   const name=item.name;
   const last=item.stale?undefined:item.reviews.at(-1);
@@ -125,6 +125,11 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
     <div className="spell-inspection" hidden={!open}>
       {open&&<>
       {single&&!last&&<div className="spell-prose">{reportText(single)}</div>}
+      {item.recognition?.attack&&<div className="inv-attack">
+        <b>{item.recognition.attack}</b>
+        {item.recognition.ammo&&<small>Uses {item.recognition.ammo.toLowerCase()}s</small>}
+      </div>}
+      {item.hold&&<small>{item.hold}</small>}
       {weapon&&<WeaponRules weapon={weapon}/>}
       {item.source==="sheet"&&<small className="inv-origin">Character sheet · v{revision}</small>}
       {last&&<Ruling review={last} current/>}
