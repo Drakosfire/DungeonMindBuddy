@@ -85,7 +85,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     @classmethod
     def registered_world_action(cls, value):
         from .surface_action_catalog import ACCENT_PREVIEWS, WORLD_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
-        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT, "find", "list") and value not in CAPABILITIES
+        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT, "find", "list", "read_saved_lineup") and value not in CAPABILITIES
                 and value not in WORLD_SUGGESTIONS and value not in ACCENT_PREVIEWS):
             raise ValueError("Unknown World action")
         return value
@@ -94,7 +94,9 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     def separate_suggestion(self):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
-        catalog = self.world_action in ("find", "list")
+        catalog = self.world_action in ("find", "list", "read_saved_lineup")
+        if self.world_action == "read_saved_lineup" and self.inventory != "local_v1":
+            raise ValueError("Saved lineup requires a local read")
         if catalog != (self.inventory is not None):
             raise ValueError("Inventory snapshot requires a matching choice")
         if (catalog or self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS

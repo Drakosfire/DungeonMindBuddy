@@ -41,43 +41,14 @@ only for that target. A card plan, historical preparation and played events
 answer different questions. Neither matching counts nor similar titles make
 those sources interchangeable.
 
-## Execution contract
+### Current saved lineup
 
-| Stage | Question it may answer | Boundary |
-| --- | --- | --- |
-| Resolve | Which object, passage, sheet, content or title? | Use conversation and receipts. Default editable details. Clarify genuinely competing targets or material missing facts. Keep original focus across navigation. |
-| Gather | What evidence is needed to perform this action? | Respect no-lookup and scope. Preserve provenance through selection, observation, writer and citations. A recap can establish reported play. A plan or roster alone cannot. |
-| Compose | What text or arguments fulfill this action? | For creation choose composition, a referenced copy or an explicitly empty page. For editing supply a revision-bound change. No fresh discussion versus write election. |
-| Validate and execute | Is this exact operation valid, authorized and still safe? | Recheck actor, access, target, revision, schema and constraints. Distinguish missing input, conflict, denial and invalid output. Never convert a preview into a save or a failed operation into an unrelated success. |
-| Deliver and recover | What actually happened? | Bind visible, saved and reopened answers to the receipt. Verify effects by readback. Preserve Undo, idempotence, explicit review requests and permanent destruction safeguards. A lost acknowledgement is not permission to repeat a write. |
-
-A tool result can change the plan for fulfilling the action. For example, an ambiguous document title can cause a targeted question. A source contradicting a premise can change the answer. Neither authorizes a different effect. Ordinary reversible changes need no extra approval.
-
-## How to judge a turn
-
-Find the first disagreement between the GM's requested outcome and the observed chain. Record later rescues and failures separately. A mistaken save vote rescued by a writer is a routing miss and a correct no-write outcome. A correct save vote followed by an unexplained refusal is a downstream miss. A correct refusal of an unauthorized target is a permission success. Missing evidence stays unknown.
-
-Show the selected domain and action first in the explorer. Group retrieval by loop, expose the selected evidence and preserve expandable alternatives, exact calls and application transformations. Keep private campaign data in scoped traces. Publish aggregate results only.
-
-Before retiring a duplicate decision, prove both positive execution and negative non-execution on the same existing cases. Keep the prior behavior available for historical replay. A low-confidence score alone neither grants permission nor justifies adding a new veto.
-
-## Typed arguments
-
-After Jev chooses a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
-
-### Answering an edit destination question
-
-When Edit needs the destination, retain the original instruction as a typed
-question. On the immediately following Send, a whole, unique title can fill
-that argument. An explicit answer on the current question card also works
-after intervening chat. A different ordinary request gets a fresh opening.
-A bare title after intervening conversation cannot silently resume an older edit.
-
-The prior selection owns the edit. Do not run a new Domain or Action election
-for a bound answer. Give the edit writer the original instruction and admitted
-conversation, retaining campaign and session requirements. Recheck the exact
-question, actor, title, document identity, revision and permissions at commit.
-A missing or competing destination confers no permission to choose a page.
-Keep historical rejected questions readable without synthesizing pending claims.
-
-### Index reader before activation
+A settled Combat Tracker encounter or a saved Adventure scene with a linked
+encounter can supply an encounter ID and revision at Send. Only an eligible
+GM Remember ballot can offer `read_saved_lineup`. These coordinates confer no
+authority. Buddy checks the original World, current access, exact encounter
+revision and any original card binding inside the completion transaction.
+It renders the saved title, revision, count and names in order, retaining
+duplicates. No catalog query, writer call or encounter mutation is needed.
+An unavailable or changed target cannot substitute another encounter or
+session. Earlier preparation and played events still use session evidence.

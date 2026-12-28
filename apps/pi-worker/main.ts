@@ -612,7 +612,7 @@ async function invoke(start: unknown) {
         } else if (!revision && work && reads.includes(work)) {
           call = work;
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
-        } else if (!bound && !revision && (work === "find" || work === "list") && responses.includes(work)) {
+        } else if (!bound && !revision && (work === "find" || work === "list" || work === "read_saved_lineup") && responses.includes(work)) {
           stage = "inventory";
         } else if (work === "discuss" || responses.includes(work)) {
           // Bind the original speakers without inventing a tool call for
