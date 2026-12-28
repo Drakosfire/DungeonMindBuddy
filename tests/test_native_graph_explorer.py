@@ -481,7 +481,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
     assert saved.json()["change"]["created_node_id"]
     assert "owner and binding" in review_reads and "owner and binding" in app_reads
-    assert len(review_reads) <= 21 and len(app_reads) <= 26
+    assert len(review_reads) <= 17 and len(app_reads) <= 22
 
     head = repo.get_head(space).head_revision_id
     repeated = explorer.client.post(
