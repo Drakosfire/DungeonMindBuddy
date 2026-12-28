@@ -253,3 +253,43 @@ it("reads the played position, retains the prior citation and clears the view on
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
 });
+
+it("recovers a dropped Combat inventory read at the same placement without another click",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"b",
+    session:32,prior:{campaign:"a",through:17}}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const read=vi.spyOn(combat,"readEncounterInventory").mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce({...view,campaign:"b",session:32,encounter_id:"fight",revision:290,can_review:false,
+      items:[{...item,source:"graph",name:"glowing mushrooms",continued_from:"a",place:"",
+        quantity:null,stale:false,history:[{...item.history[0],campaign:"a",session:5,confirmed:true}]}]});
+  const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props}/></EncounterInventory.Provider>);
+  open();
+  expect(await screen.findByText("glowing mushrooms")).toBeVisible();
+  expect(read.mock.calls).toEqual([[saved,props.record,undefined],[saved,props.record,undefined]]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  page.rerender(<EncounterInventory.Provider value={{saved:{...saved,revision:291}}}><Inventory {...props}/></EncounterInventory.Provider>);
+  expect(screen.queryByText("glowing mushrooms")).toBeNull();
+  read.mockRestore();
+});
+
+it("stops after one reconnect, labels incomplete inventory and leaves manual recovery available",async()=>{
+  const get=vi.mocked(api).mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("World items unavailable");
+  expect(screen.getByText("Rope")).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("Load World"));
+  expect(await screen.findByText("Gem")).toBeVisible();
+});
+
+it("never retries a dropped observation write",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Checked"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Check");
+  expect(get).toHaveBeenCalledTimes(2);
+});
