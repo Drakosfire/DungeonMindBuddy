@@ -74,7 +74,10 @@ def read(
     if not snapshots or snapshots[0].revision != revision:
         raise HTTPException(409, "Sheet changed. Reopen Players.")
     sheet = snapshots[0]
-    graph, rows, campaigns = admitted(scope, version, principal)
+    from .display import sheet_facts
+
+    reader = admitted if correction else sheet_facts
+    graph, rows, campaigns = reader(scope, version, principal)
     campaigns = sorted(set(campaigns) | db.campaigns(scope, version, pc))
     if campaign is None:
         campaign = campaigns[0] if len(campaigns) == 1 else ""
