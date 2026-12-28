@@ -503,16 +503,19 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
             binding.assert_called_once()
 
 
-@pytest.mark.parametrize("case", ["warm", "already_warm", "mixed", "denied", "app_error"])
+@pytest.mark.parametrize("case", [
+    "warm", "already_warm", "mixed", "denied", "transferred", "invalid_selector", "corrupt", "root_error", "app_error",
+])
 def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
     from types import SimpleNamespace
-    from unittest.mock import Mock
+    from unittest.mock import ANY, Mock
     from uuid import uuid4
 
-    from application_state.errors import ApplicationStateConflictError
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
     from application_state.storage_observation import storage_phase
     from apps.live_control_server.main import HostedRequestTiming
-    from apps.live_control_server.routes import conversation_library as routes
+    from apps.live_control_server.routes import agent, conversation_library as routes
+    from apps.live_control_server.services.world_container_registry import WorldContainerRegistryError
     from apps.live_control_server.services import hosted_native_graph_access as access
 
     principal = DmsPrincipal("synthetic-managed-user")
@@ -536,9 +539,10 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     grant = Mock(wraps=authorize_world_access)
     monkeypatch.setattr(access.hosted_auth, "authorize_world_access", grant)
 
-    def verify_world(value):
+    def check_root():
         assert sessions._session.get().idle is idle
-        return value
+        if case == "root_error":
+            raise WorldContainerRegistryError("Managed World storage is unavailable.", status_code=503)
 
     def read_page(*_args, **_kwargs):
         assert sessions._session.get().idle is idle
@@ -559,16 +563,33 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         snapshots[(world, conversation, 4, tuple((row["turn_id"], row["revision"], row["status"]) for row in page["messages"]))] = None
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", snapshots)
     monkeypatch.setattr(routes.library, "read_active_messages", read)
-    monkeypatch.setattr(routes, "_verified_world_id", verify_world)
+    root_check = Mock(side_effect=check_root)
+    monkeypatch.setattr(agent, "_managed_world_root", root_check)
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
     checks = []
 
-    def owner(_world):
-        checks.append(sessions._session.get())
-        assert checks[-1].idle is idle and checks[-1].active
+    def record_check(stage, selected):
+        assert selected == world
+        session = sessions._session.get()
+        assert session.idle is idle and session.active
+        checks.append((stage, session))
+
+    def owner(selected):
+        record_check("owner" if checks else "preflight", selected)
         return principal.subject
 
+    def owned_world(selected, *, required_owner_subject=None):
+        record_check("response" if required_owner_subject else "metadata", selected)
+        if required_owner_subject is not None:
+            assert required_owner_subject == principal.subject
+        if case == "transferred":
+            return None
+        if case == "corrupt":
+            raise ApplicationStateIntegrityError("invalid stored World metadata")
+        return SimpleNamespace(record=SimpleNamespace(world_id=world, owner_subject=principal.subject))
+
     monkeypatch.setattr(access.catalog, "get_world_owner", owner)
+    monkeypatch.setattr(access.catalog, "get_world", owned_world)
 
     app = FastAPI()
     app.state.idle_history_connection = idle
@@ -580,7 +601,10 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     })
     app.add_middleware(HostedRequestTiming)
     with caplog.at_level("INFO", logger="uvicorn.error"):
-        response = _AsyncASGITestClient(app).get(path, params={"retry_lineage": "true"})
+        params = {"retry_lineage": "true"}
+        if case == "invalid_selector":
+            params["unexpected"] = "1"
+        response = _AsyncASGITestClient(app).get(path, params=params)
     [line] = [record.getMessage() for record in caplog.records if "history_timing=" in record.getMessage()]
     receipt = json.loads(line.split("history_timing=", 1)[1])
     offsets = receipt["offsets_ms"]
@@ -591,17 +615,28 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         world, principal.subject, str(conversation), str(turn), page["messages"][0]["user_text"],
     ))
 
-    assert grant.call_count == (0 if case == "denied" else 2)
-    if case == "denied":
-        assert response.status_code == 401
-        assert receipt["app_storage"] == {}
-        read.assert_not_called()
-    else:
-        assert len(checks) == 2 and checks[0] is not checks[1]
-        assert all(not check.active for check in checks)
+    expected_checks = {
+        "denied": [], "invalid_selector": ["preflight", "owner"],
+        "corrupt": ["preflight", "response", "owner", "metadata"],
+    }.get(case, ["preflight", "response"])
+    assert [stage for stage, _ in checks] == expected_checks
+    assert grant.call_count == sum(stage != "metadata" for stage in expected_checks)
+    if checks:
+        assert checks[0][1] is not checks[1][1]
+        assert all(not session.active for _, session in checks)
         assert offsets["hosted_world_access_end"] <= offsets["route_scope_start"]
+    if case in {"denied", "transferred", "invalid_selector"}:
+        root_check.assert_not_called()
+    else:
+        root_check.assert_called_once()
+    if case in {"denied", "transferred", "invalid_selector", "corrupt", "root_error"}:
+        read.assert_not_called()
+        assert "active_message_app_read_start" not in offsets
+    else:
         assert offsets["route_scope_end"] <= offsets["active_message_app_read_start"]
-        read.assert_called_once_with(world, limit=50, before_sequence=None, retry_lineage=True)
+        read.assert_called_once_with(
+            world, limit=50, before_sequence=None, retry_lineage=True, statement_authorizer=ANY,
+        )
         fetch = receipt["app_storage"]["active_message_app_read"]["history_message_fetch"]
         assert (fetch["count"], fetch["failures"]) == (1, int(case == "app_error"))
 
@@ -627,7 +662,12 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
             assert receipt["warmup"] == {"build": "already_warm"}
             assert receipt["app_storage"]["build_dialogue_warmup"] == {}
     else:
-        assert response.status_code == (409 if case == "app_error" else 401)
+        assert response.status_code == {
+            "denied": 401, "transferred": 403, "invalid_selector": 422,
+            "corrupt": 500, "root_error": 503, "app_error": 409,
+        }[case]
+        if case == "corrupt":
+            assert response.json()["detail"]["code"] == "world_owner_unavailable"
         assert "x-buddy-history-request" not in response.headers and receipt["rows"] is None
         assert receipt["warmup"] == {}
         assert "build_dialogue_warmup_start" not in offsets
