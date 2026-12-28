@@ -56,7 +56,10 @@ def read(rows, session=None, reviews=(), sheet=None):
 
 def test_separate_occurrences_and_campaigns():
     sheet = SimpleNamespace(
-        revision=3, digest="abc", sheet=SimpleNamespace(inventory="Lantern\nLantern")
+        pc_id="pc",
+        revision=3,
+        digest="abc",
+        sheet=SimpleNamespace(inventory="Lantern\nLantern"),
     )
     rows = world() + [
         assertion("j", "j", "classification", "item"),
@@ -137,3 +140,21 @@ def test_ownership_and_uncertain_scope():
         read(rows + [assertion("time", "pc", "carries", "i")], 8)[0]["state"]
         == "unknown"
     )
+
+
+def test_unsupported_intervals_do_not_leak_and_foreign_sheet_rejected():
+    edge = assertion("new", "pc", "carries", "i", 6, "a")
+    before = read(world(), 5)
+    for payload in (
+        {"start": {"session": 6}, "stop": {"session": 7}},
+        {"episode": "session-9"},
+    ):
+        e = edge.model_dump(mode="json")
+        e["metadata"]["temporal_scope"]["payload"] = payload
+        rows = world() + [Assertion.model_validate(e)]
+        assert read(rows, 5) == before
+        assert read(rows)[0]["state"] == (
+            "carried" if "episode" in payload else "possessed"
+        )
+    with pytest.raises(ValueError, match="Mismatched"):
+        read(world(), sheet=SimpleNamespace(pc_id="other"))

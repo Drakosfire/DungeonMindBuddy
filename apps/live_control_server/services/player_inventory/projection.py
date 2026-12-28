@@ -3,6 +3,7 @@
 from collections import defaultdict
 from hashlib import sha256
 import json
+import re
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -86,6 +87,12 @@ def anchor(meta):
         and time.schema_term == "dungeonbuddy.time:fictional_anchor_v1"
     ):
         bounds = time.payload
+        if isinstance(bounds, dict) and set(bounds) <= {"episode", "qualified"}:
+            match = re.fullmatch(
+                r"session-([1-9][0-9]{0,8})", str(bounds.get("episode"))
+            )
+            if match:
+                return int(match[1])
         if isinstance(bounds, dict) and set(bounds) in ({"start"}, {"start", "stop"}):
             start = bounds["start"]
             if (
@@ -125,6 +132,12 @@ def facts(assertions, pc, campaign, through):
         if not active(a) or campaign_of(a) not in ("", campaign):
             continue
         when = anchor(a.metadata)
+        unsupported = when is None and a.metadata.temporal_scope.kind not in {
+            "unknown",
+            "timeless",
+        }
+        if unsupported and (through is not None or a.predicate not in LINKS):
+            continue
         if through is not None and when is not None and when > through:
             continue
         s = a.subject_entity_id
@@ -177,7 +190,11 @@ def facts(assertions, pc, campaign, through):
                 from_name=label(s),
                 to_name=label(t),
                 claim=a.metadata.claim_mode,
-                confirmed=qualified(a),
+                confirmed=qualified(a)
+                and (
+                    when is not None
+                    or a.metadata.temporal_scope.kind in {"unknown", "timeless"}
+                ),
                 witness=digest(a.model_dump(mode="json")),
             )
         )
@@ -226,6 +243,8 @@ def infer(history, pc, through):
 
 
 def project(assertions, pc, campaign, through, sheet, reviews):
+    if sheet is not None and sheet.pc_id != pc:
+        raise ValueError("Mismatched player sheet")
     valid, graph = facts(assertions, pc, campaign, through)
     entries = {k: v for k, v in graph.items() if v["linked"]}
     for row in sheet_rows(sheet):
