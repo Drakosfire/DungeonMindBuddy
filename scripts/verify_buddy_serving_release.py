@@ -56,12 +56,17 @@ def fetch_serving_ref(branch: str) -> str:
     ref = f"refs/remotes/origin/{branch}"
     if not os.environ.get("GH_TOKEN"):
         raise ValueError("GitHub token unavailable for serving-source verification")
+    fetch = ["git", "fetch", "--no-tags"]
+    shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], text=True).strip()
+    if shallow == "true":
+        # A shared shallow boundary can hide a valid serving predecessor.
+        fetch.append("--unshallow")
     with tempfile.TemporaryDirectory(prefix="buddy-serving-fetch-") as directory:
         askpass = Path(directory) / "askpass"
         askpass.write_text('#!/bin/sh\ncase "$1" in *Username*) printf "%s\\n" x-access-token ;; *) printf "%s\\n" "$GH_TOKEN" ;; esac\n')
         askpass.chmod(0o700)
         env = {**os.environ, "GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0"}
-        subprocess.run(["git", "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}"], check=True, env=env)
+        subprocess.run([*fetch, "origin", f"+refs/heads/{branch}:{ref}"], check=True, env=env)
     return ref
 
 

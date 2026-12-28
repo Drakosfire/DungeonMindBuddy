@@ -1,5 +1,7 @@
 """Exercise the publisher's actual history decision at a shallow boundary."""
 
+import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -44,3 +46,49 @@ def test_release_history_coverage(tmp_path):
     assert history(candidate, old) == "full=true"
     assert history(old) == "full=true"
     assert history(candidate, tip) == "full=true"
+
+
+def test_targeted_serving_fetch_exposes_a_predecessor_beyond_the_shallow_boundary(tmp_path, monkeypatch):
+    script = Path("scripts/verify_buddy_serving_release.py").resolve()
+    spec = importlib.util.spec_from_file_location("verify_buddy_serving_release", script)
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+
+    source = tmp_path / "source"
+    runner = tmp_path / "runner"
+    git_output = subprocess.check_output
+
+    def git(path, *args):
+        return git_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", *args],
+            cwd=path, text=True,
+        ).strip()
+
+    git(tmp_path, "init", "-q", "-b", "main", str(source))
+    for title in ("deployed", "identical serving base", "new main tip"):
+        git(source, "commit", "--allow-empty", "-qm", title)
+    _, boundary, deployed = git(source, "rev-list", "HEAD").splitlines()
+    branch = "codex/serving-release"
+    git(source, "switch", "-q", "-c", branch, boundary)
+    (source / "release.txt").write_text("candidate")
+    git(source, "add", "release.txt")
+    git(source, "commit", "-qm", "serving candidate")
+    candidate = git(source, "rev-parse", "HEAD")
+    git(source, "branch", "unrelated")
+    git(source, "tag", "unrelated")
+    git(tmp_path, "clone", "-q", "--depth=2", "--single-branch", "--no-tags", "--branch", "main", source.as_uri(), str(runner))
+    assert git(runner, "rev-parse", "--is-shallow-repository") == "true"
+
+    def output(command, **kwargs):
+        if command == ["gh", "api", "repos/Drakosfire/DungeonMindBuddy/pulls/123"]:
+            return json.dumps({"merged": True, "merge_commit_sha": candidate, "base": {"ref": branch}})
+        return git_output(command, **kwargs)
+
+    monkeypatch.chdir(runner)
+    monkeypatch.setenv("GH_TOKEN", "unused-local-fixture")
+    monkeypatch.setattr(verifier.subprocess, "check_output", output)
+    verifier.verify(revision=candidate, parent=deployed, pr="123", branch=branch, repository="Drakosfire/DungeonMindBuddy")
+    assert git(runner, "rev-parse", "refs/remotes/origin/" + branch) == candidate
+    assert set(git(runner, "for-each-ref", "--format=%(refname:short)", "refs/remotes", "refs/tags").splitlines()) == {
+        "origin/main", "origin/" + branch,
+    }
