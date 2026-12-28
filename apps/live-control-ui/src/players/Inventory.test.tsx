@@ -1,7 +1,8 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
-import {EncounterInventory, Inventory} from "./Inventory";
+import {useState,type ComponentProps} from "react";
+import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
 import {api} from "./api";
 import type {Snapshot} from "./api";
 vi.mock("./api",()=>({api:vi.fn(),message:(e:Error)=>e.message}));
@@ -9,6 +10,10 @@ const props={world:"test",catalog:{native_world_id:"space",binding_version:1},re
 const item={key:"graph:a",name:"Gem",state:"possessed",available:true,history:[{session:7,from_name:"Scout",relation:"possesses",to_name:"Gem",assertion:"a",refs:["s"]}],reviews:[]};
 const view={can_review:true,campaign:"a",campaigns:["a"],graph_revision:"r",expected:0,items:[item]};
 const json=(body:unknown)=>new Response(JSON.stringify(body));
+function Inventory(props:Omit<ComponentProps<typeof SheetInventory>,"toolbar">){
+  const [bar,setBar]=useState<HTMLDivElement|null>(null);
+  return <><nav aria-label="Character sheet"><div ref={setBar}/></nav><SheetInventory toolbar={bar} {...props}/></>;
+}
 function open(){
   fireEvent.click(screen.getByText("Inventory"));
 }
@@ -32,7 +37,8 @@ it("retains the sheet on failure and makes historical reads non-editable",async(
   render(<Inventory {...props}/>);open();
   await screen.findByText("Offline");
   expect(screen.getByText("Rope")).toBeVisible();
-  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
+  fireEvent.click(await screen.findByText("Filters"));
   fireEvent.change(await screen.findByLabelText("Through session"),{target:{value:"3"}});
   fireEvent.click(screen.getByText("Show"));
   await waitFor(()=>expect(screen.getByText(/Through session 3/)).toBeVisible());
@@ -45,12 +51,14 @@ it("preserves campaign and historical scope across failure and retry",async()=>{
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(scoped)).mockResolvedValueOnce(json({...scoped,can_review:false}))
     .mockRejectedValueOnce(Error("Unavailable")).mockResolvedValueOnce(json({...scoped,campaign:"b",can_review:false}));
   render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Filters"));
   fireEvent.change(await screen.findByLabelText("Through session"),{target:{value:"8"}});
   fireEvent.click(screen.getByText("Show"));
   await screen.findByText(/Through session 8/);
+  fireEvent.click(screen.getByText("Filters"));
   fireEvent.change(screen.getByLabelText("Campaign"),{target:{value:"b"}});
   await screen.findByText("Unavailable");
-  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   await screen.findByText(/Through session 8/);
   expect(get.mock.calls[3][1]).toContain("campaign=b&through=8");
   expect(screen.queryByText("+ Item")).toBeNull();
@@ -73,7 +81,7 @@ it("can explicitly leave a removed campaign without silently switching on retry"
     .mockResolvedValueOnce(json({...view,campaign:"",campaigns:[]}));
   render(<Inventory {...props}/>);open();
   await screen.findByText("Gem");
-  fireEvent.click(screen.getByText("Refresh"));
+  fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
   fireEvent.click(await screen.findByText("Show World only"));
   await screen.findByText("Gem");
   expect(get.mock.calls[2][1]).toMatch(/campaign=$/);
@@ -242,6 +250,8 @@ it("reads the played position, retains the prior citation and clears the view on
   expect(screen.getByText(/Earlier inventory from a through S17/)).toBeVisible();
   expect(screen.getByText(/Session 5/)).toBeVisible();
   expect(screen.queryByLabelText("Campaign")).toBeNull();
+  expect(screen.queryByText("Filters")).toBeNull();
+  expect(screen.getByRole("navigation")).toContainElement(screen.getByRole("button",{name:"Refresh inventory"}));
   expect(screen.queryByText("Update item")).toBeNull();
   expect(read).toHaveBeenCalledWith(saved,props.record,undefined);
   page.rerender(<EncounterInventory.Provider value={{saved:{...saved,placement:undefined}}}>
@@ -279,7 +289,7 @@ it("stops after one reconnect, labels incomplete inventory and leaves manual rec
   expect(await screen.findByRole("alert")).toHaveTextContent("World items unavailable");
   expect(screen.getByText("Rope")).toBeVisible();
   expect(get).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   expect(await screen.findByText("Gem")).toBeVisible();
 });
 

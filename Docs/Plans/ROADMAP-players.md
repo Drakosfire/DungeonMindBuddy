@@ -2,6 +2,12 @@
 
 ## Inventory at an encounter
 
+**Sheet commands** · [Shared navbar](../Guides/GUIDE-buddy-design-patterns.md#inventory-on-character-sheets).
+The saved Session 32 verification recovered five World items, including
+the Session 5 mushrooms, and 27 printed rows. The first read reconnected
+automatically after over 15 seconds. Refresh took 1.8 seconds. Keep
+recovery in the navbar and verify the placement again after release.
+
 **Read recovery** · A dropped World inventory response left only printed gear visible in Combat. Retry the identical read once while open, validate the original scope, and label any remaining gap. Never replay an observation write. Check Caelynn at the saved placement after release.
 
 [Combat placement](../Roadmaps/ROADMAP-combat.md#encounter-placement-in-fictional-time)

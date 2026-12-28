@@ -1,4 +1,5 @@
-import {createContext,useContext,useRef,useState, type FormEvent} from "react";
+import {createPortal} from "react-dom";
+import {createContext,useContext,useId,useRef,useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
 import {ItemCard} from "./ItemCard";
 import "./inventory.css";
@@ -9,7 +10,7 @@ import type {RunEncounterScope} from "../combat/runEncountersApi";
 type Encounter={saved:AnyCombatRecord|null;run?:RunEncounterScope};
 export const EncounterInventory=createContext<Encounter|undefined>(undefined);
 
-type Props={historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
+type Props={toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
   session:number; note:string; quantity:number|null; place:string; state:string;
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
@@ -63,27 +64,38 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
   </fieldset></form>;
 }
 
+function jumpTo(node:HTMLDetailsElement|null){
+  if(!node)return;
+  node.open=true;
+  node.querySelector("summary")?.focus({preventScroll:true});
+  node.scrollIntoView?.({block:"start"});
+}
+
 export function Inventory(props:Props){
   const {world,catalog,record}=props;
   const combat=useContext(EncounterInventory);
   const saved=combat?.saved;
-  if(combat&&(!saved?.placement||saved.world_id!==world))return <details className="pc-inventory">
+  const printed=useRef<HTMLDetailsElement>(null);
+  const id=useId();
+  const unplaced=combat&&(!saved?.placement||saved.world_id!==world);
+  if(unplaced||props.historical&&!combat)return <>
+    {props.toolbar&&createPortal(<button type="button" aria-controls={id} onClick={()=>jumpTo(printed.current)}>↓ Inventory</button>,props.toolbar)}
+    <details key={record.operation_id} id={id} ref={printed} className="pc-inventory">
     <summary>Inventory</summary>
-    <small>Place this encounter in time to include World items.</small>
+    {unplaced?<small>Place this encounter in time to include World items.</small>:
+      <small>Sheet v{record.revision} · Read only. Open the current sheet in Players to review World items.</small>}
     <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
     <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
-  </details>;
-  if(props.historical&&!combat)return <details className="pc-inventory">
-    <summary>Inventory</summary>
-    <small>Sheet v{record.revision} · Read only. Open the current sheet in Players to review World items.</small>
-    <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
-    <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
-  </details>;
+  </details></>;
   const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run]);
   return <BoundInventory key={key} {...props}/>;
 }
 
-function BoundInventory({world,record,catalog}:Props){
+function BoundInventory({world,record,catalog,toolbar}:Props){
+  const id=useId();
+  const [open,setOpen]=useState(false);
+  const [filter,showFilter]=useState(false);
+  const filterButton=useRef<HTMLButtonElement>(null);
   const combat=useContext(EncounterInventory);
   const saved=combat?.saved;
   const position=saved?.placement;
@@ -142,7 +154,7 @@ function BoundInventory({world,record,catalog}:Props){
       show({...result,items});select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
-        ?saving?"Save unconfirmed. Check inventory before saving again.":"World items unavailable. Use Load World to try again."
+        ?saving?"Save unconfirmed. Check inventory before saving again.":"World items unavailable. Retry from the sheet toolbar."
         :message(err));
     }finally{wait(false);recover(false);}
   }
@@ -169,31 +181,57 @@ function BoundInventory({world,record,catalog}:Props){
     {title:"Sheet gear",items:rows.filter(item=>item.source==="sheet")},
   ];
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
-  return <details ref={panel} className="pc-inventory" onToggle={e=>{
-    if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load(scope,through);
-  }}><summary>Inventory</summary>
-    <div className="inv-tools"><span>Sheet gold · {record.sheet.gold??"—"} gp</span>
-      <button disabled={busy||!!editing} onClick={()=>load(scope,through)}>{view?"Refresh":"Load World"}</button>
-      {!combat&&!view&&!busy&&error&&(scope||through)&&<button onClick={()=>load("")}>Show World only</button>}
-      {view?.can_review&&<button disabled={busy||!!editing} onClick={()=>edit("new")}>+ Item</button>}
-    </div>
-    {busy&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
-    {notice&&<p role="status">{notice}</p>}
-    {error&&<p role="alert">{error}</p>}
-    {view&&<>
-      {position?<small>{position.campaign} · S{position.session}
-        {position.prior&&<> · Earlier inventory from {position.prior.campaign} through S{position.prior.through}</>}
-        {" · Review in Players"}</small>:<>
-      <form className="inv-tools" key={view.campaign+":"+through} onSubmit={e=>{
-        e.preventDefault();const data=new FormData(e.currentTarget);void load(view.campaign,String(data.get("time")??""));
+  function closeFilters(){
+    showFilter(false);
+    filterButton.current?.focus();
+  }
+  const retry=!view&&!!error;
+  const disabled=busy||!!editing;
+  return <>
+    {toolbar&&createPortal(<>
+      <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
+      {open&&<>
+        <button type="button" disabled={disabled} onClick={()=>{showFilter(false);jumpTo(panel.current);void load(scope,through);}}
+          aria-label={retry?"Retry inventory":"Refresh inventory"} className="pc-inventory-refresh">
+          <span aria-hidden="true">↻</span>{retry?" Retry":<span className="pc-refresh-label">Refresh inventory</span>}
+        </button>
+        {!combat&&<>
+          {view?.can_review&&<button type="button" disabled={disabled} onClick={()=>{showFilter(false);edit("new");jumpTo(panel.current);}}>+ Item</button>}
+          {view&&<button type="button" ref={filterButton} aria-expanded={filter}
+            aria-controls={filter?id+"-filters":undefined} disabled={!!editing}
+            onClick={()=>showFilter(!filter)}>Filters</button>}
+          {retry&&(scope||through)&&<button type="button" onClick={()=>{showFilter(false);void load("");}}>Show World only</button>}
+        </>}
+      </>}
+      {open&&filter&&!combat&&view&&(
+      <form id={id+"-filters"} aria-label="Inventory filters" className="pc-inventory-filters"
+        onKeyDown={e=>{
+          if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeFilters();}
+        }} key={view.campaign+":"+through} onSubmit={e=>{
+        e.preventDefault();closeFilters();const data=new FormData(e.currentTarget);void load(view.campaign,String(data.get("time")??""));
       }}>
-        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>load(e.target.value,through)}>
+        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>{closeFilters();void load(e.target.value,through);}}>
           <option value="">World only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}</select>}
         <input aria-label="Through session" placeholder="Session" name="time" disabled={!!editing||busy} type="number" min="1" defaultValue={through}/>
         <button disabled={!!editing||busy}>Show</button>
-        {through&&<button disabled={busy} type="button" onClick={()=>load(view.campaign)}>Latest</button>}
+        {through&&<button disabled={busy} type="button" onClick={()=>{closeFilters();void load(view.campaign);}}>Latest</button>}
       </form>
-      <small>{through?"Through session "+through+" · Read only":"Last reported · Counts shown only if known."}</small>
+      )}
+    </>,toolbar)}
+    <details id={id} ref={panel} className="pc-inventory" onToggle={e=>{
+      if(e.target!==e.currentTarget)return;
+      setOpen(e.currentTarget.open);
+      if(!e.currentTarget.open)showFilter(false);
+      else if(!view&&!busy)void load(scope,through);
+    }}><summary>Inventory</summary>
+    {busy&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
+    {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert">{error}</p>}
+    <small>Sheet gold · {record.sheet.gold??"—"} gp</small>{view&&<>{" · "}
+      {position?<small>{position.campaign} · S{position.session}
+        {position.prior&&<> · Earlier inventory from {position.prior.campaign} through S{position.prior.through}</>}
+        {" · Review in Players"}</small>:<>
+      <small>{view.campaign||"World only"} · {through?"Through session "+through+" · Read only":"Last reported · Counts shown only if known."}</small>
       {!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
       </>}
       {editing==="new"&&editor}
@@ -204,9 +242,9 @@ function BoundInventory({world,record,catalog}:Props){
       {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
-        {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
+        {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>{showFilter(false);edit(item);}}>Update item</button>)}
       </ItemCard>)}
     </details>)}
     {error&&!view&&!busy&&!through&&!printed.length&&<small>No sheet items recorded</small>}
-  </details>;
+  </details></>;
 }

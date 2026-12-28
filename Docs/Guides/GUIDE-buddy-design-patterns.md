@@ -33,6 +33,15 @@ describe one sheet and serve as a baseline for comparing designs.
 
 ### Inventory on character sheets
 
+Keep component commands together in a compact navbar at the top of the
+character sheet. Keep it visible as the reader scrolls. Group related actions
+when wrapping at narrow widths. Players owns editing and Add to combat.
+The Inventory shortcut opens and focuses the section in either host. Read
+automatically on first open. Put refresh and any retry in that bar. Keep
+status and item-specific actions with the content. Only Players offers
+inventory filters and recording. Keep filters closed until requested,
+expand below the commands and return focus to Filters on Escape.
+
 Keep the shared sheet’s Inventory directly after Attacks, before asynchronous
 spell and action lists. Leave Inventory closed until requested. When open,
 show World items above Sheet gear with independent disclosures and row counts.
