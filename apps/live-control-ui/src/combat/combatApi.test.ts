@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import {placeEncounter} from './combatApi';
 import { listWorldCombatEncounters, savedEffectProjection, saveWorldCombatEncounter } from './combatApi';
 import { setNativeGraphAccessToken } from '../api/liveApi';
 import type { CombatEncounterDraft } from './combatTypes';
@@ -74,4 +75,34 @@ it('requests inventory only for the exact sheet and saved scene with no client c
   await readEncounterInventory(saved,sheet,{runId:'run',sceneId:'scene:a'});
   expect(fetch.mock.calls[0][0]).toContain('/fight/inventory?world_id=elderwyld');
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({...sheet,expected_revision:289,run:{run_id:'run',scene_id:'scene:a'}});
+});
+
+const beforePlacement={world_id:'elderwyld',encounter_id:'3f620410-21cb-4d18-88d4-5ea5e60b0b14',revision:1,campaign_id:null,session:null,created_at:'2026-10-22T00:00:00Z',updated_at:'2026-10-22T00:00:00Z',ruleset_digest:'a'.repeat(64),ruleset:{schema:'dmb_combat_ruleset_v1',config_id:'generic.manual-tracking',system_id:'generic',edition_id:'manual',revision:'1',mode:'manual_tracking',fields:[],manual_defaults:{}},
+  draft:{schema:'dmb_combat_encounter_draft_v1',title:'Fight',round:1,queue_model:'circular_barrel_v1',entities:[],groups:[],provenance:[],active_turn_entity_id:null,round_start_entity_id:null}} as unknown as Parameters<typeof placeEncounter>[0];
+const position={native_world_id:'native',binding_version:1,graph_revision:'rev:1',campaign:'second',session:32,
+  relation:'session' as const,event:null,location:'bath',prior:{campaign:'first',through:17}};
+const placed={...beforePlacement,revision:2,campaign_id:'second',session:32,
+  placement:{...position,timeline:'two',prior_timeline:'one',place:'Old Bath House',label:null,witness:null}};
+
+it('reconciles an interrupted placement through one read of the owning scene',async()=>{
+  setNativeGraphAccessToken('synthetic-combat-test-credential');
+  const fetch=vi.spyOn(globalThis,'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(Response.json(placed));
+  await expect(placeEncounter(beforePlacement,position,{runId:'run',sceneId:'scene:a'})).resolves.toEqual(placed);
+  expect(fetch.mock.calls.map(c=>c[1]?.method??'GET')).toEqual(['POST','GET']);
+  expect(fetch.mock.calls[1][0]).toContain('/run-encounters/run/scenes/scene%3Aa/encounters/');
+});
+
+it('never accepts a changed clock, intervening draft or another revision on readback',async()=>{
+  setNativeGraphAccessToken('synthetic-combat-test-credential');
+  const fetch=vi.spyOn(globalThis,'fetch');
+  for(const changed of [beforePlacement,{...placed,revision:3},
+    {...placed,draft:{...placed.draft,round:2}},
+    {...placed,placement:{...placed.placement,prior:null}}]){
+    fetch.mockResolvedValueOnce(new Response('',{status:504})).mockResolvedValueOnce(Response.json(changed));
+    await expect(placeEncounter(beforePlacement,position)).rejects.toThrow(/confirm the saved time/);
+  }
+  fetch.mockResolvedValueOnce(Response.json({detail:'Revoked'},{status:403}));
+  await expect(placeEncounter(beforePlacement,position)).rejects.toThrow('Revoked');
+  expect(fetch).toHaveBeenCalledTimes(9);
 });
