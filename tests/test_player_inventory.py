@@ -208,7 +208,15 @@ def test_external_light_needs_a_review_and_observation():
     )
     vision = {"Darkness": "Dim Light", "Dim Light": "Bright Light"}
 
-    def sample(distance=5, state="carried", graph=None, **changes):
+    def sample(
+        distance=5,
+        state="carried",
+        graph=None,
+        binding=1,
+        item=item,
+        sheet=None,
+        **changes,
+    ):
         info = dict(band="dim", feet=5, exposure="exposed", magical=True) | changes
         observation = Observation(session=6, state=state, note="Reviewed", light=info)
         review = dict(
@@ -219,8 +227,8 @@ def test_external_light_needs_a_review_and_observation():
             observation=observation.model_dump(),
         )
         return sources(
-            read(graph or rows, None, [review]),
-            scope=["harbor", 1, "a"],
+            read(graph or rows, None, [review], sheet),
+            scope=["harbor", binding, "a"],
             distances={item["key"]: distance},
             roles=roles,
             vision=vision,
@@ -234,6 +242,18 @@ def test_external_light_needs_a_review_and_observation():
     assert not sample(exposure="covered") and not sample(exposure="unknown")
     assert not sample(band="unknown") and not sample(magical=None)
     assert not sample(graph=rows + [assertion("lost", "x", "holds", "i", 7, "a")])
+    assert not sample(True)
+    assert sample(binding=2)[0]["source"] != source["source"]
+    sheet = SimpleNamespace(
+        pc_id="pc", revision=2, digest="abc", sheet=SimpleNamespace(inventory="Lantern")
+    )
+    line = next(x for x in read(rows, sheet=sheet) if x["source"] == "sheet")
+    assert not sample(item=line, sheet=sheet)
+    seed = dict(
+        key="gm:new", basis="", name="Lantern", version=1, observation={"session": 6}
+    )
+    gm = next(x for x in read(rows, None, [seed]) if x["source"] == "gm")
+    assert sample(item=gm)[0]["source"] != source["source"]
     roles.pop("observer_sense")
     with pytest.raises(ValueError):
         sample()
