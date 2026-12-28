@@ -171,11 +171,12 @@ def test_disconnect_captures_first_chunk(monkeypatch):
     assert events[-1].phase in ("interrupted", "outcome_unknown")
 
 
-def test_catalog_scope_is_explicit_in_typed_action():
+@pytest.mark.parametrize("message", ["Actually list every page title.", "Pages only, exclude statblocks."])
+def test_catalog_scope_is_explicit_in_typed_action(message):
     req = request("read_source", "find", "list")
     req.state.update(
         completed_exchanges=[dict(earlier_request="List statblocks", earlier_reply="None")],
-        user_utterance="Actually list every page title.",
+        user_utterance=message,
     )
     wire = json.loads(flash.body(req))
     choices = wire["response_format"]["json_schema"]["schema"]["properties"]["selection"]["anyOf"]
@@ -185,3 +186,4 @@ def test_catalog_scope_is_explicit_in_typed_action():
     assert "unresolved" in catalog["terms"]["description"]
     assert json.loads(wire["messages"][-1]["content"]) == req.state
     assert "correction overrides prior scope" in wire["messages"][0]["content"]
+    assert "Apply exclusions first" in wire["messages"][0]["content"]
