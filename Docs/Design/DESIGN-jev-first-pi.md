@@ -543,3 +543,18 @@ referent. Neither field establishes a fact. Optional research for discussion
 does not gate an explicit read. Keep the original request and response
 for replay and distinguish provider calls from deterministic local selection.
 This contract alone leaves dispatch unchanged.
+
+### Remember dispatch
+
+The local candidate enables the typed contract with DMB_REMEMBER_FLASH=1.
+Jev retains Domain and the other domains. Only a fresh, catalog-enabled
+World Remember action can use the pinned DeepInfra Flash provider through
+OpenRouter. Preserve exact request and stream for replay. Credentials come
+from OPENROUTER_API_KEY or DUNGEONBUDDY_OPENROUTER. An injected Jev transport
+cannot authorize network traffic to a separate provider.
+
+The existing catalog and lineup owners perform their authorized reads.
+The original evidence pipeline receives the resolved target. A unique
+literal title on this Send narrows page navigation. Existing evidence
+selection, authorization, citations and writer validation still apply.
+Reverting the setting preserves readers for saved Flash decisions.

@@ -3,6 +3,7 @@
 import os
 import json
 from openai import AsyncOpenAI
+from generationengine.dispatch_observation import _Capture
 from generationengine.providers.openrouter_text import OpenRouterTextProvider
 from generationengine.providers.base import (
     TextGenerationCall,
@@ -21,6 +22,11 @@ URL = "https://openrouter.ai/api/v1/chat/completions"
 
 class Prepared:
     def __init__(self, payload):
+        self.provider, self.model, self.api_mode = (
+            "openrouter",
+            OPTIONS["model"],
+            "chat_completions",
+        )
         self.attempt_id = str(uuid4())
         self.body = payload
         self.body_size = len(payload)
@@ -61,11 +67,15 @@ class Transport(httpx.AsyncHTTPTransport):
         )
         if not self.controller.authorize(self.prepared):
             raise ValueError("Flash authorization rejected")
+        capture = _Capture(self.prepared)
         self.record("sending")
+        capture.emit("sending")
         try:
             response = await super().handle_async_request(outgoing)
             self.response = (await response.aread()).decode()
+            capture.response(response, httpx.AsyncByteStream)
         except BaseException:
+            capture.emit("outcome_unknown")
             self.record("outcome_unknown")
             raise
         self.record("response_received", response.status_code)
@@ -83,7 +93,11 @@ class RememberProvider(OpenRouterTextProvider):
         return kwargs
 
 
-async def decide(controller, request):
+async def decide(controller, request, *, live_transport):
+    if not live_transport:
+        raise ValueError(
+            "A custom decision transport requires an explicit Flash adapter"
+        )
     prepared = Prepared(body(request))
     data = json.loads(prepared.body)
     fmt = data["response_format"]["json_schema"]
@@ -103,7 +117,8 @@ async def decide(controller, request):
         transport=transport, follow_redirects=False, timeout=30
     ) as client:
         sdk = AsyncOpenAI(
-            api_key=os.environ.get("OPENROUTER_API_KEY") or os.environ["DUNGEONBUDDY_OPENROUTER"],
+            api_key=os.environ.get("OPENROUTER_API_KEY")
+            or os.environ["DUNGEONBUDDY_OPENROUTER"],
             base_url="https://openrouter.ai/api/v1",
             http_client=client,
             max_retries=0,

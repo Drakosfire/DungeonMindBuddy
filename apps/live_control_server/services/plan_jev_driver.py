@@ -13,6 +13,16 @@ from .plan_jev_dispatch import PlanJevDispatch
 _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
 
 
+def named_page(target, message, candidates, pages):
+    """Narrow navigation only for a unique title explicitly supplied in this Send."""
+    from .world_inventory import _fold
+    title = _fold(target.document_title)
+    if not title or title not in _fold(message):
+        return None
+    exact = [item for item in candidates if item.handle in pages and _fold(item.label) == title]
+    return exact[0] if len(exact) == 1 else None
+
+
 class PlanJevDriver:
     def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False):
         trace = getattr(adapter, "trace", None)
@@ -261,11 +271,9 @@ class PlanJevDriver:
             from application_state.agent_conversation.hybrid_action import resolved_target
             target = resolved_target(events)
             if target and target.document_title.strip() and not self.attempted_related_pages:
-                from .world_inventory import _fold
-                exact = [item for item in result if item.handle in self.related_saved_pages
-                         and _fold(item.label) == _fold(target.document_title)]
-                if len(exact) == 1:
-                    return tuple(exact)
+                page = named_page(target, self.adapter.request.message, result, self.related_saved_pages)
+                if page is not None:
+                    return (page,)
             result.extend(candidates(events))
             result.extend(sheet_candidates(events))
         result.extend(self._saved_statblock_candidates())
@@ -1310,7 +1318,7 @@ class PlanJevDriver:
                 observe_round(current, finished=False)
             try:
                 with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
-                    await current.run(client=client)
+                    await current.run(client=client, live_action_transport=transport is None and api_key is None)
             finally:
                 with measure_interval("retrieval_round_completion"):
                     if current.call is not None:

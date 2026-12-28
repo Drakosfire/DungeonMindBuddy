@@ -4752,6 +4752,16 @@ def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
 def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted, flash):
     monkeypatch.setenv("DMB_REMEMBER_FLASH", str(int(flash)))
     monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+    from apps.live_control_server.services import flash_transport
+    decide = flash_transport.decide
+
+    async def isolated(controller, action, *, live_transport):
+        assert not live_transport
+        with pytest.raises(ValueError, match="custom decision transport"):
+            await decide(controller, action, live_transport=False)
+        return await decide(controller, action, live_transport=True)
+
+    monkeypatch.setattr(flash_transport, "decide", isolated)
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision

@@ -89,7 +89,7 @@ def test_one_terminal_and_consistent_usage():
     with pytest.raises(ValueError):
         flash.decode("data: [DONE]\n" + wire)
     with pytest.raises(ValueError):
-        flash.decode("data: [DONE]\n"+wire.replace("data: [DONE]",": data: [DONE]"))
+        flash.decode("data: [DONE]\n" + wire.replace("data: [DONE]", ": data: [DONE]"))
     for bad in [-1, True, "2"]:
         with pytest.raises(ValueError):
             flash.decode(
@@ -111,3 +111,19 @@ def test_one_terminal_and_consistent_usage():
         flash.decode(separate())
     first.pop("usage")
     assert flash.decode(separate()).input_tokens == 20
+
+
+def test_navigation_keeps_alternatives_for_guesses():
+    from apps.live_control_server.services.plan_jev_driver import named_page
+
+    pages = [
+        SimpleNamespace(handle="a", label="Field Notes"),
+        SimpleNamespace(handle="b", label="Field Notes"),
+    ]
+    target = flash.EvidenceTarget(
+        document_title="Field Notes", subject="", question="Where?"
+    )
+    assert named_page(target, "Check Field Notes", pages[:1], {"a"}) is pages[0]
+    assert named_page(target, "Check that document", pages[:1], {"a"}) is None
+    assert named_page(target, "Check Field Notes", pages, {"a", "b"}) is None
+    assert named_page(target, "Check Field Notes", pages[:1], set()) is None

@@ -207,6 +207,8 @@ def decode(wire):
     ):
         raise ValueError("Incomplete Flash stream")
     for line in wire.splitlines():
+        if line.strip() and not line.startswith(("data: ", ":")):
+            raise ValueError("Unexpected Flash stream line")
         if not line.startswith("data: ") or line == "data: [DONE]":
             continue
         chunk = json.loads(line[6:])

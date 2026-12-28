@@ -1059,7 +1059,7 @@ class PlanJevDispatch:
         self.call.update(status=status, response_model=raw.get("response_model") or raw.get("resolved_model"),
             duration_ms=elapsed, api_duration=elapsed / 1000, usage=usage, inference_observation=raw)
 
-    async def run(self, *, transport=None, api_key=None, client=None, opening=None):
+    async def run(self, *, transport=None, api_key=None, client=None, opening=None, live_action_transport=False):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -1092,7 +1092,7 @@ class PlanJevDispatch:
                     from application_state.agent_conversation.hybrid_action import eligible
                     if os.environ.get("DMB_REMEMBER_FLASH") == "1" and eligible(self.parent,self.domain_step):
                         from .flash_transport import decide
-                        result = await decide(self,request)
+                        result = await decide(self, request, live_transport=live_action_transport)
                     else:
                         result = await client.decide(request)
                     from .conversation_opening import selected
