@@ -130,6 +130,8 @@ def test_navigation_keeps_alternatives_for_guesses():
     assert named_page(target, "Check Field Notesbook", pages[:1], {"a"}) is None
     assert named_page(target, "Check MyField Notes", pages[:1], {"a"}) is None
 
+    pages[1].label = "Ash"
+    assert named_page(target, "In Ashford, compare Ash and Field Notes", pages, {"a", "b"}) is None
     pages[1].label = "Field Notes Archive"
     assert named_page(target, "Check Field Notes Archive", pages, {"a", "b"}) is None
 

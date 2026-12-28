@@ -22,8 +22,13 @@ def named_page(target, message, candidates, pages):
         label = _fold(item.label)
         if not label:
             return False
-        before, found, after = utterance.partition(label)
-        return bool(found) and not before[-1:].isalnum() and not after[:1].isalnum()
+        start = utterance.find(label)
+        while start >= 0:
+            end = start + len(label)
+            if (not start or not utterance[start-1].isalnum()) and not utterance[end:end+1].isalnum():
+                return True
+            start = utterance.find(label, start+1)
+        return False
 
     exact = [item for item in candidates if item.handle in pages and mentioned(item)]
     if len(exact) == 1 and _fold(exact[0].label) == title:
