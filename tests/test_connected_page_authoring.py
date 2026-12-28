@@ -139,7 +139,8 @@ def legacy_case(draft_case):
 def _legacy_prepare(c, request):
     # Frozen historical input for the explicit offline adopter; no live route
     # is allowed to execute this retired publication path.
-    from apps.live_control_server.services.graph_object_authoring_prepare import prepare_graph_object_authoring_write, GraphObjectAuthoringPrepareRequest
+    from apps.live_control_server.services.graph_object_authoring_prepare import GraphObjectAuthoringPrepareRequest
+    from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
     from application_state.content.connected_pages import locked_operation
     intent = owner.parse_connected_page_intent(request)
     state = dict(schema=owner.legacy_operation_schema(intent), intent=intent.model_dump(mode='json'),
@@ -149,7 +150,7 @@ def _legacy_prepare(c, request):
         graph_request=None, prepared=None, receipt=None)
     state['saved_source'] = owner._save_initial(c.root, state, intent)
     state['graph_request'] = owner._legacy_graph_request(c.root, state, intent)
-    state['prepared'] = prepare_graph_object_authoring_write(GraphObjectAuthoringPrepareRequest.model_validate(state['graph_request']), corpus_root=c.root).model_dump(mode='json')
+    state['prepared'] = prepare_classic_graph_review_fixture(GraphObjectAuthoringPrepareRequest.model_validate(state['graph_request']), corpus_root=c.root).model_dump(mode='json')
     state['phase'] = 'prepared'
     with locked_operation(intent.operation_id) as journal:
         journal.save(state)
@@ -167,11 +168,11 @@ def prepare(c, request=None):
 def confirm(c, operation):
     if getattr(c, 'legacy_adoption', False) and operation['phase'] != 'complete':
         from apps.live_control_server.services.graph_object_authoring_prepare import GraphObjectAuthoringCommitRequest
-        from apps.live_control_server.services.graph_object_authoring_commit import commit_graph_object_authoring_write
+        from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
         from application_state.content.connected_pages import locked_operation
         with locked_operation(operation['operation_id']) as journal:
             state = journal.read()
-            state['receipt'] = commit_graph_object_authoring_write(
+            state['receipt'] = publish_classic_graph_review_fixture(
                 GraphObjectAuthoringCommitRequest.model_validate({**state['graph_request'], 'confirmToken': state['prepared']['confirm_token']}), corpus_root=c.root).model_dump(mode='json')
             state['phase'] = 'complete'
             journal.save(state)
