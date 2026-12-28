@@ -204,3 +204,62 @@ def test_search_requires_coverage_and_current_access(tmp_path, monkeypatch, appl
         with pytest.raises(PermissionError, match="access revoked"):
             worker.publish_pending_page(tmp_path, work, authorize_world=authorize)
     assert published and pending_document_search_work(world_id=world.world_id) == [work]
+
+
+def test_recap_first_save_without_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from dataclasses import replace
+
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services import saved_recap_passages as publisher
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "# Session 31\n\nThe ferryman carried Iris across the river.\n\nWe left before sunrise.\n"
+    ))
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    work, = pending_document_search_work(world_id=world.world_id)
+
+    def authorize(selected):
+        assert selected == world.world_id
+
+    def publish(task):
+        return publisher.publish_pending_recap(tmp_path, task, authorize_world=authorize)
+
+    assert not publish(replace(work, recap_session=32))
+    assert not publish(replace(work, recap_campaign_id="elsewhere"))
+    original = publisher.admission._settle
+    committed = []
+
+    def lose_ack(run, record, receipt):
+        committed.append(receipt)
+        raise RuntimeError("lost receipt")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(publisher.admission, "_settle", lose_ack)
+        with pytest.raises(RuntimeError, match="lost receipt"):
+            publish(work)
+    assert pending_document_search_work(world_id=world.world_id) == [work]
+
+    def recover(run, record, receipt):
+        assert committed == [receipt]
+        assert record.created_authority_basis == "committed_page"
+        assert len(record.command.deliveries) == 1
+        return original(run, record, receipt)
+
+    monkeypatch.setattr(publisher.admission, "_settle", recover)
+    assert publish(work)
+    assert not pending_document_search_work(world_id=world.world_id)
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    item, = context.admitted_source_metadata
+    assert item.source_artifact.source_classification == "dungeonbuddy.source:session_recap"
+    assert item.origin.object_id.startswith(f"artifact:recap:build:{page.document_id}:")
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _direct_recap_refs
+
+    refs, _, _ = _direct_recap_refs(context, item)
+    matches = [hit for ref in refs for hit in search_admitted_native_spans(context.access, [ref], ("iris",)).matches]
+    match, = matches
+    passage = open_admitted_native_span(context.access, match.pin)
+    assert "Iris" in passage.text and "sunrise" not in passage.text

@@ -485,6 +485,13 @@ def admit(
                 )
                 if record.binding_version != candidate.binding_version:
                     raise NativeRecapError("native_recap_source_input_changed")
+                # The save worker may resume its own exact command on a later
+                # queue pass. Manual POSTs retain explicit recovery semantics.
+                if (authority_basis == record.created_authority_basis == "committed_page"
+                        and record.receipt is None):
+                    resume = Resume(run_id=record.run_id, expected_run_revision=run.revision,
+                                    command_sha256=record.command.sha256 if record.command else None)
+                    return _execute(root, run, record, source, actor, authority_basis, resume, authority)
                 return _status(run, record, source, authority)
             return _execute(
                 root, run, record, source, actor, authority_basis, None, authority
