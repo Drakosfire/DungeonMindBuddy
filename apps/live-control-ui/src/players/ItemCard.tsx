@@ -19,7 +19,7 @@ function Passage({citation}:{citation:Citation}){
     void readGraphEvidence(scope,assertion,id).then(async source=>{
       if(!current)return;
       if("pngBase64" in source){show({image:source.pngBase64});return;}
-      if(source.evidenceRef!==id||!source.content.trim())throw Error("Source unavailable");
+      if(source.evidenceStatus!=="available"||source.evidenceRef!==id||!source.content.trim())throw Error("Source unavailable");
       const text=source.content;
       show({text});
       const href=await citationHref(source.pagePin,text).catch(()=>null);
