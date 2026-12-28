@@ -221,10 +221,12 @@ def check_link(create, monkeypatch):
         authorize,
         domain_policy,
         source_projection,
+        visibility_witness_predicate,
         **kwargs,
     ):
         assert db == "database"
         assert entity_ids == ids
+        assert visibility_witness_predicate == "dnd5e:name"
         assert request == domain.build_dungeonbuddy_projection_request(
             domain.DungeonBuddyVNextProjectionInput(
                 world_id=head.space_id,
