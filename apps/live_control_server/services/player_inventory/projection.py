@@ -351,6 +351,9 @@ def infer(history, pc, through):
 
 
 def project(assertions, pc, campaign, through, sheet, reviews):
+    from .stock import subtract
+    history_rows=reviews
+    reviews=[r for r in reviews if not r.get("stock_event")]
     if sheet is not None and sheet.pc_id != pc:
         raise ValueError("Mismatched player sheet")
     valid, pc_witness, graph = facts(assertions, pc, campaign, through)
@@ -422,4 +425,4 @@ def project(assertions, pc, campaign, through, sheet, reviews):
                 light=observed["light"] if observed and state == "carried" else None,
             )
         )
-    return sorted(result, key=lambda x: (x["name"].casefold(), x["key"]))
+    return sorted(subtract(result,history_rows,through), key=lambda x: (x["name"].casefold(), x["key"]))

@@ -25,7 +25,7 @@ export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:strin
   {status:'review';labels:string[];token:string}|{status:'choice';abilities:string[];origin:string}|{status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
 export type Offer={state?:'facts'|'hold'|'review'|'empty'|'choice';reason?:string;occurrence:string;name:string;paid:boolean};
-export type Casting={key:string;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|{undo:string})=>Promise<Reply>};
+export type Casting={key:string;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|import('../players/ItemAction').ItemAttempt|{undo:string})=>Promise<Reply>};
 type Props={state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){

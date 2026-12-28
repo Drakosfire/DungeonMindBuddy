@@ -1,12 +1,13 @@
 """Private GM observations anchored to a sheet. No materialized inventory."""
 
+from contextlib import nullcontext
 from psycopg.types.json import Jsonb
 from .errors import ApplicationStateConflictError
 from .unit_of_work import checked_unit_of_work
 
 
-def history(scope, binding, pc, campaign):
-    with checked_unit_of_work() as conn:
+def history(scope, binding, pc, campaign, *, conn=None):
+    with (checked_unit_of_work() if conn is None else nullcontext(conn)) as conn:
         rows = conn.execute(
             """SELECT version, payload, sheet_revision, graph_revision, created_at
             FROM public.player_inventory_observation
@@ -27,10 +28,10 @@ def history(scope, binding, pc, campaign):
 
 
 def append(
-    scope, binding, pc, campaign, *, revision, graph, expected, operation, payload
+    scope, binding, pc, campaign, *, revision, graph, expected, operation, payload, conn=None
 ):
     args = (*scope.params(), binding, pc, campaign)
-    with checked_unit_of_work() as conn:
+    with (checked_unit_of_work() if conn is None else nullcontext(conn)) as conn:
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
             ("players:" + scope.world_id,),

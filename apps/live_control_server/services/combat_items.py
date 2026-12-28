@@ -1,0 +1,365 @@
+"""Resolve only fresh, host-projected item grants, never a submitted program."""
+
+from typing import Literal
+from uuid import UUID
+from pydantic import Field, StrictInt
+from application_state.errors import ApplicationStateConflictError as Conflict
+from application_state.combat_encounters.placement import Closed
+from application_state.unit_of_work import checked_unit_of_work
+from scripts.combat_actor_snapshot import digest
+from . import combat_inventory as inventory, attack_worker, cast_commit
+from .player_inventory import stock, capabilities as grants
+
+
+class Answer(Closed):
+    request: str = Field(pattern="^[a-f0-9]{64}$")
+    value: list[StrictInt] = Field(min_length=1, max_length=24)
+
+
+class Use(Closed):
+    revision: int = Field(strict=True, gt=0)
+    cast: UUID
+    item: str = Field(min_length=1, max_length=512)
+    actor: str = Field(min_length=1, max_length=128)
+    target: str = Field(min_length=1, max_length=128)
+    stock_pin: str = Field(pattern="^[a-f0-9]{64}$")
+    ammunition: str | None = Field(None, max_length=512)
+    mode: Literal["melee", "thrown", "ranged", "drink", "administer"]
+    feet: int = Field(strict=True, ge=0, le=100000)
+    hands: int = Field(strict=True, ge=0, le=2)
+    defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
+    roll: Literal["normal", "advantage", "disadvantage"] = "normal"
+    commit: Literal[True]
+    answers: list[Answer] = Field(max_length=2)
+
+    @property
+    def targets(self):
+        return [self.target]
+
+
+def check(ok, message="Review the saved inventory, turn and target."):
+    if not ok:
+        raise Conflict(message)
+
+
+def actor(row, allow_zero=False):
+    check(
+        not row.defeated
+        and not row.waiting_to_enter
+        and type(row.hp) is type(row.max_hp) is int
+        and 0 <= row.hp <= row.max_hp
+        and row.max_hp > 0
+        and (row.hp or allow_zero),
+        "Check current and maximum HP.",
+    )
+    check(
+        not row.conditions
+        or (not row.hp and set(row.conditions) <= {"Prone", "Unconscious"}),
+        "Resolve other conditions manually before using this item.",
+    )
+    return dict(
+        actor=dict(
+            scope="character" if row.team == "pc" or row.player_sheet else "monster",
+            prone="Prone" in row.conditions,
+        ),
+        state=dict(
+            target=row.id,
+            hp=row.hp,
+            maximum=row.max_hp,
+            temporary=row.temp_hp,
+            defenses=[],
+            adjustments=[],
+        ),
+    )
+
+
+def resolve(saved, sheet, x, items, rows):
+    draft = saved.draft
+    actors = {row.id: row for row in draft.entities}
+    source = actors.get(x.actor)
+    dest = actors.get(x.target)
+    check(
+        source and dest and source.id == draft.active_turn_entity_id,
+        "Use an item on its owner's turn.",
+    )
+    state = draft.effects
+    check(
+        not state
+        or (
+            not state.pending
+            and not any(
+                not e.sense
+                and {source.id, dest.id}.intersection([e.source_id, *e.target_ids])
+                for e in state.active
+            )
+        ),
+        "Resolve relevant effects manually before using this item.",
+    )
+    stock_items = {i["key"]: i for i in items}
+
+    def get(k):
+        i = stock_items.get(k)
+        b = i and grants.prepared(i, sheet.revision)
+        check(b, "Item unavailable. Check ready status, count and time in Players.")
+        return i, b, grants.options()[b.definition]
+
+    item, b, rule = get(x.item)
+    attack = rule["kind"] == "attack"
+    check(attack or rule["kind"] == "restore")
+    activation = "Action" if attack else "Bonus Action"
+    check(
+        stock.available(rows, saved.encounter_id, draft.round, activation),
+        "This item activation was already used this round.",
+    )
+    turn = draft.round
+    a = actor(source)
+    a["can_act"] = True
+    actors = {x.target: actor(dest, not attack), x.actor: a}
+    stack = dict(
+        hands=x.hands, quantity=dict(s=item["quantity"]), ready=dict(s=True), ammo={}
+    )
+    q = dict(
+        owner=x.actor,
+        recipient=x.actor,
+        expected=saved.revision,
+        revision=saved.revision,
+        turn=turn,
+        cursor=turn,
+        parent=str(x.cast),
+        event=str(x.cast),
+        index=0,
+        actors=actors,
+        sources=[],
+        targets={
+            x.target: dict(
+                eligible=True,
+                feet=x.feet,
+                advantage=x.roll == "advantage",
+                disadvantage=x.roll == "disadvantage",
+            )
+        },
+        ledger=dict(
+            owner=x.actor,
+            revision=x.revision,
+            cursor=turn,
+            turn=turn,
+            resolved=[],
+            effects=[],
+            available={activation: True},
+            stock={x.actor: stack},
+        ),
+    )
+    data = dict(
+        snapshot=q,
+        intent=rule["kind"],
+        slot="s",
+        target=x.target,
+        definition=b.definition,
+        answers=[v.model_dump() for v in x.answers],
+        review=x.stock_pin,
+    )
+    debit = item
+    if attack:
+        check(
+            source != dest
+            and x.mode in rule["modes"]
+            and type(dest.ac) is int
+            and dest.ac > 0,
+            "Choose a legal attack mode and a target with AC.",
+        )
+        stats = sheet.sheet
+        scores = {
+            "Strength": stats.abilities.get("str"),
+            "Dexterity": stats.abilities.get("dex"),
+        }
+        check(
+            scores[b.ability]
+            and (not b.trained or stats.proficiency and stats.proficiency > 0),
+            "Check ability scores and proficiency on the pinned sheet.",
+        )
+        check(x.hands >= rule["grip"], "Check available hands.")
+        profile = {
+            "class": stats.classes or "unclassified",
+            "class_level": stats.level or 1,
+        }
+        a.update(
+            **profile,
+            own_melee_bonus=0,
+            mounted=False,
+            reading=sheet.digest,
+            sheet_revision=sheet.revision,
+            equipment=dict(
+                **profile,
+                revision=sheet.revision,
+                version=sheet.digest,
+                scores=scores,
+                proficiency=stats.proficiency,
+                choices=dict(
+                    s=dict(
+                        item=rule["name"],
+                        ability=b.ability,
+                        trained=b.trained,
+                        mastered=False,
+                    )
+                ),
+            ),
+        )
+        data.update(mode=x.mode, hands=rule["grip"])
+        target = actors[x.target]
+        target["ac"] = dest.ac
+        if x.defense != "normal":
+            target["state"]["defenses"].append(
+                dict(source="review", kind=x.defense, damage_type=rule["damage"])
+            )
+        if b.rider:
+            data["extra"] = dict(kind=rule["damage"], dice=1, sides=int(b.rider[1:]))
+        if unit := rule.get("ammo"):
+            debit, _, ammo = get(x.ammunition)
+            check(
+                ammo.get("weapon") == b.definition and ammo.get("unit") == unit,
+                "Select compatible ammunition.",
+            )
+            stack["ammo"][unit] = debit["quantity"]
+        else:
+            check(x.ammunition is None)
+    else:
+        check(
+            x.mode == ("drink" if x.actor == x.target else "administer")
+            and not x.ammunition
+            and x.defense == "normal"
+            and x.roll == "normal"
+            and (x.actor != x.target or not x.feet)
+        )
+        data["grade"] = b.grade
+    result = attack_worker.ask(dict(item=data))
+    if result.get("status") == "ask":
+        return result
+    check(
+        result.get("status") == "settled",
+        "Check the rolls, remaining stock, target and range.",
+    )
+    after = result["ledger"]["stock"][x.actor]
+    units = debit["quantity"] - (
+        after["ammo"][rule["ammo"]] if rule.get("ammo") else after["quantity"]["s"]
+    )
+    check(
+        units == int(not attack or bool(rule.get("ammo")) or x.mode == "thrown"),
+        "Unexpected stock movement.",
+    )
+    event = dict(target=x.target, hit=False)
+    if attack:
+        impact = result["strike"].get("impact")
+        if impact:
+            if "allocation" in impact:
+                event.update(
+                    hit=True, allocation=impact["allocation"], life=impact["life"]
+                )
+            else:
+                check(impact["amount"] == 0)
+                event.update(
+                    hit=True,
+                    allocation=dict(taken=0),
+                    life=dict(
+                        hp=dest.hp,
+                        temporary=dest.temp_hp,
+                        dead=False,
+                        incapacitated=False,
+                        prone=False,
+                    ),
+                )
+    else:
+        event.update(
+            restored=result["restored"],
+            hp=result["after"]["state"]["hp"],
+            remove_labels=["Unconscious"] if not dest.hp else [],
+        )
+    receipt = dict(
+        events=[event],
+        cast=str(x.cast),
+        artifact=grants.PIN,
+        receipt=digest(result),
+        ended=[],
+    )
+    changed = cast_commit.change(saved, x, receipt)
+    changed.last_cast.item_pc = sheet.pc_id
+    return changed, debit, units, activation
+
+
+def handle(scope, version, principal, encounter_id, x, authorize):
+    from .combat_cast import _standard
+
+    with checked_unit_of_work() as conn:
+        saved = _standard(conn, scope.world_id, encounter_id)
+    last = saved.draft.last_cast
+    if last and last.cast == x.cast:
+        check(
+            last.item_pc
+            and not last.undone
+            and last.request == digest(x.model_dump(mode="json"))
+            and last.revision == saved.revision
+        )
+        authorize()
+        return dict(status="saved", record=saved.model_dump(mode="json", by_alias=True))
+    check(
+        saved.revision == x.revision and saved.placement,
+        "Place and save the encounter first.",
+    )
+    pin = next((a.player_sheet for a in saved.draft.entities if a.id == x.actor), None)
+    check(
+        pin
+        and sum(
+            1
+            for a in saved.draft.entities
+            if a.player_sheet and a.player_sheet.pc_id == pin.pc_id
+        )
+        == 1
+    )
+    sheets = inventory.service.sheets.history(scope, pin.pc_id)
+    check(
+        sheets
+        and (sheets[0].revision, sheets[0].operation_id)
+        == (pin.revision, pin.operation_id),
+        "Reopen the current player sheet.",
+    )
+    body = inventory.Request(
+        expected_revision=x.revision,
+        pc_id=pin.pc_id,
+        revision=pin.revision,
+        operation_id=pin.operation_id,
+    )
+    view = inventory.read(scope, version, principal, saved, body)
+    check(x.stock_pin == view["stock_pin"], "Inventory changed. Refresh the sheet.")
+    rows, prior = inventory.reviews(scope, version, pin.pc_id, saved.placement)
+    check(
+        inventory.token(saved, pin.pc_id, rows, prior, view["graph_revision"])
+        == x.stock_pin
+    )
+    result = resolve(saved, sheets[0], x, view["items"], rows)
+    authorize()
+    if isinstance(result, dict):
+        return result
+    draft, debit, units, activation = result
+    with checked_unit_of_work() as conn:
+        check(
+            _standard(conn, scope.world_id, encounter_id) == saved,
+            "Encounter changed. Reload before using this item.",
+        )
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+            ("players:" + scope.world_id,),
+        )
+        stock.pay(
+            conn,
+            scope,
+            version,
+            saved,
+            pin,
+            x.cast,
+            debit,
+            units,
+            activation,
+            view["graph_revision"],
+            rows,
+            prior,
+        )
+        return cast_commit.save(conn, saved, draft, authorize)
