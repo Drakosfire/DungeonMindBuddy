@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application_state.world_catalog.purge import WorldLibraryImpact
@@ -73,12 +73,12 @@ def world_inventory(body: WorldInventoryRequest, request: Request) -> dict[str, 
 
 @router.get("/world-containers/lookup", response_model=WorldContainerPublicRecord)
 def lookup_hosted_world_container(
-    request: Request, response: Response, managed_world_id: str, background_tasks: BackgroundTasks
+    request: Request, response: Response, managed_world_id: str
 ) -> WorldContainerPublicRecord:
     from apps.live_control_server.services.hosted_native_graph_access import read_hosted_world_lookup
 
     response.headers["Cache-Control"] = "no-store"
-    return read_hosted_world_lookup(request, managed_world_id, background_tasks)
+    return read_hosted_world_lookup(request, managed_world_id)
 
 
 @router.post("/world-containers", response_model=WorldContainerPublicRecord)
