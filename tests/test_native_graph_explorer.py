@@ -373,6 +373,32 @@ def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
     return repo
 
 
+@pytest.mark.parametrize("rebound", [False, True])
+def test_graph_reuses_request_binding_and_rechecks_at_egress(
+    explorer, monkeypatch, native_core_dsn, rebound,
+):
+    _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    resolve = service.native.binding
+    calls = []
+
+    def binding(managed_world_id):
+        calls.append(managed_world_id)
+        bound = resolve(managed_world_id)
+        if rebound and len(calls) == 2:
+            bound["binding_version"] += 1
+        return bound
+
+    monkeypatch.setattr(service.native, "binding", binding)
+    response = _read(explorer)
+    assert calls == [explorer.bound["managed_world_id"]] * 2
+    if rebound:
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "binding_changed"
+    else:
+        assert response.status_code == 200
+        assert response.json()["binding_version"] == explorer.bound["binding_version"]
+
+
 def _create_test_object(explorer, name, kind):
     ready = _prepare(explorer, "create_object", name=name, object_kind=kind)
     assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
