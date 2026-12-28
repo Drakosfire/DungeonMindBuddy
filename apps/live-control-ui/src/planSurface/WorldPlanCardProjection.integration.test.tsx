@@ -443,9 +443,14 @@ it.each(["pending", "failed"] as const)("opens a saved card while Plan inventory
     : Promise.reject(new Error("Plan inventory unavailable")));
   window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
   renderPlan();
+  const picker = await screen.findByRole("button", { name: "Load Adventure" });
+  await waitFor(() => expect(picker).toBeEnabled());
+  expect(liveApi.listWorldOwnedPlans).not.toHaveBeenCalled();
+  fireEvent.click(picker);
+  fireEvent.click(screen.getByRole("button", { name: "Close adventure picker" }));
   await openCards();
   expect(screen.getByRole("button", { name: "Show card: Arrival" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Load Adventure" })).toHaveValue(documentId);
+  expect(picker).toHaveValue(documentId);
   expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledOnce();
   if (status === "failed") {
     fireEvent.click(await screen.findByRole("button", { name: "Retry loading saved Adventures" }));
@@ -467,6 +472,9 @@ it.each([
   window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
   renderPlan();
   await openCards();
+  const picker = screen.getByRole("button", { name: "Load Adventure" });
+  fireEvent.click(picker);
+  fireEvent.click(screen.getByRole("button", { name: "Close adventure picker" }));
   act(() => { liveEditor().commands.insertContent("New text"); });
   await savePlan();
   await act(async () => resolveInventory({
@@ -475,7 +483,6 @@ it.each([
     world_id: worldId,
     records: [{ ...record, title: "Listed title", revision: apis.readServer().savedRevision + offset }],
   }));
-  const picker = screen.getByRole("button", { name: "Load Adventure" });
   fireEvent.click(picker);
   expect(screen.getByRole("button", { name: expectedTitle })).toHaveAttribute("aria-current", "page");
 });
@@ -622,7 +629,7 @@ it("invalidates scene and Agent identity when the document or World changes", as
   const nextSource=initialMarkdown.replaceAll("scene:arrival","scene:second").replaceAll("Arrival","Second scene");
   vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue({schema_version:"dmb_workspace_document_snapshot_v2",record:second,markdown:nextSource,content_sha256:"c".repeat(64),file_fingerprint:"postgres",file_exists:true,loaded_revision:12});
   await waitFor(() => expect(screen.getByLabelText("Load Adventure")).toBeEnabled());
-  chooseAdventure(secondDocumentId);
+  await chooseAdventure(secondDocumentId);
   await waitFor(()=>expect(agentState().documentId).toBe(secondDocumentId)); await openCards();
   expect(screen.queryByRole("button",{name:"Show card: Arrival"})).toBeNull(); expect(agentState().basis?.contentSha256).not.toBe(initialDigest);
   next.unmount(); localStorage.clear();

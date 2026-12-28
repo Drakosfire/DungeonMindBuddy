@@ -19,6 +19,7 @@ export interface WorldPlanSurfaceContextProps {
   localDraftId: string | null;
   records: WorldPlanOption[];
   inventoryStatus?: "loading" | "ready" | "error";
+  onOpenInventory?: () => void;
   onRetryInventory?: () => void;
   disabled?: boolean;
   rejected?: boolean;
@@ -33,6 +34,7 @@ export function WorldPlanSurfaceContext({
   localDraftId,
   records,
   inventoryStatus = "ready",
+  onOpenInventory,
   onRetryInventory,
   disabled = false,
   rejected = false,
@@ -51,12 +53,12 @@ export function WorldPlanSurfaceContext({
       <div className="plan-surface-context__row" data-testid="world-plan-surface-context">
         <AdventureLoader key={worldId} records={records} currentId={rejected ? null : documentId}
           disabled={disabled}
-          status={inventoryStatus} onRetry={onRetryInventory} onSelect={onSelect} />
+          status={inventoryStatus} onOpen={onOpenInventory} onRetry={onRetryInventory} onSelect={onSelect} />
         <SurfaceNavbarIconButton icon="new" label="New Adventure" onClick={onNewPlan} disabled={disabled} />
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, inventoryStatus, onNewPlan, onRetryInventory, onSelect,
+  ), [disabled, documentId, inventoryStatus, onNewPlan, onOpenInventory, onRetryInventory, onSelect,
     records, rejected, toolbar, worldId]);
 
   useSurfaceContextContribution({
@@ -69,11 +71,12 @@ export function WorldPlanSurfaceContext({
   return null;
 }
 
-function AdventureLoader({ records, currentId, disabled, status, onRetry, onSelect }: {
+function AdventureLoader({ records, currentId, disabled, status, onOpen, onRetry, onSelect }: {
   records: WorldPlanOption[];
   currentId: string | null;
   disabled: boolean;
   status: "loading" | "ready" | "error";
+  onOpen?: () => void;
   onRetry?: () => void;
   onSelect: (id: string) => void;
 }) {
@@ -96,6 +99,7 @@ function AdventureLoader({ records, currentId, disabled, status, onRetry, onSele
     <button type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled adventure-loader"
       ref={trigger} aria-label="Load Adventure" title="Load Adventure" aria-haspopup="dialog"
       value={currentId ?? ""} disabled={disabled} onClick={() => {
+        onOpen?.();
         setQuery("");
         setOpen(true);
         if (dialog.current?.showModal) dialog.current.showModal();
