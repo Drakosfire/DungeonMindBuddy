@@ -619,6 +619,15 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     assert read()["issues"] == ["older_only"]
     page["session"] = 7
     assert read()["current"] == [0]
+    page["document_class"] = "lore"
+    packet = inspection.client.post(PATH + "/coverage", json=SCOPE).json()
+    assert "classification_mismatch" not in packet["documents"][0]["issues"]
+    catalog = packet["catalog"]
+    verified = list(audit._verified_links("managed", "world:test", links))
+    assert audit.current_page_refs([page], verified, catalog) == {"page": (0,)}
+    assert audit.current_page_refs([page], [], catalog) is None
+    for change in [dict(campaign="different"), dict(session=8)]:
+        assert audit.current_page_refs([dict(page, **change)], verified, catalog) is None
     page["sha256"] = "0" * 64
     assert "digest_mismatch" in read()["issues"]
 
