@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { useContext, useEffect, useState } from "react";
+import { Suspense, use, useContext, useEffect, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ManagedWorldGraph, WarmWorldGraph } from "./appEntryShared";
 import { WorldWorkspaceLayout } from "./LocalWorkspace";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
+import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 
 const { readGraph, readOperation, confirmChange, readChange } = vi.hoisted(() => ({
   readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(),
@@ -15,7 +16,7 @@ vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
 vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated", subject: "owner" }) }));
 vi.mock("./selectedWorld/SelectedWorldContext", async original => ({
   ...await original<typeof import("./selectedWorld/SelectedWorldContext")>(),
-  useSelectedWorld: () => ({ kind: "managed", worldId: "world", name: "World", graphStatus: "active" }),
+  useSelectedWorld: vi.fn(() => ({ kind: "managed", worldId: "world", name: "World", graphStatus: "active" })),
 }));
 vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
   const [state, setState] = useState("loading");
@@ -36,6 +37,62 @@ it.each(["build", "plan", "play"] as const)("stays idle on %s entry until Graph 
   );
   expect(await screen.findByText("requested graph")).toBeInTheDocument();
   expect(readGraph).toHaveBeenCalledTimes(1);
+});
+
+it("starts one read after Graph admission while its renderer is still loading", async () => {
+  readGraph.mockResolvedValue("requested graph");
+  let loadRenderer!: () => void;
+  const rendererReady = new Promise<void>(resolve => { loadRenderer = resolve; });
+  function GraphRenderer() {
+    use(rendererReady);
+    return <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />;
+  }
+
+  const entry = (pageAdmitted: boolean) => (
+    <WorldWorkspaceLayout route="graph" pageAdmitted={pageAdmitted}>
+      {pageAdmitted ? <Suspense fallback={<span>Loading renderer</span>}><GraphRenderer /></Suspense> : null}
+    </WorldWorkspaceLayout>
+  );
+  const view = render(entry(false), { reactStrictMode: true });
+  expect(readGraph).not.toHaveBeenCalled();
+  await act(async () => { view.rerender(entry(true)); });
+
+  expect(screen.getByText("Loading renderer")).toBeInTheDocument();
+  await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
+  await act(async () => { loadRenderer(); });
+  expect(await screen.findByText("requested graph")).toBeInTheDocument();
+  expect(readGraph).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a provisioning World to the Graph initializer", () => {
+  vi.mocked(useSelectedWorld).mockReturnValue({
+    kind: "managed", worldId: "world", name: "World", documentId: null, graphStatus: "provisioning",
+  });
+  render(<WorldWorkspaceLayout route="graph" pageAdmitted><span>Opening Graph</span></WorldWorkspaceLayout>);
+  expect(readGraph).not.toHaveBeenCalled();
+});
+
+it("cancels the early projection when the selected World changes", async () => {
+  let finishPrevious!: (value: string) => void;
+  readGraph.mockImplementationOnce(() => new Promise(resolve => { finishPrevious = resolve; }))
+    .mockResolvedValueOnce("other graph");
+  const view = render(<WorldWorkspaceLayout route="graph" pageAdmitted><span>Loading renderer</span></WorldWorkspaceLayout>);
+  await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
+  const previousSignal: AbortSignal = readGraph.mock.calls[0]![0];
+
+  vi.mocked(useSelectedWorld).mockReturnValue({
+    kind: "managed", worldId: "other", name: "Other World", documentId: null, graphStatus: "active",
+  });
+  view.rerender(
+    <WorldWorkspaceLayout route="graph" pageAdmitted>
+      <ManagedWorldGraph worldTitle="Other World" stateScopeId="other" openBuildHref="/build" />
+    </WorldWorkspaceLayout>,
+  );
+  expect(previousSignal.aborted).toBe(true);
+  expect(await screen.findByText("other graph")).toBeInTheDocument();
+  await act(async () => { finishPrevious("previous graph"); });
+  expect(screen.queryByText("previous graph")).not.toBeInTheDocument();
+  expect(readGraph).toHaveBeenCalledTimes(2);
 });
 
 it("stays idle in Combat and shares the first read across Graph visits", async () => {
