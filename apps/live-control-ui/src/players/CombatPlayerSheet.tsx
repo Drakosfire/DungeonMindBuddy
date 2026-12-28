@@ -3,12 +3,12 @@ import {StagedCast} from '../combat/StagedCast';
 import type {SaveCard,Spend} from '../combat/stagedSave';
 import {stagedOffer} from './api';
 import {Spells} from './Spells';
-import {companion,readCharacter,type Capability,type SavedReading} from './api';
+import {companion,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
 import {useEffect,useRef,useState} from "react";
 import type {CombatEntity} from "../combat/combatTypes";
 import {roster,type Catalog,type Snapshot} from "./api";
-import {SheetView} from "./SheetView";
+import {CharacterSheet} from "./SheetView";
 import "./players.css";
 
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
@@ -28,14 +28,12 @@ function Pinned({world,pin,...action}:Props){
   },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
   if(!data)return <p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>;
   return <div className="pc combat-player">
-    <SheetView sheet={data.record.sheet}>
-      <CombatSpells {...action} world={world} {...data}/>
-    </SheetView></div>;
+    <CharacterSheet world={world} {...data} combatSpells={reading=>
+      <CombatSpells {...action} world={world} {...data} reading={reading}/>}/></div>;
 }
 
-function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot}){
-  const {world,catalog,record}=props;
-  const [saved,set]=useState<SavedReading|null>();
+function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]}){
+  const {world,catalog,record,reading}=props;
   const [result,offer]=useState<Capability>();
   const [card,update]=useState<SaveCard|null>(null);
   const supported=!!props.spend;
@@ -43,9 +41,6 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
   useEffect(()=>{
     const controller=new AbortController();
     const {signal}=controller;
-    void readCharacter(world,catalog,record,false,signal).then(data=>{
-      if(!signal.aborted)set(data);
-    }).catch(()=>{if(!signal.aborted){set(null);fail(true);}});
     if(supported)void stagedOffer(world,catalog,record,signal).then(value=>{
       if(!signal.aborted)update(value);
     }).catch(()=>{if(!signal.aborted)fail(true);});
@@ -54,7 +49,6 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
   },[world,catalog,record,supported]);
-  const reading=saved?.reading;
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
@@ -74,7 +68,7 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
   const rows=offers?.key===key?offers.rows:undefined;
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
-    {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
+    <Spells reading={reading} raw={record.sheet.spellcasting}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=rows?.find(r=>r.occurrence===id);
@@ -90,8 +84,8 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
         }
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
         return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
-      }}/>}
+      }}/>
     {failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
-      !version&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
+      !version?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;
 }
