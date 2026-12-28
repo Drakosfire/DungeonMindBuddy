@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 from application_state.player_sheets import Record
+from .capabilities import Binding, options
 
 AXIS = "dungeonbuddy.scope:campaign"
 SAME_CHARACTER = "dungeonbuddy.custom:same_as"
@@ -39,6 +40,7 @@ class Light(Record):
 
 
 class Observation(Record):
+    binding: Binding | None = Field(default=None, exclude_if=lambda v: v is None)
     session: int = Field(strict=True, ge=1, le=2147483647)
     state: Literal["possessed", "carried", "stored", "transferred", "consumed", "unknown"]
     place: str = Field(max_length=256, default="")
@@ -48,6 +50,10 @@ class Observation(Record):
 
     @model_validator(mode="after")
     def consistent(self):
+        if self.binding and self.light and options()[self.binding.definition].get("light", {}).get("shape") == "cone":
+            raise ValueError("A cone cannot be treated as a radius.")
+        if self.binding and self.binding.ready and (self.state != "carried" or not self.quantity):
+            raise ValueError("Ready items must be carried with a known quantity.")
         if self.state in {"consumed", "transferred"} and self.quantity:
             raise ValueError("Record the remaining stack instead.")
         if self.state in {"possessed", "carried", "stored"} and self.quantity == 0:
@@ -345,6 +351,9 @@ def infer(history, pc, through):
 
 
 def project(assertions, pc, campaign, through, sheet, reviews):
+    from .stock import subtract
+    history_rows=reviews
+    reviews=[r for r in reviews if not r.get("stock_event")]
     if sheet is not None and sheet.pc_id != pc:
         raise ValueError("Mismatched player sheet")
     valid, pc_witness, graph = facts(assertions, pc, campaign, through)
@@ -416,4 +425,4 @@ def project(assertions, pc, campaign, through, sheet, reviews):
                 light=observed["light"] if observed and state == "carried" else None,
             )
         )
-    return sorted(result, key=lambda x: (x["name"].casefold(), x["key"]))
+    return sorted(subtract(result,history_rows,through), key=lambda x: (x["name"].casefold(), x["key"]))

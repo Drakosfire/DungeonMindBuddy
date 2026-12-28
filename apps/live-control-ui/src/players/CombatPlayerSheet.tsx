@@ -1,3 +1,4 @@
+import {ItemHost} from "./ItemAction";
 import {AttackCast,type Casting,type Offer} from '../combat/AttackCast';
 import {StagedCast} from '../combat/StagedCast';
 import type {SaveCard,Spend} from '../combat/stagedSave';
@@ -28,8 +29,8 @@ function Pinned({world,pin,commands,...action}:Props){
   },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
   if(!data)return <header><p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>{commands}</header>;
   return <div className="pc combat-player">
-    <CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
-      <CombatSpells {...action} world={world} {...data} reading={reading}/>}/></div>;
+    <ItemHost.Provider value={action}><CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
+      <CombatSpells {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
 }
 
 function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]}){

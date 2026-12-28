@@ -355,3 +355,57 @@ it("keeps possession when recording descriptive light without claiming exposure 
   expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation).toMatchObject({
     session:7,state:"possessed",quantity:null,light:{feet:5,band:"unknown",exposure:"unknown",magical:null}});
 });
+
+it("requires an explicit finesse choice and posts the selected occurrence",async()=>{
+  const definitions={blade:{name:"Knife",kind:"attack",abilities:["Strength","Dexterity"],damage:"Piercing"}};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,definitions})).mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.click(screen.getByText("Link a rule"));
+  fireEvent.change(screen.getByLabelText("Use as"),{target:{value:"blade"}});
+  expect(screen.getByLabelText("Ability")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Ability"),{target:{value:"Dexterity"}});
+  fireEvent.change(screen.getByLabelText("Proficient"),{target:{value:"yes"}});
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Review"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await waitFor(()=>expect(get).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"graph:a",observation:{binding:{definition:"blade",ability:"Dexterity",trained:true,ready:false}}});
+});
+
+it("targets a row and uses the exact reviewed stack through attack and damage",async()=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  const {TrackerTargets}=await import("../combat/TrackerTargets");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const bow={...item,key:"bow",name:"Custom crossbow",state:"carried",quantity:1,reviews:[{observation:{binding:{definition:"ranged",ready:true}}}]};
+  const stack={...bow,key:"my bolts",name:"Bolt",quantity:4,reviews:[{observation:{binding:{definition:"ammo/ranged",ready:true}}}]};
+  const data={...view,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
+  const actor={id:"a",name:"Scout"};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",hp:20}]};
+  const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
+    .mockResolvedValueOnce({status:"ask",request:"r2",decision:{kind:"damage",pools:[{dice:1,sides:8},{dice:1,sides:4}]}}).mockResolvedValueOnce({status:"saved"});
+  const set=vi.fn();
+  const node=document.body.appendChild(document.createElement("div"));
+  const {unmount}=render(<TrackerTargets.Provider value={{set,sheet:{current:null},host:{current:node}}}>
+    <ItemHost.Provider value={{draft,actor,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+      <ItemAction view={data as unknown as import("./Inventory").View} item={bow as unknown as import("./Inventory").Entry}/>
+    </ItemHost.Provider></TrackerTargets.Provider>);
+  fireEvent.click(screen.getByText("Attack"));
+  const selection=set.mock.calls.at(-1)?.[0];
+  expect(selection.eligible).toEqual(["b"]);
+  const {act}=await import("@testing-library/react");
+  act(()=>selection.choose("b",true));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
+  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
+  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"15"}});
+  fireEvent.click(screen.getByText("Resolve →"));
+  fireEvent.change(await screen.findByLabelText("d8"),{target:{value:"5"}});
+  fireEvent.change(screen.getByLabelText("d4"),{target:{value:"1"}});
+  fireEvent.click(screen.getByText("Resolve →"));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(3));
+  expect(send.mock.calls[2][0]).toMatchObject({actor:"a",target:"b",item:"bow",ammunition:"my bolts",
+    answers:[{request:"r1",value:[15]},{request:"r2",value:[5,1]}]});
+  unmount();node.remove();
+});

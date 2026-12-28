@@ -1049,6 +1049,9 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         if saved.revision != attempt.revision:
             raise Conflict("Encounter changed. Reload before casting.")
         if isinstance(attempt, Undo):
+            if last and last.item_pc and last.cast == attempt.undo and not last.undone:
+                from .player_inventory import stock
+                stock.refund(conn,scope,saved,last)
             refund = (
                 paid_slots.refund(conn, saved, last.payment)
                 if last
