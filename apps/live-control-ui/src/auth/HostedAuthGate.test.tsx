@@ -152,6 +152,64 @@ describe("HostedAuthGate", () => {
     expect(screen.queryByText("Authenticated screen")).not.toBeInTheDocument();
   });
 
+  it("moves the periodic deadline after a completed focus check", async () => {
+    vi.useFakeTimers();
+    const authenticated = response(200, { status: "authenticated", subject: "owner-a" });
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(authenticated)
+      .mockImplementationOnce(() => new Promise(resolve => window.setTimeout(() => resolve(authenticated), 250)))
+      .mockResolvedValue(authenticated);
+    vi.stubGlobal("fetch", fetchMock);
+    const { unmount } = render(<HostedAuthGate enabled><div>Protected Buddy screen</div></HostedAuthGate>);
+
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(59_000));
+      await act(async () => { fireEvent(window, new Event("focus")); });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(59_999));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Protected Buddy screen")).toBeInTheDocument();
+
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["pending", "unavailable"])("keeps the earlier deadline when a focus check is %s", async outcome => {
+    vi.useFakeTimers();
+    const authenticated = response(200, { status: "authenticated", subject: "owner-a" });
+    let finishFocus: (value: Response) => void = () => {};
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(authenticated)
+      .mockImplementationOnce(() => outcome === "pending"
+        ? new Promise<Response>(resolve => { finishFocus = resolve; })
+        : Promise.resolve(response(503, { status: "unavailable" })))
+      .mockResolvedValueOnce(response(401, { status: "signed_out" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { unmount } = render(<HostedAuthGate enabled><div>Protected Buddy screen</div></HostedAuthGate>);
+
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(59_000));
+      await act(async () => { fireEvent(window, new Event("focus")); });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole("heading", { name: "Sign in to DungeonMind" })).toBeVisible();
+
+      if (outcome === "pending") {
+        expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
+        await act(async () => finishFocus(authenticated));
+        expect(screen.queryByText("Protected Buddy screen")).not.toBeInTheDocument();
+      }
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not call the session endpoint in local development", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -212,15 +270,22 @@ it("cancels the old check and ignores its response after a newer sign-out", asyn
   expect(screen.queryByText("Private graph")).not.toBeInTheDocument();
 });
 
-it("cancels a pending session check when the gate unmounts", () => {
-  const fetchMock = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => {}));
-  vi.stubGlobal("fetch", fetchMock);
-  const { unmount } = render(<HostedAuthGate enabled><div>Private graph</div></HostedAuthGate>);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+it("cancels a pending session check and its timer when the gate unmounts", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetchMock = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const { unmount } = render(<HostedAuthGate enabled><div>Private graph</div></HostedAuthGate>);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-  unmount();
+    unmount();
 
-  expect(fetchMock.mock.calls[0][1]?.signal?.aborted ?? false).toBe(true);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("refreshes access without rerendering unchanged session consumers", async () => {
