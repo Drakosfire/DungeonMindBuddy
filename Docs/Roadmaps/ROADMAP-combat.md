@@ -2,6 +2,20 @@
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
+## Automatic equipment recognition
+
+**H5 goal** · On a saved, placed encounter, open the shared sheet and attack from the
+recognized weapon. Select compatible stock automatically when unique.
+Ask for missing counts and real choices at use. A hit or miss pays once.
+Retain later spending and corrections across reload, encounter switch and
+Undo. Use the [Players projection](../Plans/ROADMAP-players.md#automatic-equipment-recognition)
+and existing H4 worker. Prove base attacks across all 38 weapons, separate
+printed evidence from synthetic coverage and preserve the mastery holds.
+
+**Acceptance** · Check Caelynn’s sheet in Players and Old Bath House,
+verify writes in isolation and record the deployed outcome here.
+
+
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 
 ## Encounter placement in fictional time

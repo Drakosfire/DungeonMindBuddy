@@ -2,6 +2,20 @@
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
+## Automatic equipment recognition
+
+**H5 goal** · Use the current pinned sheet to reconcile each printed weapon with its
+attack and the frozen Gold definition. Preserve the original occurrence,
+including repeated labels. Recover quantities from corresponding source
+rows when unambiguous. Leave custom items and manual decisions intact.
+Check the reversed Light Crossbow label, contradictory totals and equal
+ability modifiers. [Combat](../Roadmaps/ROADMAP-combat.md#automatic-equipment-recognition)
+owns use and payment.
+
+**Acceptance** · Check Caelynn’s sheet in Players and Old Bath House,
+verify writes in isolation and record the deployed outcome here.
+
+
 ## Inventory at an encounter
 
 **Sheet commands** · [Shared navbar](../Guides/GUIDE-buddy-design-patterns.md#inventory-on-character-sheets).
