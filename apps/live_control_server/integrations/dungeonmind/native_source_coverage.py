@@ -78,22 +78,40 @@ def _source(access, item, refs, records):
     return dict(
         excluded_prefix_bytes=start,
         uncovered_bytes=None if size is None else size - start - covered,
-        artifact_id=pair[0], revision_id=pair[1], sha256=revision.content_sha256,
-        classification=artifact.source_classification, authority=artifact.authority,
-        origin=item.origin.model_dump(mode="json") if item.origin else None,
+        **_identity(item),
         body_bytes=size, whole_refs=whole, oversized_refs=oversized, unresolved_refs=unresolved,
         passage_refs=len(spans), covered_bytes=_geometry(spans),
         declared_complete=all(declarations) if declarations else None,
     )
 
 
-def inventory(access):
+def _identity(item):
+    artifact, revision = item.source_artifact, item.source_revision
+    return dict(
+        artifact_id=artifact.source_artifact_id, revision_id=revision.source_revision_id, sha256=revision.content_sha256,
+        classification=artifact.source_classification, authority=artifact.authority,
+        origin=item.origin.model_dump(mode="json") if item.origin else None,
+    )
+
+
+def _catalog(access):
     """Use Core's visibility filter first. Counts describe geometry, never query success."""
     catalog = corpus.list_admitted_native_text_sources(access)
     if (catalog.space_id, catalog.revision_id, catalog.source_authority_epoch) != (
         access.space_id, access.revision_id, access.source_view.epoch
     ):
         raise ValueError("Source inventory differs from the authorized snapshot")
+    return catalog
+
+
+def membership(access):
+    """Use the same admitted snapshot without opening spans or computing geometry."""
+    catalog = _catalog(access)
+    return dict(catalog_complete=catalog.complete, sources=[_identity(item) for item in catalog.sources])
+
+
+def inventory(access):
+    catalog = _catalog(access)
     sources = []
     for batch in batched(catalog.sources, _SOURCES_PER_BATCH):
         refs_by_source = [_source_refs(access, item) for item in batch]

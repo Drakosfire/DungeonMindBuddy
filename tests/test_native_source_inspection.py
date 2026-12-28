@@ -619,6 +619,15 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     assert read()["issues"] == ["older_only"]
     page["session"] = 7
     assert read()["current"] == [0]
+    page["document_class"] = "lore"
+    packet = inspection.client.post(PATH + "/coverage", json=SCOPE).json()
+    assert "classification_mismatch" not in packet["documents"][0]["issues"]
+    catalog = packet["catalog"]
+    verified = list(audit._verified_links("managed", "world:test", links))
+    assert audit.current_page_refs([page], verified, catalog) == {"page": (0,)}
+    assert audit.current_page_refs([page], [], catalog) is None
+    for change in [dict(campaign="different"), dict(session=8)]:
+        assert audit.current_page_refs([dict(page, **change)], verified, catalog) is None
     page["sha256"] = "0" * 64
     assert "digest_mismatch" in read()["issues"]
 
@@ -655,3 +664,32 @@ def test_coverage_static_grant_does_not_replace_ownership(inspection, monkeypatc
     response = inspection.client.post(PATH + "/coverage", json=SCOPE)
     assert response.status_code == 403 and "withhold" not in response.text
     assert bool(inspected) == (initial_owner == "owner")
+
+
+@pytest.mark.usefixtures("span_inventory")
+def test_page_membership_without_body_or_geometry(inspection, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_source_coverage
+    from apps.live_control_server.services.document_coverage import current_page_refs
+    from tests.test_native_corpus_source_access import GM
+
+    registered(inspection, page=True)
+    context, _ = service._pinned(SimpleNamespace(**SCOPE), GM)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Membership opened source text or span geometry")
+
+    view = type(context.access.source_view)
+    monkeypatch.setattr(view, "get_native_text_source", forbidden, raising=False)
+    monkeypatch.setattr(view, "get_native_span_metadata", forbidden)
+    catalog = native_source_coverage.membership(context.access)
+    page = dict(document_id=APP_REVISION, revision=2, sha256=sha256(BODY.encode()).hexdigest(),
+                document_class="lore", session=None)
+    assert current_page_refs([], [], catalog) == {}
+    assert current_page_refs([page], [], catalog) == {APP_REVISION: (0,)}
+    assert current_page_refs([page], [], dict(catalog, catalog_complete=False)) is None
+    for change in [dict(revision=3), dict(sha256="0"*64), dict(session=3), dict(document_class="recap")]:
+        assert current_page_refs([dict(page, **change)], [], catalog) is None
+    source, = catalog["sources"]
+    for change in [dict(authority="secondary"), dict(classification="other")]:
+        assert current_page_refs([page], [], dict(catalog, sources=[dict(source, **change)])) is None
+    assert current_page_refs([page], [], dict(catalog, sources=[source, source])) == {APP_REVISION: (0, 1)}
