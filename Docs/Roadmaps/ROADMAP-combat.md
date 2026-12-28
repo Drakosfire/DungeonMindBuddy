@@ -20,14 +20,26 @@ See the [standing goal and latest verification](#standing-h4h5-goal--determinist
 
 ## Rules graph and Combat
 
-**Carried illumination · in progress.** [Four-slice goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination). Reuse approved inventory properties, project them at the encounter session and resolve a GM-observed point for an ordinary or enhanced observer. Combat owns temporary cover. Players owns durable observations. Keep incomplete properties descriptive.
+**Carried illumination · deployed.** [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination) · [Inventory](../Plans/ROADMAP-players.md#inventory-from-the-world-graph) · [Reproduction and limits](../../apps/live_control_server/services/player_inventory/README.md#saved-combat-sight) · [Image build](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52230951342).
 
-[Inventory from the World Graph](../Plans/ROADMAP-players.md#inventory-from-the-world-graph)
-provides [reviewed offline item observations](../../apps/live_control_server/services/player_inventory/README.md#offline-illumination-handoff).
-Eight light samples passed against the existing Gold and Rust observer.
-A contained creature supplies no command or summon grant. Live Combat
-admission remains open. Equipment
-use still requires an eligible actor and current encounter facts.
+Open **Sight** in a saved standard encounter. Use the saved campaign
+and session or supply the missing context for this reading. Enter the
+observer and light distances to the same point separately. Covering a
+source preserves other lights. Review again after a roster change or reload.
+Only active grants modify ordinary sight here. Roll changes remain manual.
+
+The independent Gold observer resolves the point without a cast. A
+hypothetical five-foot dim light gave sight-based Perception disadvantage
+at five feet. In-range Darkvision perceived bright light instead. At six
+feet the source contributed nothing. The same path handled a lowered
+Hooded Lantern and its open bright and dim bands. The bottled creature
+granted no action. Neither fixture changed campaign inventory.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52232204350)
+passed at a5068f769e4c. A signed-in five-foot ambient dim sample
+returned Lightly Obscured and disadvantage on sight-based Wisdom
+(Perception). The saved revision stayed unchanged. No eligible
+inventory light was included. Positive item observations were synthetic.
 
 [Cross-repository decisions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation) · [Source, RB and SL register](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md#current-decisions-for-rules-work)
 
