@@ -2115,10 +2115,10 @@ class AgentConversationService:
         access = DialogueAccess()
         world_id = _world_id(world_id)
         with self._transaction(check_schema=True) as conn:
-            if repo.get_conversation(conn, world_id, conversation_id) is None:
-                raise ApplicationStateNotFoundError("conversation not found in verified World")
-            result = repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective,
-                                              prose_retry_id=prose_retry_id, access=access)
+            result = repo.list_build_dialogue(
+                conn, world_id, conversation_id, with_objective=with_objective,
+                prose_retry_id=prose_retry_id, access=access, require_conversation=True,
+            )
         if with_objective:
             return access.visible_pairs(result[0], statement_authorizer), result[1]
         return access.visible_pairs(result, statement_authorizer)
