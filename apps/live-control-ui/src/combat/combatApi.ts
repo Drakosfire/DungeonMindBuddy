@@ -223,6 +223,7 @@ export async function previewConversationVariantMechanics(
 }
 
 interface EffectProjection {
+  occurrence?:{id:string;stream:string|null;placement:import('./EncounterTime').Placement};
   world_id:string; encounter_id:string; revision:number; visibility:string; local:number;
   edges:{id:string; source_label:string; target_label:string; name:string;
     temporal_scope:{payload:import('../fictionalTime/mechanical').Anchor}}[];
@@ -233,6 +234,10 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
   const result=await readJson<EffectProjection>(await fetchCombat(path));
   if(result.world_id!==record.world_id||result.encounter_id!==record.encounter_id||
     result.revision!==record.revision||result.visibility!=='dungeonbuddy.visibility:gm'||
+    (record.placement&&(!result.occurrence?.id||result.occurrence.stream!==record.draft.effects?.history?.stream||
+      result.occurrence.placement.timeline!==record.placement.timeline||
+      result.occurrence.placement.session!==record.placement.session))||
+    result.edges.some(e=>e.temporal_scope.payload.parent!==result.occurrence?.id)||
     result.edges.some(e=>e.temporal_scope.payload.stream_id!==record.draft.effects?.history?.stream))
     throw new Error('Encounter changed. Reload and try again.');
   return result;

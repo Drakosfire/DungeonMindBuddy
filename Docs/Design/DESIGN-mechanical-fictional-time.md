@@ -117,3 +117,16 @@ After durable save, project an application event, a scoped relationship and any 
 For Caelynn, link the Hybrid's application to the Grappled instance and recipient. A successful R7 escape closes the interval at that decision. A query immediately before escape returns active, one at escape returns inactive. The GM's later recording time remains discoverable.
 
 Manual, World and future reviewed rules definitions use the same subscription schema. Capture book, edition, passage, definition version and overrides when available. Retrieval annotations alone cannot execute. Defer cross-stream conversion, autonomous rules promotion and other time consumers.
+
+### Recorded event and mechanical history
+
+The saved GM history projects a combat event from the managed World and
+encounter IDs, even before its first tick. Its on_timeline anchor has
+session precision. The optional occurs_at target is a place. A relative
+event and its witness remain in the saved placement. A fight during
+Session 32 can therefore share a location with a Session 31 visit without
+being that visit. The parent belongs on the projected interval only.
+Renaming, correcting placement or replacing the recording window leaves
+the event identity intact. Never use recorded labels as current evidence.
+Cross-campaign or rebound actors remain local. Replay keys, recorded
+ticks and interval IDs do not incorporate this parent.

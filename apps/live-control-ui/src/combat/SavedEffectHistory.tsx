@@ -21,6 +21,8 @@ export function SavedEffectHistory({record,scope}:{record:AnyCombatRecord;scope?
     {state==='loading'&&<p role="status">Checking World links…</p>}
     {state==='failed'&&<p role="alert">Saved history unavailable. <button onClick={load}>Retry</button></p>}
     {typeof state==='object'&&<>
+      {state.occurrence&&<p>{record.draft.title} · {state.occurrence.placement.campaign} · Session {state.occurrence.placement.session}
+        {state.occurrence.placement.place&&<> · {state.occurrence.placement.place}</>}</p>}
       {state.edges.length>0&&<select aria-label="Show effects at" value={position}
         onChange={e=>pick(Number(e.target.value))}>
         <option value={0}>All saved effects</option>
