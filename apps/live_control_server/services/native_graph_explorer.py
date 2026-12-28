@@ -1675,29 +1675,23 @@ def _committed_response(
 def _reserve_operation(store, payload, request_json, bound, dispatch):
     """Reserve the exact input and worker recovery pointer under one journal lock."""
     operation_id = payload["operation_id"]
-    if store.operation_count() >= store.max_operations:
+    try:
+        record = store.reserve_operation(
+            operation_id=operation_id,
+            native_world_id=bound["native_world_id"],
+            binding_version=bound["binding_version"],
+            expected_revision_id=payload["expected_revision_id"],
+            request_json=request_json,
+            updated_at=_now(),
+        )
+    except OverflowError as exc:
         raise NativeGraphExplorerError(
             "operation_limit_reached",
             "This World has reached its retained native graph operation limit.",
             409,
-        )
-    store.reserve_operation(
-        operation_id=operation_id,
-        native_world_id=bound["native_world_id"],
-        binding_version=bound["binding_version"],
-        expected_revision_id=payload["expected_revision_id"],
-        request_json=request_json,
-        updated_at=_now(),
-    )
+        ) from exc
     if dispatch is not None:
         store.bind_turn(dispatch)
-    record = store.get_operation(operation_id)
-    if record is None:
-        raise NativeGraphExplorerError(
-            "operation_journal_unavailable",
-            "The operation reservation could not be read back.",
-            503,
-        )
     return record
 
 
@@ -1752,7 +1746,10 @@ def prepare(
 
             from .native_graph_record_commit import prepare_change
 
-            return prepare_change(request, bound, principal, store, dispatch, receipt_only=receipt_only)
+            return prepare_change(
+                request, bound, principal, store, dispatch,
+                record=record, receipt_only=receipt_only,
+            )
 
 
 def confirm(

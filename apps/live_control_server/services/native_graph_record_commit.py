@@ -44,7 +44,7 @@ from . import native_graph_record_recovery as recovery
 
 
 def prepare_change(
-    request, bound, principal, store, dispatch, *, receipt_only=False
+    request, bound, principal, store, dispatch, *, record, receipt_only=False
 ):
     """Prepare a new Graph review against the record authority."""
     try:
@@ -54,6 +54,7 @@ def prepare_change(
             store=store,
             database=graph.native.record_database(),
             bound=bound,
+            record=record,
             dispatch=dispatch,
         )
         if response["status"] == "already_exists" and not receipt_only:
