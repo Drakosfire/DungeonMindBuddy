@@ -563,10 +563,11 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
 @contextmanager
 def _history_snapshot(*, active=False):
     with (_turn_write() if active else unit_of_work()) as conn:
-        # Set isolation before the first query, including schema validation.
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        with storage_phase("history_schema_readiness"):
-            assert_connection_at_head(conn)
+        # Active reads check the schema in the same statement as the pointer.
+        if not active:
+            with storage_phase("history_schema_readiness"):
+                assert_connection_at_head(conn)
         previous_factory = conn.row_factory
         try:
             yield conn
@@ -616,7 +617,7 @@ def _active_owner(conn, world):
 
     conn.row_factory = dict_row
     with storage_phase("history_active_pointer"):
-        pointer, active = repo.get_active_conversation_snapshot(conn, world)
+        pointer, active = repo.get_active_conversation_snapshot(conn, world, check_schema=True)
     ident = pointer.active_conversation_id if pointer else None
     if (
         (active.conversation_id if active else None) != ident
