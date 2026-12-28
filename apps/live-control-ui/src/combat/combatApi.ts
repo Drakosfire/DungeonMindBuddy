@@ -1,3 +1,4 @@
+import {combatDraftEqual} from './combatRecovery';
 import type {Options,Position} from './EncounterTime';
 import {encounterPath,type RunEncounterScope} from './runEncountersApi';
 import { authenticatedApiFetch } from "../api/liveApi";
@@ -288,9 +289,25 @@ export async function placementOptions(world:string):Promise<Options>{
 export async function placeEncounter(record:AnyCombatRecord,position:Position,scope?:RunEncounterScope){
   const {world_id,encounter_id,revision}=record;
   const run=scope?{run_id:scope.runId,scene_id:scope.sceneId}:undefined;
-  const result=await fetchCombat(scopedPath(world_id,'/'+encounter_id+'/placement'),{
-    method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({expected_revision:revision,position,run}),
-  });
-  return checkedRecord(await readJson(result),world_id,encounter_id);
+  let response:Response|undefined;
+  try {
+    response=await fetchCombat(scopedPath(world_id,'/'+encounter_id+'/placement'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({expected_revision:revision,position,run}),
+    });
+    return checkedRecord(await readJson(response),world_id,encounter_id);
+  } catch (error) {
+    // Transport can go away after the compare-and-swap commits. Never resend.
+    if(response&&response.status<500&&(!response.ok||!(error instanceof TypeError)))throw error;
+    if(!response&&!(error instanceof TypeError))throw error;
+    const saved=await getAnyWorldCombatEncounter(world_id,encounter_id,scope).catch(()=>null);
+    const p=saved?.placement;
+    if(saved&&p&&saved.revision===revision+1&&saved.ruleset_digest===record.ruleset_digest&&
+        saved.campaign_id===position.campaign&&saved.session===position.session&&
+        p.campaign===position.campaign&&p.session===position.session&&p.relation===position.relation&&
+        p.native_world_id===position.native_world_id&&p.binding_version===position.binding_version&&
+        p.graph_revision===position.graph_revision&&p.location===position.location&&p.event===position.event&&
+        combatDraftEqual(p.prior,position.prior)&&combatDraftEqual(saved.draft,record.draft))return saved;
+    throw new Error("Couldn’t confirm the saved time. Reopen this encounter before changing it again.");
+  }
 }
