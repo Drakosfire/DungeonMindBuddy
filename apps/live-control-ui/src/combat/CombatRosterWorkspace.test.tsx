@@ -211,7 +211,7 @@ it('offers the document control for a PC and refuses another operation',async()=
   expect(await screen.findByText(/Pinned sheet unavailable/)).toBeTruthy();
 });
 
-function openPlayer(historical=false){
+function openPlayer(historical=false,unread=false){
   const value=draft();
   const actor=value.entities[0];
   actor.mechanics_snapshot=null;
@@ -222,7 +222,7 @@ function openPlayer(historical=false){
   vi.spyOn(players,'roster').mockResolvedValue({native_world_id:'n',binding_version:4,
     sheets:historical?[newer,record]:[record]} as players.Catalog);
   vi.spyOn(players,'companion').mockResolvedValue(null);
-  const reading=vi.spyOn(players,'readCharacter').mockResolvedValue({base:'base',exceptions:[],reading:{
+  const reading=vi.spyOn(players,'readCharacter').mockResolvedValue(unread?null:{base:'base',exceptions:[],reading:{
     evidence:{spans:[],source:{managed_world:'w',native_world:'n',pc:'p',revision:2,sha256:'digest'}},
     interpretation:{version:'v',review:'accepted',links:[],unresolved:[],
       entries:[{id:'feature',label:'Quick recovery',roles:['feature'],refs:[],facts:[]}]},
@@ -276,4 +276,17 @@ it('keeps a historical sheet on its exact inventory with no live reads or edits'
   expect(screen.queryByText('Later name')).toBeNull();
   expect(screen.queryByText('+ Item')).toBeNull();
   expect(inventory).not.toHaveBeenCalled();
+});
+
+it('does not stage, accept or offer actions when the Combat sheet has no saved reading',async()=>{
+  vi.spyOn(players,'original').mockRejectedValue(Error('No original PDF'));
+  const offers=vi.spyOn(players,'stagedOffer');
+  const reading=openPlayer(false,true);
+  expect(await screen.findByText(/Review this revision in Players/)).toBeVisible();
+  expect(reading).toHaveBeenCalledTimes(1);
+  expect(reading.mock.calls[0][3]).toBe(false);
+  expect(screen.queryByText('Accept reading')).toBeNull();
+  expect(offers).not.toHaveBeenCalled();
+  expect(players.companion).not.toHaveBeenCalled();
+  expect(screen.getByText('Inventory')).toBeVisible();
 });
