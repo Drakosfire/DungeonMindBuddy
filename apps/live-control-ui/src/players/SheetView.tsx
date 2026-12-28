@@ -45,18 +45,23 @@ export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
+  const combat=!!props.combatSpells;
+  const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
+      {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>;
+  const stats=<div className="pc-stats" role="group" aria-label={"Sheet v"+record.revision+" statistics"}>{[[combat?"AC":"Armor class",p.ac],["Max HP",p.max_hp],[combat?"Init":"Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
+      <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>;
   return <>
     <nav className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
+      {combat&&heading}
       <div ref={setInventoryBar} className="pc-inventory-actions"/>
       {commands&&<div className="pc-sheet-commands">{commands}</div>}
+      {combat&&p.level!=null&&stats}
     </nav>
     <section key={identity} className="pc-paper">
-    <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
-      {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
+    {!combat&&heading}
     <div className={p.level!=null?"pc-columns":undefined}>
     {p.level!=null&&<div>
-    <div className="pc-stats">{[["Armor class",p.ac],["Max HP",p.max_hp],["Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
-      <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>
+    {!combat&&stats}
     <details open><summary>Ability scores</summary>
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];

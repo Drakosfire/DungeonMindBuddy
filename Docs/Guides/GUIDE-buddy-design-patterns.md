@@ -49,6 +49,13 @@ Use the same keyboard-operable summary for each sheet section at both widths.
 Keep already visible rules expanded by default. A failed World read must
 identify missing coverage while the printed rows remain usable.
 
+In Combat, align the docked sheet with the first row below the turn bar.
+The conversation reader already excludes the page header. Pin identity,
+sheet AC, maximum HP, initiative bonus and speed alongside inventory and
+the larger window, dock and close symbols. Keep one copy. Show sheet
+values here and live edits in the roster. Wrap the commands on small
+screens. Keep window controls available even if the sheet cannot load.
+
 Use one item card in Players and Combat. Keep the collapsed row to name,
 quantity if known and a short status. Reuse spellbook paper and typography.
 Expand in place for the item, then disclose rules and history separately.

@@ -12,11 +12,11 @@ import {CharacterSheet} from "./SheetView";
 import "./players.css";
 
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
-type Props={casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
+type Props={commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
   return <Pinned key={JSON.stringify([props.world,props.pin,props.actor.id])} {...props}/>;
 }
-function Pinned({world,pin,...action}:Props){
+function Pinned({world,pin,commands,...action}:Props){
   const [data,set]=useState<{catalog:Catalog;record:Snapshot}|null>();
   useEffect(()=>{
     let stale=false;
@@ -26,9 +26,9 @@ function Pinned({world,pin,...action}:Props){
     }).catch(()=>{if(!stale)set(null);});
     return ()=>{stale=true;};
   },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
-  if(!data)return <p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>;
+  if(!data)return <header><p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>{commands}</header>;
   return <div className="pc combat-player">
-    <CharacterSheet world={world} {...data} combatSpells={reading=>
+    <CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
       <CombatSpells {...action} world={world} {...data} reading={reading}/>}/></div>;
 }
 

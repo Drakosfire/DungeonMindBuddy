@@ -142,3 +142,23 @@
 .pc .pc-paper summary:focus-visible{outline:2px solid #812f27;outline-offset:2px}
 .pc .pc-paper summary{overflow-wrap:anywhere}
 .pc .pc-paper details[open]>summary{margin-bottom:5px}
+
+.conversation-dock__reader .pc-sheet-nav{top:0}
+.conversation-dock__reader .pc .pc-inventory{scroll-margin-top:5.5rem}
+.combat-player .pc-sheet-nav .pc-identity{flex:1 1 10rem;min-width:0;font-size:12px;color:var(--quiet);line-height:1.3}
+.combat-player .pc-sheet-nav h2{font:bold 17px/1.25 Georgia,serif;color:var(--gold)}
+.combat-player .pc-sheet-nav .pc-stats{
+  flex-basis:100%;margin:0;padding:4px 0 1px;grid-template-columns:auto auto auto auto;
+  border:0;border-top:1px solid var(--line);line-height:1.3
+}
+.combat-player .pc-sheet-nav .pc-stats>div{border-color:var(--line);padding-inline:4px}
+.combat-player .pc-sheet-nav .pc-stats b{display:inline;color:var(--quiet);letter-spacing:0;margin-right:5px}
+.combat-player .pc-paper{border-top-width:2px;padding:4px 10px 10px}
+.combat-player .pc-columns>div:first-child>details:first-child{margin-top:0;border:0;padding-top:3px}
+.combat-player .pc-abilities{margin:6px 0;gap:4px}
+.combat-player .pc-abilities div{padding:3px 0}
+.combat-player .pc-line{padding:2px 0}
+.combat-player .pc-columns>div>details{margin-top:7px;padding-top:6px}
+@container (min-width:355px){
+  .combat-player .pc-abilities{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
