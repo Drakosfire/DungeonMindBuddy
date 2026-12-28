@@ -454,7 +454,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         catalog=next_catalog, principal=GM) == next_excerpt.text
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'clarified-name', 'clarified-placement',
+@pytest.mark.parametrize('route', ['named-legacy', 'named-miss', 'named-scope-only', 'named-specific', 'clarified-name', 'clarified-placement',
     'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
@@ -467,7 +467,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     from apps.live_control_server.services import native_source_display
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
-    published = route != 'named-legacy' and not route.startswith('clarified-')
+    published = not route.startswith('named-') and not route.startswith('clarified-')
     event_offers = route.startswith('event-')
     body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
@@ -540,7 +540,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
             return EventPassageResult(prepared.authority.revision_id, prepared.authority.acquisition_epoch,
                 True, (hit,))
         monkeypatch.setattr(core, '_capture_event_passages', event_metadata)
-    question = ('Where did the caravan disappear?' if route == 'event-only'
+    question = ('Where was the missing caravan in Session 9 recap?' if route == 'named-miss'
+                else 'Who saw the guard in Session 9 recap?' if route == 'named-specific'
+                else 'Where did the caravan disappear?' if route == 'event-only'
                 else 'What happened to the bridge?' if published
                 else 'What happened to the bridge in Session 9 recap?')
     if route.startswith('clarified-'):
@@ -554,6 +556,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
         request = contextual_source_request(Record(policy=Record(action=action), events=()), inputs[-1])
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=request.lexical_query, source_scope_text=request.query)
+    elif route == 'named-scope-only':
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=None, source_scope_text='Session 9 recap')
     elif route == 'contextual-published':
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text='Éphanna repaired',
@@ -561,8 +566,13 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     else:
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=question)
+    if route in {'named-miss', 'named-scope-only'}:
+        assert not requested and not capture.published_recaps and capture.published_recaps_incomplete
+        return
     assert requested and capture.published_recaps_incomplete
     expected = fragments[:1] if route in {'event-only', 'contextual-published'} else fragments
+    if route == 'named-specific':
+        expected = fragments[1:]
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(expected)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
     assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies

@@ -152,18 +152,19 @@ def test_legacy_helpers_exclude_extent_evidence(lane, monkeypatch):
         _, access = backfill.native.access_context(lane.repo, SPACE)
         source, _ = next(backfill.inspect_recaps(access))
         fresh = SimpleNamespace(access=access, source_presentation={})
-        corpus._capture_named_recap_passages(fresh, access, {'recap': source})
+        corpus._capture_named_recap_passages(fresh, access, {('a', 'r'): source}, 'dragon')
         corpus._read_recap_passage(fresh, source, 'dragon')
-        return source, list(seen)
+        assert not seen
+        return source, list(searched)
     source_before, before = exercise()
     # Direct lookup cannot charge a passage before backfill establishes bounds.
     assert before == [tuple(sorted(source_before.evidence_ref_ids))]
-    assert not searched
+    searched.clear()
     backfill.apply(backfill.prepare(lane.repo, 'managed', lane.binding), lane.repo, lane.repo)
     source_after, after = exercise()
     metadata_ids = set(source_after.evidence_ref_ids) - set(source_before.evidence_ref_ids)
     assert len(metadata_ids) == 1
-    assert after == before == searched
+    assert after == before * 2
     assert not metadata_ids.intersection(searched[0])
 
 
