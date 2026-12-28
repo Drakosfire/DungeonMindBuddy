@@ -34,7 +34,9 @@ Before this migration the Session 32 refresh case delivered a correct conversati
 
 **Delivery goal.** From any Buddy surface, a GM can save a document and immediately ask about its contents, even with Graph processing disabled. DungeonMind Core supplies the authorized evidence. Migrate all existing documents, remove Buddy’s parallel factual retrieval path and prove the result on Elderwyld. Keep Domain → Action, conversational authoring, Undo and historical citation reopening working.
 
-**Status.** Planned. This supersedes local saved-page search as the intended destination. The [retrieval decision](../Design/DECISION-action-and-retrieval.md#saved-document-search-through-core) governs the change. Prior measurements, creative regressions and release holds remain in force. Keep prompt and model experiments separate.
+**Status.** In progress. This supersedes local saved-page search as the intended destination. The [retrieval decision](../Design/DECISION-action-and-retrieval.md#saved-document-search-through-core) governs the change. Prior measurements, creative regressions and release holds remain in force. Keep prompt and model experiments separate.
+
+**Coverage and publication.** The signed-in Elderwyld audit (#9758–60) reported 80 Pages, nine exact matches, seven passages and 105 unlinked sources. Unlinked sources still require reconciliation. The isolated Quick reconstruction reached 715 passages across 55 documents, including a partial fixture. It cannot establish hosted parity. #9830 and #9831 address recap identity and ordinary Page publication. App 0304 separates the search checkpoint from obsolete source withdrawal. The publisher must still drain pending saves and backfill, prove current access and recap authority, then serve the first question through Core.
 
 ### Delivery sequence and proof
 

@@ -1,0 +1,88 @@
+"""Core search publication for committed Pages, independent of Graph enrollment."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from application_state.ingest.document_support_work import _UNCLAIMED
+from application_state.unit_of_work import unit_of_work
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentSearchWork:
+    world_id: str
+    source_id: UUID
+    generation: int
+    revision_id: UUID
+    object_revision: int
+    native_world_id: str
+    binding_version: int
+    content_sha256: str
+    campaign_id: str | None
+    document_class: str | None
+    recap_session: int | None
+    recap_campaign_id: str | None
+    visibility: str
+    authority_state: str
+
+
+# The save generation covers revision, visibility and lifecycle. The Page
+# version also covers metadata-only edits. Never transfer proof across Worlds.
+_PENDING = f"""
+    SELECT page.world_id, source_id, generation, revision_id, page.object_revision,
+           binding.native_world_id, binding.binding_version, rev.content_sha256,
+           page.campaign_id, meta.document_class, meta.recap_session, meta.recap_campaign_id,
+           visibility, meta.authority_state
+    FROM ingest.document_support_work
+    JOIN content.work_object page ON page.world_id = document_support_work.world_id
+        AND page.work_object_id = source_id AND page.current_revision_id = revision_id
+    JOIN content.page_metadata meta ON meta.work_object_id = source_id
+    JOIN content.work_revision rev ON rev.work_revision_id = revision_id
+        AND rev.work_object_id = source_id AND rev.world_id = page.world_id
+    JOIN workspace.world_native_binding binding ON binding.world_id = page.world_id
+    WHERE page.status = 'active' AND page.kind = 'worldbuilding_source'
+      AND document_support_work.status = 'active' AND visibility = meta.visibility_state
+      AND binding.status IN ('active', 'provisioning') AND {_UNCLAIMED}
+      AND (indexed_generation, indexed_object_revision, indexed_native_world_id, indexed_binding_version)
+          IS DISTINCT FROM (generation, page.object_revision, binding.native_world_id, binding.binding_version)
+"""
+
+
+def pending_document_search_work(
+    *, world_id: str | None = None, after_generation: int = 0, limit: int = 100,
+) -> list[DocumentSearchWork]:
+    """Read a batch of identities without loading any Page text."""
+    if limit < 1:
+        raise ValueError("Expected a positive batch size")
+    with unit_of_work() as conn:
+        rows = conn.execute(
+            _PENDING + """ AND (%s::text IS NULL OR page.world_id = %s)
+                AND generation > %s ORDER BY generation LIMIT %s""",
+            (world_id, world_id, after_generation, limit),
+        ).fetchall()
+    return [DocumentSearchWork(*row) for row in rows]
+
+
+def complete_document_search_work(work: DocumentSearchWork) -> bool:
+    """Acknowledge only the observed Page after complete Core publication."""
+    with unit_of_work() as conn:
+        key = work.world_id, work.source_id
+        # Use the same lock order as withdrawal. Keep slow Core I/O outside.
+        conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE", key[:1])
+        conn.execute(
+            "SELECT 1 FROM content.work_object WHERE world_id = %s AND work_object_id = %s FOR UPDATE",
+            key,
+        )
+        row = conn.execute(
+            _PENDING + " AND page.world_id = %s AND source_id = %s FOR UPDATE OF document_support_work",
+            key,
+        ).fetchone()
+        if row is None or DocumentSearchWork(*row) != work:
+            return False
+        conn.execute(
+            """UPDATE ingest.document_support_work
+               SET indexed_generation = generation, indexed_object_revision = %s,
+                   indexed_native_world_id = %s, indexed_binding_version = %s
+               WHERE world_id = %s AND source_id = %s""",
+            (work.object_revision, work.native_world_id, work.binding_version, *key),
+        )
+        return True
