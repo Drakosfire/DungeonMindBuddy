@@ -94,7 +94,9 @@ def test_directions_and_scoped_extensions():
 
 def test_census_preserves_multiplicity_and_distinguishes_unqualified_endpoints():
     def claim(s, p, **value):
-        return Row(subject_entity_id=s, predicate=p, value=Row(**value))
+        return Row(
+            subject_entity_id=s, predicate=p, value=Row(**value), metadata=Row(scope=())
+        )
 
     def kind(s, t):
         return claim(s, "dnd5e:classification", kind="term_ref", term=t)
@@ -133,3 +135,52 @@ def test_census_preserves_multiplicity_and_distinguishes_unqualified_endpoints()
     assert sum(observed.edges.values()) == 6
     assert observed.report() == audit(reversed(claims)).report()
     assert "Private label" not in str(observed.report())
+
+
+def test_census_cannot_borrow_endpoint_type_from_another_campaign():
+    def claim(s, p, c, **value):
+        scope = [Row(axis="dungeonbuddy.scope:campaign", value=c)] if c else []
+        return Row(
+            subject_entity_id=s,
+            predicate=p,
+            value=Row(**value),
+            metadata=Row(scope=scope),
+        )
+
+    report = audit(
+        [
+            claim(
+                "p",
+                "dnd5e:classification",
+                None,
+                kind="term_ref",
+                term="dnd5e:player_character",
+            ),
+            claim(
+                "i",
+                "dnd5e:classification",
+                "b",
+                kind="term_ref",
+                term="dungeonbuddy:item",
+            ),
+            claim("i", "dnd5e:classification", "b", kind="term_ref", term="dnd5e:item"),
+            *[
+                claim(
+                    "p",
+                    "dungeonbuddy.custom:possesses",
+                    c,
+                    kind="entity_ref",
+                    entity_id="i",
+                )
+                for c in ("a", "b", None)
+            ],
+        ]
+    )
+    assert report.item_subjects == 1
+    assert (
+        report.edges["dungeonbuddy.custom:possesses", "review", "unresolved_endpoint"]
+        == 2
+    )
+    assert (
+        report.edges["dungeonbuddy.custom:possesses", "replace", "dnd5e:possesses"] == 1
+    )

@@ -22,15 +22,17 @@ hidden assertion, a stale head or a historical revision.
 | --- | ---: | --- |
 | Names and summaries | 7,092 | Preserve literal values |
 | Classifications | 3,440 | 2,348 replacement candidates, 1,092 unchanged |
-| Relationships | 5,510 | 3,088 forward replacements, 3 inverses, 10 canonical, 2,180 distinct extensions, 229 requiring review |
+| Relationships | 5,510 | 3,067 forward replacements, 3 inverses, 10 canonical, 2,180 extension assertions across 12 terms, 250 requiring review |
 
 The classification candidates comprise 1,628 event, 347 item, 250 mystery,
 77 group, 20 creature, 13 faction, 10 organization and 3 thread assertions.
 The 347 item assertions name 320 distinct subjects. A count of subjects is
 not a count of possessions. The admitted relationships use 59 distinct
-predicate terms. Of the 229 review cases, 186 have missing or non-unique
-endpoint classifications, 42 fail the endpoint rules and one has ambiguous
-ownership versus membership. Do not discard these or label them resolved by
+predicate terms. The first audit pooled classifications by entity across campaigns and
+flagged 229 cases. Restricting each edge to its own campaign and unscoped
+World facts raised this to 250. Of these, 208 have missing or non-unique
+endpoint classifications and 42 fail endpoint rules. One of the 208 also
+requires an ownership versus membership decision. Do not discard these or label them resolved by
 a spelling change. Review the actual evidence and preserve supported narrower
 meanings. An unresolved decision blocks automatic promotion.
 
@@ -38,7 +40,7 @@ Reproduce with the pinned Buddy environment. In an authorized read, pass
 the complete assertions from `EntityReadService.list_entities_with_assertions`
 to `graph_memory.vnext.vocabulary_audit.audit(assertions).report()`. Check
 the completeness and pin before counting. The report groups terms by result,
-including separate outcomes for different endpoints of the same predicate.
+with a distinct item subject count and separate outcomes for different endpoints of the same predicate.
 Do not publish private custom terms, record IDs, passages or source pins.
 Use `pytest -q tests/test_world_vocabulary.py` for catalog closure and controls.
 
