@@ -1293,22 +1293,6 @@ export async function getWorkspaceDocument(documentId: string): Promise<Workspac
   );
 }
 
-export async function getWorkspaceDocumentSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
-  const { committed_markdown_from_editor: sharedMarkdown, ...snapshot } = await apiFetch<
-    WorkspaceDocumentSnapshot & { committed_markdown_from_editor?: true }
-  >(
-    `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot`,
-    { headers: { "X-Buddy-Compact-Editor-Snapshot": "1" } },
-  );
-  if (sharedMarkdown === undefined) return snapshot;
-  if (sharedMarkdown !== true || snapshot.schema_version !== "dmb_workspace_document_snapshot_v1" ||
-      snapshot.committed_markdown !== undefined || typeof snapshot.markdown !== "string" ||
-      !snapshot.content_sha256 || snapshot.committed_content_sha256 !== snapshot.content_sha256) {
-    throw new Error("The saved Page body does not match the editor snapshot.");
-  }
-  return { ...snapshot, committed_markdown: snapshot.markdown };
-}
-
 /** Saved Page projection; a divergent editor working copy is never a source. */
 export function getSavedPagePassage(documentId: string): Promise<
   Pick<WorkspaceDocumentSnapshot, "record" | "committed_markdown" | "committed_content_sha256">

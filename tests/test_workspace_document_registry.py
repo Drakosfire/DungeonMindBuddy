@@ -529,6 +529,10 @@ def test_snapshot_api_returns_committed_markdown(
     assert uncommitted.status_code == 200
     assert uncommitted.json()["committed_markdown"] is None
     assert "committed_markdown_from_editor" not in uncommitted.json()
+    unsaved_committed = client.get(path, params={"view": "committed"}, headers=header)
+    assert unsaved_committed.status_code == 200
+    assert unsaved_committed.json()["committed_markdown"] is None
+    assert "committed_markdown_from_editor" not in unsaved_committed.json()
     schedule.reset_mock()
 
     body = "# Lore\n\nHello snapshot.\n"
@@ -569,13 +573,30 @@ def test_snapshot_api_returns_committed_markdown(
     assert "committed_markdown_from_editor" not in divergent.json()
 
     schedule.reset_mock()
-    for view in ("passage", "committed"):
-        saved = client.get(path, params={"view": view}, headers=header)
-        assert saved.status_code == 200
-        assert saved.json()["committed_markdown"] == body
-        assert "committed_markdown_from_editor" not in saved.json()
+    committed_query = {"view": "committed"}
+    committed = client.get(path, params=committed_query)
+    assert committed.status_code == 200
+    saved = committed.json()
+    assert saved["markdown"] == saved["committed_markdown"] == body
+    assert "committed_markdown_from_editor" not in saved
+    assert "X-Buddy-Compact-Editor-Snapshot" in committed.headers["vary"]
+
+    compact_committed = client.get(path, params=committed_query, headers=header)
+    assert compact_committed.status_code == 200
+    packet = compact_committed.json()
+    assert packet.pop("committed_markdown_from_editor") is True
+    assert "committed_markdown" not in packet
+    assert {**packet, "committed_markdown": packet["markdown"]} == saved
+    assert "X-Buddy-Compact-Editor-Snapshot" in compact_committed.headers["vary"]
+    assert len(compact_committed.content) < len(committed.content)
+
+    passage = client.get(path, params={"view": "passage"}, headers=header)
+    assert passage.status_code == 200
+    assert passage.json()["committed_markdown"] == body
+    assert "committed_markdown_from_editor" not in passage.json()
     monkeypatch.setattr(workspace_documents, "_require_document_read", Mock(side_effect=HTTPException(403)))
     assert client.get(path, headers=header).status_code == 403
+    assert client.get(path, params=committed_query, headers=header).status_code == 403
     schedule.assert_not_called()
 
 
