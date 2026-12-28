@@ -31,7 +31,7 @@ _DIRECT = {
     "media": "graph_depiction map_publication",
     "plan_action": "action",
     "play": "run run_edition scene_edit_proposal session_creation_cancellation session_preparation",
-    "public": """character_decision character_draft pdf_statblock_review player_sheet_revision
+    "public": """character_decision character_draft pdf_statblock_review player_inventory_observation player_sheet_revision
         player_sheet_save player_sheet_source""",
     "source": "artifact",
     "workspace": """guest_world_owner_generation hosted_world_admission hosted_world_creation_receipt

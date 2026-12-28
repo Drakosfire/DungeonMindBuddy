@@ -1,0 +1,79 @@
+"""Private GM observations anchored to a sheet. No materialized inventory."""
+
+from psycopg.types.json import Jsonb
+from .errors import ApplicationStateConflictError
+from .unit_of_work import checked_unit_of_work
+
+
+def history(scope, binding, pc, campaign):
+    with checked_unit_of_work() as conn:
+        rows = conn.execute(
+            """SELECT version, payload, sheet_revision, graph_revision, created_at
+            FROM public.player_inventory_observation
+            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s AND pc_id=%s AND campaign=%s
+            ORDER BY version""",
+            (*scope.params(), binding, pc, campaign),
+        )
+        return [
+            dict(
+                **payload,
+                version=v,
+                sheet_revision=revision,
+                graph_revision=graph,
+                created_at=created.isoformat(),
+            )
+            for v, payload, revision, graph, created in rows
+        ]
+
+
+def append(
+    scope, binding, pc, campaign, *, revision, graph, expected, operation, payload
+):
+    args = (*scope.params(), binding, pc, campaign)
+    with checked_unit_of_work() as conn:
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            ("players:" + scope.world_id,),
+        )
+        if (
+            conn.execute(
+                """SELECT FROM workspace.world_native_binding
+            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s AND status='active' FOR SHARE""",
+                args[:3],
+            ).fetchone()
+            is None
+        ):
+            raise ApplicationStateConflictError("World changed. Reopen Players.")
+        current = conn.execute(
+            """SELECT max(revision) FROM public.player_sheet_revision
+            WHERE world_id=%s AND native_world_id=%s AND pc_id=%s""",
+            (*scope.params(), pc),
+        ).fetchone()[0]
+        head, seen = conn.execute(
+            """SELECT max(version),bool_or(operation_id=%s)
+            FROM public.player_inventory_observation
+            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s AND pc_id=%s AND campaign=%s""",
+            (operation, *args),
+        ).fetchone()
+        if current != revision or (head or 0) != expected or seen:
+            raise ApplicationStateConflictError(
+                "Inventory changed. Reload before saving."
+            )
+        conn.execute(
+            """INSERT INTO public.player_inventory_observation
+            (world_id,native_world_id,binding_version,pc_id,campaign,version,sheet_revision,graph_revision,operation_id,payload)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (*args, expected + 1, revision, graph, operation, Jsonb(payload)),
+        )
+
+
+def campaigns(scope, binding, pc):
+    with checked_unit_of_work() as conn:
+        return {
+            row[0]
+            for row in conn.execute(
+                """SELECT DISTINCT campaign FROM public.player_inventory_observation
+            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s AND pc_id=%s AND campaign<>''""",
+                (*scope.params(), binding, pc),
+            )
+        }
