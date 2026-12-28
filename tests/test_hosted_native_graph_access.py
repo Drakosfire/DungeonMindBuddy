@@ -217,10 +217,12 @@ def hosted(monkeypatch, request):
     }
     catalog_reads = []
 
-    def get_world(world_id):
+    def get_world(world_id, *, required_owner_subject=None):
         catalog_reads.append(world_id)
         record = records.get(world_id)
-        return StoredWorld(copy.deepcopy(record), 1) if record else None
+        if record is None or (required_owner_subject is not None and record.owner_subject != required_owner_subject):
+            return None
+        return StoredWorld(copy.deepcopy(record), 1)
 
     def get_world_owner(world_id):
         catalog_reads.append(world_id)
@@ -2525,16 +2527,16 @@ def test_exact_world_lookup_reads_full_metadata_only_for_response(hosted, monkey
     reads = []
     original = catalog.get_world
 
-    def full_record(world_id):
-        reads.append(world_id)
-        return original(world_id)
+    def full_record(world_id, *, required_owner_subject):
+        reads.append((world_id, required_owner_subject))
+        return original(world_id, required_owner_subject=required_owner_subject)
 
     monkeypatch.setattr(catalog, "get_world", full_record)
     monkeypatch.setattr(plan_source_turn, "prepare", lambda *_: (None, None))
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 200
-    assert reads == ["managed"]
-    assert hosted.catalog_reads == ["managed"] * 3
+    assert reads == [("managed", OWNER)]
+    assert hosted.catalog_reads == ["managed", "managed"]
 
 
 def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeypatch):
@@ -2543,8 +2545,8 @@ def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeyp
     original = catalog.get_world
     warmed = []
 
-    def transfer_before_warmup(world_id):
-        result = original(world_id)
+    def transfer_before_warmup(world_id, **options):
+        result = original(world_id, **options)
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
         return result
 
@@ -2552,7 +2554,7 @@ def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeyp
     monkeypatch.setattr(plan_source_turn, "prepare", lambda *args: warmed.append(args))
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 200
-    assert hosted.catalog_reads == ["managed"] * 3
+    assert hosted.catalog_reads == ["managed", "managed"]
     assert not warmed
 
 
@@ -2589,18 +2591,29 @@ def test_exact_world_lookup_rejects_unowned_or_ambiguous_selection(hosted, query
     assert response.status_code == 403, response.text
 
 
+def test_exact_world_lookup_denies_invalid_allowlisted_id_without_catalog_read(hosted, monkeypatch):
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"Invalid.World": [OWNER]}))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=Invalid.World")
+    assert response.status_code == 403, response.text
+    assert hosted.catalog_reads == []
+
+
 def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch):
-    original = catalog.get_world_owner
+    original = access.hosted_auth._resolve_authoritative_world_id
+    warmed = []
 
-    def transfer_after_admission(world_id):
-        owner = original(world_id)
+    async def transfer_after_admission(request, resolver):
+        world_id = await original(request, resolver)
+        assert resolver is access.resolve_hosted_world_lookup
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
-        return owner
+        return world_id
 
-    monkeypatch.setattr(catalog, "get_world_owner", transfer_after_admission)
+    monkeypatch.setattr(access.hosted_auth, "_resolve_authoritative_world_id", transfer_after_admission)
+    monkeypatch.setattr(access, "_warm_hosted_world_sources", lambda *args: warmed.append(args))
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 403, response.text
-    assert hosted.catalog_reads == ["managed", "managed"]
+    assert hosted.catalog_reads == ["managed"]
+    assert warmed == []
 
 
 @pytest.mark.parametrize("session, suffix, expected", [
@@ -8667,6 +8680,7 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         lookup = get_request(access.WORLD_LOOKUP_PATH, b"managed_world_id=elderwyld")
         assert await access.resolve_hosted_world_lookup(lookup) == "elderwyld"
         assert lookup.state.hosted_world_lookup_id == "elderwyld"
+        assert catalog_threads == []
         collection = await access.hosted_owner_collection(get_request(access.WORLD_COLLECTION_PATH))
         inventory = get_request(access.BUILD_PAGE_INVENTORY_PATH, b"world_id=elderwyld")
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
@@ -8679,7 +8693,7 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         principal = await access.native_graph_explorer_dependency(graph)
         assert principal.managed_world_id == "elderwyld"
         assert principal.dms_subject == "test-subject"
-        assert len(catalog_threads) == 4
+        assert len(catalog_threads) == 3
         assert all(thread != event_loop_thread for thread in catalog_threads)
 
     asyncio.run(run())

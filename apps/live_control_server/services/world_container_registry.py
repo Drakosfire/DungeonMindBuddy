@@ -116,10 +116,13 @@ def _catalog_error(exc: ApplicationStateError) -> WorldContainerRegistryError:
     return WorldContainerRegistryError(message, status_code=exc.status_code)
 
 
-def _stored_world(world_id: str) -> StoredWorld:
+def _stored_world(world_id: str, *, required_owner_subject: str | None = None) -> StoredWorld:
     cleaned = _validate_world_id(world_id)
     try:
-        stored = catalog.get_world(cleaned)
+        stored = (
+            catalog.get_world(cleaned) if required_owner_subject is None
+            else catalog.get_world(cleaned, required_owner_subject=required_owner_subject)
+        )
     except ApplicationStateError as exc:
         raise _catalog_error(exc) from exc
     if stored is None:
@@ -135,8 +138,8 @@ def list_world_containers() -> list[WorldContainerRecord]:
     return sorted(records, key=lambda record: (record.name.casefold(), record.world_id))
 
 
-def get_world_container(world_id: str) -> WorldContainerRecord:
-    return _stored_world(world_id).record
+def get_world_container(world_id: str, *, required_owner_subject: str | None = None) -> WorldContainerRecord:
+    return _stored_world(world_id, required_owner_subject=required_owner_subject).record
 
 
 def get_world_binding(
