@@ -2070,6 +2070,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
     queries = []
     if published:
+        from tests.test_native_direct_source_selection import install_recap_passage_reader
+        install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), [])
         # Require a real traversal from B to its statement, not two direct hits.
         from dataclasses import replace
         search = native_graph_reads.SearchReadService.search_entities
