@@ -19,6 +19,7 @@
       "tests/test_pi_execution_ownership.py",
       "apps/live-control-ui/src/agentInteraction/conversationOwnership.test.ts",
       "tests/test_character_binding.py",
+      "tests/test_player_inventory.py",
       "tests/test_character_review.py",
       "tests/test_character_structure.py",
       "tests/test_character_evidence.py",
