@@ -141,7 +141,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2", "lineup_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -763,6 +763,13 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             selected_handles=(),
         )
     world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
+    from .hybrid_action import FlashResult
+    if type(result) is FlashResult:
+        if not world_opening or not request.inventory_menu or request.revision_objective is not None:
+            raise ValueError("Flash outside Remember")
+        from .surface_action_catalog import GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE
+        read = result.choice.action in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE)
+        return RetrievalSelection(operation="discover_more" if read else "finish_retrieval", selected_handles=())
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if world_opening and request.source_scope:
         expected.add("source_scope")
@@ -788,7 +795,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
-        if work in ("find", "list"):
+        if work in ("find", "list") or (
+                work == "read_saved_lineup" and request.inventory_menu == "lineup_v1"):
             if not request.inventory_menu or not request.domain_menu:
                 raise ValueError("Inventory was not offered")
             return RetrievalSelection(operation="finish_retrieval", selected_handles=())
@@ -815,6 +823,9 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 def optional_research(request, result):
     """An eligible discussion can ask for evidence. This never selects a read."""
     if type(request) is not NativeRetrievalDecisionInputV2 or not request.source_scope:
+        return None
+    from .hybrid_action import FlashResult
+    if type(result) is FlashResult:
         return None
     scope = result.answers["source_scope"]
     votes = scope.probabilities or {}
@@ -860,7 +871,8 @@ def selected_world_action(request, result):
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
-        if choice in ("find", "list"):
+        if choice in ("find", "list") or (
+                choice == "read_saved_lineup" and request.inventory_menu == "lineup_v1"):
             return choice if request.inventory_menu and request.domain_menu else None
         if choice in ACCENT_PREVIEWS:
             if request.world_opening_version != "v4":

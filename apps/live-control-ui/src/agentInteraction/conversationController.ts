@@ -14,6 +14,7 @@ export type Origin = Readonly<{
   surface: import("../api/types").DiscussionSurface;
   instance: string;
   saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
+  lineup?: import("../api/buildConstructionStream").SavedLineup;
   pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;
 type Submission =

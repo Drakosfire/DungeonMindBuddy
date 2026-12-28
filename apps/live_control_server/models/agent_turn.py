@@ -56,7 +56,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
-    DiscussionOriginWorkV1, PendingSceneSave,
+    DiscussionOriginWorkV1, PendingSceneSave, SavedLineupOrigin,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -286,6 +286,7 @@ class AgentTurnRequest(BaseModel):
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None
+    saved_lineup: SavedLineupOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
@@ -345,6 +346,12 @@ class AgentTurnRequest(BaseModel):
             or self.pending_scene or self.retry_of or self.continuation
         ):
             raise ValueError("Discussion retries cannot supply draft or action authority")
+        if self.saved_lineup:
+            baseline = self.conversation_baseline
+            if not self.world_question or (baseline and (baseline.retry_discussion or baseline.question_answer)):
+                raise ValueError("A saved lineup can only accompany an original World question")
+            self.saved_lineup.require_origin(self.surface.surface_id, self.surface.instance_id, self.origin_work,
+                                             self.client_work_state, self.pending_scene, self.working_text)
         if self.pending_scene and (not self.world_question or self.surface.surface_id != "plan"
                 or self.client_work_state != "none" or not self.pending_scene.compatible(self.origin_work) or self.working_text):
             raise ValueError("Pending card identity requires an independent Adventure turn")

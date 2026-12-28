@@ -5610,6 +5610,13 @@ class AgentConversationService:
                 expected_revision=expected_revision, expected_attempt=expected_attempt, allow_revision=True)
             if authorize_current_access(turn.world_id) is not True:
                 raise ApplicationStateConflictError("Lost access to inventory")
+            execution = turn.graph_context_execution
+            if getattr(execution.events[-1], "world_action", None) == "read_saved_lineup":
+                from .inventory_answer import read_lineup
+
+                if result is not None:
+                    raise ApplicationStateConflictError("Lineup must come from the saved encounter")
+                result = read_lineup(conn, execution.policy.action.intent, authorize_current_access)
             execution, completion = bind(turn, result)
             repo.finish_retrieval_checkpoint(conn, turn)
             updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,

@@ -46,7 +46,7 @@ def domain_question(parent, opening=None):
     return prepare_domain_v1(
         _opening(parent) if opening is None else opening, menu=parent.domain_menu,
         graph_creation=getattr(parent, "graph_domain_wording", None) == "v1",
-        catalog_lookup=getattr(parent, "inventory_menu", None) == "v2",
+        catalog_lookup=getattr(parent, "inventory_menu", None) in ("v2", "lineup_v1"),
     )
 
 
@@ -87,7 +87,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         action = segment_action(action, link.selected)
         if link.selected == "remember" and getattr(parent, "inventory_menu", None):
             from .remember_action import remember
-            return remember(action, link.selected)
+            return remember(action, link.selected, lineup=parent.inventory_menu == "lineup_v1")
         if parent.domain_menu in ("make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "make":
             from .make_action import describe_make
             return describe_make(action)
@@ -103,7 +103,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
 
 
 def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domain_response: str,
-                     action_request: bytes) -> None:
+                     action_request: bytes, flash=False) -> None:
     """Replay from independently retained provider evidence, never a predicted vote."""
     expected = prepare_action_v1(parent, link)
     prior = parent.model_copy(update={
@@ -111,6 +111,13 @@ def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domai
     })
     if bind_domain_v1(prior, domain_request, domain_response) != link:
         raise ValueError("Action does not follow the retained Domain result")
+    if flash:
+        from .hybrid_action import eligible, body
+        if not eligible(parent, link):
+            raise ValueError("Changed Flash action")
+        if body(expected) != action_request:
+            raise ValueError("Changed Flash action request")
+        return
     validate_choice_wire(expected, action_request, descriptions=True, ordered_state=True)
     questions = strict_json(action_request)["questions"]
     if tuple(questions) != tuple(q.name for q in expected.questions) or any(

@@ -1214,10 +1214,11 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
-    domain = "remember" if draft_choice in ("find", "list") else "imagine"
+    lineup = draft_choice == "read_saved_lineup"
+    domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
@@ -1330,7 +1331,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
-        working_text=draft, origin_work=saved_origin, surface=dict(surface_id=surface, instance_id="empty"),
+        working_text=draft, origin_work=saved_origin,
+        surface=dict(surface_id=surface, instance_id="admission-combat" if lineup else "empty"),
+        **({"saved_lineup": lineup_pin} if lineup else {}),
         message=message_override if message_override is not None else
                 "What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
@@ -1378,6 +1381,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 choices = body["questions"]["requested_work"]["criteria"]
                 if domain == "remember":
                     assert {"find", "list"} <= choices.keys()
+                    assert ("read_saved_lineup" in choices) == lineup
+                    if change_lineup:
+                        change_lineup()
                     assert "editable_chat_drafts" not in choices
                 else:
                     assert "editable_chat_drafts" in choices and draft_choice in choices
@@ -2447,7 +2453,26 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
             received = {o.provider_attempt_id for o in trace.observations
                         if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
-            assert len(received) == 1 and not wire.calls
+            if lineup:
+                assert not received and not wire.calls and not queries and not draft_requests
+                assert saved == replay["saved_turn"]
+                row, = read_active_messages(world, retry_lineage=True)["messages"]
+                expected_lineup = (
+                    "I couldn’t verify that saved lineup. Reopen the encounter to check the latest roster."
+                    if change_lineup else "Saved lineup for Baths (revision 2) — 2 combatants.\n- Brute\n- Brute")
+                assert row["assistant_text"] == saved["assistant_text"] == expected_lineup
+                turn = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+                execution = turn.graph_context_execution
+                opening, binding = execution.events[-2:]
+                from application_state.agent_conversation.inventory_answer import completion_for
+                with pytest.raises(ValueError, match="original encounter"):
+                    completion_for(None, execution, opening, binding.inventory_result.model_copy(update={"revision":8}))
+                return
+            import os
+            flash_enabled = os.environ.get("DMB_REMEMBER_FLASH") == "1"
+            assert len(received) == int(not flash_enabled) and not wire.calls
+            if flash_enabled:
+                assert any(getattr(o,"provider",None)=="openrouter" for o in trace.observations)
             assert saved == replay["saved_turn"] and not queries and not draft_requests
             row, = read_active_messages(world, retry_lineage=True)["messages"]
             assert row["assistant_text"] == saved["assistant_text"]
@@ -4459,7 +4484,20 @@ def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
 
 @pytest.mark.parametrize("choice", ["find", "list"])
 @pytest.mark.parametrize("hosted", [True, False])
-def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
+@pytest.mark.parametrize("flash", [False, True])
+def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted, flash):
+    monkeypatch.setenv("DMB_REMEMBER_FLASH", str(int(flash)))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+    from apps.live_control_server.services import flash_transport
+    decide = flash_transport.decide
+
+    async def isolated(controller, action, *, live_transport):
+        assert not live_transport
+        with pytest.raises(ValueError, match="custom decision transport"):
+            await decide(controller, action, live_transport=False)
+        return await decide(controller, action, live_transport=True)
+
+    monkeypatch.setattr(flash_transport, "decide", isolated)
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
@@ -4469,6 +4507,13 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
 
     async def arguments(self, req):
         body = json.loads(req.content)
+        if flash:
+            assert not sent and req.url.host == "openrouter.ai"
+            assert "Example" not in req.content.decode()
+            sent.append(body)
+            from tests.test_typed_remember import stream
+            selection = dict(action=choice,records="both",terms=["Example"] if choice=="find" else [])
+            return httpx.Response(200,request=req,headers={"content-type":"text/event-stream"},text=stream(selection))
         assert not sent and body["text"]["format"]["name"] == "search_corpus_catalog"
         assert set(body["text"]["format"]["schema"]["properties"]) == {"records", "terms"}
         assert "Example" not in json.dumps(body) and body["tools"] == []
@@ -4494,3 +4539,25 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
                           hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_world_saved_lineup(application_state_dsn, monkeypatch, tmp_path, request, stale):
+    from application_state.combat_encounters.service import create_encounter, save_encounter
+    from application_state.combat_encounters.types import (
+        CombatEncounterDraft, CombatEntity, CreateCombatEncounterRequest, SaveCombatEncounterRequest,
+    )
+
+    created = create_encounter(world_id="managed", request=CreateCombatEncounterRequest(title="Baths"))
+    draft = CombatEncounterDraft(title="Baths", entities=[
+        CombatEntity(id=f"e{i}", name="Brute", order=i, team="enemy") for i in (1, 2)])
+    saved = save_encounter(world_id="managed", encounter_id=created.encounter_id,
+                           request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    def change():
+        save_encounter(world_id="managed", encounter_id=created.encounter_id,
+                       request=SaveCombatEncounterRequest(expected_revision=2, draft=CombatEncounterDraft(title="Changed")))
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      lineup_pin=dict(encounter_id=str(saved.encounter_id), revision=saved.revision),
+                      change_lineup=change if stale else None,
+                      draft_choice="read_saved_lineup", message_override="Who's in this saved encounter?")

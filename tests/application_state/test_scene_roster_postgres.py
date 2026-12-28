@@ -838,3 +838,93 @@ def test_card_groups_without_space_use_distinct_saved_spans(selected, monkeypatc
     row = review.matches[0].row
     assert row.quote == "2 Ironhide Brutes" and row.start == 2 and row.end == 19
     assert review.gaps[0].quote == "3 goblins" and read(selected).json() is None
+
+
+def test_saved_lineup_reads_only_current_authorized_encounter(selected):
+    from application_state.combat_encounters.roster_evidence import RosterTarget, read_saved_lineup
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+
+    request = selected.selection
+    first = prepare(request)
+    target = RosterTarget(world_id=WORLD, encounter=followup(request, first).expected,
+                          card=request.pin)
+    tracker = target.model_copy(update={"card": None})
+
+    def fetch(pin, authorize=lambda world: None, world=WORLD):
+        with unit_of_work(selected.dsn) as conn:
+            return read_saved_lineup(conn, world_id=world, target=pin, authorize=authorize)
+
+    before = read(selected).json()
+    for pin in (target, tracker):
+        saved = fetch(pin)
+        assert saved.target == pin
+        assert saved.names == ("Stronger keeper 1", "Stronger keeper 2")
+        assert set(saved.model_dump()) == {"target", "names", "title"}
+        with pytest.raises(ApplicationStateConflictError, match="access"):
+            fetch(pin, world="elsewhere")
+        permissions = iter([None, False])
+        with pytest.raises(ApplicationStateConflictError, match="access"):
+            fetch(pin, authorize=lambda world: next(permissions))
+    with pytest.raises(ApplicationStateConflictError, match="on this card"):
+        fetch(target.model_copy(update={"card": request.pin.model_copy(update={"scene_id": "scene:other"})}))
+    with pytest.raises(ApplicationStateConflictError, match="Adventure changed"):
+        fetch(target.model_copy(update={"card": request.pin.model_copy(update={"work_revision_id": uuid4()})}))
+    with pytest.raises(ApplicationStateConflictError, match="saved encounter"):
+        fetch(target.model_copy(update={"encounter": target.encounter.model_copy(update={"encounter_id": uuid4()})}))
+    assert read(selected).json() == before
+    draft = before["encounter"]["draft"]
+    draft["entities"][0].update(name="First watch", notes="Private note")
+    edited = save_encounter(world_id=WORLD, encounter_id=first.encounter_id,
+        request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    for pin in (target, tracker):
+        with pytest.raises(ApplicationStateConflictError, match="changed"):
+            fetch(pin)
+        new = pin.model_copy(update={"encounter": pin.encounter.model_copy(update={"revision": edited.revision})})
+        saved = fetch(new)
+        assert saved.names == ("First watch", "Stronger keeper 2")
+        assert "Private note" not in saved.model_dump_json()
+
+    current = target.encounter.model_copy(update={"revision": edited.revision})
+    commit_plan(str(selected.obj.work_object_id), selected.rev.markdown + "Later change.\n",
+                expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    with pytest.raises(ApplicationStateConflictError, match="playable revision mismatch"):
+        fetch(target.model_copy(update={"encounter": current}))
+    assert fetch(tracker.model_copy(update={"encounter": current})).names == saved.names
+
+
+def test_saved_lineup_rejects_session_owned_encounter(scene_case):
+    from application_state.combat_encounters.roster_evidence import RosterTarget, read_saved_lineup
+    from application_state.play.session_encounters import materialize_encounter
+    from tests.application_state.test_run_scene_encounters_postgres import materialization_case
+
+    run_id, request, _ = materialization_case(scene_case)
+    fight = materialize_encounter(world_id=WORLD, run_id=run_id,
+                                  scene_id="scene:gate", request=request)["encounter"]
+    pin = RosterTarget(world_id=WORLD, encounter=roster.ExpectedEncounter(
+        encounter_id=fight.encounter_id, revision=fight.revision))
+    with unit_of_work(scene_case.dsn) as conn:
+        with pytest.raises(ApplicationStateConflictError, match="owning session"):
+            read_saved_lineup(conn, world_id=WORLD, target=pin, authorize=lambda world: None)
+
+
+def test_saved_lineup_answer_pins_original_adventure_revision(selected):
+    from application_state.agent_conversation.inventory_answer import read_lineup
+    from tests.test_saved_lineup_origin import payload, submitted
+
+    first = prepare(selected.selection)
+    body = payload("plan")
+    body["owner_scope"]["world_id"] = body["graph_request"]["world_id"] = WORLD
+    body["saved_lineup"] = followup(selected.selection, first).expected.model_dump(mode="json")
+    body["origin_work"] = dict(_origin(selected).model_dump(mode="json", by_alias=True), scene_saved=True)
+    intent = submitted(body)
+
+    def lookup():
+        with unit_of_work(selected.dsn) as conn:
+            return read_lineup(conn, intent, lambda world: world == WORLD)
+
+    assert lookup().names == ("Stronger keeper 1", "Stronger keeper 2")
+    commit_plan(str(selected.obj.work_object_id), selected.rev.markdown + "New plans.\n",
+                expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    with pytest.raises(ApplicationStateConflictError):
+        lookup()

@@ -9,22 +9,29 @@ from application_state.agent_conversation import library, retry
 from tests.test_plan_jev_harness import _world_discussion, unavailable_native_sources  # noqa: F401
 
 
-@pytest.mark.parametrize("surface", ["workspace", "plan", "play", "build"])
+@pytest.mark.parametrize("surface", ["workspace", "plan", "play", "build", "lineup"])
 @pytest.mark.parametrize("uncertain", [False, True])
 def test_world_question_retry(uncertain, application_state_dsn, monkeypatch, tmp_path, surface, request):
+    lineup = None
+    if surface == "lineup":
+        surface = "plan"
+        lineup = dict(encounter_id=str(uuid4()), revision=7)
     origin = None
     if surface == "plan":
         origin = dict(work=dict(kind="plan", object_id="original", expected_revision=8,
                                 expected_revision_n=5, expected_content_sha256="b" * 64))
+    if lineup:
+        origin.update(scene_saved=True, playable_target=dict(
+            schema="dmb_plan_playable_target_v1", kind="scene", id="scene:gate"))
     if surface == "play":
         origin = _play_origin()
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
-                      saved_origin=origin, retry_probe=partial(check_retry, uncertain=uncertain,
+                      saved_origin=origin, retry_probe=partial(check_retry, uncertain=uncertain, lineup=lineup,
                           monkeypatch=monkeypatch, dsn=application_state_dsn))
 
 
 def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, capture_pointer, wire, decisions,
-                original_selection=None):
+                original_selection=None, lineup=None):
     def submit(**values):
         return asyncio.run(post(overrides=values))
 
@@ -38,7 +45,7 @@ def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, c
             stop.setattr(wire, "status", "incomplete")
         else:
             stop.setattr(PlanJevWriter, "deliver", unavailable)
-        initial = submit(authored_references=original_selection)
+        initial = submit(authored_references=original_selection, **({"saved_lineup": lineup} if lineup else {}))
     assert initial.status_code == 503
     cid = service.get_active_conversation(world).conversation_id
     parent, = service.list_turns(world, cid)
@@ -78,6 +85,8 @@ def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, c
         changed = request.origin_work.model_dump(mode="json", by_alias=True)
         changed["work"]["object_id"] = "other"
         assert submit(**{**payload(), "origin_work": changed}).status_code == 409
+    if lineup:
+        assert submit(**payload(), saved_lineup={**lineup, "revision": 8}).status_code == 422
     if original_selection:
         changed = dict(original_selection, references=original_selection["references"][:1])
         assert submit(**payload(), authored_references=changed).status_code == 409
@@ -99,6 +108,9 @@ def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, c
     assert root.turn_id == parent.turn_id and leaf.status == "completed"
     assert leaf.turn_id != root.turn_id and leaf.user_text == parent.user_text
     assert leaf.graph_context_execution.policy.action.intent.origin_work == request.origin_work
+    if lineup:
+        for attempt in (root, leaf):
+            assert attempt.graph_context_execution.policy.action.intent.saved_lineup.model_dump(mode="json") == lineup
     messages = library.read_active_messages(world, retry_lineage=True)["messages"]
     assert [row["authored_references"] for row in messages] == [original_selection] * 2
     assert messages[0]["retry_lineage"]["successor_id"] == str(leaf.turn_id)
