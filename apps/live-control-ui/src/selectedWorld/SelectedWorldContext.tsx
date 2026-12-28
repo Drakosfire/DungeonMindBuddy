@@ -2,10 +2,10 @@ import { watchPeerCatalog } from "./worldCatalogChange";
 import { clearGuestBuildSession, openGuestBuildWorld, reusableGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { getExtractionRun, getHostedWorldContainer, getNativeGraphAccessGeneration, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
+import { getExtractionRun, getHostedWorldContainer, getNativeGraphAccessGeneration, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, getWorkspaceDocumentSnapshot, listWorldContainers } from "../api/liveApi";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, normalizeAppPathname } from "../chrome/appNavigation";
-import type { ExtractionRunRecord, WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
+import type { ExtractionRunRecord, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldContainerRecord, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
 
 type WorkspaceDocumentRecordAny = WorkspaceDocumentRecord | WorldOwnedPlanRecordV2;
 
@@ -30,7 +30,7 @@ export function useConversationWorld() { return useContext(ConversationWorldCont
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
 // Route/work admission is separate from the lifetime of an already verified World.
 const SelectedWorldAdmissionContext = createContext<SelectedWorldState>({ kind: "legacy" });
-const AdmittedPlanSnapshotContext = createContext<WorldOwnedPlanSnapshotV2 | null>(null);
+const AdmittedDocumentSnapshotContext = createContext<WorkspaceDocumentSnapshot | WorldOwnedPlanSnapshotV2 | null>(null);
 export type AdmittedExtractionRun = {
   run: ExtractionRunRecord;
   search: string;
@@ -119,15 +119,18 @@ function useManagedWorldSelection(
   const location = new URL(locationSnapshot, "http://localhost");
   const pathname = normalizeAppPathname(location.pathname);
   const isHome = pathname === "/";
-  const hostedPlanDocument = hosted && appRouteFromLocationSnapshot(locationSnapshot) === "plan" && selection.documentId !== null;
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
+  const hostedPlanDocument = hosted && route === "plan" && selection.documentId !== null;
+  const coldBuildPage = hosted && route === "build" && selection.documentId !== null
+    && initialHostedWorld !== undefined && initialHostedWorld.world_id === selection.worldId;
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Each selector transition owns fresh page admission, including A→B→A.
   const principal=JSON.stringify([auth.status,auth.subject]);
-  const selectionScope = useMemo(() => ({ key: selectionKey,principal }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled, principal]);
+  const selectionScope = useMemo(() => ({ key: selectionKey,principal }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, coldBuildPage, enabled, principal]);
   const [loaded, setLoaded] = useState<{
     scope: typeof selectionScope;
     value: SelectedWorldState;
-    planSnapshot?: WorldOwnedPlanSnapshotV2;
+    documentSnapshot?: WorkspaceDocumentSnapshot | WorldOwnedPlanSnapshotV2;
     extractionRun?: AdmittedExtractionRun;
   } | null>(null);
   const retry = useCallback(() => {
@@ -239,6 +242,16 @@ function useManagedWorldSelection(
           return;
         }
         const readDocument = async (documentId: string) => {
+          if (coldBuildPage) {
+            const snapshot = await getWorkspaceDocumentSnapshot(documentId, catalogRequest.signal);
+            const record = snapshot.record;
+            if (snapshot.schema_version !== "dmb_workspace_document_snapshot_v1"
+              || record?.schema_version !== "dmb_workspace_document_record_v1"
+              || record.kind !== "worldbuilding_source" || record.document_id !== documentId) {
+              throw new Error("The saved Build Page could not be verified.");
+            }
+            return { record, documentSnapshot: snapshot };
+          }
           if (!hostedPlanDocument) return { record: await getWorkspaceDocumentAny(documentId) };
           // The hosted Plan read uses the snapshot route's exact ownership policy.
           const snapshot = await getWorldOwnedPlanSnapshot(documentId);
@@ -249,7 +262,7 @@ function useManagedWorldSelection(
             || record.document_id !== documentId) {
             throw new Error("The saved Plan could not be verified.");
           }
-          return { record, planSnapshot: snapshot };
+          return { record, documentSnapshot: snapshot };
         };
         const explicitWorld=selection.worldId && (hosted || auth.status==="local_operator")
           ? selection.worldId : null;
@@ -305,7 +318,7 @@ function useManagedWorldSelection(
           const result: NonNullable<typeof loaded> = {
             scope: selectionScope,
             value: verified,
-            planSnapshot: verified.kind === "managed" ? documentRead?.planSnapshot : undefined,
+            documentSnapshot: verified.kind === "managed" ? documentRead?.documentSnapshot : undefined,
           };
           if (verified.kind === "managed" && (selection.runId || selection.extractionRunId)
             && selectionIdentity(requestedWorldSelection(window.location.href)) === selectionKey) {
@@ -339,10 +352,9 @@ function useManagedWorldSelection(
       }
     })();
     return () => { cancelled = true; catalogRequest.abort(); };
-  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, enabled, initialHostedWorld, retryGeneration]);
+  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, coldBuildPage, enabled, initialHostedWorld, retryGeneration]);
 
-  const planSnapshot = loaded?.scope === selectionScope && hostedPlanDocument
-    ? loaded.planSnapshot ?? null : null;
+  const documentSnapshot = loaded?.scope === selectionScope ? loaded.documentSnapshot ?? null : null;
   const extractionRun = matchesExtractionHandoff && admission.kind === "managed"
     && loaded?.extractionRun?.accessGeneration === getNativeGraphAccessGeneration()
     ? loaded.extractionRun : null;
@@ -351,7 +363,7 @@ function useManagedWorldSelection(
     unscoped:!selection.explicit && !selection.runId && !selection.documentId && !selection.extractionRunId,
     checking:admission.kind==="loading" ? admission.requestedWorldId : null,
   };
-  return { state, admission, retry, planSnapshot, extractionRun,conversationWorld };
+  return { state, admission, retry, documentSnapshot, extractionRun,conversationWorld };
 }
 
 export function useAdmittedExtractionRun(): AdmittedExtractionRun | null {
@@ -359,7 +371,13 @@ export function useAdmittedExtractionRun(): AdmittedExtractionRun | null {
 }
 
 export function useAdmittedPlanSnapshot(): WorldOwnedPlanSnapshotV2 | null {
-  return useContext(AdmittedPlanSnapshotContext);
+  const snapshot = useContext(AdmittedDocumentSnapshotContext);
+  return snapshot?.schema_version === "dmb_workspace_document_snapshot_v2" ? snapshot : null;
+}
+
+export function useAdmittedBuildSnapshot(): WorkspaceDocumentSnapshot | null {
+  const snapshot = useContext(AdmittedDocumentSnapshotContext);
+  return snapshot?.schema_version === "dmb_workspace_document_snapshot_v1" ? snapshot : null;
 }
 
 export function useSelectedWorld(): SelectedWorldState {
@@ -462,13 +480,13 @@ export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, ch
   return <SelectedWorldRetryContext.Provider value={retry}>
     <SelectedWorldContext.Provider value={state}>
       <SelectedWorldAdmissionContext.Provider value={admission}>
-        <AdmittedPlanSnapshotContext.Provider value={guestBuild ? null : managed.planSnapshot}>
+        <AdmittedDocumentSnapshotContext.Provider value={guestBuild ? null : managed.documentSnapshot}>
           <AdmittedExtractionRunContext.Provider value={guestBuild ? null : managed.extractionRun}>
             <ConversationWorldContext.Provider value={guestBuild ? unavailable : managed.conversationWorld}>
               {children}
             </ConversationWorldContext.Provider>
           </AdmittedExtractionRunContext.Provider>
-        </AdmittedPlanSnapshotContext.Provider>
+        </AdmittedDocumentSnapshotContext.Provider>
       </SelectedWorldAdmissionContext.Provider>
     </SelectedWorldContext.Provider>
   </SelectedWorldRetryContext.Provider>;
