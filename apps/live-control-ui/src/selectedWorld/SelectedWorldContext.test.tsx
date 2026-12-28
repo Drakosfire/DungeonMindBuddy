@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSyncExternalStore } from "react";
 
-import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocument, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
+import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocument, getWorkspaceDocumentAny, getWorkspaceDocumentSnapshot, listWorldContainers } from "../api/liveApi";
 import * as hostedAuth from "../auth/HostedAuthGate";
 import { getAppLocationSnapshot } from "../chrome/appNavigation";
 import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2 } from "../api/types";
@@ -12,6 +12,7 @@ import {
   SELECTED_WORLD_LOCATION_CHANGED_EVENT,
   SelectedWorldProvider,
   requestedWorldSelection,
+  useAdmittedBuildSnapshot,
   useAdmittedExtractionRun,
   useAdmittedPlanSnapshot,
   useRetrySelectedWorld,
@@ -28,6 +29,7 @@ vi.mock("../api/liveApi", () => ({
   getWorldOwnedPlanSnapshot: vi.fn(),
   getWorkspaceDocument: vi.fn(),
   getWorkspaceDocumentAny: vi.fn(),
+  getWorkspaceDocumentSnapshot: vi.fn(),
   listWorldContainers: vi.fn(),
 }));
 
@@ -91,18 +93,31 @@ describe("selected managed World", () => {
     vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
       status: "authenticated", subject: "owner", displayName: null,
     });
-    vi.mocked(getWorkspaceDocumentAny).mockResolvedValue({ ...document, world_id: "another-world" });
+    vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue({
+      schema_version: "dmb_workspace_document_snapshot_v1",
+      record: { ...document, world_id: "another-world" },
+      markdown: "# Private source",
+      content_sha256: "a".repeat(64),
+      file_fingerprint: "fixture",
+      file_exists: true,
+      loaded_revision: document.revision,
+    });
+    function BuildAdmissionProbe() {
+      return <>{useAdmittedBuildSnapshot() && <span>Page snapshot exposed</span>}<RecoveryProbe /></>;
+    }
     try {
       render(
         <SelectedWorldProvider
           locationSnapshot={`/build?world=${world.world_id}&documentId=${document.document_id}`}
           initialHostedWorld={world}
         >
-          <RecoveryProbe />
+          <BuildAdmissionProbe />
         </SelectedWorldProvider>,
       );
       expect(await screen.findByText("error")).toBeVisible();
-      expect(getWorkspaceDocumentAny).toHaveBeenCalledWith(document.document_id);
+      expect(screen.queryByText("Page snapshot exposed")).not.toBeInTheDocument();
+      expect(getWorkspaceDocumentSnapshot).toHaveBeenCalledExactlyOnceWith(document.document_id, expect.any(AbortSignal));
+      expect(getWorkspaceDocumentAny).not.toHaveBeenCalled();
       expect(getHostedWorldContainer).not.toHaveBeenCalled();
     } finally {
       vi.mocked(hostedAuth.useHostedAuthStatus).mockRestore();
