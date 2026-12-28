@@ -84,13 +84,15 @@ def changes(rows, p):
     return affected, uncertain
 
 
-def items_at(rows, pc, p, decisions, sheet=None):
+def items_at(rows, pc, p, decisions, sheet=None, *, encounter=None):
     now, earlier = decisions
     cutoff = p.session - int(p.relation == "start")
     affected, uncertain = changes(rows, p)
     if p.relation not in ("start", "end"):
         uncertain.update(
-            r["key"] for r in now if not r.get("stock_event") and r["observation"]["session"] == p.session
+            r["key"] for r in now
+            if not r.get("stock_event") and r["observation"]["session"] == p.session
+            and (not encounter or r.get("counted_in") != str(encounter))
         )
     result = {
         item["key"]: item for item in project(rows, pc, p.campaign, cutoff, sheet, now)
@@ -198,12 +200,14 @@ def read(scope, version, principal, saved, body):
     graph, rows, _ = sheet_facts(scope, version, principal)
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
-    items = items_at(rows, body.pc_id, p, decisions, sheet)
-    from .player_inventory.recognition import recognize
+    items = items_at(rows, body.pc_id, p, decisions, sheet, encounter=saved.encounter_id)
+    from .player_inventory.recognition import recognize, offer_missing_ammo
     now, earlier = decisions
     valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
     prior = [r for r in earlier if p.prior and r["observation"]["session"] <= p.prior.through]
     recognize(items, sheet, now, scope=scope, valid=valid, prior=prior, through=p.session)
+    if valid and p.relation != "start":
+        offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
     return dict(

@@ -287,3 +287,18 @@ daggers and the crossbow. The same mushrooms showed 5 ft of light and
 the tongue sensation. No action was granted from a printed name.
 The encounter stayed at revision 290. Test writes, rollback and undo
 were verified separately on disposable records.
+
+### Missing ammunition at attack time
+
+A printed attack establishes its ammunition requirement independently of
+supply. When the sheet and known stock records have no corresponding stack,
+the saved encounter can offer an explicit GM count. Use only the server's
+offer, a positive count and a current stock pin. An existing, exhausted,
+held or previously tracked stack must be reconciled in Players instead.
+Session-start views withhold new observations.
+
+Prompts and cancellation do not create items. On settlement record a GM
+observation in this encounter, then debit it under the same transaction.
+A miss also pays. Undo refunds the debit and retains the GM's count.
+Another encounter with unclear order in the same session cannot spend that
+stack. Refresh or correct it in Players with the appropriate campaign.

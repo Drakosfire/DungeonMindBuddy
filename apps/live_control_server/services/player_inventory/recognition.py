@@ -232,3 +232,20 @@ def recognize(items, snapshot, rows, *, scope=None, valid=True, prior=(), throug
             item["stock_session"] = r["observation"]["session"]
         else:
             item.update(basis=basis, recognition=result, quantity=count)
+
+
+def offer_missing_ammo(items, records):
+    """Only offer a new GM count when there is no possible existing stack."""
+    _, ammo = catalog()
+    occupied = set()
+    for row in (*items, *records):
+        name, _ = parse_name(row.get("name", ""))
+        occupied.update(ammo.get(name, ()))
+        observed = row.get("observation", {}).get("binding") or {}
+        definition = options().get(observed.get("definition"), {})
+        if definition.get("kind") == "ammo":
+            occupied.add(definition["weapon"])
+    for row in items:
+        match = row.get("recognition", {})
+        if match.get("ammo") and match["binding"]["definition"] not in occupied:
+            match["can_count_ammo"] = True
