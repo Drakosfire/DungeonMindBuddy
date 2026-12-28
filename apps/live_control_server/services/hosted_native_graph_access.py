@@ -1515,12 +1515,12 @@ def require_hosted_document_inventory(request: Request, world_id: str | None) ->
 
 
 async def resolve_hosted_world_lookup(request: Request) -> str:
-    subject = _hosted_subject(request)
+    """Resolve the selector for middleware; the response read checks current ownership."""
+    _hosted_subject(request)
     selectors = request.query_params.multi_items()
     if len(selectors) != 1 or selectors[0][0] != "managed_world_id" or await request.body():
         raise _denied()
     world_id = selectors[0][1]
-    await run_in_threadpool(_require_world_owner, subject, world_id)
     request.state.hosted_world_lookup_id = world_id
     return world_id
 
