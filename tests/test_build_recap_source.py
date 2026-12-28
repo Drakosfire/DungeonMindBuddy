@@ -185,7 +185,11 @@ def test_build_recap_support_follows_page_access(tmp_path, source, context):
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
     from application_state.content import pages
     from application_state.source.service import get_source_revision_metadata
-    from apps.live_control_server.integrations.dungeonmind.native_document_support import document_support_restrictions
+    from dungeonmind.contracts.vnext.common import LabelsAllVisibility
+    from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import (
+        document_support_restrictions, project_current_document_sources,
+    )
     from graph_memory.vnext.domain_runtime import GM_LABEL
 
     record, _, _, digest = source
@@ -204,6 +208,21 @@ def test_build_recap_support_follows_page_access(tmp_path, source, context):
     assert document_support_restrictions("another", [(origin, digest)]) == (False,)
     save_page(tmp_path, record.document_id, "Replacement.\n")
     assert access().labels == [GM_LABEL]  # Historical access to the immutable revision.
-    current = get_workspace_document(tmp_path, record.document_id)
-    pages.update_page(record.document_id, world_id="managed-a", expected_revision=current.revision, status="discarded")
+    original = SourceArtifactV3.model_construct(status="active", visibility=LabelsAllVisibility(labels=[GM_LABEL]))
+    pinned = SourceRevisionV2.model_construct(content_sha256=digest)
+
+    def project():
+        projected, = project_current_document_sources("native-a", [(original, pinned, origin)])
+        return projected
+
+    current = pages.get_page(record.document_id, world_id="managed-a")
+    visible = pages.update_page(
+        record.document_id, world_id="managed-a", expected_revision=current.page.object_revision,
+        metadata=current.metadata.model_copy(update={"visibility_state": "player_safe"}),
+    )
+    assert access() is None
+    assert project() is original
+    pages.update_page(record.document_id, world_id="managed-a",
+                      expected_revision=visible.page.object_revision, status="discarded")
     assert access() is False
+    assert project().status == "retracted"
