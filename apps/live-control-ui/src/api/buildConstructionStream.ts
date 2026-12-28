@@ -120,11 +120,11 @@ export function matchesTerminalReply(request: StreamedWorldTurn | DiscussionRequ
 }
 
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
-export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn | DiscussionRequest,
+export async function readBuildConstructionStream<Result = WorldPlanAgentTurnResponse>(response:Response, request:StreamedWorldTurn | DiscussionRequest,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
   onRetrieval?:RetrievalObserver, onTerminal?:()=>void,
-  onDraft?:(event:Record<string,unknown>,open:()=>boolean)=>void):Promise<WorldPlanAgentTurnResponse> {
+  onDraft?:(event:Record<string,unknown>,open:()=>boolean)=>void):Promise<Result> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -277,7 +277,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
           if (onTerminal && matches) {
             try { onTerminal(); } catch { /* Observation only. */ }
           }
-          return event.response as WorldPlanAgentTurnResponse;
+          return event.response as Result;
         }
         throw new Error('The reply stream was invalid. Check the saved request.');
       }

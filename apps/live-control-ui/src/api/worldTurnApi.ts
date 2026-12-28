@@ -58,10 +58,10 @@ export function postSavedDiscussion(request: DiscussionRequest, signal: AbortSig
   onDispatch: () => void, onReply?: (event: BuildReplyEvent) => void,
   onDraft?: WorldReplyTransportObserver["onDraft"]): Promise<unknown> {
   if (guestBuildActive()) throw new Error("Saved replies require a signed-in World.");
-  return postWorldConversationTurn(request, undefined, onReply, undefined, {onDispatch,onDraft}, signal, true);
+  return postWorldConversationTurn<unknown>(request, undefined, onReply, undefined, {onDispatch,onDraft}, signal, true);
 }
 
-async function postWorldConversationTurn(
+async function postWorldConversationTurn<Result = WorldPlanAgentTurnResponse>(
   request: StreamedWorldTurn | DiscussionRequest,
   onProgress: (progress: BuildObjectConstructionProgress) => void = () => undefined,
   onReply?: (event: BuildReplyEvent) => void,
@@ -69,13 +69,17 @@ async function postWorldConversationTurn(
   observer?: WorldReplyTransportObserver,
   signal?: AbortSignal,
   saved = false,
-): Promise<WorldPlanAgentTurnResponse> {
-  const preference = saved ? {Prefer:"return=saved-turn", "X-Buddy-Loose-Ends":"1"} : undefined;
+): Promise<Result> {
+  const preference = saved ? {
+    Prefer: "return=saved-turn",
+    "X-Buddy-Saved-Discussion": "compact-v1",
+    "X-Buddy-Loose-Ends": "1",
+  } : undefined;
   if ((!onRetrieval && !(saved && onReply) && request.primary_work?.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
-    const result = await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
+    const result = await apiFetch<Result>("/api/live/agent/turn", {
       method: "POST", body: JSON.stringify(request), signal, ...(preference && {headers:preference}),
     }, undefined, observer?.onDispatch);
     if (observer?.onTerminal && matchesTerminalReply(request, result)) {
@@ -84,7 +88,7 @@ async function postWorldConversationTurn(
     return result;
   }
   try{
-    return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
+    return await apiFetch<Result>("/api/live/agent/turn",
       {method:"POST",body:JSON.stringify(request),signal,headers: {
         ...preference,
         ...(observer?.onDraft ? {"X-Buddy-Draft-Stream":"1"} : {}),
@@ -92,7 +96,7 @@ async function postWorldConversationTurn(
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...((onRetrieval || saved) ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal,observer?.onDraft), observer?.onDispatch);
+      (response,assertCurrent)=>readBuildConstructionStream<Result>(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal,observer?.onDraft), observer?.onDispatch);
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       throw worldTurnStreamError(reason);

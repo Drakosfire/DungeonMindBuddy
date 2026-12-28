@@ -1898,7 +1898,8 @@ it.each([[true, true], [true, false], [false, true]])(
     turn_id:"reply-test", client_thread_id:"thread", surface:{surface_id:"play"},
     owner_scope:{kind:"world",world_id:"managed-a"}, primary_work:null,
   } as Parameters<typeof turns.postSavedDiscussion>[0];
-  const result = {...request,owner_scope:{owner_id:"managed-a"},answer:{text:"Saved reply"},saved_turn:{sequence:1}};
+  const result = {...request, schema:"dmb_saved_discussion_terminal_v1",
+    owner_scope:{owner_id:"managed-a"}, saved_turn:{sequence:1, assistant_text:"Saved reply"}};
   const frame = {schema:"dmb_build_turn_stream_v1",client_turn_id:request.turn_id,kind:"result",response:result};
   const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(stream
     ? new Response("data: " + JSON.stringify(frame) + "\n\n",{headers:{"content-type":"text/event-stream"}})
@@ -1908,21 +1909,27 @@ it.each([[true, true], [true, false], [false, true]])(
   expect(fetch).toHaveBeenCalledTimes(1);
   const sent = new Headers(fetch.mock.calls[0]?.[1]?.headers);
   expect(sent.get("Prefer")).toBe("return=saved-turn");
+  expect(sent.get("X-Buddy-Saved-Discussion")).toBe("compact-v1");
   expect(sent.get("X-Buddy-Draft-Stream")).toBe(stream && reader ? "1" : null);
   expect(sent.has("Authorization")).toBe(false);
   await api.authenticatedApiFetch("/api/live/agent/turn", {
-    method:"POST",body:JSON.stringify(request),headers:{Prefer:"return=saved-turn, wait=30","X-Buddy-Draft-Stream":"1",Accept:"text/event-stream"},
+    method:"POST",body:JSON.stringify(request),headers:{Prefer:"return=saved-turn, wait=30","X-Buddy-Draft-Stream":"1","X-Buddy-Saved-Discussion":"compact-v1",Accept:"text/event-stream"},
   });
   await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
-    method:"POST",body:JSON.stringify({managed_world_id:"managed-a"}),headers:{Prefer:"return=saved-turn","X-Buddy-Draft-Stream":"1",Accept:"text/event-stream"},
+    method:"POST",body:JSON.stringify({managed_world_id:"managed-a"}),headers:{Prefer:"return=saved-turn","X-Buddy-Draft-Stream":"1","X-Buddy-Saved-Discussion":"compact-v1",Accept:"text/event-stream"},
   });
-  for (const [,init] of fetch.mock.calls.slice(1)) expect(new Headers(init?.headers).has("Prefer")).toBe(false);
-  const optIn = {Prefer:"return=saved-turn", Accept:"text/event-stream", "X-Buddy-Draft-Stream":"1"};
+  for (const [,init] of fetch.mock.calls.slice(1)) {
+    expect(new Headers(init?.headers).has("Prefer")).toBe(false);
+    expect(new Headers(init?.headers).has("X-Buddy-Saved-Discussion")).toBe(false);
+  }
+  const optIn = {Prefer:"return=saved-turn", Accept:"text/event-stream",
+    "X-Buddy-Draft-Stream":"1", "X-Buddy-Saved-Discussion":"compact-v1"};
   fetch.mockResolvedValueOnce(Response.json({}));
   await api.authenticatedApiFetch("/api/live/agent/turn", {
     method:"POST", body:JSON.stringify(request), headers:new Headers(optIn),
   });
   expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
+  expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get("X-Buddy-Saved-Discussion")).toBe("compact-v1");
   for (const headers of [
     {...optIn, "X-Buddy-Draft-Stream":"2"}, {...optIn, Accept:"application/json"},
     {...optIn, Prefer:" return=saved-turn "}, {...optIn, prefer:"return=saved-turn"}, optIn,
@@ -1934,6 +1941,7 @@ it.each([[true, true], [true, false], [false, true]])(
   for (const [,init] of [...fetch.mock.calls.slice(1,3), ...fetch.mock.calls.slice(4)]) {
     expect(new Headers(init?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
   }
+  expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).has("X-Buddy-Saved-Discussion")).toBe(false);
 });
 
 it("preserves hosted stream opt-ins only on the exact Build turn request", async () => {
