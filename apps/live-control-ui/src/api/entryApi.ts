@@ -125,10 +125,29 @@ export async function getWorkspaceDocumentAny(
   );
 }
 
-export async function getCommittedPageSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
-  return apiFetch<WorkspaceDocumentSnapshot>(
-    `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot?view=committed`,
+async function readPageSnapshot(documentId: string, view: "editor" | "committed"): Promise<WorkspaceDocumentSnapshot> {
+  const query = view === "committed" ? "?view=committed" : "";
+  const { committed_markdown_from_editor: sharedMarkdown, ...snapshot } = await apiFetch<
+    WorkspaceDocumentSnapshot & { committed_markdown_from_editor?: true }
+  >(
+    `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot${query}`,
+    { headers: { "X-Buddy-Compact-Editor-Snapshot": "1" } },
   );
+  if (sharedMarkdown === undefined) return snapshot;
+  if (sharedMarkdown !== true || snapshot.schema_version !== "dmb_workspace_document_snapshot_v1" ||
+      snapshot.committed_markdown !== undefined || typeof snapshot.markdown !== "string" ||
+      !snapshot.content_sha256 || snapshot.committed_content_sha256 !== snapshot.content_sha256) {
+    throw new Error("The saved Page body does not match the snapshot.");
+  }
+  return { ...snapshot, committed_markdown: snapshot.markdown };
+}
+
+export function getWorkspaceDocumentSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
+  return readPageSnapshot(documentId, "editor");
+}
+
+export function getCommittedPageSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
+  return readPageSnapshot(documentId, "committed");
 }
 
 export async function getWorldOwnedPlanCommittedRevision(
