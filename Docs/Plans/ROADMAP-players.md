@@ -2,7 +2,9 @@
 
 ## Inventory from the World Graph
 
-**Reopened for live graph parity.** The sheet display shipped, but the live graph uses different item terms and separate recap identities. Verify existing custody and both missing relationships after the [canonical vocabulary audit](../Reports/REPORT-world-vocabulary.md).
+**Verified live 2026-12-28.** [World vocabulary and custody](../Reports/REPORT-world-vocabulary.md#production-cutover) now use reviewed, campaign-scoped identity links. Select a campaign under Inventory to see dated recap claims. The signed-in control showed five possessions split two and three across campaigns. World only intentionally excludes campaign claims. Unknown quantities and unverified transfers stay unresolved.
+
+**Open performance issue.** On the verified release, inventory reads took 19–32 seconds after a graceful drain. Measure the admitted graph read under concurrent load before claiming latency parity. Preserve revision, principal, evidence, visibility and campaign checks.
 
 **Delivery goal.** Open a PC in Players and see the items the selected
 World supports, what was last recorded, when and why. Preserve uncertainty.

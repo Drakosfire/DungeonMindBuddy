@@ -132,3 +132,93 @@ including prequalified old requests without receipts. Automatic Markdown
 checks the actual classification against both role permissions for a generic
 character. Event chronology can inspect the earlier descriptors' retained
 events. Profile 5 takes only the canonical Event term.
+
+## Rehearsal and verification, 2026-12-28
+
+The complete owner-authorized snapshot has 16,211 assertions, 169 more
+than the original GM presentation. It has 3,492 classifications, 7,192
+literal assertions and 5,527 relationships. Always use an authenticated,
+complete record export for migration. A presentation census alone would
+miss rows and misclassify some endpoints.
+
+On an isolated restore, adopt profile 5 with exact data equality, then
+replace 2,371 classification references and 3,337 relationships. Eight
+relationships need reversed endpoints. The review distinguishes an event's
+location from an item's container and an association from legal ownership.
+The inverse from the immediate child restored all original assertion bodies
+and position overrides. Retrying the request after later revisions returned
+the historical receipt. The second restore used the limited table owner and
+verified the original, profile, vocabulary and final exports independently.
+The App restore matched its fingerprint. An associated-file extraction
+matched all 2,328 entries on the rehearsal snapshot.
+
+A second failure was independent of vocabulary. Old converted source proofs
+can outlive a position rewrite. Core now follows an unbroken sequence of
+identical supported records. A gap or changed support still fails. Verify
+this through the source-bound preparation and commit authority, including
+receipt recovery. A matching name or a shared passage is insufficient.
+
+Use separate, reviewed identity links scoped to each campaign. Retain the
+original recap holder and date the custody claim at the supporting session.
+A later offer alone leaves possession unchanged. Unknown quantities remain
+unknown. Neither a creature grant nor a light band follows from an item name.
+The generation tool remains a future producer.
+
+### Recovery boundary
+
+Follow DungeonMind's `Docs/Runbooks/RUNBOOK-record-vocabulary.md`. The live
+operator requires matching parent, export, replacement and source-request
+digests, the deployment lock, drained writers and fresh paired backups.
+Preserve the profile request, command, intent, inverse and four prepared
+packets privately. A deployment receipt alone cannot prove a World change.
+After subsequent writes the original inverse is stale. Repair forward from
+the verified current head or coordinate restoration of the matching graph,
+App and files only after ruling out intervening writes. Never roll back to
+an older reader against a converted World.
+
+## Production cutover
+
+[Serving PR #9731](https://github.com/Drakosfire/DungeonMindBuddy/pull/9731)
+installed the reader and writers. The initial activation supplied the
+rendered bundle digest instead of the authorized template digest. The stage
+guard rejected it before any write. The [image-only deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52220047391)
+used the unchanged image, guest policy and verified template. Preserve the
+two distinct digests in release notes. Use the template from the successful
+deployment receipt when staging. Never substitute the mounted filename.
+
+Core 0055 and profile 5 passed the live checks. The runtime role still
+lacks UPDATE. The private paired backup is under the operator's
+`buddy-vocabulary-*` directory dated 2026-12-28 at 03:55 UTC. Its
+`release-pins` names the matched App archive and review journal volumes.
+The canonical export hash matched the limited-owner rehearsal. Original,
+profile, replacement and final exports authenticated, with 3,177 entities,
+1,832 evidence records and one alias preserved. All original assertion
+IDs, metadata and order survived. Twelve reviewed identity links for six
+players across two campaigns and two dated custody assertions brought the
+total to 16,225. No item nodes needed creating.
+
+All 3,492 classifications and 5,541 relationships use their selected terms.
+The final relationship census counted 3,139 qualified domain pairs and
+2,193 extension uses. Keep 209 historical endpoint issues visible for
+review. In 143 cases a type is missing, 43 have multiple types and 23
+pairs fail the declared role constraints. These are existing assertions,
+with their original evidence and history. Never use the spelling change
+as evidence that an endpoint has a more specific role.
+
+### Product verification and remaining latency
+
+On serving revision `e69bd4c2cad`, the signed-in Players sheet showed two
+possessions in the first campaign at sessions 5 and 15. The second showed
+three at sessions 3, 20 and 20. Expanded histories named the original
+holder and offered source references. Direct historical projection showed
+neither acquisition before its supporting session. The World-only view
+requires explicit campaign selection to see campaign-scoped custody.
+
+A busy period produced session verification 503s and failed readiness
+deadlines. A server-side 200 after 135 seconds did not deliver a usable
+browser result. A graceful drain and restart of the same image restored
+readiness. Browser checks then passed with inventory response starts at
+32.4, 30.6 and 19.0 seconds. These timings are slow. Multiple simultaneous
+record reads were observed, but the checks did not isolate a single cause.
+Measure cold and warm reads with concurrent Graph and recap traffic before
+attributing the delay. Do not weaken source or admission checks to fix it.
