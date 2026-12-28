@@ -88,6 +88,8 @@ def test_one_terminal_and_consistent_usage():
     wire = stream(dict(action="discuss"))
     with pytest.raises(ValueError):
         flash.decode("data: [DONE]\n" + wire)
+    with pytest.raises(ValueError):
+        flash.decode("data: [DONE]\n"+wire.replace("data: [DONE]",": data: [DONE]"))
     for bad in [-1, True, "2"]:
         with pytest.raises(ValueError):
             flash.decode(

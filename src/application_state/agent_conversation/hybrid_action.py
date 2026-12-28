@@ -202,7 +202,7 @@ def decode(wire):
     usage = None
     stopped = False
     if (
-        not wire.rstrip().endswith("data: [DONE]")
+        wire.rstrip().splitlines()[-1:] != ["data: [DONE]"]
         or wire.splitlines().count("data: [DONE]") != 1
     ):
         raise ValueError("Incomplete Flash stream")
