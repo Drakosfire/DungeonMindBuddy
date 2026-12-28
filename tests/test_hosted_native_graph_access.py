@@ -2234,8 +2234,11 @@ def test_current_document_link_reads_one_entity_without_listing_the_world(hosted
     pinned = _inspection_payload(hosted, entity_id)
     expected = hosted.client.request("POST", INSPECTION, json=pinned)
     assert expected.status_code == 200
-    monkeypatch.setattr(inspection_service.EntityReadService, "list_entities_with_assertions",
-                        lambda *_: pytest.fail("Current links must not enumerate the World"))
+    def reject_listing(*_):
+        pytest.fail("Current links must not enumerate the World")
+
+    monkeypatch.setattr(inspection_service.EntityReadService, "list_entity_rows", reject_listing)
+    monkeypatch.setattr(inspection_service.EntityReadService, "list_entities_with_assertions", reject_listing)
     scope = {"managed_world_id": "managed", "scope_mode": "world", "campaign_id": None}
     body = {"scope": scope, "resolve": "current", "selection": pinned["selection"]}
     response = hosted.client.request("POST", INSPECTION, json=body)
