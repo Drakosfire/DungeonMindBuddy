@@ -107,7 +107,10 @@ COPY --chown=10001:10001 MODEL_POLICY.json ./
 COPY --from=ui-build --chown=10001:10001 /build/apps/live-control-ui/dist ./apps/live-control-ui/dist/
 COPY --from=attack-build /engine/target/release/attacks /usr/local/bin/buddy-attacks
 COPY scripts/combat_actor_snapshot.py scripts/combat_attacks.py scripts/combat_interactions.py ./scripts/
-COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+# Preserve the pinned Node timestamp on the binary and its parent directory.
+RUN --mount=type=bind,from=node-base,source=/usr/local/bin/node,target=/mnt/node \
+    install -pm 0755 /mnt/node /usr/local/bin/node \
+    && touch -mr /mnt/node /usr/local/bin
 COPY --from=pi-build /build/apps/pi-worker/dist/worker.mjs ./apps/pi-worker/dist/worker.mjs
 USER 10001:10001
 RUN python -c "from apps.live_control_server.routes import players"
