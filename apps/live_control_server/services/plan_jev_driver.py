@@ -13,6 +13,29 @@ from .plan_jev_dispatch import PlanJevDispatch
 _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
 
 
+def named_page(target, message, candidates, pages):
+    """Narrow navigation only for a unique title explicitly supplied in this Send."""
+    from .world_inventory import _fold
+    title = _fold(target.document_title)
+    utterance = _fold(message)
+    def mentioned(item):
+        label = _fold(item.label)
+        if not label:
+            return False
+        start = utterance.find(label)
+        while start >= 0:
+            end = start + len(label)
+            if (not start or not utterance[start-1].isalnum()) and not utterance[end:end+1].isalnum():
+                return True
+            start = utterance.find(label, start+1)
+        return False
+
+    exact = [item for item in candidates if item.handle in pages and mentioned(item)]
+    if len(exact) == 1 and _fold(exact[0].label) == title:
+        return exact[0]
+    return None
+
+
 class PlanJevDriver:
     def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False):
         trace = getattr(adapter, "trace", None)
@@ -258,6 +281,12 @@ class PlanJevDriver:
             from application_state.agent_conversation.world_session_selection import candidates
             from application_state.agent_conversation.world_statblock_selection import candidates as sheet_candidates
             events = self.adapter._broker_execution().events
+            from application_state.agent_conversation.hybrid_action import resolved_target
+            target = resolved_target(events)
+            if target and target.document_title.strip() and not self.attempted_related_pages:
+                page = named_page(target, self.adapter.request.message, result, self.related_saved_pages)
+                if page is not None:
+                    return (page,)
             result.extend(candidates(events))
             result.extend(sheet_candidates(events))
         result.extend(self._saved_statblock_candidates())
@@ -1302,7 +1331,7 @@ class PlanJevDriver:
                 observe_round(current, finished=False)
             try:
                 with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
-                    await current.run(client=client)
+                    await current.run(client=client, live_action_transport=transport is None and api_key is None)
             finally:
                 with measure_interval("retrieval_round_completion"):
                     if current.call is not None:

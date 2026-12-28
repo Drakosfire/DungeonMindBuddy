@@ -105,7 +105,7 @@ DISPATCH = {
     "services/pi_world_loop.DocumentInvocation.resolve_document_target": "decide",
     "services/plan_document_edit_proposal.propose_plan_document_edit._generate": "generate_structured generate_structured GenerationClient.from_env",
     "services/plan_graph_need_dispatch.PlanGraphNeedDispatch.run": "decide",
-    "services/plan_jev_dispatch.PlanJevDispatch.run": "decide",
+    "services/plan_jev_dispatch.PlanJevDispatch.run": "decide decide",  # exclusive Flash or Jev Action
     "services/plan_jev_harness.PlanJevHarness._run_decision": "decide",
     "services/plan_jev_writer.PlanJevWriter.run": "generate_structured",
     "services/play_scene_edit_proposal.propose_scene_edit": "generate_structured GenerationClient.from_env",

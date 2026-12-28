@@ -103,7 +103,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
 
 
 def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domain_response: str,
-                     action_request: bytes) -> None:
+                     action_request: bytes, flash=False) -> None:
     """Replay from independently retained provider evidence, never a predicted vote."""
     expected = prepare_action_v1(parent, link)
     prior = parent.model_copy(update={
@@ -111,6 +111,13 @@ def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domai
     })
     if bind_domain_v1(prior, domain_request, domain_response) != link:
         raise ValueError("Action does not follow the retained Domain result")
+    if flash:
+        from .hybrid_action import eligible, body
+        if not eligible(parent, link):
+            raise ValueError("Changed Flash action")
+        if body(expected) != action_request:
+            raise ValueError("Changed Flash action request")
+        return
     validate_choice_wire(expected, action_request, descriptions=True, ordered_state=True)
     questions = strict_json(action_request)["questions"]
     if tuple(questions) != tuple(q.name for q in expected.questions) or any(

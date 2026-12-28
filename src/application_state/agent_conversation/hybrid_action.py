@@ -110,8 +110,23 @@ def body(request):
         (
             CATALOG,
             dict(
-                records=dict(type="string", enum=["pages", "statblocks", "both"]),
-                terms=dict(type="array", items=dict(type="string")),
+                records=dict(
+                    type="string",
+                    enum=["pages", "statblocks", "both"],
+                    description=(
+                        "Which catalogs did the user request? pages = document titles "
+                        "(including character sheet pages). statblocks = saved statblock "
+                        "names only. both = either kind, both kinds or unspecified kind."
+                    ),
+                ),
+                terms=dict(
+                    type="array",
+                    items=dict(type="string"),
+                    description=(
+                        "Literal alternative names or substrings. For a choice between "
+                        "distinct unresolved subjects use find with [] to ask which one."
+                    ),
+                ),
             ),
         ),
         (ALLOWED - READS - CATALOG, {}),
@@ -135,7 +150,25 @@ def body(request):
         messages=[
             dict(
                 role="system",
-                content=instructions + json.dumps(criteria, ensure_ascii=False),
+                content=(
+                    instructions + json.dumps(criteria, ensure_ascii=False)
+                    + " For find and list, take records from the current user_utterance. "
+                    "Use earlier requests only to fill gaps. A correction overrides prior scope. "
+                    "A page, document, sheet page or title means pages even for a creature. "
+                    "An explicit statblock request alone means statblocks. Apply exclusions first. If both kinds "
+                    "are requested (including OR) or no kind is specified, choose both. "
+                    "Resolve the record kind independently of the search terms. "
+                    "If the speaker has left two possible identities open, ask by returning "
+                    "find with empty terms. Never search for a shared fragment as a guess. "
+                    "Distinguish two kinds of alternatives. "
+                    "Multiple requested catalogs are a union: 'Which pages or statblocks "
+                    "mention Silver Owl in the name?' means records=both, terms=['Silver Owl']. "
+                    "Multiple possible identities are ambiguous: after 'I could mean "
+                    "the West Tower or the Bell Tower' then 'Do we have anything for the "
+                    "Tower?', choose find, records=both, terms=[] to clarify. "
+                    "Only an explicit request for every match such as 'list all titles "
+                    "containing Tower' uses list, records=pages, terms=['Tower']."
+                ),
             ),
             dict(role="user", content=json.dumps(request.state, ensure_ascii=False)),
         ],
@@ -207,6 +240,8 @@ def decode(wire):
     ):
         raise ValueError("Incomplete Flash stream")
     for line in wire.splitlines():
+        if line.strip() and not line.startswith(("data: ", ":")):
+            raise ValueError("Unexpected Flash stream line")
         if not line.startswith("data: ") or line == "data: [DONE]":
             continue
         chunk = json.loads(line[6:])
@@ -244,3 +279,9 @@ def decode(wire):
         output_tokens=usage["completion_tokens"],
         transport=wire,
     )
+
+
+
+def resolved_target(events):
+    return next((item.evidence_target for item in events
+                 if getattr(item, "evidence_target", None) is not None), None)

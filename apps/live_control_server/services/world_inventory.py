@@ -108,6 +108,11 @@ async def lookup(adapter, dialogue, action, calls):
                         "or guess a record type to disambiguate. Keep variants of one name and multiple "
                         "explicitly requested targets. Honor the latest correction." if action == "find" else ""),
         schema=InventoryQuery.model_json_schema(), validate=validate)
+    return typed_lookup(adapter, action, query)
+
+
+def typed_lookup(adapter, action, query):
+    _authorize(adapter)
     if action == "find" and not query.terms:
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
     return execute(action, query, snapshot(adapter, query.records))
