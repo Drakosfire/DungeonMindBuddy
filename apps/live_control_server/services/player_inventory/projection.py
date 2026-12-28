@@ -148,7 +148,7 @@ def facts(assertions, pc, campaign, through):
             and qualified(a)
         ):
             types[s].add(v.term)
-            identity[s].append(a.assertion_id)
+            identity[s].append(digest(a.model_dump(mode="json")))
         elif (
             a.predicate == "dnd5e:name"
             and v.kind == "literal"
@@ -198,19 +198,23 @@ def facts(assertions, pc, campaign, through):
                 witness=digest(a.model_dump(mode="json")),
             )
         )
-    return types[pc] == {"dnd5e:player_character"}, {
-        "graph:" + k: dict(
-            name=label(k),
-            identity=sorted(identity[k]),
-            id=k,
-            linked=k in candidates,
-            history=sorted(
-                evidence[k], key=lambda e: (e["session"] or 0, e["assertion"])
-            ),
-        )
-        for k in items
-        if k in candidates or evidence[k]
-    }
+    return (
+        types[pc] == {"dnd5e:player_character"},
+        sorted(identity[pc]),
+        {
+            "graph:" + k: dict(
+                name=label(k),
+                identity=sorted(identity[k]),
+                id=k,
+                linked=k in candidates,
+                history=sorted(
+                    evidence[k], key=lambda e: (e["session"] or 0, e["assertion"])
+                ),
+            )
+            for k in items
+            if k in candidates or evidence[k]
+        },
+    )
 
 
 def infer(history, pc, through):
@@ -245,7 +249,7 @@ def infer(history, pc, through):
 def project(assertions, pc, campaign, through, sheet, reviews):
     if sheet is not None and sheet.pc_id != pc:
         raise ValueError("Mismatched player sheet")
-    valid, graph = facts(assertions, pc, campaign, through)
+    valid, pc_witness, graph = facts(assertions, pc, campaign, through)
     entries = {k: v for k, v in graph.items() if v["linked"]}
     for row in sheet_rows(sheet):
         if through is None or any(
@@ -260,6 +264,7 @@ def project(assertions, pc, campaign, through, sheet, reviews):
         if through is None or r["observation"]["session"] <= through:
             grouped[r["key"]].append(r)
     for k, rows in grouped.items():
+        rows.sort(key=lambda r: (r["observation"]["session"], r["version"]))
         entries.setdefault(
             k, graph.get(k, dict(name=rows[-1]["name"], history=[], identity=[]))
         )
@@ -269,7 +274,14 @@ def project(assertions, pc, campaign, through, sheet, reviews):
         source = key.split(":", 1)[0]
         state, place = infer(history, pc, through)
         basis = digest(
-            [pc, campaign, key, item["identity"], [e["witness"] for e in history]]
+            [
+                pc,
+                pc_witness,
+                campaign,
+                key,
+                item["identity"],
+                [e["witness"] for e in history],
+            ]
         )
         decisions = sorted(
             grouped[key], key=lambda r: (r["observation"]["session"], r["version"])

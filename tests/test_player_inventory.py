@@ -158,3 +158,26 @@ def test_unsupported_intervals_do_not_leak_and_foreign_sheet_rejected():
         )
     with pytest.raises(ValueError, match="Mismatched"):
         read(world(), sheet=SimpleNamespace(pc_id="other"))
+
+
+def test_gm_identity_and_order():
+    def review(v, name):
+        return dict(
+            key="gm:1",
+            basis="",
+            version=v,
+            name=name,
+            observation=Observation(
+                session=6, state="stored", note="inspected"
+            ).model_dump(),
+        )
+
+    a, b = review(1, "First"), review(2, "Last")
+    rows = world()[:1]
+    b["basis"] = read(rows, None, [a, b])[0]["basis"]
+    result = read(rows, None, [b, a])
+    assert result == read(rows, None, [a, b])
+    assert result[0]["name"] == "Last" and not result[0]["stale"]
+    assert read(
+        [assertion("new", "pc", "classification", "player_character")], None, [b]
+    )[0]["stale"]
