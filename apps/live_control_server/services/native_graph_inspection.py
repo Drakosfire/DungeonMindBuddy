@@ -48,9 +48,13 @@ class InspectionUnavailable(ValueError):
 
 
 
-def _checked_binding(scope, principal):
+def _checked_binding(scope, principal, *, admitted_binding=None):
     require_native_graph_gm(principal)
-    bound = native.binding(scope.managed_world_id)
+    bound = admitted_binding
+    if bound is None:
+        bound = native.binding(scope.managed_world_id)
+    if bound["managed_world_id"] != scope.managed_world_id:
+        raise InspectionUnavailable("native_inspection_binding_changed")
     space = bound["native_world_id"]
     if isinstance(scope, InspectionPin):
         if (scope.native_world_id, scope.binding_version) != (
@@ -63,9 +67,9 @@ def _checked_binding(scope, principal):
 
 def _pinned(
     scope, principal, *, parsed_cache=None, reuse_revision=False,
-    reuse_graph_proof=False, mark=None, measure=None,
+    reuse_graph_proof=False, mark=None, measure=None, admitted_binding=None,
 ):
-    bound = _checked_binding(scope, principal)
+    bound = _checked_binding(scope, principal, admitted_binding=admitted_binding)
     space = bound["native_world_id"]
     verification_cache = None
     if reuse_revision:
@@ -187,6 +191,7 @@ _last_overview = None
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None, conditional=None,
+    admitted_binding=None,
 ):
     global _last_overview
     # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
@@ -195,6 +200,7 @@ def presentation_records(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
+        admitted_binding=admitted_binding,
     )
     if conditional is not None and conditional.display_requested:
         from .native_graph_display import begin
