@@ -1,4 +1,4 @@
-"""Offline projection into the common illumination observer's external sources.
+"""Reviewed projection into the common illumination observer's external sources.
 
 Only call with a fresh server projection and host observations for its exact
 scope. No item names, prose, casts, or grants are interpreted here.
@@ -54,7 +54,7 @@ def sources(items, *, scope, distances, roles, vision):
             continue
         key = item["key"]
         distance = distances.get(key)
-        if type(distance) is not int or not 0 <= distance <= light.feet:
+        if type(distance) is not int or not 0 <= distance <= light.feet + light.additional_dim:
             continue
         if key in seen:
             raise ValueError("Duplicate item source")
@@ -62,7 +62,7 @@ def sources(items, *, scope, distances, roles, vision):
         result.append(
             dict(
                 source="inventory:" + digest([scope, key]),
-                kind=vocabulary[light.band],
+                kind=vocabulary[light.band if distance <= light.feet else "dim"],
                 magical=light.magical,
             )
         )
