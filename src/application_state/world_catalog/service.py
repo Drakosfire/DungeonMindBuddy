@@ -21,7 +21,7 @@ from application_state.cli import assert_at_head, assert_connection_at_head, ass
 from application_state.config import load_runtime_dsn
 from application_state.engine import connect
 from application_state.errors import (
-    ApplicationStateConflictError, ApplicationStateIntegrityError,
+    ApplicationStateConflictError, ApplicationStateError, ApplicationStateIntegrityError,
     ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
 )
 from application_state.graph_support import GraphSupportGeneration
@@ -243,7 +243,11 @@ def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
     return rows[0] if rows else None
 
 
-def _read_world_binding(conn, world_id: str, *, include_graph_support: bool):
+def _read_world_binding(
+    conn, world_id: str, *, include_graph_support: bool, required_owner_subject: str | None = None,
+):
+    owner_filter = "" if required_owner_subject is None else "AND world.owner_subject = %s"
+    params = (world_id,) if required_owner_subject is None else (world_id, required_owner_subject)
     selects = ""
     joins = ""
     if include_graph_support:
@@ -257,31 +261,38 @@ def _read_world_binding(conn, world_id: str, *, include_graph_support: bool):
         f"""SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2),
                   world.world_id, world.source_root_relpath, to_jsonb(binding){selects}
            FROM (VALUES (%s::text)) AS requested(world_id)
-           LEFT JOIN workspace.managed_world AS world USING (world_id)
+           LEFT JOIN workspace.managed_world AS world ON world.world_id = requested.world_id {owner_filter}
            LEFT JOIN workspace.world_native_binding AS binding ON binding.world_id = world.world_id{joins}""",
-        (world_id,),
+        params,
     ).fetchone()
 
 
-def get_world_binding(world_id: str, *, include_graph_support: bool = False) -> StoredWorldBinding | None:
-    """Read the binding, schema stamp and requested Graph support at one statement snapshot."""
+def get_world_binding(
+    world_id: str, *, include_graph_support: bool = False, required_owner_subject: str | None = None,
+) -> StoredWorldBinding | None:
+    """Read the binding, required ownership and optional support in one statement snapshot."""
+    options = {"include_graph_support": include_graph_support}
+    if required_owner_subject is not None:
+        options["required_owner_subject"] = required_owner_subject
     try:
         open_connection = _world_read_connection.get()
         if open_connection is None:
             with world_read_statement() as conn:
-                row = _read_world_binding(conn, world_id, include_graph_support=include_graph_support)
+                row = _read_world_binding(conn, world_id, **options)
         else:
             conn = open_connection()
             with conn.transaction():
-                row = _read_world_binding(conn, world_id, include_graph_support=include_graph_support)
+                row = _read_world_binding(conn, world_id, **options)
     except psycopg.Error as exc:
         # Support is optional. Retry the binding alone if its combined read is unavailable.
         if include_graph_support:
-            return get_world_binding(world_id)
+            return get_world_binding(world_id, required_owner_subject=required_owner_subject)
         raise ApplicationStateUnavailableError('World binding storage is unavailable.') from exc
     revisions, stored_id, source_root, raw_binding, *generations = row
     assert_observed_schema_at_head(revisions)
     if stored_id is None:
+        if required_owner_subject is not None:
+            raise ApplicationStateError('Current World ownership required.', status_code=403)
         return None
     try:
         binding = None

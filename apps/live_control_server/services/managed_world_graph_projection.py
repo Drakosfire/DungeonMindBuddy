@@ -84,13 +84,19 @@ class ManagedWorldSourceIdentity:
 
 
 def _verified_binding_record(
-    managed_world_id: str, *, include_graph_support: bool = False,
+    managed_world_id: str, *, include_graph_support: bool = False, required_owner_subject: str | None = None,
 ) -> StoredWorldBinding:
     try:
-        record = (
-            get_world_binding(managed_world_id, include_graph_support=True)
-            if include_graph_support else get_world_binding(managed_world_id)
-        )
+        if required_owner_subject is not None:
+            record = get_world_binding(
+                managed_world_id, include_graph_support=include_graph_support,
+                required_owner_subject=required_owner_subject,
+            )
+        else:
+            record = (
+                get_world_binding(managed_world_id, include_graph_support=True)
+                if include_graph_support else get_world_binding(managed_world_id)
+            )
     except WorldContainerRegistryError as exc:
         code = (
             "managed_world_not_found"
@@ -154,6 +160,15 @@ def resolve_managed_world_binding_with_support(
     managed_world_id: str,
 ) -> tuple[VerifiedManagedWorldBinding, GraphSupportGeneration | None]:
     record = _verified_binding_record(managed_world_id, include_graph_support=True)
+    return _resolved_binding(record), record.graph_support
+
+
+def resolve_managed_world_binding_for_owner(
+    managed_world_id: str, owner_subject: str, *, include_graph_support: bool,
+) -> tuple[VerifiedManagedWorldBinding, GraphSupportGeneration | None]:
+    record = _verified_binding_record(
+        managed_world_id, include_graph_support=include_graph_support, required_owner_subject=owner_subject,
+    )
     return _resolved_binding(record), record.graph_support
 
 

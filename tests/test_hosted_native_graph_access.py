@@ -31,7 +31,7 @@ from apps.live_control_server.routes.agent import (
     get_published_pdf_statblock, post_accept_pdf_statblock_review, post_append_pdf_statblock_review,
     post_pdf_statblock_creature_draft, post_pdf_statblock_publication,
 )
-from application_state.errors import ApplicationStateUnavailableError
+from application_state.errors import ApplicationStateError, ApplicationStateUnavailableError
 from application_state.world_catalog import service as catalog
 from application_state.world_catalog.service import StoredWorld, StoredWorldBinding
 from application_state.world_catalog.types import (
@@ -227,9 +227,11 @@ def hosted(monkeypatch, request):
         record = records.get(world_id)
         return record.owner_subject if record else None
 
-    def get_world_binding(world_id):
+    def get_world_binding(world_id, *, include_graph_support=False, required_owner_subject=None):
         catalog_reads.append(world_id)
         record = records.get(world_id)
+        if required_owner_subject is not None and (record is None or record.owner_subject != required_owner_subject):
+            raise ApplicationStateError("Current World ownership required.", status_code=403)
         if record is None:
             return None
         return StoredWorldBinding(
@@ -1706,25 +1708,25 @@ def test_collection_revalidates_ownership_after_middleware_admission(
 def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch):
     x = hosted
     checks = []
-    require_access = access.require_explorer_access
+    read_binding = catalog.get_world_binding
 
-    def record_service_check(principal, world_id):
-        checks.append(world_id)
-        return require_access(principal, world_id)
+    def record_service_check(world_id, **options):
+        checks.append((world_id, options.get("required_owner_subject")))
+        return read_binding(world_id, **options)
 
-    monkeypatch.setattr(access, "require_explorer_access", record_service_check)
+    monkeypatch.setattr(catalog, "get_world_binding", record_service_check)
     body = {**_payload(x, "graph"), "compact": True}
     response = x.client.post("graph", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["schema"] == "dmb_native_graph_explorer_compact_v1"
-    assert checks == ["managed", "managed"]
-    # Four ownership checks and two binding reads, at admission and egress.
-    assert x.catalog_reads == ["managed"] * 6
+    assert checks == [("managed", OWNER)] * 2
+    assert x.catalog_reads == ["managed"] * 4
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize("display_requested", [False, True])
 def test_hosted_graph_checks_owner_without_loading_world_grants(
-    hosted, monkeypatch, application_state_dsn, dynamic,
+    hosted, monkeypatch, application_state_dsn, dynamic, display_requested,
 ):
     import psycopg
 
@@ -1750,6 +1752,7 @@ def test_hosted_graph_checks_owner_without_loading_world_grants(
     execute = psycopg.Cursor.execute
     owner_reads = []
     admission_reads = []
+    binding_reads = []
 
     def capture(cursor, query, *args, **kwargs):
         if isinstance(query, str):
@@ -1757,16 +1760,25 @@ def test_hosted_graph_checks_owner_without_loading_world_grants(
                 admission_reads.append(query)
             elif "SELECT owner_subject FROM workspace.managed_world" in query:
                 owner_reads.append(query)
+            elif "workspace.world_native_binding" in query:
+                binding_reads.append(query)
         return execute(cursor, query, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Cursor, "execute", capture)
     body = {**_payload(hosted, "graph"), "compact": True}
-    allowed = hosted.client.post("graph", json=body)
+    headers = {"X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1"} if display_requested else {}
+    allowed = hosted.client.post("graph", json=body, headers=headers)
     assert allowed.status_code == 200, allowed.text
+    assert bool(allowed.headers.get("X-Buddy-Graph-Revalidation")) == display_requested
+    assert len(binding_reads) == 2
+    assert all("application_state.schema_migrations" in query for query in binding_reads)
+    assert all(("workspace.graph_support_generation" in query) == display_requested for query in binding_reads)
     if dynamic:
         assert len(admission_reads) >= 4 and not owner_reads
+        assert all("world.owner_subject" not in query for query in binding_reads)
     else:
-        assert len(owner_reads) == 4 and not admission_reads
+        assert len(owner_reads) == 2 and not admission_reads
+        assert all("world.owner_subject" in query for query in binding_reads)
         assert all("application_state.schema_migrations" in query for query in owner_reads)
 
     pack = explorer_service._compact_graph_envelope
@@ -1818,22 +1830,21 @@ def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
     hosted, monkeypatch, timing, binding_unavailable,
 ):
     x = hosted
-    binding = explorer_service.native.binding
+    binding = catalog.get_world_binding
     guard = explorer_service._assert_binding
     body = {**_payload(x, "graph"), "compact": True}
     first = x.client.post("graph", json=body, headers={"X-Buddy-Graph-Projection": "1"})
     assert first.status_code == 200, first.text
 
-    def revoke_during_binding(world_id):
-        result = binding(world_id)
+    def revoke_during_binding(world_id, **options):
         record = x.records["managed"]
         x.records["managed"] = record.model_copy(update={"owner_subject": OTHER_OWNER})
         if binding_unavailable:
-            raise RuntimeError("binding unavailable")
-        return result
+            raise ApplicationStateUnavailableError("binding unavailable")
+        return binding(world_id, **options)
 
     def guard_with_revocation(expected, principal, **kwargs):
-        monkeypatch.setattr(explorer_service.native, "binding", revoke_during_binding)
+        monkeypatch.setattr(catalog, "get_world_binding", revoke_during_binding)
         return guard(expected, principal, **kwargs)
 
     monkeypatch.setattr(explorer_service, "_assert_binding", guard_with_revocation)
