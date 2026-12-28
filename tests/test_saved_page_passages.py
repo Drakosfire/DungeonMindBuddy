@@ -174,3 +174,33 @@ def test_search_recovers_after_core_commit(tmp_path, monkeypatch, application_st
     match, = matches
     passage = open_admitted_native_span(context.access, match.pin)
     assert "Violet" in passage.text and passage.text != saved.markdown
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_search_requires_coverage_and_current_access(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, empty):
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services import document_search_publication as worker
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="x" if empty else "River.\n\nTower.")
+    work, = pending_document_search_work(world_id=world.world_id)
+    published = False
+
+    def record(*args, **kwargs):
+        nonlocal published
+        result = publish_page_passages(*args, **kwargs)
+        published = True
+        assert result.complete != empty
+        return result
+
+    def authorize(selected):
+        if published:
+            raise PermissionError("access revoked")
+
+    monkeypatch.setattr(worker, "publish_page_passages", record)
+    if empty:
+        assert not worker.publish_pending_page(tmp_path, work, authorize_world=authorize)
+    else:
+        with pytest.raises(PermissionError, match="access revoked"):
+            worker.publish_pending_page(tmp_path, work, authorize_world=authorize)
+    assert published and pending_document_search_work(world_id=world.world_id) == [work]
