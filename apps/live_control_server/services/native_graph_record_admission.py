@@ -46,6 +46,9 @@ if TYPE_CHECKING:
     from dungeonmind.infrastructure.postgres.record_head import RecordHead
 
 
+ENDPOINT_WITNESS_PREDICATE = "dnd5e:name"
+
+
 @dataclass(frozen=True)
 class RecordWriteContext:
     head: RecordHead
@@ -263,6 +266,7 @@ def _inspect_endpoints(request, principal, bound, database, *, resuming, ids, co
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_projection=project_current_document_sources,
             authorize=authorize,
+            visibility_witness_predicate=ENDPOINT_WITNESS_PREDICATE,
         )
     except KnowledgeStaleParentRevisionError as exc:
         raise graph.NativeGraphExplorerError(
