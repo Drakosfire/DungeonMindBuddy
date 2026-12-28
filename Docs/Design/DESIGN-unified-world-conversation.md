@@ -24,6 +24,8 @@ Use completed exchanges to carry the GM’s ideas, corrections and references ac
 
 ### Finding saved pages
 
+For fresh factual work the [Core search decision](DECISION-action-and-retrieval.md#saved-document-search-through-core) supersedes the transitional App title and paragraph lookup below. Keep original citations readable. The open editor is not an alternate corpus.
+
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.
 
 Once Jev requests evidence, the host can offer saved page titles and matching request terms from a paragraph alongside indexed sources. A navigation match supports no factual claim. Freeze the offered revisions with that turn. Send the writer only selected, verified text with local references. Reopen an exact quoted passage from its retained read after navigation or reload. An unavailable source limits claims, and independent conversation does no page discovery.
