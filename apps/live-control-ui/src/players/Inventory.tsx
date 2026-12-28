@@ -94,20 +94,20 @@ export function Inventory({world,record,catalog}:Props){
       }}>
         {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>load(e.target.value)}>
           <option value="">World only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}</select>}
-        <input aria-label="Through session" placeholder="Latest" name="time" disabled={!!editing||busy} type="number" min="1" defaultValue={through}/>
+        <input aria-label="Through session" placeholder="Session" name="time" disabled={!!editing||busy} type="number" min="1" defaultValue={through}/>
         <button disabled={!!editing||busy}>Show</button>
         {through&&<button disabled={busy} type="button" onClick={()=>load(view.campaign)}>Latest</button>}
       </form>
-      <small>{through?"Through session "+through+" · Read only":"Last reported · Blank counts are unknown. Sheet lines stay separate."}</small>
+      <small>{through?"Through session "+through+" · Read only":"Last reported · Counts shown only if known."}</small>
       {!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
       {view.items.map(item=><details key={item.key}>
         <summary>{item.quantity!=null&&<b>{item.quantity} × </b>}{item.name} <small> · {item.stale?"Needs review":item.state==="unknown"&&item.source==="sheet"?"Sheet":item.state}{item.place&&" · "+item.place}</small></summary>
-        <small>{item.key}</small>
+        <details><summary>Source references</summary><small>{item.key}</small>{item.history.map(h=><div key={h.assertion}><small>{[h.campaign,h.assertion,...h.refs].filter(Boolean).join(" · ")}</small></div>)}</details>
         {item.history.map(h=><div key={h.assertion} className="inv-proof">
           {h.session?"S"+h.session:"Undated"} · {h.from_name} {h.relation} {h.to_name}{!h.confirmed&&" (unconfirmed)"}
-          <small>{[h.campaign,h.assertion,...h.refs].filter(Boolean).join(" · ")}</small></div>)}
+          </div>)}
         {item.reviews.map(({version,observation:o})=><div className="inv-proof" key={version}>
           GM · S{o.session} · {o.state} {o.quantity??""} {o.place} — {o.note}
           {o.light&&<small>{o.light.feet} ft · {o.light.band} · {o.light.exposure} · {o.light.magical==null?"origin unknown":o.light.magical?"magical":"ordinary"}</small>}</div>)}
@@ -116,6 +116,6 @@ export function Inventory({world,record,catalog}:Props){
       </details>)}
     </>}
     {error&&<p role="alert">{error}</p>}
-    {!view&&<div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>}
+    {!view&&(record.sheet.level!==null||error)&&<div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>}
   </details>;
 }

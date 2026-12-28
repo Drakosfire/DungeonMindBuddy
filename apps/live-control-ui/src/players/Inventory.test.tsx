@@ -1,0 +1,40 @@
+import {fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {it,expect,vi} from "vitest";
+import {Inventory} from "./Inventory";
+import {api} from "./api";
+import type {Snapshot} from "./api";
+vi.mock("./api",()=>({api:vi.fn(),message:(e:Error)=>e.message}));
+const props={world:"test",catalog:{native_world_id:"space",binding_version:1},record:{pc_id:"pc",revision:3,sheet:{inventory:"Rope"}} as Snapshot};
+const item={key:"graph:a",name:"Gem",state:"possessed",available:true,history:[{session:7,from_name:"Scout",relation:"possesses",to_name:"Gem",assertion:"a",refs:["s"]}],reviews:[]};
+const view={can_review:true,campaign:"a",campaigns:["a"],graph_revision:"r",expected:0,items:[item]};
+const json=(body:unknown)=>new Response(JSON.stringify(body));
+function open(){
+  fireEvent.click(screen.getByText("Inventory"));
+}
+it("lazily loads the pinned inventory and reloads after a scoped review",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockResolvedValueOnce(json({}))
+    .mockResolvedValueOnce(json({...view,items:[{...item,quantity:2}]}));
+  render(<Inventory {...props}/>);
+  expect(get).not.toHaveBeenCalled();open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.change(screen.getByLabelText("Count"),{target:{value:"2"}});
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Counted"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("2 ×");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({pc_id:"pc",key:"graph:a",revision:3,expected:0,graph_revision:"r",campaign:"a",observation:{quantity:2,session:7,note:"Counted",light:null}});
+  expect(get.mock.calls[2][1]).toContain("campaign=a");
+});
+it("retains the sheet on failure and makes historical reads non-editable",async()=>{
+  const get=vi.mocked(api).mockReset().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(json(view))
+    .mockResolvedValueOnce(json({...view,can_review:false,items:[]}));
+  render(<Inventory {...props}/>);open();
+  await screen.findByText("Offline");
+  expect(screen.getByText("Rope")).toBeVisible();
+  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.change(await screen.findByLabelText("Through session"),{target:{value:"3"}});
+  fireEvent.click(screen.getByText("Show"));
+  await waitFor(()=>expect(screen.getByText(/Through session 3/)).toBeVisible());
+  expect(get.mock.calls[2][1]).toContain("through=3");
+  expect(screen.queryByText("+ Item")).toBeNull();
+});
