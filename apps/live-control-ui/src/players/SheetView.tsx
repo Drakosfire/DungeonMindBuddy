@@ -1,3 +1,5 @@
+import {CharacterReader, type ReaderProps} from "./CharacterReader";
+import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
 
 const art:Record<string,string>={
@@ -33,8 +35,15 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
   return <div className="pc-changes"><strong>{before.level==null||after.level==null?"Sheet comparison":"Level "+before.level+" → "+after.level} · {changes.length} changes</strong>
     {changes.map(k=><div key={k}><b>{k}</b> {a.get(k)??"—"} → {b.get(k)??"—"}</div>)}</div>;
 }
-export function SheetView({sheet:p,children,inventory}:{sheet:Sheet;children?:React.ReactNode;inventory?:React.ReactNode}){
-  return <section className="pc-paper">
+// Both hosts pass the exact sheet occurrence. Only the current occurrence
+// can read and review World inventory, even when opened from an old encounter.
+export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:boolean}){
+  const {world,catalog,record}=props;
+  const p=record.sheet;
+  const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
+  const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
+  const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
+  return <section key={identity} className="pc-paper">
     <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
     <div className={p.level!=null?"pc-columns":undefined}>
@@ -56,10 +65,9 @@ export function SheetView({sheet:p,children,inventory}:{sheet:Sheet;children?:Re
     {p.level!=null&&<>
     <h3>Attacks</h3><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </>}
-    {children}
+    {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
-    {inventory??(p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
-      <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>)}
+    {!pending&&<Inventory world={world} catalog={catalog} record={record} historical={!latest}/>}
     </div></div>
   </section>;
 }
