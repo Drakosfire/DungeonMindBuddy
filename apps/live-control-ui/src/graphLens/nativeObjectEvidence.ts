@@ -39,8 +39,8 @@ export async function readGraphEvidence(scope:InspectionPin,assertion:string,id:
       Number.isInteger(packet.region.page) && packet.region.page>0 && /^[A-Za-z0-9+/]+={0,2}$/.test(packet.png_base64)) {
     return {title:`PDF evidence · Page ${packet.region.page}`,pngBase64:packet.png_base64};
    }
-   if(packet.schema!=='dmb_native_graph_source_v1'||packet.source.status!=='available') throw new Error('Source unavailable');
-   return {evidenceRef:"evidence_ref_id" in packet.source?packet.source.evidence_ref_id:undefined,
+   if(packet.schema!=='dmb_native_graph_source_v1') throw new Error('Source unavailable');
+   return {evidenceStatus:packet.source.status,evidenceRef:"evidence_ref_id" in packet.source?packet.source.evidence_ref_id:undefined,
      content:packet.source.text, title:'Supporting source · exact excerpt', pagePin:{
      world:scope.managed_world_id,source:packet.source.source_revision_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
    }};
