@@ -100,3 +100,15 @@ A new definition revision requires fresh review. Supplying a card cannot
 create possession, merge two items, publish hidden artwork, assign a
 creature or execute code. Generation, card import and automatic rules
 extraction are deferred.
+
+### Reviewed player identities
+
+A direct, campaign-scoped, timeless `dungeonbuddy.custom:same_as` assertion
+from one PC to one recap character can contribute that character's history.
+Require admitted evidence, the exact reviewed player identity in World
+context metadata and unique compatible classifications. A matching name,
+an ordinary custom edge or another identity hop never establishes custody.
+The original holder stays on the observation and both citations remain
+visible. An ambiguous link stops contributing. Re-evaluate GM corrections
+when the supporting identity changes. Do not connect similar item names
+or treat a container as a creature grant.

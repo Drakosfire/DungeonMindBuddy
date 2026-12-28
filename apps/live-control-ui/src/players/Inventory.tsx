@@ -10,7 +10,7 @@ interface Finding {
 interface Entry {
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
   stale:boolean;available:boolean;
-  history:{session:number|null;relation:string;from_name:string;to_name:string;refs:string[];assertion:string;confirmed:boolean;campaign:string}[];
+  history:{session:number|null;relation:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
 type View={items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
@@ -114,7 +114,7 @@ function BoundInventory({world,record,catalog}:Props){
       {!view.items.length&&<p>No items recorded in this scope.</p>}
       {view.items.map(item=><details key={item.key}>
         <summary>{item.quantity!=null&&<b>{item.quantity} × </b>}{item.name} <small> · {item.stale?"Needs review":item.state==="unknown"&&item.source==="sheet"?"Sheet":item.state}{item.place&&" · "+item.place}</small></summary>
-        <details><summary>Source references</summary><small>{item.key}</small>{item.history.map(h=><div key={h.assertion}><small>{[h.campaign,h.assertion,...h.refs].filter(Boolean).join(" · ")}</small></div>)}</details>
+        <details><summary>Source references</summary><small>{item.key}</small>{item.history.map(h=><div key={h.assertion}><small>{[h.campaign,h.assertion,...h.refs,...(h.identity_refs??[])].filter(Boolean).join(" · ")}</small></div>)}</details>
         {item.history.map(h=><div key={h.assertion} className="inv-proof">
           {h.session?"S"+h.session:"Undated"} · {h.from_name} {h.relation} {h.to_name}{!h.confirmed&&" (unconfirmed)"}
           </div>)}

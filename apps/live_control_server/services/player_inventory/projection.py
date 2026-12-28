@@ -10,6 +10,8 @@ from pydantic import Field, model_validator
 from application_state.player_sheets import Record
 
 AXIS = "dungeonbuddy.scope:campaign"
+SAME_CHARACTER = "dungeonbuddy.custom:same_as"
+CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
 LINKS = {
     "dnd5e:possesses": "possesses",
     "dnd5e:owns": "owns",
@@ -124,11 +126,32 @@ def sheet_rows(snapshot):
     ]
 
 
+def _reviewed_identity(row, campaign):
+    """A GM-reviewed, direct PC to recap link. No alias traversal or name join."""
+    meta = row.metadata
+    return (
+        campaign and campaign_of(row) == campaign
+        and qualified(row) and meta.claim_mode == "dungeonbuddy.claim:fact"
+        and meta.temporal_scope.kind == "timeless"
+        and bool(meta.evidence_ref_ids)
+        and any(entry.schema_term == CONTEXT and entry.payload == {
+            "role": "reviewed_player_identity",
+            "player": row.subject_entity_id,
+            "character": row.value.entity_id,
+            "campaign": campaign,
+        } for entry in meta.domain_metadata)
+    )
+
+
 def facts(assertions, pc, campaign, through):
     """Admitted exact identities and relevant evidence within one campaign."""
     labels = defaultdict(set)
     types = defaultdict(set)
     edges = []
+    links = defaultdict(list)
+    players = defaultdict(set)
+    characters = defaultdict(set)
+    scoped = set()
     identity = defaultdict(list)
     for a in assertions:
         if not active(a) or campaign_of(a) not in ("", campaign):
@@ -150,6 +173,8 @@ def facts(assertions, pc, campaign, through):
             and qualified(a)
         ):
             types[s].add(v.term)
+            if campaign_of(a) == campaign:
+                scoped.add(s)
             identity[s].append(digest(a.model_dump(mode="json")))
         elif (
             a.predicate == "dnd5e:name"
@@ -158,6 +183,10 @@ def facts(assertions, pc, campaign, through):
             and isinstance(v.value, str)
         ):
             labels[s].add(v.value)
+        elif a.predicate == SAME_CHARACTER and v.kind == "entity_ref" and _reviewed_identity(a, campaign):
+            players[v.entity_id].add(s)
+            characters[s].add(v.entity_id)
+            links[s, v.entity_id].append(a)
         elif (
             a.predicate in LINKS
             and v.kind == "entity_ref"
@@ -165,10 +194,18 @@ def facts(assertions, pc, campaign, through):
         ):
             edges.append((a, s, v.entity_id, when))
     items = {k for k, v in types.items() if v == {"dnd5e:item"}}
+    holders = {pc}
+    if types[pc] == {"dnd5e:player_character"} and len(characters[pc]) == 1:
+        character, = characters[pc]
+        if (players[character] == {pc} and character in scoped
+                and types[character] == {"dungeonbuddy:character"}):
+            holders.add(character)
+            identity[pc].extend(identity[character])
+            identity[pc].extend(digest(a.model_dump(mode="json")) for a in links[pc, character])
     candidates = {
         t
         for a, s, t, _ in edges
-        if s == pc and LINKS[a.predicate] in CUSTODY | {"owns"} and t in items
+        if s in holders and LINKS[a.predicate] in CUSTODY | {"owns"} and t in items
     }
     evidence = defaultdict(list)
 
@@ -184,6 +221,11 @@ def facts(assertions, pc, campaign, through):
             dict(
                 assertion=a.assertion_id,
                 refs=sorted(a.metadata.evidence_ref_ids),
+                **(dict(
+                    reviewed_player=pc,
+                    identity_refs=sorted({ref for link in links[pc, s]
+                                          for ref in [link.assertion_id, *link.metadata.evidence_ref_ids]}),
+                ) if s != pc and s in holders else {}),
                 campaign=campaign_of(a),
                 session=when,
                 relation=rel,
@@ -231,7 +273,7 @@ def infer(history, pc, through):
         if through is not None and not e["session"]:
             states.add("unknown")
         elif e["relation"] in CUSTODY:
-            if e["subject"] != pc:
+            if e["subject"] != pc and e.get("reviewed_player") != pc:
                 states.add("held elsewhere")
             else:
                 states.add(
