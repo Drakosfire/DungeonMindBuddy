@@ -1,5 +1,7 @@
 # Players in Buddy
 
+**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Review specific sheet and World items, stock, readiness and structured custom properties at a known fictional time. Keep custody evidence and mechanical permission distinct.
+
 ## Inventory at an encounter
 
 **Sheet commands** · [Shared navbar](../Guides/GUIDE-buddy-design-patterns.md#inventory-on-character-sheets).

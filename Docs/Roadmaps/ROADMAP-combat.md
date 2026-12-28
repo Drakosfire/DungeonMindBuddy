@@ -1,5 +1,7 @@
 # Combat Tracker
 
+**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Project the reviewed grants into the shared sheet. Target and resolve Attack, Drink and Administer through the worker with atomic stock, reload, retry and undo. Preserve passive Sight and descriptive holds.
+
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 
 ## Encounter placement in fictional time
