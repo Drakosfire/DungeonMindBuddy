@@ -273,6 +273,11 @@ function invalidResponse(): NativeGraphDemoApiError {
   return new NativeGraphDemoApiError("The native graph service returned an incomplete or unsupported response.", "invalid_response", 200);
 }
 
+export function readNativeGraph(value: unknown): NativeGraph {
+  if (!isNativeGraph(value)) throw invalidResponse();
+  return value;
+}
+
 function readCapabilityFromDocument(): string {
   if (typeof document === "undefined") return "";
   return document.querySelector<HTMLMetaElement>('meta[name="native-demo-capability"]')?.content.trim() ?? "";
@@ -398,9 +403,7 @@ export function createNativeGraphDemoApi(options: {
     } : {}),
     async readGraph(signal) {
       const headers = options.guestReceipts ? { "X-Buddy-Graph-Display": "name-keys-v1" } : undefined;
-      const value = await request<unknown>("/api/graph", { signal, headers });
-      if (!isNativeGraph(value)) throw invalidResponse();
-      return value;
+      return readNativeGraph(await request<unknown>("/api/graph", { signal, headers }));
     },
     async prepare(input) {
       const value = await request<unknown>("/api/prepare", { method: "POST", body: JSON.stringify(input) });

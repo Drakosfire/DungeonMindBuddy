@@ -8,6 +8,7 @@ import {
   parseGraphConfirmation,
   parseGraphOperation,
   parseVerifiedGraphChange,
+  readNativeGraph,
   type VerifiedGraphChange,
   type NativeGraph,
   type NativeGraphDemoApi,
@@ -283,8 +284,6 @@ export function createManagedNativeGraphApi(
   let lastSnapshot: NativeGraph | null = null;
   const activeControllers = new Set<AbortController>();
   let display: ReturnType<typeof openDisplay>;
-  const displayKeys = new WeakMap<NativeGraph, string>();
-  const projectionEntries = new WeakMap<NativeGraph, NonNullable<GraphProjectionReuse["entry"]>>();
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
     nodeIds?: ReadonlySet<string>;
@@ -405,47 +404,6 @@ export function createManagedNativeGraphApi(
   const transport: NativeGraphDemoTransport = async (path, init) => {
     const startedGeneration = generation;
     const method = (init.method ?? "GET").toUpperCase();
-    if (path === "/api/graph" && method === "GET") {
-      const entry = options.projectionReuse?.entry;
-      const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
-      const { response, body, headers } = await send(GRAPH_PATH, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
-          "X-Buddy-Graph-Projection": retained?.validator ?? "1",
-          "X-Buddy-Graph-Display": "1",
-          ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
-        },
-        body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
-        signal: init.signal,
-      }, startedGeneration);
-      if (!response.ok) return errorFromResponse(response, body);
-      const validator = headers?.get("X-Buddy-Graph-Projection");
-      const envelope = response.status === 204
-        ? retained && validator === retained.validator
-          ? retained.envelope : null
-        : graphEnvelope(expandGraphRead(body), managedWorldId);
-      if (!envelope) return invalidResponse();
-      const receivedBinding = bindingFromEnvelope(envelope);
-      if (binding && !sameBinding(binding, receivedBinding)) {
-        return invalidResponse("The selected World’s native binding changed. Reload the World selection before continuing.");
-      }
-      binding = receivedBinding;
-      const key = headers?.get("X-Buddy-Graph-Display");
-      if (key) displayKeys.set(envelope.graph, key);
-      else displayKeys.delete(envelope.graph);
-      if (options.projectionReuse && validator && /^[a-f0-9]{64}$/.test(validator)) {
-        const proof = headers?.get(REVALIDATION_HEADER);
-        projectionEntries.set(envelope.graph, {
-          validator, envelope,
-          ...(proof && /^[a-f0-9]{64}$/.test(proof) ? { revalidation: proof } : {}),
-        });
-      }
-      return decodedResponse(envelope.graph);
-    }
-
     if (path === "/api/prepare" && method === "POST") {
       const body = requestRecord(init);
       if (!body || !binding || (body.kind !== "create_object" && body.kind !== "connect" && body.kind !== "create_and_connect")
@@ -633,14 +591,56 @@ export function createManagedNativeGraphApi(
     },
     async readGraph(signal) {
       const startedGeneration = generation;
-      const graph = await baseApi.readGraph(signal);
+      const entry = options.projectionReuse?.entry;
+      const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
+      let reply: Awaited<ReturnType<typeof send>>;
+      try {
+        reply = await send(GRAPH_PATH, {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
+            "X-Buddy-Graph-Projection": retained?.validator ?? "1",
+            "X-Buddy-Graph-Display": "1",
+            ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
+          },
+          body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
+          signal,
+        }, startedGeneration);
+      } catch (error) {
+        throw new NativeGraphDemoApiError(
+          error instanceof Error ? error.message : "The native graph service could not be reached.",
+          "network_error",
+          0,
+        );
+      }
+      const { response, body, headers } = reply;
+      if (!response.ok) return throwManagedResponseError(response, body);
+
+      const validator = headers?.get("X-Buddy-Graph-Projection");
+      const envelope = response.status === 204
+        ? retained && validator === retained.validator ? retained.envelope : null
+        : graphEnvelope(expandGraphRead(body), managedWorldId);
+      if (!envelope) throw invalidManagedGraph("The managed graph response did not match the selected World.");
+      const receivedBinding = bindingFromEnvelope(envelope);
+      if (binding && !sameBinding(binding, receivedBinding)) {
+        throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
+      }
+      // Only the snapshot already accepted and frozen by this client can skip shape validation.
+      const graph = response.status === 204 && envelope.graph === lastSnapshot
+        ? lastSnapshot : readNativeGraph(envelope.graph);
+      binding = receivedBinding;
       const snapshot = registerSnapshot(graph, startedGeneration, true);
-      display = openDisplay(snapshot, displayKeys.get(graph));
+      display = openDisplay(snapshot, headers?.get("X-Buddy-Graph-Display"), display);
+
       if (options.projectionReuse) {
-        const entry = projectionEntries.get(graph);
-        options.projectionReuse.entry = entry && snapshot !== graph
-          ? { ...entry, envelope: { ...entry.envelope, graph: snapshot } }
-          : entry;
+        const proof = headers?.get(REVALIDATION_HEADER);
+        options.projectionReuse.entry = validator && /^[a-f0-9]{64}$/.test(validator) ? {
+          validator,
+          envelope: snapshot === envelope.graph ? envelope : { ...envelope, graph: snapshot },
+          ...(proof && /^[a-f0-9]{64}$/.test(proof) ? { revalidation: proof } : {}),
+        } : undefined;
       }
       markGraphStartup("snapshot validated");
       return snapshot;

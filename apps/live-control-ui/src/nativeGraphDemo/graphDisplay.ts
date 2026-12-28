@@ -116,9 +116,18 @@ export function advanceGuestDisplay(graph: NativeGraph, operation: NativePrepare
 
 // A client owns just one advancing display. Keep the lookup sets private
 // so adding a node never changes an earlier immutable inspection snapshot.
-export function openDisplay(graph: NativeGraph, key: unknown) {
+type GraphDisplay = {
+  graph: NativeGraph;
+  key: string;
+  nodes: Set<string>;
+  edges: Set<string>;
+};
+
+export function openDisplay(graph: NativeGraph, key: unknown, previous?: GraphDisplay): GraphDisplay | undefined {
+  if (!token(key)) return undefined;
+  if (previous?.graph === graph) return previous.key === key ? previous : { ...previous, key };
   const coverage = graph.completeness;
-  if (!token(key) || !coverage || coverage.listed_entities !== graph.nodes.length
+  if (!coverage || coverage.listed_entities !== graph.nodes.length
     || coverage.unexamined_entities || coverage.omitted_entities || coverage.unexamined_assertions
     || coverage.reasons.includes("core_listing_incomplete")) return undefined;
   const nodes = new Set(graph.nodes.map(node => node.id));
@@ -128,7 +137,7 @@ export function openDisplay(graph: NativeGraph, key: unknown) {
 }
 
 export function advanceDisplay(
-  base: NonNullable<ReturnType<typeof openDisplay>>, operation: NativePrepareRequest,
+  base: GraphDisplay, operation: NativePrepareRequest,
   receipt: VerifiedGraphChange, update: unknown,
 ) {
   const { graph, nodes, edges } = base;
