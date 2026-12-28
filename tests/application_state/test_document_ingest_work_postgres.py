@@ -866,3 +866,31 @@ def test_search_checkpoint_follows_committed_page_independently(application_stat
     assert not complete(fourth) and complete(restored)
     assert pending(world_id=world) == []
     assert len(pending_document_support_work()) == 2
+
+
+def test_search_checkpoint_cannot_follow_rebinding_or_purge(application_state_dsn):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work as complete,
+        pending_document_search_work as pending,
+    )
+    from tests.application_state.test_purge_journal import _insert
+
+    world, page = _page()
+    _save(world, page, "A river runs through it.")
+    original, = pending()
+    assert complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                   initialization_revision_id = 'rev:test', binding_version = binding_version + 1
+               WHERE world_id = %s""",
+            (world,),
+        )
+    rebound, = pending()
+    assert rebound.binding_version > original.binding_version
+    assert not complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, rebound.native_world_id, target_kind="world")
+    assert not pending()
+    assert not complete(rebound)

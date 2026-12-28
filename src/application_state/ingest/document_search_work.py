@@ -1,8 +1,13 @@
 """Core search publication for committed Pages, independent of Graph enrollment."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
+from psycopg.conninfo import make_conninfo
+
+from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
 from application_state.ingest.document_support_work import _UNCLAIMED
 from application_state.unit_of_work import unit_of_work
 
@@ -47,13 +52,22 @@ _PENDING = f"""
 """
 
 
+@contextmanager
+def _transaction():
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn:
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        conn.execute("SET LOCAL lock_timeout = '3s'")
+        assert_connection_at_head(conn)
+        yield conn
+
+
 def pending_document_search_work(
     *, world_id: str | None = None, after_generation: int = 0, limit: int = 100,
 ) -> list[DocumentSearchWork]:
     """Read a batch of identities without loading any Page text."""
     if limit < 1:
         raise ValueError("Expected a positive batch size")
-    with unit_of_work() as conn:
+    with _transaction() as conn:
         rows = conn.execute(
             _PENDING + """ AND (%s::text IS NULL OR page.world_id = %s)
                 AND generation > %s ORDER BY generation LIMIT %s""",
@@ -64,7 +78,7 @@ def pending_document_search_work(
 
 def complete_document_search_work(work: DocumentSearchWork) -> bool:
     """Acknowledge only the observed Page after complete Core publication."""
-    with unit_of_work() as conn:
+    with _transaction() as conn:
         key = work.world_id, work.source_id
         # Use the same lock order as withdrawal. Keep slow Core I/O outside.
         conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE", key[:1])
