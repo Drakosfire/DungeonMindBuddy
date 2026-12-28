@@ -515,9 +515,9 @@ def _graph_envelope(
         )
         admitted_bound, pin, listing, assertions, profile = native_graph_inspection.presentation_records(
             scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
-            **({"conditional": conditional} if conditional is not None else {}),
+            conditional=conditional, admitted_binding=bound,
         )
-        if native.binding(pin.managed_world_id) != admitted_bound:
+        if admitted_bound != bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
         if mark:
             mark("projection_binding")
