@@ -1,5 +1,6 @@
 """Source-only reads on a converted World keep the original selection and current access."""
 
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,96 @@ from tests.test_record_graph_discovery import _forbid_export
 from tests.test_record_statement_read import converted as converted, native_core_dsn as native_core_dsn
 
 PATH = "/api/live/native-source-inspection"
+
+
+@pytest.mark.parametrize("converted", ["native"], indirect=True)
+def test_inspection_decodes_only_the_pinned_evidence_or_source(converted, monkeypatch):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.infrastructure.postgres import record_source_catalog
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
+        _recap_source_spans,
+    )
+    from graph_memory.vnext.domain_runtime import (
+        dungeonbuddy_dnd5e_custom_predicate_profile,
+        dungeonbuddy_world_domain_contract,
+    )
+    from tests.test_source_statements import NOW
+
+    lane, _, _, advance = converted
+    world = lane.world.world_id
+    body = "Préface.\n\nÉphanna repaired the bridge.\n\nA later unrelated detail.\n"
+    raw = body.encode("utf-8")
+    digest = sha256(raw).hexdigest()
+    recap_source = RecordSourceCommand(
+        NativeTextSourceAdmissionV1(
+            space_id=world, admission_id="source:inspection-recap",
+            expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+            created_at=NOW, body_text=body, expected_body_sha256=digest,
+            source_classification="dungeonbuddy.source:session_recap",
+            authority="primary", visibility={"kind": "public"},
+            spans=_recap_source_spans(body, raw, digest),
+        ),
+        dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile(),
+        lambda *_: True,
+    )
+    database = lane.repo.record_database
+    prepared = recap_source.prepare(database)
+    recap_source.dispatch(database, prepared)
+    receipt = recap_source.read(database, prepared)
+    assert receipt is not None and len(receipt.bindings) > 1
+    binding = bound(lane)
+    binding.provisioning_id = "test:source"
+    monkeypatch.setattr(projection, "resolve_managed_source_identity", lambda _: binding)
+    _forbid_export(monkeypatch, lane)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[native_graph_explorer_dependency] = lambda: GM
+    client = TestClient(app)
+    listing = client.post(PATH + "/catalog", json={"managed_world_id": world})
+    assert listing.status_code == 200, listing.text
+    packet = listing.json()
+    assert len(packet["catalogue"]["sources"]) >= 3
+    assert advance("after-pin") != packet["scope"]["revision_id"]
+
+    first = receipt.bindings[0].evidence_ref_id
+    refs = [entry.evidence_ref_id for entry in receipt.bindings]
+    request = {
+        "scope": packet["scope"], "evidence_ref_id": first,
+        "source_artifact_id": receipt.source_artifact_id,
+        "source_revision_id": receipt.source_revision_id,
+    }
+    parsed = []
+    original = record_source_catalog._parse_evidence
+
+    def count(evidence):
+        parsed.append(evidence.evidence_ref_id)
+        return original(evidence)
+
+    monkeypatch.setattr(record_source_catalog, "_parse_evidence", count)
+    opened = client.post(PATH + "/read", json=request)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["source"]["body_text"] == body
+    assert parsed == [first]
+
+    parsed.clear()
+    recap = client.post(PATH + "/read", json={**request, "include_recap_passages": True})
+    assert recap.status_code == 200, recap.text
+    assert recap.json()["source"] == opened.json()["source"]
+    passages = recap.json()["authored_recap_passages"]
+    assert passages and all(entry["evidence_ref_id"] in refs[1:] for entry in passages)
+    assert {entry["evidence_ref_id"] for entry in passages} <= set(parsed)
+    assert sorted(parsed) == sorted(refs)
+
+    parsed.clear()
+    wrong = client.post(PATH + "/read", json={
+        **request, "include_recap_passages": True, "source_artifact_id": "foreign",
+    })
+    assert wrong.status_code == 409
+    assert wrong.json()["detail"]["code"] == "native_source_inspection_selection_unavailable"
+    assert parsed == []
 
 
 @pytest.mark.parametrize("converted", ["saved", "native", "record-v2"], indirect=True)

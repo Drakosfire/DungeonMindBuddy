@@ -25,7 +25,7 @@ class SourceInspectionUnavailable(ValueError):
         super().__init__(code)
 
 
-def _pinned(scope, principal):
+def _pinned(scope, principal, *, record_evidence_ref_ids=None, record_source_revision=None):
     if scope.scope_mode != "world" or scope.campaign_id is not None:
         raise SourceInspectionUnavailable(
             "native_source_inspection_world_scope_required"
@@ -36,6 +36,8 @@ def _pinned(scope, principal):
         revision_id=scope.revision_id if isinstance(scope, InspectionPin) else None,
         repository=turn_source_repository(read_only=True),
         parsed_cache=turn_parsed_revision_cache,
+        record_evidence_ref_ids=record_evidence_ref_ids,
+        record_source_revision=record_source_revision,
     )
     authority = context.authority
     pin = InspectionPin(
@@ -73,7 +75,15 @@ def catalog(scope, principal):
 
 
 def inspect(request, principal):
-    context, pin = _pinned(request.scope, principal)
+    if request.include_recap_passages:
+        context, pin = _pinned(
+            request.scope, principal,
+            record_source_revision=(request.source_artifact_id, request.source_revision_id),
+        )
+    else:
+        context, pin = _pinned(
+            request.scope, principal, record_evidence_ref_ids=(request.evidence_ref_id,),
+        )
     evidence = context.access.parsed.get_evidence(request.evidence_ref_id)
     if (
         evidence is None
