@@ -70,7 +70,9 @@ def test_transfer(ref):
     fixed = base.isdecimal()
     damage = base if fixed else base + f"+{mod}"
     attack = f"{name} · +{mod + 3} · {damage} {kind}"
-    case = printed(name + " (2)" + ("\n" + ammo[1] + "s (12)" if ammo else ""), attack)
+    case = printed(
+        name + " (2)" + ("\n" + name + " " + ammo[1] + "s (12)" if ammo else ""), attack
+    )
     saved, sheet, x, items = case
     sheet.sheet.abilities = dict(str=16, dex=18)
     mode = "ranged" if ammo else "thrown" if ranged else "melee"
@@ -104,6 +106,9 @@ def test_caelynn_shape(monkeypatch):
     )
     assert [i["quantity"] for i in items] == [1, 20]
     assert not rec.counts(text + "\n" + text)
+    assert "crossbow bolts" not in rec.counts(
+        text + "\n  Crossbow Bolts               --"
+    )
     assert not rec.counts("  Crossbow Bolts  20  1.5 lb.")
     case = saved, sheet, x.model_copy(update=dict(opening=100)), items
     with pytest.raises(Conflict, match="Stock changed"):
@@ -186,3 +191,12 @@ def test_revision_change_cannot_refresh_a_tracked_stack():
     _, sheet, _, items = printed()
     rec.recognize(items, sheet, [dict(key="sheet:0:2", name="Crossbow Bolts (20)")])
     assert "recognition" not in items[1] and "earlier sheet" in items[1]["hold"]
+
+
+def test_only_compatible_ammo_and_aliases_cannot_refill():
+    _, sheet, _, items = printed("Crossbow, Light\nBolts (20)\nBullets\nSling Bullets")
+    rec.recognize(items, sheet, [dict(key="sheet:0:2", name="Crossbow Bolts")])
+    assert "recognition" not in items[1] and items[1]["hold"]
+    assert "recognition" not in items[2] and items[2]["hold"]
+    (weapon,) = items[3]["recognition"]["for_weapons"]
+    assert rec.options()[weapon]["name"] == "Sling"
