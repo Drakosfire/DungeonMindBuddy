@@ -916,8 +916,8 @@ it("updates Continue when another tab removes the remembered Home destination", 
 it("checks coverage on demand and withholds a different World's report", async () => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce(page as never);
   const report = {schema:"dmb_document_coverage_v1", scope:{managed_world_id:"w"},
-    catalog:{catalog_complete:false,sources:[{passage_refs:0}]}, unlinked:[],
-    documents:[{document_id:"a", revision:1, current:[0], issues:["whole_only"]}]};
+    catalog:{catalog_complete:false,sources:[{sha256:"same",passage_refs:0}]}, unlinked:[],
+    documents:[{document_id:"a", sha256:"same", revision:1, current:[0], issues:["whole_only"]}]};
   vi.mocked(api.apiFetch).mockResolvedValueOnce(report).mockResolvedValueOnce({
     ...report, scope:{managed_world_id:"elsewhere"}});
   render(<WorldLibrary current="w" close={vi.fn()} />);
@@ -934,4 +934,26 @@ it("checks coverage on demand and withholds a different World's report", async (
   await click("Recheck page coverage");
   expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
   expect(screen.queryByText(/Download private report/)).toBeNull();
+});
+
+it("counts only matching source bytes and rejects malformed coverage", async () => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce(page as never);
+  const row = {document_id:"a", revision:1, sha256:"saved", current:[0,1], issues:["digest_mismatch"]};
+  const report = {schema:"dmb_document_coverage_v1", scope:{managed_world_id:"w"},
+    catalog:{catalog_complete:true,sources:[{sha256:"saved",passage_refs:2},{sha256:"wrong",passage_refs:5}]},
+    unlinked:[], documents:[row,{...row,document_id:"b",current:[1]}]};
+  vi.mocked(api.apiFetch).mockResolvedValueOnce(report);
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await click("Check page coverage");
+  expect(await screen.findByText(/1 of 2 pages/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Page details/));
+  expect(screen.getByText(/2 passage refs/)).toBeVisible();
+  expect(screen.getByText(/0 passage refs/)).toBeVisible();
+  for (const invalid of [{unlinked:null}, {documents:[{...row,issues:null}]}, {documents:[{...row,current:[-1]}]}]) {
+    vi.mocked(api.apiFetch).mockResolvedValueOnce({...report,...invalid});
+    await click("Recheck page coverage");
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.queryByText(/Download private report/)).toBeNull();
+  }
 });

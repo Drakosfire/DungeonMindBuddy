@@ -7,10 +7,10 @@ type Coverage = {
   scope: { managed_world_id: string };
   catalog: {
     catalog_complete: boolean;
-    sources: {passage_refs: number; whole_refs: number; uncovered_bytes: number | null}[];
+    sources: {sha256: string; passage_refs: number; whole_refs: number; uncovered_bytes: number | null}[];
   };
   documents: {
-    document_id: string; revision: number; current: number[]; historical: number[]; issues: string[];
+    document_id: string; sha256: string | null; revision: number; current: number[]; historical: number[]; issues: string[];
   }[];
   unlinked: number[];
 };
@@ -23,12 +23,29 @@ const reasons: Record<string, string> = {
   no_passages: "No passage references", partial_coverage: "Check gaps",
 };
 
+function validate(report: Coverage, world: string) {
+  const {catalog, documents, unlinked} = report;
+  const validIndex = (i: number) => Number.isInteger(i) && i >= 0 && i < catalog.sources.length;
+  if (report.schema !== "dmb_document_coverage_v1" || report.scope.managed_world_id !== world
+      || typeof catalog.catalog_complete !== "boolean" || !Array.isArray(catalog.sources)
+      || !catalog.sources.every(s => typeof s.sha256 === "string" && s.sha256
+        && Number.isSafeInteger(s.passage_refs) && s.passage_refs >= 0)
+      || !Array.isArray(unlinked) || !unlinked.every(validIndex)
+      || !Array.isArray(documents) || !documents.every(row => typeof row.document_id === "string"
+        && (row.sha256 === null || typeof row.sha256 === "string") && Number.isSafeInteger(row.revision)
+        && Array.isArray(row.current) && row.current.every(validIndex)
+        && Array.isArray(row.issues) && row.issues.every(issue => typeof issue === "string"))) {
+    throw new Error("Unexpected coverage report");
+  }
+}
+
 function Result({ report, entries }: { report: Coverage; entries: Entry[] }) {
   const names = new Map(entries.map(item => [item.removal?.id, item.name]));
   const { documents, catalog, unlinked } = report;
-  const matched = documents.filter(row => row.current.length > 0
-    && !row.issues.includes("digest_mismatch") && !row.issues.includes("no_saved_digest"));
-  const withPassages = matched.filter(row => row.current.some(i => catalog.sources[i].passage_refs > 0));
+  const matches = (row: Coverage["documents"][number]) =>
+    row.current.map(i => catalog.sources[i]).filter(source => source.sha256 === row.sha256);
+  const matched = documents.filter(row => matches(row).length);
+  const withPassages = matched.filter(row => matches(row).some(source => source.passage_refs > 0));
   const flagged = documents.filter(row => row.issues.length);
   function download() {
     const href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type:"application/json"}));
@@ -46,10 +63,10 @@ function Result({ report, entries }: { report: Coverage; entries: Entry[] }) {
       <summary>Page details · {flagged.length} flagged</summary>
       <p>Gaps can include whitespace. References alone do not prove a search will find the answer.</p>
       {[...flagged, ...documents.filter(row => !row.issues.length)].map(row => {
-        const count = row.current.reduce((sum, i) => sum + catalog.sources[i].passage_refs, 0);
+        const count = matches(row).reduce((sum, source) => sum + source.passage_refs, 0);
         return <p key={row.document_id}><strong>{names.get(row.document_id) ?? row.document_id}</strong>
           <br />Revision {row.revision} · {count} passage refs
-          {row.issues.length > 0 && <><br />{row.issues.map(issue => reasons[issue] ?? issue).join(" · ")}</>}
+          {row.issues.length > 0 && <><br />{row.issues.map(issue => Object.hasOwn(reasons, issue) ? reasons[issue] : issue).join(" · ")}</>}
         </p>;
       })}
     </details>
@@ -70,10 +87,7 @@ export function PageCoverage({ world, entries }: { world: string; entries: Entry
         method: "POST", signal: controller.signal, cache: "no-store",
         body: JSON.stringify({managed_world_id:world, scope_mode:"world", campaign_id:null}),
       });
-      if (report.schema !== "dmb_document_coverage_v1" || report.scope.managed_world_id !== world
-          || !report.documents.every(row => row.current.every(i => report.catalog.sources[i]))) {
-        throw new Error("Unexpected coverage report");
-      }
+      validate(report, world);
       if (!controller.signal.aborted) setState(report);
     } catch {
       if (!controller.signal.aborted) setState("failed");
