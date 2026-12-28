@@ -59,7 +59,10 @@ def scene(monkeypatch):
     monkeypatch.setattr(
         port.service.inspection.native,
         "read_repository",
-        lambda: Row(get_head=lambda _: Row(head_revision_id="head")),
+        lambda: Row(
+            open_native_source_view=lambda _: Row(epoch=2),
+            get_head=lambda _: Row(head_revision_id="head"),
+        ),
     )
 
     def run(**kw):
@@ -209,3 +212,37 @@ def test_ordinary_or_active_grant(scene):
     sense.feet += 1
     with pytest.raises(port.Conflict, match="saved range"):
         check(1)
+
+
+def test_same_head_withdrawal(scene, monkeypatch):
+    _, _, _, run = scene
+    epochs = iter([2, 3])
+    monkeypatch.setattr(
+        port.service.inspection.native,
+        "read_repository",
+        lambda: Row(
+            open_native_source_view=lambda _: Row(epoch=next(epochs)),
+            get_head=lambda _: Row(head_revision_id="head"),
+        ),
+    )
+    with pytest.raises(port.Conflict, match="World or sheet"):
+        run()
+
+
+def test_unlit_competing_holder(scene, monkeypatch):
+    saved, _, _, run = scene
+    first, second = saved.draft.entities
+    second.player_sheet = Row(**{**vars(first.player_sheet), "pc_id": "another"})
+    monkeypatch.setattr(port, "_current", lambda *_: {"actor", "friend"})
+    original = port.project
+
+    def competing(rows, pc, *args):
+        items = original(rows, "pc", *args)
+        if pc == "another":
+            for item in items:
+                item["light"] = None
+        return items
+
+    monkeypatch.setattr(port, "project", competing)
+    with pytest.raises(port.Conflict, match="competing"):
+        run()

@@ -80,17 +80,28 @@ def _current(scope, actors):
 
 def _emitters(scope, version, actors, campaign, session, rows, current, rules):
     claimed = set()
+    contested = set()
     result = []
     for actor, pin, reviews in actors:
         if actor not in current:
             continue
         items = project(rows, pin.pc_id, campaign, session, None, reviews)
         for item in items:
-            if not item["light"] or not item["reviews"]:
+            if (
+                not item["reviews"]
+                or not item["available"]
+                or item["stale"]
+                or item["state"] != "carried"
+            ):
                 continue
             key = item["key"]
             decision = item["reviews"][-1]
             if decision["sheet_revision"] != pin.revision:
+                continue
+            if key in claimed:
+                contested.add(key)
+            claimed.add(key)
+            if not item["light"]:
                 continue
             identity = [
                 *scope.params(),
@@ -107,9 +118,6 @@ def _emitters(scope, version, actors, campaign, session, rows, current, rules):
             )
             if not source:
                 continue
-            if key in claimed:
-                raise Conflict("Resolve competing holders in Players.")
-            claimed.add(key)
             result.append(
                 (
                     identity,
@@ -123,6 +131,8 @@ def _emitters(scope, version, actors, campaign, session, rows, current, rules):
                     ),
                 )
             )
+    if any(item["key"] in contested for _, item, _ in result):
+        raise Conflict("Resolve competing holders in Players.")
     return result
 
 
@@ -192,7 +202,7 @@ def observe(scope, version, principal, saved, request):
     choices, actors = _pins(scope, version, saved, campaign)
     rules = _rules()
     emitters = []
-    graph = None
+    graph = epoch = None
     candidates = [
         row
         for row in actors
@@ -203,12 +213,20 @@ def observe(scope, version, principal, saved, request):
         )
     ]
     if candidates:
+        candidates = actors
+        epoch = (
+            service.inspection.native.read_repository()
+            .open_native_source_view(scope.native_world_id)
+            .epoch
+        )
         graph, rows, _ = service.admitted(scope, version, principal)
         current = _current(scope, candidates)
         emitters = _emitters(
             scope, version, candidates, campaign, session, rows, current, rules
         )
     lights = [s for _, _, s in emitters]
+    if len(lights) > 256:
+        raise Conflict("Too many lights to check together.")
     basis = digest(
         [
             *scope.params(),
@@ -217,6 +235,7 @@ def observe(scope, version, principal, saved, request):
             campaign,
             session,
             graph,
+            epoch,
             lights,
         ]
     )
@@ -239,6 +258,10 @@ def observe(scope, version, principal, saved, request):
         if (
             not head
             or head.head_revision_id != graph
+            or service.inspection.native.read_repository()
+            .open_native_source_view(scope.native_world_id)
+            .epoch
+            != epoch
             or _current(scope, candidates) != current
         ):
             raise Conflict("The World or sheet changed. Refresh lights.")

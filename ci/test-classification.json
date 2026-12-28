@@ -12,6 +12,7 @@
       "tests/test_combat_attacks.py",
       "tests/test_live_attack.py",
       "tests/test_paid_attack.py",
+      "tests/test_combat_illumination.py",
       "tests/test_roll_cast.py",
       "tests/test_recipient_cast.py",
       "tests/test_derived_ac.py",
