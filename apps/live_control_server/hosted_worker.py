@@ -30,6 +30,8 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
         # enrollment in the hosted process and honor an explicit operator opt-out.
         if os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") == "production":
             os.environ.setdefault("DMB_BUILD_AUTOSAVE", "1")
+            if os.environ.get("DUNGEONBUDDY_OPENROUTER", "").strip():
+                os.environ.setdefault("DMB_REMEMBER_FLASH", "1")
 
         async def report(message):
             if message["type"] == "lifespan.startup.complete":
