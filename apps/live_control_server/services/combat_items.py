@@ -23,6 +23,9 @@ class Use(Closed):
     actor: str = Field(min_length=1, max_length=128)
     target: str = Field(min_length=1, max_length=128)
     stock_pin: str = Field(pattern="^[a-f0-9]{64}$")
+    opening: int | None = Field(
+        None, strict=True, gt=0, le=2147483647, exclude_if=lambda v: v is None
+    )
     ammunition: str | None = Field(None, max_length=512)
     mode: Literal["melee", "thrown", "ranged", "drink", "administer"]
     feet: int = Field(strict=True, ge=0, le=100000)
@@ -102,8 +105,32 @@ def resolve(saved, sheet, x, items, rows):
     )
     stock_items = {i["key"]: i for i in items}
 
-    def get(k):
+    def get(k, *, weapon=None):
         i = stock_items.get(k)
+        if i and (found := i.get("recognition")):
+            check(
+                i["source"] == "sheet"
+                and not i["reviews"]
+                and not i["stale"]
+                and not i.get("uncertain")
+                and i["quantity"] != 0
+            )
+            if weapon:
+                check(
+                    weapon in found.get("for_weapons", ()),
+                    "Select compatible ammunition.",
+                )
+                b = grants.Binding(definition="ammo/" + weapon, ready=True)
+            else:
+                check(found.get("binding"))
+                b = grants.Binding.model_validate(found["binding"])
+            if i["quantity"] is None:
+                # Taking a non-consuming action attests to the selected occurrence.
+                # Paying from a stack requires a count before the first debit.
+                pays = bool(weapon) or x.mode == "thrown"
+                check(not pays or x.opening, "Enter the remaining count.")
+                i = dict(i, quantity=x.opening if pays else 1)
+            return i, b, grants.options()[b.definition]
         b = i and grants.prepared(i, sheet.revision)
         check(b, "Item unavailable. Check ready status, count and time in Players.")
         return i, b, grants.options()[b.definition]
@@ -219,7 +246,7 @@ def resolve(saved, sheet, x, items, rows):
         if b.rider:
             data["extra"] = dict(kind=rule["damage"], dice=1, sides=int(b.rider[1:]))
         if unit := rule.get("ammo"):
-            debit, _, ammo = get(x.ammunition)
+            debit, _, ammo = get(x.ammunition, weapon=b.definition)
             check(
                 ammo.get("weapon") == b.definition and ammo.get("unit") == unit,
                 "Select compatible ammunition.",
@@ -236,6 +263,25 @@ def resolve(saved, sheet, x, items, rows):
             and (x.actor != x.target or not x.feet)
         )
         data["grade"] = b.grade
+    if x.opening is not None:
+        check(
+            attack
+            and (rule.get("ammo") or x.mode == "thrown")
+            and debit.get("recognition")
+            and stock_items[debit["key"]]["quantity"] is None,
+            "Stock changed. Reopen inventory.",
+        )
+    if item.get("recognition") or debit.get("recognition"):
+        data["review"] = digest(
+            [
+                data["review"],
+                sheet.digest,
+                item["basis"],
+                debit["basis"],
+                debit["quantity"],
+                x.opening,
+            ]
+        )
     result = attack_worker.ask(dict(item=data))
     if result.get("status") == "ask":
         return result

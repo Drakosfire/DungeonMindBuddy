@@ -76,7 +76,8 @@ def pay(
         turn=saved.draft.round,
         activation=activation,
         units=units,
-        origin=item["reviews"][-1]["version"],
+        origin=0 if item.get("recognition") else item["reviews"][-1]["version"],
+        **({"before": item["quantity"]} if item.get("recognition") else {}),
     )
     db.append(
         *args,

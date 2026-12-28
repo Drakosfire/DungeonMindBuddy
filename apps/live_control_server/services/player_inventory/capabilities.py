@@ -12,11 +12,16 @@ PIN = "52f99c9b684a6582f3d8fa8a8c8590ea71869bdea6cac0c5cb3320cc4bf4e3ff"
 
 
 @cache
-def options():
+def bundle():
     raw = (BUNDLE / "items.json").read_bytes()
     if sha256(raw).hexdigest() != PIN:
         raise ValueError("Check the installed equipment release.")
-    data = json.loads(raw)
+    return json.loads(raw)
+
+
+@cache
+def options():
+    data = bundle()
     result = {}
     for k, b in data["bindings"].items():
         ports = data["programs"][b["program"]]["ports"]
@@ -43,7 +48,7 @@ def options():
                 ammo=w.get("ammo"),
                 modes=modes,
                 grip=2 if "Two-Handed" in w["traits"] else 1,
-                abilities=["Strength", "Dexterity"]
+                abilities=ports["offer"]["rules"]["finesse"]["choices"]
                 if "Finesse" in w["traits"]
                 else [ability],
             )

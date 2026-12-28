@@ -238,3 +238,155 @@ def test_item_transaction(application_state_dsn, monkeypatch):
     with checked_unit_of_work() as conn:
         with pytest.raises(ApplicationStateConflictError,match="competing"):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
+
+
+def test_recognized_attack(application_state_dsn, monkeypatch):
+    """No prior GM reviews. Debit the printed stack exactly once across encounters."""
+    import os
+    from datetime import UTC, datetime
+    from application_state.combat_encounters import service, repository
+    from application_state.combat_encounters.placement import Placement
+    from application_state.combat_encounters.types import (
+        CreateCombatEncounterRequest,
+        PlayerSheetPin,
+        SaveCombatEncounterRequest,
+        CombatEncounterDraft,
+        CombatEntity,
+    )
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import combat_cast, combat_items as c
+    from tests.test_player_inventory import assertion
+
+    _seed_worlds()
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+    sheet = sheets.Sheet(
+        name="Scout",
+        level=6,
+        extraction="manual",
+        proficiency=3,
+        abilities={"str": 8, "dex": 14},
+        attacks="Crossbow, Light · +5 · 1d8+2 Piercing",
+        inventory="Crossbow, Light\nCrossbow Bolts (20)",
+    )
+    host = sheets.append(
+        scope,
+        pc_id="pc",
+        expected=0,
+        operation_id=uuid4(),
+        sheet=sheet,
+        pdf=b"%PDF-fixture",
+    )
+    pin = PlayerSheetPin(
+        pc_id="pc",
+        initiative_bonus=None,
+        revision=1,
+        operation_id=host.operation_id,
+        native_world_id=scope.native_world_id,
+    )
+    draft = CombatEncounterDraft(
+        title="Trial",
+        active_turn_entity_id="a",
+        entities=[
+            CombatEntity(
+                id="a",
+                name="Scout",
+                order=1,
+                player_sheet=pin,
+                hp=10,
+                max_hp=10,
+                team="pc",
+            ),
+            CombatEntity(
+                id="b", name="Target", order=2, hp=12, max_hp=12, ac=12, team="enemy"
+            ),
+        ],
+    )
+
+    def place():
+        enc = service.create_encounter(
+            world_id=scope.world_id, request=CreateCombatEncounterRequest()
+        ).encounter_id
+        service.save_encounter(
+            world_id=scope.world_id,
+            encounter_id=enc,
+            verified_player_world=scope.native_world_id,
+            request=SaveCombatEncounterRequest(expected_revision=1, draft=draft),
+        )
+        with checked_unit_of_work() as conn:
+            return repository.assign_placement(
+                conn,
+                world_id=scope.world_id,
+                encounter_id=enc,
+                expected=2,
+                now=datetime.now(UTC),
+                placement=Placement(
+                    native_world_id=scope.native_world_id,
+                    binding_version=3,
+                    graph_revision="g",
+                    campaign="a",
+                    session=4,
+                    relation="session",
+                    timeline="t",
+                ),
+            )
+
+    saved = place()
+    other = place()
+    facts = [assertion("pc", "pc", "classification", "player_character")]
+    monkeypatch.setattr(c.inventory, "sheet_facts", lambda *_: ("g", facts, ["a"]))
+    monkeypatch.setattr(c.inventory, "verify", lambda *_: None)
+
+    def view(s):
+        return c.inventory.read(
+            scope,
+            3,
+            None,
+            s,
+            c.inventory.Request(
+                expected_revision=s.revision,
+                pc_id="pc",
+                revision=1,
+                operation_id=host.operation_id,
+            ),
+        )
+
+    def remaining():
+        return next(i for i in view(other)["items"] if i["key"] == "sheet:1:2")[
+            "quantity"
+        ]
+
+    op = c.Use(
+        revision=3,
+        cast=uuid4(),
+        item="sheet:1:1",
+        actor="a",
+        target="b",
+        stock_pin=view(saved)["stock_pin"],
+        ammunition="sheet:1:2",
+        mode="ranged",
+        feet=20,
+        hands=2,
+        commit=True,
+        answers=[],
+    )
+
+    def run():
+        return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
+
+    if os.environ.get("BUDDY_ATTACK_WORKER"):
+        prompt = run()
+        assert prompt["status"] == "ask" and remaining() == 20
+        op.answers.append(c.Answer(request=prompt["request"], value=[1]))
+    else:
+
+        def miss(data):
+            ledger = data["item"]["snapshot"]["ledger"]
+            ledger["stock"]["a"]["ammo"]["Bolt"] -= 1
+            return dict(status="settled", ledger=ledger, strike={})
+
+        monkeypatch.setattr(c.attack_worker, "ask", miss)
+    assert remaining() == 20 and run() == run() and remaining() == 19
+    undo = combat_cast.Undo(revision=4, undo=op.cast)
+    for _ in range(2):
+        combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
+        assert remaining() == 20
