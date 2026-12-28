@@ -130,7 +130,7 @@ it("reads only requested custody evidence, hides keys and rejects a changed pin"
   vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
   const {container}=render(<Inventory {...props}/>);open();
   fireEvent.click(await screen.findByText("Gem"));
-  fireEvent.click(screen.getByText("History & sources"));
+  expect(screen.queryByText("History")).toBeNull();
   expect(container.textContent).not.toMatch(/graph:a|asrt:private|ev:/);
   expect(inspect).not.toHaveBeenCalled();
   const marker=screen.getByRole("button",{name:/Read source 1/});
@@ -198,4 +198,32 @@ it("rejects evidence from a campaign outside the inventory projection",async()=>
   render(<Inventory {...props}/>);open();
   expect(await screen.findByText("Campaign changed. Reload inventory.")).toBeVisible();
   expect(screen.queryByText("Gem")).toBeNull();
+});
+
+it("keeps multiple claims together in history and preserves their own footnotes",async()=>{
+  const history=[5,8].map(n=>({...item.history[0],session:n,assertion:"a"+n,refs:["r"+n],campaign:"a",confirmed:true}));
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("History"));
+  expect(screen.getByRole("button",{name:/Read source 1 .*Session 5/})).toBeVisible();
+  expect(screen.getByRole("button",{name:/Read source 2 .*Session 8/})).toBeVisible();
+});
+
+it("leads with a GM observation and reopens its original custody claim only on demand",async()=>{
+  const history=[{...item.history[0],campaign:"a",confirmed:true}];
+  const observation={note:"A faint blue glow",state:"carried",session:8,light:{feet:5,band:"unknown",magical:null,exposure:"unknown"}};
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history,reviews:[{version:1,observation}]}]}));
+  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(new Response(null,{status:409}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  expect(screen.getByText("A faint blue glow")).toBeVisible();
+  expect(screen.getByText(/5 ft · unknown/)).toBeVisible();
+  expect(screen.queryByText("Scout possesses Gem")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:/Read source 1 .*Session 7/}));
+  await screen.findByText(/original passage is unavailable/);
+  expect(screen.getByText("Scout possesses Gem")).toBeVisible();
+  expect(screen.getByText("A faint blue glow")).toBeVisible();
+  fetch.mockRestore();
 });

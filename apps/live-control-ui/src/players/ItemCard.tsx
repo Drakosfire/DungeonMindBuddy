@@ -41,16 +41,16 @@ function reportText(h:Report){
   return [from,h.relation,to].join(" ");
 }
 
-function History({rows,scope,summarized}:{rows:Report[];scope:InspectionPin;summarized:boolean}){
+function History({rows,scope,footnote,showReport}:{rows:Report[];scope:InspectionPin;footnote:boolean;showReport?:boolean}){
   const [selected,select]=useState<Citation>();
   const panel=useId();
   let number=0;
   return <>
     {rows.map(h=>{
       const title=[h.campaign||"World",h.session?"Session "+h.session:"Undated"].join(" · ");
-      return <div className="inv-proof" key={h.assertion}>
-        <small className="inv-source-label">{title}{!h.confirmed&&" · Unconfirmed"}</small>
-        {!summarized&&reportText(h)}
+      return <div className={footnote?"inv-footnote":"inv-report"} key={h.assertion}>
+        <small className="inv-source-label">{footnote?(h.session?"Session "+h.session:"Undated"):title}{!h.confirmed&&" · Unconfirmed"}</small>
+        {!footnote&&reportText(h)}
         {h.refs.map(id=>{
           const active=selected?.id===id&&selected.assertion===h.assertion;
           const label=String(++number);
@@ -59,6 +59,8 @@ function History({rows,scope,summarized}:{rows:Report[];scope:InspectionPin;summ
             onOpen={()=>select(active?undefined:{scope,assertion:h.assertion,id,title})}/>;
         })}
         {selected?.assertion===h.assertion&&<div id={panel}>
+          {footnote&&<small>{title}</small>}
+          {showReport&&<div>{reportText(h)}</div>}
           <Passage key={selected.id} citation={selected}/>
           <button type="button" onClick={()=>select(undefined)}>Close passage</button>
         </div>}
@@ -99,7 +101,7 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
   const [open,toggle]=useState(false);
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion);
   const weapon=open?compareWeapon(item.source,item.name):undefined;
-  const single=item.history.length===1&&!item.reviews.length?item.history[0]:undefined;
+  const single=item.history.length===1?item.history[0]:undefined;
   const name=item.name;
   const last=item.stale?undefined:item.reviews.at(-1);
   const previous=last?item.reviews.slice(0,-1):item.reviews;
@@ -116,20 +118,21 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
     </div>
     <div className="spell-inspection" hidden={!open}>
       {open&&<>
-      {single&&<div className="spell-prose">
-        {reportText(single)}{!single.confirmed&&" (unconfirmed)"}
-      </div>}
+      {single&&!last&&<div className="spell-prose">{reportText(single)}</div>}
       {weapon&&<WeaponRules weapon={weapon}/>}
       {item.source==="sheet"&&<small className="inv-origin">Character sheet · v{revision}</small>}
       {last&&<Ruling review={last}/>}
       {item.stale&&<p>Evidence changed. Earlier rulings remain in history.</p>}
-      {(item.history.length>0||previous.length>0)&&<details className="spell-sources">
-        <summary>History &amp; sources</summary>
-        <History key={wave} rows={item.history} scope={scope} summarized={!!single}/>
+      {(item.history.length>1||previous.length>0)&&<details className="inv-history">
+        <summary>History</summary>
+        {!single&&<History key={wave} rows={item.history} scope={scope} footnote={false}/>}
         {previous.map(review=><Ruling key={review.version} review={review}/>)}
       </details>}
       </>}
-      {children}
+      <div className="inv-footer">
+        {open&&single&&<History key={wave} rows={item.history} scope={scope} footnote showReport={!!last}/>}
+        {children}
+      </div>
     </div>
   </div>;
 }
