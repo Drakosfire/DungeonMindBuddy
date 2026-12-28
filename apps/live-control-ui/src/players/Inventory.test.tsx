@@ -124,6 +124,7 @@ it("reads only requested custody evidence, hides keys and rejects a changed pin"
   const packet={schema:"dmb_native_graph_source_v1",scope:pin,source:{text:"A scout found glowing mushrooms.",status:"available",
     evidence_ref_id:ref,source_revision_id:"edition",body_sha256:"hash",span_start_byte:3}};
   const inspect=vi.spyOn(live,"inspectNativeGraph").mockResolvedValueOnce(packet as never)
+    .mockResolvedValueOnce({...packet,source:{...packet.source,evidence_ref_id:"different",text:"Wrong record"}} as never)
     .mockResolvedValueOnce({...packet,scope:{...pin,revision_id:"wrong"},source:{...packet.source,text:"Do not show"}} as never);
   const history=[{...item.history[0],campaign:"a",confirmed:true,refs:[ref],identity_refs:["ev:identity"],assertion}];
   vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
@@ -136,6 +137,10 @@ it("reads only requested custody evidence, hides keys and rejects a changed pin"
   fireEvent.click(marker);
   expect(await screen.findByText(packet.source.text)).toBeVisible();
   expect(inspect).toHaveBeenCalledWith(pin,{kind:"source",assertion_id:assertion,evidence_ref_id:ref});
+  fireEvent.click(screen.getByText("Close passage"));
+  fireEvent.click(marker);
+  await screen.findByText(/original passage is unavailable/);
+  expect(screen.queryByText(/Wrong record/)).toBeNull();
   fireEvent.click(screen.getByText("Close passage"));
   fireEvent.click(marker);
   await screen.findByText(/original passage is unavailable/);
@@ -167,4 +172,21 @@ it("keeps weapon rules readable when World evidence cannot load, without allowin
   fireEvent.click(screen.getByText("Dagger"));
   expect(screen.getByText("1d4 Piercing")).toBeVisible();
   expect(screen.queryByText("Update item")).toBeNull();
+});
+
+it("keeps unmatched entity keys and fallback text out of edited locations",async()=>{
+  const target="ent:private";
+  const location={...item,source:"graph",place:"Hall, "+target,state:"location reported",
+    history:[{...item.history[0],to_name:target,target,relation:"located in",confirmed:true}]};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[location]}))
+    .mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  const {container}=render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  expect(container.textContent).not.toContain(target);
+  fireEvent.click(screen.getByText("Update item"));
+  expect(screen.getByLabelText("Where or with whom")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Location unclear"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("Gem");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation.place).toBe("");
 });
