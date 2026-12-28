@@ -32,16 +32,16 @@ router = APIRouter(
 )
 
 
-def _validate_selectors(request, allowed):
-    if set(request.query_params) - set(allowed) or any(
-        len(request.query_params.getlist(k)) != 1 for k in request.query_params
-    ):
-        raise HTTPException(422, detail="Unexpected or repeated conversation selector")
+def _selectors_match(request, allowed):
+    return set(request.query_params) <= set(allowed) and all(
+        len(request.query_params.getlist(k)) == 1 for k in request.query_params
+    )
 
 
 def scope(request, world, allowed):
     require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
-    _validate_selectors(request, allowed)
+    if not _selectors_match(request, allowed):
+        raise HTTPException(422, detail="Unexpected or repeated conversation selector")
     return _verified_world_id(world)
 
 
@@ -57,14 +57,22 @@ def _saved_turn_scope(request, world, allowed):
 
 
 def _active_history_scope(request, world, allowed, *, signed_in=False):
-    owned_world = require_conversation_access(
-        request, world, authorize_local=enforce_native_graph_gm, read_owned_world=True,
-    )
-    _validate_selectors(request, allowed)
-    verified_world = (
-        _verified_world_id(world, owned_world=owned_world) if owned_world is not None
-        else _verified_world_id(world)
-    )
+    if not _selectors_match(request, allowed):
+        return scope(request, world, allowed)
+    try:
+        owned_world = require_conversation_access(
+            request, world, authorize_local=enforce_native_graph_gm, read_owned_world=True,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        # Recheck access through the usual scope to preserve distinct metadata errors.
+        verified_world = scope(request, world, allowed)
+    else:
+        verified_world = (
+            _verified_world_id(world, owned_world=owned_world) if owned_world is not None
+            else _verified_world_id(world)
+        )
     if signed_in:
         _require_signed_in_history(request)
     return verified_world

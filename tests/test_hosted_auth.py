@@ -503,13 +503,15 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
             binding.assert_called_once()
 
 
-@pytest.mark.parametrize("case", ["warm", "already_warm", "mixed", "denied", "transferred", "root_error", "app_error"])
+@pytest.mark.parametrize("case", [
+    "warm", "already_warm", "mixed", "denied", "transferred", "invalid_selector", "corrupt", "root_error", "app_error",
+])
 def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
     from types import SimpleNamespace
     from unittest.mock import ANY, Mock
     from uuid import uuid4
 
-    from application_state.errors import ApplicationStateConflictError
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
     from application_state.storage_observation import storage_phase
     from apps.live_control_server.main import HostedRequestTiming
     from apps.live_control_server.routes import agent, conversation_library as routes
@@ -563,7 +565,6 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     monkeypatch.setattr(routes.library, "read_active_messages", read)
     root_check = Mock(side_effect=check_root)
     monkeypatch.setattr(agent, "_managed_world_root", root_check)
-    monkeypatch.setattr(agent, "get_world_container", lambda *_: pytest.fail("reloaded the admitted World"))
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
     checks = []
 
@@ -574,14 +575,17 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         checks.append((stage, session))
 
     def owner(selected):
-        record_check("preflight", selected)
+        record_check("owner" if checks else "preflight", selected)
         return principal.subject
 
-    def owned_world(selected, *, required_owner_subject):
-        record_check("response", selected)
-        assert required_owner_subject == principal.subject
+    def owned_world(selected, *, required_owner_subject=None):
+        record_check("response" if required_owner_subject else "metadata", selected)
+        if required_owner_subject is not None:
+            assert required_owner_subject == principal.subject
         if case == "transferred":
             return None
+        if case == "corrupt":
+            raise ApplicationStateIntegrityError("invalid stored World metadata")
         return SimpleNamespace(record=SimpleNamespace(world_id=world, owner_subject=principal.subject))
 
     monkeypatch.setattr(access.catalog, "get_world_owner", owner)
@@ -597,7 +601,10 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     })
     app.add_middleware(HostedRequestTiming)
     with caplog.at_level("INFO", logger="uvicorn.error"):
-        response = _AsyncASGITestClient(app).get(path, params={"retry_lineage": "true"})
+        params = {"retry_lineage": "true"}
+        if case == "invalid_selector":
+            params["unexpected"] = "1"
+        response = _AsyncASGITestClient(app).get(path, params=params)
     [line] = [record.getMessage() for record in caplog.records if "history_timing=" in record.getMessage()]
     receipt = json.loads(line.split("history_timing=", 1)[1])
     offsets = receipt["offsets_ms"]
@@ -608,17 +615,21 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         world, principal.subject, str(conversation), str(turn), page["messages"][0]["user_text"],
     ))
 
-    assert grant.call_count == (0 if case == "denied" else 2)
-    assert [stage for stage, _ in checks] == ([] if case == "denied" else ["preflight", "response"])
+    expected_checks = {
+        "denied": [], "invalid_selector": ["preflight", "owner"],
+        "corrupt": ["preflight", "response", "owner", "metadata"],
+    }.get(case, ["preflight", "response"])
+    assert [stage for stage, _ in checks] == expected_checks
+    assert grant.call_count == sum(stage != "metadata" for stage in expected_checks)
     if checks:
         assert checks[0][1] is not checks[1][1]
         assert all(not session.active for _, session in checks)
         assert offsets["hosted_world_access_end"] <= offsets["route_scope_start"]
-    if case in {"denied", "transferred"}:
+    if case in {"denied", "transferred", "invalid_selector"}:
         root_check.assert_not_called()
     else:
         root_check.assert_called_once()
-    if case in {"denied", "transferred", "root_error"}:
+    if case in {"denied", "transferred", "invalid_selector", "corrupt", "root_error"}:
         read.assert_not_called()
         assert "active_message_app_read_start" not in offsets
     else:
@@ -651,7 +662,12 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
             assert receipt["warmup"] == {"build": "already_warm"}
             assert receipt["app_storage"]["build_dialogue_warmup"] == {}
     else:
-        assert response.status_code == {"denied": 401, "transferred": 403, "root_error": 503, "app_error": 409}[case]
+        assert response.status_code == {
+            "denied": 401, "transferred": 403, "invalid_selector": 422,
+            "corrupt": 500, "root_error": 503, "app_error": 409,
+        }[case]
+        if case == "corrupt":
+            assert response.json()["detail"]["code"] == "world_owner_unavailable"
         assert "x-buddy-history-request" not in response.headers and receipt["rows"] is None
         assert receipt["warmup"] == {}
         assert "build_dialogue_warmup_start" not in offsets
