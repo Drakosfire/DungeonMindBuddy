@@ -238,3 +238,13 @@ old Worlds.
 For a GM lookup, reconcile pending committed saves for the requested World before pinning Core. Join authorized Core source metadata to current App titles by verified producer, revision, classification and digest. Count each Page once even when it has multiple admissions. Matching uses titles alone. Publication can read a pending save to index it. The catalog query never reads passage text.
 
 Report unavailable Page results on pending work, missing membership or incomplete Core data. An authorized empty World can report zero before its first source admission. A statblock-only request skips Page work. A mixed request preserves independently available statblock results. Apply App 0304 before enabling this path and backfill before serving to keep bulk publication off the first request.
+
+### Published passage citation compatibility
+
+The reader accepts a proper Core span of a worldbuilding Page as
+`dmb_native_published_page_catalog_v1` with
+`native_published_page_passage_v1`. Retain the original artifact, revision,
+content digest, span, byte offsets and slice digest through reopening.
+A Page carries no recap session or planning claim. Published recaps keep
+their original selector, authority and digest. Both use passage-relative
+lines. Deploy compatible readers before producing these records.

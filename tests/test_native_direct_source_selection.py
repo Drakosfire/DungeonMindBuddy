@@ -528,9 +528,9 @@ def test_direct_batch_reuses_selection_indexes_and_builds_each_verified_result_o
         calls.append('refresh')
         return original_refresh(**fields)
 
-    def count_build(*args):
+    def count_build(*args, **kwargs):
         calls.append('build')
-        return original_build(*args)
+        return original_build(*args, **kwargs)
 
     def presentation(items, world_id):
         displayed.append(tuple((item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
@@ -729,6 +729,8 @@ def publication_lane(application_state_dsn,tmp_path,monkeypatch):
 
 @pytest.mark.parametrize('judgment',['direct_support','qualification_or_conflict','uncertain','irrelevant'])
 def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication_lane,tmp_path,monkeypatch,judgment):
+    install_recap_passage_reader(monkeypatch,
+        type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), [])
     # This fixture uses the ordinary authenticated HTTP/default factory and real
     # APP persistence. It has its own published assertion/source fixture owner.
     from tests.test_surface_native_build_ordinary import _fresh_case

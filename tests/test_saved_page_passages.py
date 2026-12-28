@@ -74,6 +74,33 @@ def test_current_passages_without_graph(tmp_path, monkeypatch, application_state
     match, = [match for search in searches for match in search.matches]
     passage = open_admitted_native_span(context.access, match.pin)
     assert "Indigo" in passage.text and passage.text != saved.markdown
+    from pydantic import TypeAdapter
+    from application_state.agent_conversation import native_corpus as records
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    item, = context.admitted_source_metadata
+    pin = passage.pin
+    member = owner._captured_member(context, item.source_artifact, item.source_revision,
+        evidence_ref_id=pin.evidence_ref_id, span_id=pin.span_id, start=pin.start_byte,
+        end=pin.end_byte, digest=pin.slice_sha256, epoch=passage.source_authority_epoch)
+    catalog, excerpt = records.build_published_page_passage(context.authority, member, passage)
+    retained = TypeAdapter(records.NativeBodyCatalog).validate_json(catalog.model_dump_json())
+    assert retained == catalog and retained.span_pin == pin
+    assert retained.planning == "unknown" and excerpt.planning_ranges is None
+    from types import SimpleNamespace
+    frame = records.model_body_frame_rows(context.authority, [(SimpleNamespace(excerpt=excerpt), retained)],
+                                          lambda _: "page")
+    row, = frame["excerpts"]
+    assert row["text"] == passage.text and "recap_planning_status" not in row
+    assert owner.reopen_published_recap_passage(context, authority=context.authority,
+        catalog=retained, principal=principal) == excerpt.text == passage.text
+    with pytest.raises(ValueError, match="Published recap coverage"):
+        records.build_published_recap_passage(context.authority, member, passage, planning="unknown")
+    with pytest.raises(ValueError, match="ordinary document authority"):
+        records.build_published_page_passage(context.authority, member.model_copy(update={"session_scope": 3}), passage)
+    with pytest.raises(ValueError):
+        records.build_published_page_passage(context.authority, member.model_copy(
+            update={"access_slice_sha256": "0" * 64}), passage)
     assert passage.text.encode() == saved.markdown.encode()[match.pin.start_byte:match.pin.end_byte]
 
 

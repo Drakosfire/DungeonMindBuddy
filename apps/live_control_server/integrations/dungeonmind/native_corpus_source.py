@@ -42,7 +42,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusCatalogV1,
     NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
-    NativePublishedRecapCatalogV1,
+    NativePublishedPassage,
     native_body_handle,
     published_recap_section_id,
     verify_native_source_body,
@@ -1873,7 +1873,7 @@ def _registered_recap_passage(prepared, source, passage):
 @dataclass(frozen=True)
 class _DirectSourceGroup:
     epoch: int
-    results: tuple[tuple[NativeCorpusCatalogV1 | NativePublishedRecapCatalogV1, NativeCorpusExcerptV1] | None, ...]
+    results: tuple[tuple[NativeCorpusCatalogV1 | NativePublishedPassage, NativeCorpusExcerptV1] | None, ...]
     deferred_slots: frozenset[int] = frozenset()
 
 

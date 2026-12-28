@@ -16,7 +16,7 @@ from application_state.storage_observation import storage_phase
 
 from .native_corpus import (
     NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
-    NativePublishedRecapCatalogV1, published_recap_excerpt, verify_published_recap_excerpt,
+    NativePublishedPassage, published_recap_excerpt, verify_published_recap_excerpt,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -362,7 +362,7 @@ def _event_passage_projection(capture, catalogs):
         return None
     by_source = {
         (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id): catalog
-        for catalog in catalogs if not isinstance(catalog, NativePublishedRecapCatalogV1)
+        for catalog in catalogs if not isinstance(catalog, NativePublishedPassage)
     }
     by_published_source = defaultdict(list)
     for catalog, excerpt in capture.published_recaps:
@@ -443,7 +443,7 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
     eligible_count = 0
     retained_selectors = {
         (row.source.artifact.source_artifact_id, row.source.revision.source_revision_id): row.selector_policy
-        for row in retained_catalogs if not isinstance(row, NativePublishedRecapCatalogV1)
+        for row in retained_catalogs if not isinstance(row, NativePublishedPassage)
     }
 
     def record(catalog, section, text):
@@ -573,7 +573,7 @@ def _body_handle(catalog, retrieval_kind, section_id):
             raise ValueError("Whole-body exposure requires an explicit full-document decision")
         handle = native_body_handle(catalog_sha256, section_id)
     elif (retrieval_kind == "full_document" and section_id is None
-            and not isinstance(catalog, NativePublishedRecapCatalogV1)):
+            and not isinstance(catalog, NativePublishedPassage)):
         handle = native_full_document_handle(catalog_sha256)
     else:
         raise ValueError("Native body read requires an explicit section or full-document selector")
@@ -697,7 +697,7 @@ def _body_observation(auth, catalog, text, *, event_id, sequence):
     excerpt, failure = None, "native_body_unavailable"
     if text is not None:
         try:
-            if isinstance(catalog, NativePublishedRecapCatalogV1):
+            if isinstance(catalog, NativePublishedPassage):
                 excerpt = published_recap_excerpt(catalog, text)
             elif auth.retrieval_kind == 'full_document':
                 excerpt = select_native_full_document(catalog, text)
