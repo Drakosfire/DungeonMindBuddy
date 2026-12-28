@@ -1,3 +1,4 @@
+import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
 import {createPortal} from "react-dom";
 import {createContext,useContext,useId,useRef,useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
@@ -12,6 +13,7 @@ export const EncounterInventory=createContext<Encounter|undefined>(undefined);
 
 type Props={toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
+  binding?:Binding;
   session:number; note:string; quantity:number|null; place:string; state:string;
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
@@ -22,14 +24,14 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
-function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
+function Editor({definitions,row,save,cancel,busy}:{definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
   const previous=row?.reviews.at(-1)?.observation;
   const old=row?.stale?undefined:previous;
   const last=Math.max(previous?.session??0,...(row?.history.map(h=>h.session??0)??[]));
-  const light=old?.light;
+  const [light,setLight]=useState(old?.light);
   const [emits,enable]=useState(!!light);
   const [band,setBand]=useState(light?.band??"unknown");
   function submit(e:FormEvent<HTMLFormElement>){
@@ -45,10 +47,17 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={old?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
+    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding} definitions={definitions} apply={(d,lowered)=>{
+      const source=d.light!;
+      const band=lowered?"dim":"bright";
+      setLight({feet:lowered?source.lowered!:source.feet,additional_dim:lowered?0:source.additional_dim,band,magical:null,exposure:"unknown"});
+      setBand(band);enable(true);
+    }}/>
+    {row?.source==="sheet"&&<small>Sheet light is descriptive. Review a World item to use Sight.</small>}
     {!emits?<details className="full">
       <summary>+ Add property</summary>
       <button type="button" onClick={()=>enable(true)}>Emits light</button>
-    </details>:<div className="full">
+    </details>:<div key={JSON.stringify(light)} className="full">
       <div className="inv-tools"><span>Light source</span>
         <button type="button" onClick={()=>{enable(false);setBand("unknown");}}>Remove light</button>
       </div>
@@ -167,7 +176,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     }
     void load(view.campaign,"",{campaign:view.campaign,graph_revision:view.graph_revision,expected:view.expected,
       operation_id:crypto.randomUUID(),...(editing==="new"?{name:value("name")}:{key:editing.key}),
-      observation:{session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
+      observation:{...binding(value),session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
         light:value("feet")?{feet:Number(value("feet")),band:value("band"),...(value("additional_dim")?{additional_dim:Number(value("additional_dim"))}:{}),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
   }
   // Keep printed equipment readable during the World lookup, including on a failed read.
@@ -180,7 +189,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     {title:"World items",items:rows.filter(item=>item.source!=="sheet")},
     {title:"Sheet gear",items:rows.filter(item=>item.source==="sheet")},
   ];
-  const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
+  const editor=<Editor definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
     showFilter(false);
     filterButton.current?.focus();
@@ -252,6 +261,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
       {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
+        {item.reviews.at(-1)?.observation.binding&&<small>{view?.definitions?.[item.reviews.at(-1)!.observation.binding!.definition]?.name}</small>}
         {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>{showFilter(false);edit(item);}}>Update item</button>)}
       </ItemCard>)}
     </details>)}

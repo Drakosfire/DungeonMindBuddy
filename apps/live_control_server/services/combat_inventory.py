@@ -196,6 +196,7 @@ def read(scope, version, principal, saved, body):
         graph_revision=graph,
         expected=0,
         items=items,
+        definitions=service.options(),
         can_review=False,
         session=p.session,
         encounter_id=str(saved.encounter_id),
