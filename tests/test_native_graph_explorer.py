@@ -457,9 +457,12 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     monkeypatch.setattr(service, "NativeGraphExplorerStore", scoped_store)
     execute = psycopg.Cursor.execute
     app_reads = []
+    catalog_connections = []
     journal_statements = []
+    disconnect_after_readback = False
 
     def capture(cursor, query, *args, **kwargs):
+        nonlocal disconnect_after_readback
         if isinstance(query, str):
             if "application_state.native_graph_explorer_operations" in query:
                 if query.startswith("INSERT "):
@@ -468,10 +471,17 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
                     journal_statements.append("count")
                 elif query.startswith("SELECT "):
                     journal_statements.append("read")
+            catalog_read = None
             if "SELECT owner_subject FROM workspace.managed_world" in query:
-                app_reads.append("owner")
+                catalog_read = "owner"
             elif "workspace.world_native_binding" in query:
-                app_reads.append("owner and binding" if "world.owner_subject" in query else "binding")
+                catalog_read = "owner and binding" if "world.owner_subject" in query else "binding"
+            if catalog_read:
+                app_reads.append(catalog_read)
+                catalog_connections.append(cursor.connection)
+                if disconnect_after_readback:
+                    disconnect_after_readback = False
+                    cursor.connection.close()
         return execute(cursor, query, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Cursor, "execute", capture)
@@ -519,20 +529,28 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     set_owner(owner)
 
     app_reads.clear()
+    catalog_connections.clear()
     saved = explorer.client.post(route + "confirm", json=confirmation, headers=compact)
     assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
     assert saved.json()["change"]["created_node_id"]
     assert "owner and binding" in review_reads and "owner and binding" in app_reads
     assert len(review_reads) <= 17
     assert len(app_reads) == 21, app_reads
+    assert len({id(conn) for conn in catalog_connections}) == 1
+    saved_connection = catalog_connections[0]
+    assert saved_connection.autocommit and saved_connection.closed
 
     head = repo.get_head(space).head_revision_id
     app_reads.clear()
+    catalog_connections.clear()
     repeated = explorer.client.post(route + "confirm", json=confirmation, headers=compact)
     assert repeated.status_code == 200
     assert repeated.json()["change"] == saved.json()["change"]
     assert repo.get_head(space).head_revision_id == head
     assert len(app_reads) == 18, app_reads
+    assert len({id(conn) for conn in catalog_connections}) == 1
+    repeated_connection = catalog_connections[0]
+    assert repeated_connection is not saved_connection and repeated_connection.closed
 
     from apps.live_control_server.services import native_graph_record_commit
 
@@ -551,6 +569,23 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
         assert repo.get_head(space).head_revision_id == head
 
     set_owner(owner)
+
+    def disconnect_catalog_after_readback(*args, **kwargs):
+        nonlocal disconnect_after_readback
+        result = read_committed(*args, **kwargs)
+        disconnect_after_readback = True
+        return result
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(native_graph_record_commit, "_committed", disconnect_catalog_after_readback)
+        unavailable = explorer.client.post(route + "operations/read", json=confirmation, headers=compact)
+        assert unavailable.status_code == 503, unavailable.text
+        assert not disconnect_after_readback
+        assert repo.get_head(space).head_revision_id == head
+
+    recovered = explorer.client.post(route + "operations/read", json=confirmation, headers=compact)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["change"] == saved.json()["change"]
 
     blocked = explorer.client.post(route + "prepare", json={
         **body,
