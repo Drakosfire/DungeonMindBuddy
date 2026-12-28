@@ -37,7 +37,11 @@ Keep component commands together in a compact navbar at the top of the
 character sheet. Keep it visible as the reader scrolls. Group related actions
 when wrapping at narrow widths. Players owns editing and Add to combat.
 The Inventory shortcut opens and focuses the section in either host. Read
-automatically on first open. Put refresh and any retry in that bar. Keep
+automatically on first open in Players. In a placed fight, begin one read
+when the sheet opens. Attacks and Inventory share that result. Keep
+the printed attacks readable while checking. Show fallback gear only on
+failure, so the player never sees two different sorted lists on success.
+Put refresh and any retry in that bar. Keep
 status and item-specific actions with the content. Only Players offers
 inventory filters and recording. Keep filters closed until requested,
 expand below the commands and return focus to Filters on Escape.
