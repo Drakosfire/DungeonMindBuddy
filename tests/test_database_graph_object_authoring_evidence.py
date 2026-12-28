@@ -8,7 +8,11 @@ import psycopg
 import pytest
 
 from apps.live_control_server.services import graph_object_authoring_prepare as owner
-from apps.live_control_server.services.graph_object_authoring_commit import commit_graph_object_authoring_write
+from apps.live_control_server.services.graph_object_authoring_commit import recover_classic_graph_review_receipt
+from tests.classic_graph_review_fixture import (
+    prepare_classic_graph_review_fixture,
+    publish_classic_graph_review_fixture,
+)
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
 from tests.test_graph_object_authoring_prepare import (
     FakeSourceAdmission, FakeWorldGraphAuthority, object_proposal, prepare_request,
@@ -26,11 +30,23 @@ pytestmark = pytest.mark.usefixtures("application_state_dsn")
 def case(tmp_path, monkeypatch):
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
     monkeypatch.setenv(owner.GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, "synthetic-database-authoring")
+    from tests.worldbuilding_alias_fixture import install_alias_fixture
+
     source = _admit_worldbuilding(tmp_path)
+    adapt_reply = install_alias_fixture(monkeypatch)
+    client = FixtureClient(span_ref=_first_paragraph_span_id(source))
+    run_pass = client.run_pass
+
+    def run_with_prompt_handles(*args, **kwargs):
+        reply = run_pass(*args, **kwargs)
+        reply["parsed"] = adapt_reply(reply["parsed"])
+        return reply
+
+    monkeypatch.setattr(client, "run_pass", run_with_prompt_handles)
     result = run_production_extraction(ProductionExtractionRequest(
         repo_root=tmp_path, source=source, profile_id=WORLDBUILDING_PLUMBING_PROFILE_ID,
         profile_version=WORLDBUILDING_PLUMBING_PROFILE_VERSION, allow_llm=True,
-        category_client=FixtureClient(span_ref=_first_paragraph_span_id(source))))
+        category_client=client))
     assert result.failure_kind is None
     data = load_reviewable_extraction_data(tmp_path, result.run.run_id)
     resolved = SimpleNamespace(run_id=data.run.run_id, source_artifact=data.source_artifact,
@@ -102,16 +118,41 @@ def test_current_run_binding_is_required(case, change):
     case.admitted.assert_not_called()
 
 
+def test_worldbuilding_scope_and_selection_are_required(case):
+    options = dict(
+        assertions=case.assertions,
+        resolved_source=case.resolved,
+        source_root=case.root,
+        world_id=case.request.world_id,
+        campaign_id=case.request.campaign_id,
+    )
+    with pytest.raises(owner.GraphObjectAuthoringError) as scope:
+        owner.verify_graph_review_assertion_spans(**{**options, "campaign_id": "another-campaign"})
+    assert scope.value.code == "source_inadmissible"
+
+    missing = [item.model_copy(update={"source_anchor": None}) for item in case.assertions]
+    with pytest.raises(owner.GraphObjectAuthoringError) as selection:
+        owner.verify_graph_review_assertion_spans(**{**options, "assertions": missing})
+    assert selection.value.code == "source_span_unreadable"
+
+    case.resolved.source_artifact = case.data.source_artifact.model_copy(
+        update={"content_sha256": "b" * 64},
+    )
+    with pytest.raises(owner.GraphObjectAuthoringError) as drift:
+        owner.verify_graph_review_assertion_spans(**options)
+    assert drift.value.code == "source_span_drift"
+
+
 def test_actual_database_prepare_confirm_needs_no_mirrors(case):
     for path in case.root.rglob("*"):
         if path.is_file():
             path.unlink()
     authority, admission = FakeWorldGraphAuthority(), FakeSourceAdmission()
-    prepared = owner.prepare_graph_object_authoring_write(case.request, corpus_root=case.root,
+    prepared = prepare_classic_graph_review_fixture(case.request, corpus_root=case.root,
         authority=authority, source_admission=admission, resolved_source=case.resolved)
     request = owner.GraphObjectAuthoringCommitRequest.model_validate({
         **case.request.model_dump(mode="json", by_alias=True), "confirmToken":prepared.confirm_token})
-    receipt = commit_graph_object_authoring_write(request, corpus_root=case.root,
+    receipt = publish_classic_graph_review_fixture(request, corpus_root=case.root,
         authority=authority, source_admission=admission, resolved_source=case.resolved)
     assert receipt.published_revision_id == "rev:d1"
     assert authority.publish_calls == 1
@@ -308,9 +349,6 @@ def test_real_postgres_historical_manual_recovery_after_withdrawal_and_descendan
     ):
         for name in names:
             monkeypatch.setattr(module, name, forbidden)
-    from apps.live_control_server.services import graph_object_authoring_commit as commit
-    for name in ("resolve_graph_review_source", "verify_graph_review_assertion_spans", "prove_graph_review_source"):
-        monkeypatch.setattr(commit, name, forbidden)
     for path in (
         "apps.live_control_server.services.graph_run_registry.get_extraction_run",
         "apps.live_control_server.services.graph_run_registry.load_reviewable_extraction_data",
@@ -328,7 +366,7 @@ def test_real_postgres_historical_manual_recovery_after_withdrawal_and_descendan
     monkeypatch.setattr(PostgresFinalizedReviewPublicationRepository, "publish", forbidden)
     for _ in range(2):  # Each service call constructs fresh bare SQL readers.
         if terminal == "present":
-            result = commit_graph_object_authoring_write(fixture.packet, recovery_only=True)
+            result = recover_classic_graph_review_receipt(fixture.packet)
             assert result.result == result.idempotency_status == "already_applied"
             assert (result.world_id, result.parent_revision_id, result.published_revision_id, result.operation_id) == (
                 fixture.world, fixture.parent, fixture.child, fixture.operation,
@@ -340,7 +378,7 @@ def test_real_postgres_historical_manual_recovery_after_withdrawal_and_descendan
             }
         else:
             with pytest.raises(owner.GraphObjectAuthoringError) as error:
-                commit_graph_object_authoring_write(fixture.packet, recovery_only=True)
+                recover_classic_graph_review_receipt(fixture.packet)
             assert error.value.code == ("publication_receipt_unavailable" if terminal == "absent" else "authority_integrity")
         assert fixture.packet.confirm_token == original_token
         assert (_database_rows_fingerprint(dsn, core=True), _database_rows_fingerprint(application_state_dsn)) == before

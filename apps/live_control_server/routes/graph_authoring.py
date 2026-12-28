@@ -25,7 +25,7 @@ from apps.live_control_server.services.workspace_document_registry import Worksp
 from apps.live_control_server.services.world_graph_projection import WorldGraphProjectionServiceError
 
 from apps.live_control_server.services.graph_object_authoring_commit import (
-    commit_graph_object_authoring_write,
+    recover_classic_graph_review_receipt,
 )
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringCommitRequest,
@@ -245,11 +245,11 @@ def post_graph_object_authoring_commit(
     actor = authorize_world()
     try:
         if actor:
-            response = commit_graph_object_authoring_write(
-                request, authenticated_actor=actor, authorize_world=authorize_world, recovery_only=True,
+            response = recover_classic_graph_review_receipt(
+                request, authenticated_actor=actor, authorize_world=authorize_world,
             )
         else:
-            response = commit_graph_object_authoring_write(request, recovery_only=True)
+            response = recover_classic_graph_review_receipt(request)
     except GraphObjectAuthoringError as exc:
         raise HTTPException(
             status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}

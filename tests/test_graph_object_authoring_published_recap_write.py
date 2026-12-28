@@ -18,15 +18,14 @@ from apps.live_control_server.ports.world_graph_authority import (
 from apps.live_control_server.ports.world_graph_source_admission import (
     AdmittedSourceIdentity,
 )
-from apps.live_control_server.services.graph_object_authoring_commit import (
-    commit_graph_object_authoring_write,
-)
+from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV,
     GraphObjectAuthoringCommitRequest,
+    GraphObjectAuthoringError,
     GraphObjectAuthoringPrepareRequest,
-    prepare_graph_object_authoring_write,
 )
+from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 from apps.live_control_server.services.recap_artifacts import (
     RecapArtifactRecord,
     upsert_recap_artifact_record,
@@ -202,13 +201,13 @@ def _prepare_and_commit(
     label: str,
 ):
     request = _recap_request(local_id=local_id, label=label)
-    prepare = prepare_graph_object_authoring_write(
+    prepare = prepare_classic_graph_review_fixture(
         request,
         corpus_root=root,
         authority=authority,
         source_admission=RecapSourceAdmission(),
     )
-    commit = commit_graph_object_authoring_write(
+    commit = publish_classic_graph_review_fixture(
         _commit_request(prepare, request),
         corpus_root=root,
         authority=authority,
@@ -370,7 +369,7 @@ def test_published_recap_write_uses_setting_world_for_campaign_scope(
     authority = DungeonMindWorldGraphAuthorityAdapter(database_url=dsn)
     source_admission = DungeonMindWorldGraphSourceAdmissionAdapter(database_url=dsn)
     request = _recap_request(local_id="real-world-id", label="C1 durable witness")
-    prepare = prepare_graph_object_authoring_write(
+    prepare = prepare_classic_graph_review_fixture(
         request,
         corpus_root=repo,
         authority=authority,
@@ -379,7 +378,7 @@ def test_published_recap_write_uses_setting_world_for_campaign_scope(
     assert prepare.world_id == WORLD_ID
     assert prepare.campaign_id == CAMPAIGN_ID
 
-    commit = commit_graph_object_authoring_write(
+    commit = publish_classic_graph_review_fixture(
         _commit_request(prepare, request),
         corpus_root=repo,
         authority=authority,
@@ -440,7 +439,6 @@ pytestmark = pytest.mark.usefixtures("application_state_dsn")
 @pytest.mark.parametrize("expired", [False, True], ids=["valid-token", "expired-token"])
 def test_mounted_classic_confirmation_only_recovers_original_receipt(recap_root, monkeypatch, applied, expired):
     from copy import deepcopy
-    from functools import partial
     from datetime import UTC, datetime, timedelta
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -453,18 +451,29 @@ def test_mounted_classic_confirmation_only_recovers_original_receipt(recap_root,
     authority = DurableTestAuthority()
     request = _recap_request(local_id="original-operation", label="Original object")
     # Historical fixture setup, never the retired mounted prepare endpoint.
-    prepared = prepare_graph_object_authoring_write(request, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
+    prepared = prepare_classic_graph_review_fixture(request, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
     packet = _commit_request(prepared, request)
     original = None
     if applied:
-        original = commit_graph_object_authoring_write(packet, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
+        original = publish_classic_graph_review_fixture(packet, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
         _prepare_and_commit(root=recap_root, authority=authority, local_id="descendant", label="Later object")
     if expired:
         intent = decode_publication_intent(packet.confirm_token)
         intent["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
         packet = packet.model_copy(update={"confirm_token": sign_publication_intent(intent)})
     before = deepcopy((authority.revision_id, authority.revisions, authority.receipts, authority.publish_calls))
-    monkeypatch.setattr(graph_authoring, "commit_graph_object_authoring_write", partial(commit_graph_object_authoring_write, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission()))
+    from apps.live_control_server.integrations.dungeonmind import historical_manual_recovery
+
+    def recover_fixture_receipt(request, *, intent, assertions, actor, authorize_world):
+        assert intent["authority_operation_id"] == prepared.authority_operation_id
+        receipt = authority.recover(intent["world_id"], intent["authority_operation_id"])
+        if receipt is None:
+            raise GraphObjectAuthoringError(
+                "No original receipt", code="publication_receipt_unavailable", status_code=409,
+            )
+        return receipt
+
+    monkeypatch.setattr(historical_manual_recovery, "recover_original_receipt", recover_fixture_receipt)
     app = FastAPI()
     app.include_router(graph_authoring.router)
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -481,7 +490,6 @@ def test_mounted_classic_confirmation_only_recovers_original_receipt(recap_root,
 
 
 def test_mounted_classic_confirmation_refuses_tampered_original_without_writes(recap_root, monkeypatch):
-    from functools import partial
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import graph_authoring
@@ -491,10 +499,15 @@ def test_mounted_classic_confirmation_refuses_tampered_original_without_writes(r
     monkeypatch.setenv(GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, "published-recap-test-key")
     authority = DurableTestAuthority()
     request = _recap_request(local_id="original-operation", label="Original object")
-    prepared = prepare_graph_object_authoring_write(request, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
+    prepared = prepare_classic_graph_review_fixture(request, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission())
     packet = _commit_request(prepared, request).model_dump(mode="json", by_alias=True)
     packet["confirmToken"] += "-tampered"
-    monkeypatch.setattr(graph_authoring, "commit_graph_object_authoring_write", partial(commit_graph_object_authoring_write, corpus_root=recap_root, authority=authority, source_admission=RecapSourceAdmission()))
+    from apps.live_control_server.integrations.dungeonmind import historical_manual_recovery
+
+    monkeypatch.setattr(
+        historical_manual_recovery, "recover_original_receipt",
+        lambda *args, **kwargs: pytest.fail("Tampered confirmation reached the receipt reader"),
+    )
     app = FastAPI()
     app.include_router(graph_authoring.router)
     with TestClient(app, base_url="http://127.0.0.1") as client:

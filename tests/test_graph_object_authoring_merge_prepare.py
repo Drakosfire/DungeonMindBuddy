@@ -8,8 +8,8 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringError,
     GraphObjectAuthoringPrepareRequest,
     build_assertions_from_proposals,
-    prepare_graph_object_authoring_write,
 )
+from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 from tests.test_graph_object_authoring_prepare import (
     _provenance,
     _visibility,
@@ -76,7 +76,7 @@ def test_prepare_blocks_manual_ref_merge() -> None:
         )
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(request)
+        prepare_classic_graph_review_fixture(request)
     assert exc.value.code in {"unsupported_merge_ref", "invalid_proposal"}
 
 
@@ -102,7 +102,8 @@ def test_prepare_warns_on_kind_mismatch() -> None:
     assert any(item.code == "merge_kind_role_conflict" for item in diagnostics)
 
 
-def test_prepare_succeeds_with_kind_mismatch_warning() -> None:
+def test_prepare_succeeds_with_kind_mismatch_warning(monkeypatch) -> None:
+    monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "synthetic-classic-merge-fixture")
     request = GraphObjectAuthoringPrepareRequest.model_validate(
         prepare_request(
             proposals=[
@@ -125,7 +126,7 @@ def test_prepare_succeeds_with_kind_mismatch_warning() -> None:
             ]
         )
     )
-    response = prepare_graph_object_authoring_write(request)
+    response = prepare_classic_graph_review_fixture(request)
     assert response.assertion_count == 1
     assert any(
         item.code == "merge_kind_role_conflict" and item.severity == "warning"
