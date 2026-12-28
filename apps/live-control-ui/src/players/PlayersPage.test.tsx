@@ -892,3 +892,15 @@ it("keeps inventory recovery and sheet commands together above the paper",async(
   expect(inventory).toHaveBeenCalledTimes(2);
   inventory.mockRestore();
 });
+
+it("recovers the same saved Combat reading without staging a preview",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const read=vi.spyOn(await import("./api"),"readCharacter")
+    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+  render(<CharacterReader world="test" catalog={data} record={records[0]} combatSpells={()=>null}/>);
+  expect(await screen.findByText(/Review this revision in Players/)).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+  expect(read.mock.calls[1][3]).toBe(false);
+  read.mockRestore();
+});

@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
-import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import {act,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {useState,type ComponentProps} from "react";
 import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
@@ -285,6 +285,25 @@ it("recovers a dropped Combat inventory read at the same placement without anoth
   page.rerender(<EncounterInventory.Provider value={{saved:{...saved,revision:291}}}><Inventory {...props}/></EncounterInventory.Provider>);
   expect(screen.queryByText("glowing mushrooms")).toBeNull();
   read.mockRestore();
+});
+
+it("keeps the shared Combat read through two drops and stops on a sheet switch",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"a",session:32}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const read=vi.spyOn(combat,"readEncounterInventory").mockRejectedValue(new TypeError("offline"));
+  vi.useFakeTimers();
+  try{
+    const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} showAttacks/></EncounterInventory.Provider>);
+    await act(()=>vi.advanceTimersByTimeAsync(500));
+    expect(read).toHaveBeenCalledTimes(2);
+    open();
+    await act(()=>vi.advanceTimersByTimeAsync(2500));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Reconnecting to World inventory…")).toBeVisible();
+    page.unmount();
+    await act(()=>vi.advanceTimersByTimeAsync(8000));
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{vi.useRealTimers();read.mockRestore();}
 });
 
 it("stops after one reconnect, labels incomplete inventory and leaves manual recovery available",async()=>{

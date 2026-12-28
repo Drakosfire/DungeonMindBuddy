@@ -1,3 +1,4 @@
+import {combatSheetRead} from "./combatSheetRead";
 import {Spells} from "./Spells";
 import {Availability} from "./Availability";
 import {ReadingReview} from "./ReadingReview";
@@ -28,7 +29,8 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
     void Promise.resolve().then(async()=>{
       if(signal.aborted)return;
       try{
-        const saved=request.preview?null:await readCharacter(world,catalog,record,false,signal);
+        const read=()=>readCharacter(world,catalog,record,false,signal);
+        const saved=request.preview?null:combat?await combatSheetRead(read,()=>!signal.aborted):await read();
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.
         if(saved||combat){set(saved);return;}

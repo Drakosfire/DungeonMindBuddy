@@ -1,3 +1,4 @@
+import {combatSheetRead} from "./combatSheetRead";
 import {ItemAction,attackDefinition} from "./ItemAction";
 import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
 import {createPortal} from "react-dom";
@@ -183,7 +184,9 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
         ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
         :await (await api(world,"/inventory?"+q)).json();
       let result:View;
-      try{
+      if(saved){
+        result=await combatSheetRead(read,()=>!!panel.current&&(!!preload||panel.current.open),()=>recover(true));
+      }else try{
         result=await read();
       }catch(error){
         // Fetch rejects with TypeError on a dropped connection. Application
