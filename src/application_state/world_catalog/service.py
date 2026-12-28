@@ -11,7 +11,7 @@ from itertools import chain, groupby
 from operator import itemgetter
 import re
 import unicodedata
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
@@ -296,7 +296,7 @@ def get_world_binding(world_id: str, *, include_graph_support: bool = False) -> 
             and raw_binding['native_world_id'] == binding.native_world_id
         ):
             local, shared = generations
-            if local is not None and shared is not None:
+            if isinstance(local, UUID) and isinstance(shared, UUID):
                 support = GraphSupportGeneration(
                     stored_id, binding.native_world_id, binding.binding_version, local, shared,
                 )

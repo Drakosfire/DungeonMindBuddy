@@ -63,13 +63,15 @@ def test_binding_and_missing_tokens_fail_closed(catalog):
         assert graph_support_generation("hill", "native:hill", 3) is None
 
 
-def test_optional_support_read_failure_retains_the_binding(catalog, monkeypatch):
+@pytest.mark.parametrize("failure", ["denied", "malformed"])
+def test_optional_support_read_failure_retains_the_binding(catalog, monkeypatch, failure):
     read_binding = service._read_world_binding
 
     def reject_support(conn, world_id, *, include_graph_support):
-        if include_graph_support:
+        if include_graph_support and failure == "denied":
             raise psycopg.errors.InsufficientPrivilege("synthetic support read rejection")
-        return read_binding(conn, world_id, include_graph_support=False)
+        row = read_binding(conn, world_id, include_graph_support=include_graph_support)
+        return (*row[:-1], "invalid generation") if include_graph_support else row
 
     monkeypatch.setattr(service, "_read_world_binding", reject_support)
     stored = service.get_world_binding("harbor", include_graph_support=True)

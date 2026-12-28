@@ -2145,7 +2145,8 @@ def test_compact_graph_reads_binding_and_display_support_together(
     def capture(conn, query, *args, **kwargs):
         if isinstance(query, str):
             if "workspace.graph_support_generation" in query:
-                app_reads.append("combined" if "workspace.world_native_binding" in query else "support")
+                combined = "workspace.world_native_binding" in query and "application_state.schema_migrations" in query
+                app_reads.append("combined" if combined else "support")
             elif "workspace.world_native_binding" in query:
                 app_reads.append("binding")
             elif "application_state.schema_migrations" in query:
@@ -2169,6 +2170,26 @@ def test_compact_graph_reads_binding_and_display_support_together(
         unchanged = explorer.client.post(route, json=payload, headers=headers)
         assert unchanged.status_code == 204
         assert app_reads == ["combined", "combined"]
+
+    current_base = service.display.current_base
+
+    def change_support_after_base(*args):
+        base = current_base(*args)
+        with psycopg.connect(application_state_dsn, autocommit=True) as writer:
+            execute(
+                writer, "UPDATE workspace.graph_support_generation SET generation=DEFAULT WHERE world_id=%s",
+                (world_id,),
+            )
+        return base
+
+    monkeypatch.setattr(service.display, "current_base", change_support_after_base)
+    proof = "X-Buddy-Graph-Revalidation"
+    headers[proof] = first.headers[proof]
+    app_reads.clear()
+    refreshed = explorer.client.post(route, json=payload, headers=headers)
+    assert refreshed.status_code == 204
+    assert refreshed.headers[proof] != first.headers[proof]
+    assert app_reads == ["combined", "combined", "combined"]
 
 
 def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypatch, native_core_dsn):
