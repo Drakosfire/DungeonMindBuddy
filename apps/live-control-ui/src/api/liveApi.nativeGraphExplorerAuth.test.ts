@@ -1596,6 +1596,17 @@ it("uses hosted transport for exact run encounter routes and adoption pagination
   await expect(api.authenticatedApiFetch(path + "&limit=6")).rejects.toThrow(/exact same-origin/);
   await expect(api.authenticatedApiFetch(materialize + "&limit=5", request)).rejects.toThrow(/exact same-origin/);
   expect(fetch).toHaveBeenCalledTimes(2);
+  for (const suffix of ["", "/inspect", "/cancel"]) {
+    const url = root + suffix + "?world_id=managed";
+    const post = (v: number) => api.authenticatedApiFetch(url, { method: "POST",
+      body: JSON.stringify({ schema_version: "dmb_scene_encounter_materialize_v" + v }) });
+    for (const version of [1, 2]) {
+      fetch.mockResolvedValueOnce(Response.json({}));
+      await post(version);
+    }
+    await expect(post(3)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(8);
 });
 
 it("reads the managed graph projection on the exact hosted route", async () => {
@@ -2480,4 +2491,16 @@ it("watches a background historical scan with one bodyless command and retryable
     scan: partial, state: "failed", error: "Scope changed.",
   }, { headers }));
   await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow("Scope changed.");
+});
+
+it("admits only scoped POST for encounter inventory",async()=>{
+  const api=await setup();
+  hostedOrigin();
+  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json({}));
+  const path="/api/live/combat/encounters/11111111-1111-4111-8111-111111111111/inventory?world_id=managed";
+  const request={method:"POST",body:JSON.stringify({expected_revision:289})};
+  await api.authenticatedApiFetch(path,request);
+  await expect(api.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path+"&session=4",request)).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

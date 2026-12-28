@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { listWorldCombatEncounters, saveWorldCombatEncounter } from './combatApi';
+import { listWorldCombatEncounters, savedEffectProjection, saveWorldCombatEncounter } from './combatApi';
 import { setNativeGraphAccessToken } from '../api/liveApi';
 import type { CombatEncounterDraft } from './combatTypes';
 afterEach(() => {vi.restoreAllMocks(); setNativeGraphAccessToken(null);});
@@ -49,4 +49,29 @@ it('refuses a foreign draft catalog and sends exact direct preview selection onc
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual(selection);
   expect(fetch.mock.calls[1][1]?.headers).toMatchObject({Authorization:'Bearer synthetic-combat-test-credential'});
+});
+
+it('reads a placed event before tick one and rejects mismatched parents',async()=>{
+  setNativeGraphAccessToken('synthetic-combat-test-credential');
+  const base={world_id:'elderwyld',encounter_id:'fight',revision:1};
+  const placement={timeline:'campaign',session:32};
+  const saved={...base,placement,draft:{}} as unknown as Parameters<typeof savedEffectProjection>[0];
+  const reply={...base,visibility:'dungeonbuddy.visibility:gm',edges:[]};
+  const event={...reply,occurrence:{id:'combat:test',placement,stream:null}};
+  vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json(event))
+    .mockResolvedValueOnce(Response.json(reply)).mockResolvedValueOnce(Response.json(event));
+  await expect(savedEffectProjection(saved)).resolves.toEqual(event);
+  await expect(savedEffectProjection(saved)).rejects.toThrow(/changed/);
+  await expect(savedEffectProjection({...saved,placement:undefined})).rejects.toThrow(/changed/);
+});
+
+it('requests inventory only for the exact sheet and saved scene with no client clock',async()=>{
+  const {readEncounterInventory}=await import('./combatApi');
+  setNativeGraphAccessToken('synthetic-combat-test-credential');
+  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({}));
+  const saved={world_id:'elderwyld',encounter_id:'fight',revision:289} as Parameters<typeof readEncounterInventory>[0];
+  const sheet={revision:2,pc_id:'pc',operation_id:'sheet'};
+  await readEncounterInventory(saved,sheet,{runId:'run',sceneId:'scene:a'});
+  expect(fetch.mock.calls[0][0]).toContain('/fight/inventory?world_id=elderwyld');
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({...sheet,expected_revision:289,run:{run_id:'run',scene_id:'scene:a'}});
 });

@@ -1,3 +1,4 @@
+import {EncounterTime,type Position} from './EncounterTime';
 import {useEffect,useRef,useState} from 'react';
 import {TourRunScopeProvider,type TourRunScope} from '../guidedTour/RunScope';
 import {validPin} from '../guidedTour/protocol';
@@ -17,6 +18,7 @@ function admittedTourScope(context:RunEncounterContext):TourRunScope|null{
 export function RunSceneEncounter({context}:{context:RunEncounterContext}){
  const {worldId,runId,sceneId}=context,epoch=useRef(0);
  const key=`dmb.scene.encounter.creation:${JSON.stringify([worldId,runId,sceneId])}`;
+ const [position,setPosition]=useState<Position>();
  const [pending,setPending]=useState<MaterializeRequest|null>(null),[current,setCurrent]=useState<EncounterApplied|null>(null);
  const [preview,setPreview]=useState<EncounterPreview|null>(null),[busy,setBusy]=useState(false),[fatal,setFatal]=useState(false),[message,setMessage]=useState('');
  function verify(result:EncounterOutcome,request:MaterializeRequest){
@@ -32,6 +34,7 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
    if(result.state==='applied'){if(result.encounter.world_id!==worldId||result.receipt.encounter_id!==result.encounter.encounter_id||result.receipt.intent.world_id!==worldId||result.receipt.intent.run_id!==runId||result.receipt.intent.scene_id!==sceneId)throw new Error('Saved encounter belongs to another session scene');setCurrent(result);return;}
    if(result.state!=='prepared')throw new Error('Invalid session encounter response');
    const proposed=result.preview;
+   setPosition(proposed.position);
    if(proposed.world_id!==worldId||proposed.run_id!==runId||proposed.scene_id!==sceneId)throw new Error('Preparation belongs to another session scene');setPreview(proposed);
   }).catch(error=>{if(epoch.current===generation)setMessage(String(error));}).finally(()=>{if(epoch.current===generation)setBusy(false);});
   return()=>{epoch.current++;};
@@ -47,8 +50,8 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
   }catch(error){if(epoch.current===generation)setMessage(`${String(error)} The creation intent remains retained.`);}
   finally{if(epoch.current===generation)setBusy(false);}
  }
- async function start(){if(!preview)return;const generation=epoch.current;try{
-  const common={operation_id:crypto.randomUUID(),expected_preparation_digest:preview.preparation_digest,template:preview.template,preview_digest:preview.preview_digest};
+ async function start(){if(!preview||!position)return;const generation=epoch.current;try{
+  const common={...(position?{position}:{}),operation_id:crypto.randomUUID(),expected_preparation_digest:preview.preparation_digest,template:preview.template,preview_digest:preview.preview_digest};
   const request:MaterializeRequest=preview.initialization_policy==='dmb_preserve_manual_preparation_v2'
     ?{...common,schema_version:'dmb_scene_encounter_materialize_v2',initialization_policy:preview.initialization_policy}
     :{...common,schema_version:'dmb_scene_encounter_materialize_v1',initialization_policy:preview.initialization_policy};
@@ -66,6 +69,7 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
   <h5>Captured statblocks</h5>
   {preview.saved_mechanics.map(snapshot => <CombatMechanicsInspection key={snapshot.snapshot_digest} snapshot={snapshot} presentation="dialog"/>)}
  </section>}
- <button disabled={busy||fatal||context.readOnly} onClick={start}>Start this encounter</button>{context.readOnly&&<p>Reopen the session to start its encounter.</p>}</>}
+ <EncounterTime key={key} world={worldId} value={position} onChange={setPosition} disabled={busy||fatal||context.readOnly}/>
+ <button disabled={!position||busy||fatal||context.readOnly} onClick={start}>Start this encounter</button>{context.readOnly&&<p>Reopen the session to start its encounter.</p>}</>}
  </section>;
 }

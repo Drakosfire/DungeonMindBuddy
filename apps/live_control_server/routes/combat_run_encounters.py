@@ -44,7 +44,15 @@ def preview(http_request: Request, run_id: UUID, scene_id: str, world_id: str = 
 
 @router.post('')
 def create(http_request: Request, run_id: UUID, scene_id: str, body: AnyMaterializeSceneEncounterRequest, world_id: str = Query(min_length=1,max_length=63)):
-    return call(http_request, sessions.materialize_encounter,world_id=world_id,write=True,run_id=run_id,scene_id=scene_id,request=body)
+    from .players import authorized
+    from apps.live_control_server.services.combat_placement import options, resolve
+
+    def resolve_position(position):
+        with authorized(http_request, _verified_world(world_id)) as (principal, scope, version):
+            return resolve(position, options(scope, version, principal))
+
+    return call(http_request, sessions.materialize_encounter, world_id=world_id, write=True,
+                run_id=run_id, scene_id=scene_id, request=body, resolve_position=resolve_position)
 
 @router.post('/cancel')
 def cancel(http_request: Request, run_id: UUID, scene_id: str, body: AnyMaterializeSceneEncounterRequest, world_id: str = Query(min_length=1,max_length=63)):

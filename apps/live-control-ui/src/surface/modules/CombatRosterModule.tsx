@@ -1,3 +1,6 @@
+import {EncounterInventory} from '../../players/Inventory';
+import {EncounterTime,type Position} from '../../combat/EncounterTime';
+import {placeEncounter} from '../../combat/combatApi';
 import {usePublishLineup} from "../../agentInteraction/savedLineup";
 import {useCombatLight} from '../../combat/CombatLight';
 import {ArmorProvider,ArmorValue} from '../../combat/DerivedArmor';
@@ -343,6 +346,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const [sampleWorld, setSampleWorld] = useState<string | null>(null);
   const sampleTarget = useRef<CombatEncounterRecord | null>(null);
   const [setupSystem, setSetupSystem] = useState<"dnd5e" | "custom">("dnd5e");
+  const [chosenTime,setChosenTime]=useState<{world:string;value:Position|null}>();
+  useEffect(()=>setChosenTime(undefined),[worldId]);
+  const chosen=chosenTime && chosenTime.world===worldId?chosenTime.value:undefined;
   const [newTitle, setNewTitle] = useState("New encounter");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -536,10 +542,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     try {
       const retainedTarget = sample ? sampleTarget.current : null;
       const created = retainedTarget ?? await createWorldCombatEncounter(requestedWorldId, {
+        ...(!sample&&chosen?{position:chosen}:{}),
         title: sample?.title ?? (newTitle.trim() || "New encounter"),
         ruleset_id: DND5E_RULESET_ID,
       });
       if (generation !== worldRequestGeneration.current) return;
+      if(!sample)setChosenTime(undefined);
       if (sample) sampleTarget.current = created;
       setEncounters((current) => [combatEncounterPickerRecord(created), ...current.filter((item) => item.encounter_id !== created.encounter_id)]);
       setSelectedEncounterId(created.encounter_id);
@@ -804,22 +812,30 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         : null;
 
   const showSetup = !scope && !worldListLoading && (showSample || (!visibleRecord && !manualRecord && !error));
+  const newTime=worldId&&<div className="combat-new-time">
+    <EncounterTime key={worldId} world={worldId} disabled={operationsBlocked} value={chosen}
+      onChange={value=>setChosenTime({world:worldId,value})}/>
+    <label><input type="checkbox" checked={chosen===null} disabled={operationsBlocked}
+      onChange={e=>setChosenTime(e.target.checked?{world:worldId,value:null}:undefined)}/> Practice only</label>
+  </div>;
   const dndSetup = <>
     <label>
       <span className="eyebrow">New encounter</span>
       <input aria-label="New encounter title" value={newTitle} disabled={operationsBlocked} onChange={(event) => setNewTitle(event.target.value)} />
     </label>
-    <button type="button" disabled={operationsBlocked || !newTitle.trim() || dirty} onClick={() => void createEncounter()}>
+    {newTime}
+    <button type="button" disabled={chosen===undefined || operationsBlocked || !newTitle.trim() || dirty} onClick={() => void createEncounter()}>
       Create
     </button>
   </>;
-  const customSetup = <ManualCombatProfileForm inline={showSetup} disabled={operationsBlocked||dirty||availableRecovery!==null} onCreate={async(title,profile)=>{
+  const customSetup = <ManualCombatProfileForm moment={showSetup?newTime:undefined} needsTime={chosen===undefined} inline={showSetup} disabled={operationsBlocked||dirty||availableRecovery!==null} onCreate={async(title,profile)=>{
     if (!worldId) return;
     const generation=worldRequestGeneration.current;
     setBusy('create');
     try {
-      const created=await createManualCombatEncounter(worldId,title,profile);
+      const created=await createManualCombatEncounter(worldId,title,profile,chosen??undefined);
       if(generation!==worldRequestGeneration.current)return;
+      setChosenTime(undefined);
       setEncounters(items=>[combatEncounterPickerRecord(created),...items]);setSelectedEncounterId(created.encounter_id);
       await adoptRecord(created,worldId,created.encounter_id,generation);
     } finally {if(generation===worldRequestGeneration.current)setBusy(null);}
@@ -894,7 +910,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
     : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
-  const light=useCombatLight(casting?visibleRecord:null,dirty||replacingDraft||!!pendingSave.current);
+  const light=useCombatLight(casting||scope?.runScope?visibleRecord:null,dirty||replacingDraft||!!pendingSave.current,scope?.runScope);
   const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
     draftRef.current===before&&updateDraft(()=>next),
     visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>,
@@ -953,6 +969,20 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           <div className="combat-toolbar-panel">{encounterLink}{dndSetup}{customSetup}</div>
         </details> : dndSetup)}
       </>}
+      {worldId&&preparedRecord&&!showSample&&(!scope||scope.runScope)&&<EncounterTime
+        key={preparedRecord.encounter_id+':'+preparedRecord.revision} world={worldId}
+        value={preparedRecord.placement} disabled={preparedBlocked}
+        onChange={async position=>{
+          if(preparedBlocked)throw new Error("Save the encounter first.");
+          const generation=worldRequestGeneration.current;
+          setBusy("reload");
+          try{
+            const next=await placeEncounter(preparedRecord,position,scope?.runScope);
+            if(generation!==worldRequestGeneration.current)return;
+            setEncounters(items=>items.map(i=>i.encounter_id===next.encounter_id?combatEncounterPickerRecord(next):i));
+            await adoptRecord(next,worldId,preparedRecord.encounter_id,generation);
+          }finally{if(generation===worldRequestGeneration.current)setBusy(null);}
+        }}/>}
       {running && <>
         {!toolbar && <span className="combat-toolbar-system">
           {visibleRecord.ruleset.config_id === DND5E_RULESET_ID
@@ -1006,6 +1036,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   );
 
   return (
+    <EncounterInventory.Provider value={{saved:showSample?null:preparedRecord,run:scope?.runScope}}>
     <div ref={panelRef} className="module-panel combat-roster" data-module-id="combat_roster">
       {light.modal}
       <CombatTourObservation record={visibleRecord} runScope={scope?.runScope??null} acknowledged={tourAcknowledged} blocked={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current||adoptionBlocked} error={error}/>
@@ -1130,5 +1161,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         </>
       ) : null}
     </div>
+    </EncounterInventory.Provider>
   );
 }

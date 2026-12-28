@@ -1,0 +1,19 @@
+.combat-time{max-width:13rem;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex-shrink:1;min-width:5rem}
+.combat-moment{width:min(24rem,calc(100vw - 2rem));max-height:85dvh;box-sizing:border-box;overflow:auto;color:#ecedf4;background:#151d2c;border:1px solid #536482;border-radius:10px;padding:1rem;box-shadow:0 12px 40px #0007;font:inherit;color-scheme:dark}
+.combat-moment::backdrop{background:rgb(3 6 14 / .58)}
+.combat-moment header,.combat-moment footer{display:flex;gap:.5rem;align-items:center}
+.combat-moment header{justify-content:space-between}
+.combat-moment footer{justify-content:end;margin-top:.8rem}
+.combat-moment fieldset{display:grid;min-width:0;gap:.55rem;border:none;margin:.5rem 0;padding:0;grid-template-columns:minmax(0,1fr)}
+.combat-moment .when-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(6rem,34%);gap:.6rem}
+.combat-moment label{display:grid;min-width:0;gap:.2rem;font-size:.9rem}
+.combat-moment :is(select,input,button){font:inherit;min-width:0;max-width:100%;color:inherit;background:#101622;border:1px solid #617591;border-radius:5px;padding:.38rem .5rem}
+.combat-moment :is(select,input,button,summary):focus-visible{outline:2px solid #e9b456;outline-offset:2px}
+.combat-moment :is(button,summary){cursor:pointer}
+.combat-moment summary{color:#a1cbff;padding:.3rem 0}
+.combat-moment button:disabled{opacity:.6;cursor:default}
+.combat-moment .when-apply{background:#e9b456;color:#161919;font-weight:600}
+.combat-moment p{margin:.5rem 0;font-size:.9rem;overflow-wrap:anywhere}
+
+.combat-new-time,.combat-new-time > label{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.combat-new-time > label input[type=checkbox]{width:auto;min-width:0}

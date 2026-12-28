@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
-import {Inventory} from "./Inventory";
+import {EncounterInventory, Inventory} from "./Inventory";
 import {api} from "./api";
 import type {Snapshot} from "./api";
 vi.mock("./api",()=>({api:vi.fn(),message:(e:Error)=>e.message}));
@@ -226,4 +226,30 @@ it("leads with a GM observation and reopens its original custody claim only on d
   expect(screen.getByText("Scout possesses Gem")).toBeVisible();
   expect(screen.getByText("A faint blue glow")).toBeVisible();
   fetch.mockRestore();
+});
+
+it("reads the played position, retains the prior citation and clears the view on correction",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:289,placement:{campaign:"b",
+    session:32,prior:{campaign:"a",through:17}}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue({
+    ...view,campaign:"b",session:32,encounter_id:"fight",revision:289,can_review:false,
+    items:[{...item,source:"graph",name:"glowing mushrooms",continued_from:"a",place:"",
+      quantity:null,stale:false,history:[{...item.history[0],campaign:"a",session:5,confirmed:true}]}]});
+  const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} historical/></EncounterInventory.Provider>);
+  open();
+  fireEvent.click(await screen.findByText("glowing mushrooms"));
+  expect(screen.getByText(/Earlier inventory from a through S17/)).toBeVisible();
+  expect(screen.getByText(/Session 5/)).toBeVisible();
+  expect(screen.queryByLabelText("Campaign")).toBeNull();
+  expect(screen.queryByText("Update item")).toBeNull();
+  expect(read).toHaveBeenCalledWith(saved,props.record,undefined);
+  page.rerender(<EncounterInventory.Provider value={{saved:{...saved,placement:undefined}}}>
+    <Inventory {...props}/></EncounterInventory.Provider>);
+  open();
+  expect(screen.getByText(/Place this encounter/)).toBeVisible();
+  expect(screen.getByText("Rope")).toBeVisible();
+  expect(screen.queryByText("glowing mushrooms")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+  read.mockRestore();
 });

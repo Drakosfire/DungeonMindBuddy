@@ -2,7 +2,7 @@ import {useState, type ReactNode} from 'react';
 import type {ManualCombatProfile} from './ManualCombatTypes';
 
 /** Profile descriptors are frozen by creation, so every participant shares them. */
-export function ManualCombatProfileForm({disabled,onCreate,inline=false}:{disabled:boolean;inline?:boolean;onCreate:(title:string,profile:ManualCombatProfile)=>Promise<void>}) {
+export function ManualCombatProfileForm({disabled,onCreate,inline=false,moment,needsTime}:{moment?:ReactNode;needsTime?:boolean;disabled:boolean;inline?:boolean;onCreate:(title:string,profile:ManualCombatProfile)=>Promise<void>}) {
   const [title,setTitle]=useState('Crossing under pressure');
   const [system,setSystem]=useState('Crossing');
   const [rounds,setRounds]=useState(false);
@@ -41,7 +41,8 @@ export function ManualCombatProfileForm({disabled,onCreate,inline=false}:{disabl
       <h4>Resources</h4><p>Each resource has an editable current value and optional minimum and maximum.</p>
       {resources.map((field,index)=><div key={field.id}><label>Resource {index+1}<input maxLength={80} value={field.label} onChange={event=>setResources(items=>items.map(item=>item.id===field.id?{...item,label:event.target.value}:item))}/></label><button type="button" onClick={()=>setResources(items=>items.filter(item=>item.id!==field.id))}>Remove resource {index+1}</button></div>)}
       <button type="button" disabled={resources.length>=16} onClick={()=>setResources(items=>[...items,{id:crypto.randomUUID(),label:''}])}>Add resource</button>
-      <button type="button" disabled={!title.trim()||!system.trim()||[...stats,...resources].some(field=>!field.label.trim())} onClick={()=>void create()}>{busy?'Creating…':'Create manual encounter'}</button>
+      {moment}
+      <button type="button" disabled={needsTime||!title.trim()||!system.trim()||[...stats,...resources].some(field=>!field.label.trim())} onClick={()=>void create()}>{busy?'Creating…':'Create manual encounter'}</button>
     </fieldset>{error&&<p role="alert">{error}</p>}
   </>;
   if (inline) return <div className="manual-combat-profile">{fields}</div>;

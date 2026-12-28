@@ -8,6 +8,8 @@ def test_generated_combat_recovery_schema_matches_owners():
     schema = build_schema()
     path = Path(__file__).parents[1] / "apps/live-control-ui/src/combat/combatRecoverySchema.json"
     assert json.loads(path.read_text()) == schema
+    for name in ("CombatEncounterRecord", "ManualEncounterRecord"):
+        assert "placement" not in schema["$defs"][name]["required"]
     assert "title" in schema["$defs"]["CombatEncounterDraft"]["properties"]
     assert "pools" not in schema["$defs"]["CombatEncounterDraft"]["required"]
     assert "impacts" not in schema["$defs"]["CastReceipt"]["required"]
