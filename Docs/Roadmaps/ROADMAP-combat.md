@@ -8,17 +8,21 @@
 World timeline. The GM sets it once. Inventory and Sight answer at that
 position. Reopening or changing initiative never moves the event.
 
-1. Persist an admitted existing event or a new GM event on a campaign
-   timeline. Bind an existing fight by encounter ID and expected revision.
+1. Persist the played event on an admitted campaign timeline. Optionally
+   position it during or after a verified event. Bind an existing fight by encounter ID and expected revision.
 2. Place direct encounters on creation and inherit Play context on materialization.
    Keep prepared templates outside fiction. Show the position beside the encounter.
 3. Parent the saved mechanical stream to the event without rewriting ticks.
 4. [Project custody](../Plans/ROADMAP-players.md#inventory-at-an-encounter)
    and Sight with explicit continuity. Keep campaign and history controls in Players.
 
-Prove with a disposable Old Bath House replay and the glowing mushrooms,
-a second timeline, duplicate titles, missing and superseded evidence,
-and a later transfer. Follow [the time contract](../Design/DESIGN-mechanical-fictional-time.md#encounter-parent).
+**Implemented and rehearsed** · The GM specified the fight during Session 32
+in Campaign 2. A disposable in-memory copy of the saved round 8 draft
+retained all 25 participants and the full draft unchanged. The approved
+continuation through Campaign 1 Session 17 made one Session 5 mushroom
+report visible. Without it there were zero. No light was authorized.
+Tests cover lost event evidence, an ambiguous same-session transfer,
+later evidence and Play scope. No new World assertion was written. Follow [the time contract](../Design/DESIGN-mechanical-fictional-time.md#encounter-parent).
 Preserve the GM-only projection boundary and historical evidence.
 
 ## H5 resume

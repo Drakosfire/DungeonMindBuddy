@@ -16,9 +16,9 @@ The first editor supports required checks, acknowledgements and passive labels. 
 
 The parent is an occurrence in the selected World, distinct from the
 encounter title, a location, the session in which a report was written,
-the Play run and the mechanical stream. Bind an existing placed event by
-its admitted identity, or derive a GM-only event from the saved encounter
-with its own stable identity and optional relative position. Project new
+the Play run and the mechanical stream. Derive a GM-only event from the saved encounter
+with its own stable identity and optional position relative to an admitted
+event. Project new
 events under the same publication hold as mechanical intervals. Do not
 publish speculative events as permanent lore. Revalidate the selected
 timeline, event and location when reading dependent facts. Reopening,
@@ -130,3 +130,33 @@ Renaming, correcting placement or replacing the recording window leaves
 the event identity intact. Never use recorded labels as current evidence.
 Cross-campaign or rebound actors remain local. Replay keys, recorded
 ticks and interval IDs do not incorporate this parent.
+
+### Old Bath House verification and lessons
+
+A place is reusable. The Session 31 visit does not date the fight.
+“During Session 32” is a complete session-level placement, even without
+a recap. Reopening at round 8 does not backdate the fight to the first
+instant of Session 32. The GM separately confirmed continuity through
+Session 17 of the first campaign. Never sort session numbers across
+campaigns to infer this.
+
+Replay with the disposable App database using
+`tests/test_combat_placement.py`, `tests/test_combat_inventory.py`,
+`tests/test_combat_illumination.py` and the session inheritance test in
+`tests/application_state/test_run_scene_encounters_postgres.py`.
+Run the UI tests for EncounterTime, RunSceneEncounter, Inventory, CombatLight
+and combatApi. For a private rehearsal, decode a read-only copy of the
+standalone encounter, apply the resolved placement to a second copy and
+compare complete drafts. Project the same PC with and without continuation.
+Use only the admitted owner view for live reads. Keep production records
+and evidence out of test fixtures and logs.
+
+Start excludes that session. End includes it. Within a session, an
+unsequenced change stays uncertain even when the fight has an event
+witness. A later claim on a previously classified item can prevent
+carryover even when its classification exists only on the prior timeline.
+The earlier evidence remains visible for review. Sight requires a current
+pinned sheet and an eligible reviewed light. No time selector in the
+sheet can override the saved event. No record migration runs on startup.
+After writing placements, preserve the reader for the reserved encounter
+field during any forward recovery.
