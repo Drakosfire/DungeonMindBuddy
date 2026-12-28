@@ -129,3 +129,16 @@ it('scoped scene editors preserve the standalone World chooser selection',async(
  expect(localStorage.getItem('dmb.combat.selected:elderwyld')).toBe('standalone-fight');
  const restored=await session().open(record,()=>true,false);expect(restored.recovery?.draft.title).toBe('Scoped draft');
 });
+it('recovers a placed draft at session precision before there is a recap event',async()=>{
+  const saved:CombatEncounterRecord={...record,campaign_id:'second',session:32,
+    placement:{native_world_id:'native',binding_version:1,graph_revision:'g',campaign:'second',
+      session:32,relation:'session',timeline:'timeline',event:null,label:null,witness:null,
+      location:'bath',place:'Old Bath House',prior_timeline:'prior',prior:{campaign:'first',through:17}}};
+  const tab=session();
+  await tab.open(saved,()=>true);
+  tab.write(saved,{...saved.draft,round:8});
+  tab.close();
+  const result=await session().open(saved,()=>true);
+  expect(result.recovery?.base.placement).toEqual(saved.placement);
+  expect(result.recovery?.draft.round).toBe(8);
+});

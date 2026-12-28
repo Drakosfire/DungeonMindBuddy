@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
+import type {RunEncounterScope} from './runEncountersApi';
 import {readLight} from './combatApi';
 import type {CombatEncounterRecord as Saved} from './combatTypes';
 import './combatLight.css';
@@ -31,19 +32,20 @@ async function read(saved:Saved, body:object) {
 
 // Keep host observations local to the loaded encounter and pinned roster.
 // Never run a graph read on every turn, keystroke or HP autosave.
-export function useCombatLight(saved:Saved|null, blocked:boolean) {
+export function useCombatLight(saved:Saved|null, blocked:boolean,run?:RunEncounterScope) {
   const [snapshot,store]=useState<Snapshot>();
   const [open,show]=useState<{key:string; actor?:string}>();
-  const key=saved?JSON.stringify([saved.world_id,saved.encounter_id,saved.campaign_id,saved.session,
+  const key=saved?JSON.stringify([saved.world_id,saved.encounter_id,saved.campaign_id,saved.session,saved.placement,run,
     saved.draft.entities.filter(e=>e.player_sheet).map(e=>[e.id,e.player_sheet,e.waiting_to_enter])]):'';
+  const context=run?{run:{run_id:run.runId,scene_id:run.sceneId}}:{};
   const current=snapshot?.key===key?snapshot:undefined;
   const revisionKey=JSON.stringify([key,saved?.revision]);
   useEffect(()=>{
     store(undefined);
     show(undefined);
-    if(!saved?.campaign_id||!saved.session||!saved.draft.entities.some(e=>e.player_sheet)) return;
+    if(!saved?.placement||!saved.draft.entities.some(e=>e.player_sheet)) return;
     let alive=true;
-    read(saved,{}).then(view=>{
+    read(saved,context).then(view=>{
       if(alive) store(previous=>previous??{key,view,covered:[]});
     }).catch(()=>{/* A manual open shows any error and retries at the current revision. */});
     return ()=>{alive=false;};
@@ -65,20 +67,20 @@ export function useCombatLight(saved:Saved|null, blocked:boolean) {
         onClick={()=>show({key:revisionKey,actor})}>
         {sources.some(s=>!current?.covered.includes(s.id))?'☀':'◐'}</button>;
     },
-    modal:visible&&createPortal(<Point key={revisionKey} saved={saved} initial={current}
+    modal:visible&&createPortal(<Point context={context} key={revisionKey} saved={saved} initial={current}
       actor={open.actor} close={()=>show(undefined)}
       update={(view,covered)=>store(view?{key,view,covered}:undefined)}/>,document.body)
   };
 }
 
-function Point({saved,initial,actor,close,update}:{
-  saved:Saved;initial?:Snapshot;actor?:string;close:()=>void;
+function Point({context,saved,initial,actor,close,update}:{
+  context:object;saved:Saved;initial?:Snapshot;actor?:string;close:()=>void;
   update:(view:LightView|undefined,covered:string[])=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const actors=saved.draft.entities.filter(e=>!e.waiting_to_enter);
-  const [campaign,setCampaign]=useState(saved.campaign_id||initial?.view.campaign||'');
-  const [session,setSession]=useState(String(saved.session??initial?.view.session??''));
+  const campaign=saved.placement?.campaign||'';
+  const session=String(saved.placement?.session??'');
   const [covered,cover]=useState(initial?.covered??[]);
   const [view,setView]=useState<LightView>();
   const [answer,setAnswer]=useState<Answer>();
@@ -90,13 +92,13 @@ function Point({saved,initial,actor,close,update}:{
     const id=++ticket.current;
     wait(true); warn(''); setAnswer(undefined);
     try {
-      const next=await read(saved,{campaign:campaign||null,session:session?Number(session):null,sample});
+      const next=await read(saved,{...context,campaign:campaign||null,session:session?Number(session):null,sample});
       if(ticket.current!==id) return;
       const keep=covered.filter(key=>next.lights.some(s=>s.id===key));
       cover(keep); setView(next); setAnswer(next.result); update(next,keep);
     } catch(e) {
       if(ticket.current!==id) return;
-      if(!view&&!saved.campaign_id) setCampaign('');
+
       warn(e instanceof Error?e.message:'Refresh light sources.'); update(undefined,[]);
     } finally {
       if(ticket.current===id) wait(false);
@@ -110,7 +112,6 @@ function Point({saved,initial,actor,close,update}:{
   const changed=view && ((view.session??null)!==(session?Number(session):null)||
     (view.campaign||'')!==campaign);
   const scoped=!!view?.campaign&&!!view.session;
-  const choose=!!view&&!saved.campaign_id&&!!view.campaigns.length;
   function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if(!view||changed||error) return;
@@ -123,13 +124,8 @@ function Point({saved,initial,actor,close,update}:{
     <header><strong>Light &amp; sight</strong><button type="button" aria-label="Close sight" onClick={close}>×</button></header>
     <fieldset disabled={busy}>
       <div className="light-line">
-        {choose?<label>Campaign<select value={campaign} onChange={e=>{setCampaign(e.target.value);if(!saved.session)setSession("");setAnswer(undefined);}}>
-          <option value="">Ambient only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}
-        </select></label>:<small>{campaign||'Ambient only'}{saved.session?' · Session '+saved.session:''}</small>}
-        {campaign&&!saved.session&&<label>Session<input type="number" min="1" max="2147483647" value={session}
-          onChange={e=>{setSession(e.target.value);setAnswer(undefined);}}/></label>}
-        <button type="button" disabled={!!campaign&&!!session&&!saved.session&&(!/^\d+$/.test(session)||Number(session)<1||Number(session)>2147483647)}
-          onClick={()=>void query()}>{changed?'Load lights':'Refresh'}</button>
+        <small>{scoped?campaign+' · Session '+session:'Ambient only · Place the encounter to include inventory.'}</small>
+        <button type="button" onClick={()=>void query()}>Refresh</button>
       </div>
       {error&&<div role="alert">{error}</div>}
       {view&&!changed&&!error&&<form onSubmit={submit} onChange={()=>setAnswer(undefined)}>
@@ -143,8 +139,7 @@ function Point({saved,initial,actor,close,update}:{
           <label>Ambient<select name="ambient"><option>Darkness</option><option>Dim Light</option><option>Bright Light</option></select></label>
           <label className="light-toggle"><input name="dark" type="checkbox"/> Magical darkness</label>
         </div>
-        {!view.lights.length&&<small>{!scoped&&campaign?'Ambient only. Choose a session to include inventory.':
-          'No inventory light included. Open a player sheet → Inventory to review carried, exposed lights.'}</small>}
+        {!view.lights.length&&<small>No inventory light included. Open Players → Inventory to review carried, exposed lights.</small>}
         {view.lights.map(s=><div key={s.id} className="light-source">
           <label className="light-toggle"><input type="checkbox" checked={!covered.includes(s.id)}
             onChange={e=>{

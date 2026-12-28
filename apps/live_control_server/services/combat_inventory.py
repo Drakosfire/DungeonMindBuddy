@@ -1,0 +1,202 @@
+"""One read-only inventory at the encounter position for both sheets and Sight."""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import Field
+
+from application_state.combat_encounters.placement import Closed, RunEncounterScope
+from . import combat_placement
+from .player_inventory import service
+from .player_inventory.projection import (
+    LINKS,
+    active,
+    anchor,
+    campaign_of,
+    facts,
+    project,
+    sheet_rows,
+)
+
+
+class Request(Closed):
+    run: RunEncounterScope | None = None
+    expected_revision: int = Field(strict=True, ge=1)
+    pc_id: str = Field(min_length=1, max_length=256)
+    revision: int = Field(strict=True, ge=1)
+    operation_id: UUID
+
+
+def verify(p, scope, version, graph, rows):
+    combat_placement.resolve(
+        p,
+        dict(
+            native_world_id=scope.native_world_id,
+            binding_version=version,
+            graph_revision=graph,
+            **combat_placement.catalog(rows),
+        ),
+        reread=True,
+    )
+
+
+def reviews(scope, version, pc, p):
+    def history(c):
+        return service.db.history(scope, version, pc, c)
+
+    return history(p.campaign), history(p.prior.campaign) if p.prior else []
+
+
+def changes(rows, p):
+    """A later claim can challenge custody even if its item was typed only in C1."""
+    affected, uncertain = set(), set()
+    for row in rows:
+        if not active(row) or campaign_of(row) != p.campaign:
+            continue
+        when = anchor(row.metadata)
+        if when and (when > p.session or (when == p.session and p.relation == "start")):
+            continue
+        if row.predicate in LINKS and row.value.kind == "entity_ref":
+            node = (
+                row.subject_entity_id
+                if LINKS[row.predicate] == "located in"
+                else row.value.entity_id
+            )
+        elif (
+            row.predicate == "dnd5e:classification"
+            and row.value.kind == "term_ref"
+            and row.value.term != "dnd5e:item"
+        ):
+            node = row.subject_entity_id
+        else:
+            continue
+        key = "graph:" + node
+        affected.add(key)
+        if not when or (when == p.session and p.relation != "end"):
+            uncertain.add(key)
+    return affected, uncertain
+
+
+def items_at(rows, pc, p, decisions, sheet=None):
+    now, earlier = decisions
+    cutoff = p.session - int(p.relation == "start")
+    affected, uncertain = changes(rows, p)
+    if p.relation not in ("start", "end"):
+        uncertain.update(
+            r["key"] for r in now if r["observation"]["session"] == p.session
+        )
+    result = {
+        item["key"]: item for item in project(rows, pc, p.campaign, cutoff, sheet, now)
+    }
+    if p.prior:
+        prior = p.prior
+        holders = set()
+        valid, _, _ = facts(rows, pc, p.campaign, cutoff, verified_holders=holders)
+        if valid:
+            for item in project(
+                rows, pc, prior.campaign, prior.through, sheet, earlier
+            ):
+                key = item["key"]
+                if (
+                    key in result
+                    or item["stale"]
+                    or not item["available"]
+                    or item["state"] not in ("possessed", "carried")
+                ):
+                    continue
+                if (
+                    item["source"] == "sheet"
+                    and sheet is not None
+                    and not key.startswith(f"sheet:{sheet.revision}:")
+                ):
+                    continue
+                # A linked report must still identify the same reviewed character.
+                if any(
+                    e.get("reviewed_player") == pc and e["subject"] not in holders
+                    for e in item["history"]
+                ):
+                    continue
+                if key in affected:
+                    uncertain.add(key)
+                result[key] = dict(item, continued_from=prior.campaign)
+    # Printed lines have no acquisition date. They stay reference-only.
+    for line in sheet_rows(sheet):
+        result.setdefault(
+            line["key"],
+            dict(
+                key=line["key"],
+                name=line["name"],
+                source="sheet",
+                history=[],
+                reviews=[],
+                available=False,
+                stale=False,
+                state="unknown",
+                place="",
+                quantity=None,
+                light=None,
+            ),
+        )
+    for key in uncertain & result.keys():
+        result[key].update(
+            state="unknown",
+            place="",
+            quantity=None,
+            light=None,
+            stale=True,
+            uncertain=True,
+        )
+    return sorted(
+        result.values(), key=lambda item: (item["name"].casefold(), item["key"])
+    )
+
+
+def read(scope, version, principal, saved, body):
+    p = saved.placement
+    if (
+        saved.world_id != scope.world_id
+        or not p
+        or saved.revision != body.expected_revision
+    ):
+        raise HTTPException(409, "Reopen the saved encounter and check its time.")
+
+    def matches(pin):
+        return pin and (
+            pin.native_world_id,
+            pin.pc_id,
+            pin.revision,
+            pin.operation_id,
+        ) == (scope.native_world_id, body.pc_id, body.revision, body.operation_id)
+
+    if not any(
+        matches(getattr(actor, "player_sheet", None)) for actor in saved.draft.entities
+    ):
+        raise HTTPException(409, "Reopen this participant’s saved sheet.")
+    sheet = next(
+        (
+            s
+            for s in service.sheets.history(scope, body.pc_id)
+            if (s.pc_id, s.revision, s.operation_id)
+            == (body.pc_id, body.revision, body.operation_id)
+        ),
+        None,
+    )
+    if not sheet:
+        raise HTTPException(409, "This saved sheet is unavailable.")
+    graph, rows, _ = service.admitted(scope, version, principal)
+    verify(p, scope, version, graph, rows)
+    decisions = reviews(scope, version, body.pc_id, p)
+    items = items_at(rows, body.pc_id, p, decisions, sheet)
+    if decisions != reviews(scope, version, body.pc_id, p):
+        raise HTTPException(409, "Inventory changed. Refresh this sheet.")
+    return dict(
+        campaign=p.campaign,
+        campaigns=[p.campaign],
+        graph_revision=graph,
+        expected=0,
+        items=items,
+        can_review=False,
+        session=p.session,
+        encounter_id=str(saved.encounter_id),
+        revision=saved.revision,
+    )

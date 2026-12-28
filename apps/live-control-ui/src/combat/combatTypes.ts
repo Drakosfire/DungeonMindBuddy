@@ -122,7 +122,9 @@ export interface CombatEncounterDraft {
   provenance: CombatEncounterProvenance[];
 }
 
+import type {Position,Placement} from './EncounterTime';
 export interface CombatEncounterRecord {
+  placement?:Placement;
   encounter_id: string;
   world_id: string;
   campaign_id: string | null;
@@ -136,6 +138,7 @@ export interface CombatEncounterRecord {
 }
 
 export interface CreateCombatEncounterRequest {
+  position?:Position;
   title: string;
   campaign_id?: string | null;
   session?: number | null;

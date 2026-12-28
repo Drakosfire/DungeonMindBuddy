@@ -6,6 +6,8 @@ exact statblock. Existing v1 models remain their own serialization authority.
 
 from __future__ import annotations
 
+from .placement import Placement, Position
+
 import json
 from copy import deepcopy
 from typing import Annotated, Literal
@@ -178,6 +180,7 @@ class ManualEncounterDraft(_Model):
 
 
 class ManualEncounterRecord(_Model):
+    placement: Placement | None = Field(default=None, exclude_if=lambda x: x is None)
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True, revalidate_instances="always")
 
     encounter_id: UUID
@@ -245,6 +248,7 @@ def decode_combat_record(payload: dict) -> CombatEncounterRecord | ManualEncount
 
 
 class CreateManualEncounterRequest(_Model):
+    position: Position | None = Field(default=None, exclude_if=lambda x: x is None)
     schema_version: Literal["dmb_manual_combat_create_v2"] = "dmb_manual_combat_create_v2"
     title: Name = "New manual encounter"
     profile: ManualCombatProfile

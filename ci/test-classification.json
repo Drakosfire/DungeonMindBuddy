@@ -4,8 +4,11 @@
   "lanes": {
     "fast": [
       "apps/live-control-ui/src/combat/AttackCast.test.tsx",
+      "apps/live-control-ui/src/combat/EncounterTime.test.tsx",
       "tests/test_live_attack.py",
       "tests/test_paid_attack.py",
+      "tests/test_combat_placement.py",
+      "tests/test_combat_inventory.py",
       "tests/test_combat_illumination.py",
       "tests/test_roll_cast.py",
       "tests/test_recipient_cast.py",

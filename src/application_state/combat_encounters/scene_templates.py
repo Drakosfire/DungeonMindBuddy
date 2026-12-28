@@ -158,6 +158,7 @@ def _copy_saved_encounter(conn, *, world_id, request, now):
         **source.model_dump(mode="json", by_alias=True),
         "encounter_id": uuid4(),
         "campaign_id": None,
+        "placement": None,
         "session": None,
         "revision": 1,
         "created_at": now,
@@ -174,7 +175,7 @@ def _lock_manual_operation(conn, operation_id):
 def create(*,world_id,request:CreateSceneTemplateRequest,authorize: Callable[[], None] | None = None):
     world_id=_world_id(world_id)
     copying = isinstance(request.encounter, CopySavedEncounterRequest)
-    if not copying and (request.encounter.campaign_id is not None or request.encounter.session is not None):
+    if not copying and (request.encounter.position or request.encounter.campaign_id is not None or request.encounter.session is not None):
         raise ApplicationStateValidationError("Plan encounter templates cannot claim campaign/session ownership")
     body=request.model_dump(mode="json");request_digest=digest({"world_id":world_id,"request":body})
     dsn=load_runtime_dsn();assert_at_head(dsn=dsn)

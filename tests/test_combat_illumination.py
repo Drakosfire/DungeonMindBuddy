@@ -36,6 +36,12 @@ def scene(monkeypatch):
         assertion("bottle", "recap", "holds", "b", 5, "a"),
         assertion("inside", "b", "contains", "sprite", 5, "a"),
     ]
+    from application_state.combat_encounters.placement import Placement
+    role = assertion("timelinea", "a", "classification", "campaign", scope="a")
+    role.value.term = "dungeonbuddy:campaign"
+    rows.append(role)
+    saved.placement = Placement(native_world_id="native", binding_version=1, graph_revision="head",
+        timeline="a", campaign="a", session=6, relation="end")
     (item,) = [x for x in read(rows) if x["key"] == "graph:i"]
     reviews = [
         dict(
@@ -81,12 +87,14 @@ def test_identity_session_and_witness(scene):
         run(session=7)
     with pytest.raises(ValidationError):
         run(lights=[])
-    saved.session = 5
+    placed = saved.placement
+    saved.placement = placed.model_copy(update={"session": 5})
     assert not run()["lights"]
-    saved.campaign_id = saved.session = None
-    assert run()["campaigns"] == ["a"] and not run()["lights"]
-    assert run(campaign="a", session=6)["lights"]
-    saved.session, saved.campaign_id = 6, "a"
+    saved.placement = None
+    assert not run()["lights"] and run()["session"] is None
+    with pytest.raises(port.Conflict):
+        run(campaign="a", session=6)
+    saved.placement = placed
     reviews[0]["sheet_revision"] = 1
     assert not run()["lights"]
     reviews[0]["sheet_revision"] = 2
@@ -234,7 +242,7 @@ def test_unlit_competing_holder(scene, monkeypatch):
     first, second = saved.draft.entities
     second.player_sheet = Row(**{**vars(first.player_sheet), "pc_id": "another"})
     monkeypatch.setattr(port, "_current", lambda *_: {"actor", "friend"})
-    original = port.project
+    original = port.combat_inventory.items_at
 
     def competing(rows, pc, *args):
         items = original(rows, "pc", *args)
@@ -243,6 +251,32 @@ def test_unlit_competing_holder(scene, monkeypatch):
                 item["light"] = None
         return items
 
-    monkeypatch.setattr(port, "project", competing)
+    monkeypatch.setattr(port.combat_inventory, "items_at", competing)
     with pytest.raises(port.Conflict, match="competing"):
         run()
+
+
+def test_continuation_resolves_same_clock_for_sight(scene, monkeypatch):
+    from application_state.combat_encounters.placement import Placement
+    saved, reviews, rows, run = scene
+    for campaign in ("b",):
+        role = assertion("timeline"+campaign, campaign, "classification", "campaign", scope=campaign)
+        role.value.term = "dungeonbuddy:campaign"
+        rows.append(role)
+    person = assertion("person2", "recap", "classification", "character", scope="b")
+    person.value.term = "dungeonbuddy:character"
+    rows.extend([person, linked(campaign="b")])
+    saved.placement = Placement(native_world_id="native", binding_version=1, graph_revision="head",
+        timeline="b", campaign="b", session=32, relation="session",
+        prior={"campaign":"a", "through":17}, prior_timeline="a")
+    saved.campaign_id, saved.session = "b", 32
+    monkeypatch.setattr(port.service.db, "history", lambda *args: reviews if args[-1]=="a" else [])
+    assert run()["lights"][0]["name"]=="glowing mushrooms"
+    with pytest.raises(port.Conflict):
+        run(campaign="a")
+    rows.append(assertion("handoff", "someone", "holds", "i", 32, "b"))
+    assert not run()["lights"]
+    saved.placement = saved.placement.model_copy(update={"relation":"start"})
+    assert run()["lights"]
+    saved.placement = saved.placement.model_copy(update={"prior":None,"prior_timeline":None})
+    assert not run()["lights"]

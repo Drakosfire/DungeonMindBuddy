@@ -1,3 +1,4 @@
+import {EncounterTime} from './EncounterTime';
 import {useEffect,useState} from 'react';
 import {previewSession,type PreparationPreview,type SessionSource,type WorldSessionRequest} from './runEncountersApi';
 import {exactIntent} from './exactIntent';
@@ -27,6 +28,10 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
    : <p>Capture these saved encounters for this session. Combat starts only when you choose it in Play.</p>}
  {message&&<p role="status">{message}</p>}
  {preview&&<>{planReview && <p><strong>{pathCount} connected {pathCount === 1 ? 'path' : 'paths'} · {encounterCount} {encounterCount === 1 ? 'encounter' : 'encounters'} selected</strong></p>}
+ {encounterCount>0&&<EncounterTime key={sourceKey} world={worldId} value={preview.request.position}
+    disabled={disabled} prompt="Encounter time" onChange={position=>{
+      const request={...preview.request,position};setPreview({...preview,request});onChange(request);
+    }}/>}
  {planReview && openingScene && !pathCount && <div>
    <p>The GM can browse scenes in Plan order and choose when to make a scene current. Choices in the notes remain text until you connect them to scenes.</p>
    {planReview.onPrepareChoice && <button type="button" disabled={disabled}

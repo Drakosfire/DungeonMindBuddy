@@ -967,8 +967,8 @@ def evaluate(saved, attempt, binding):
     return result
 
 
-def _standard(conn, world, encounter_id):
-    access.guard(conn, world_id=world, encounter_id=encounter_id)
+def _standard(conn, world, encounter_id, run=None):
+    access.guard(conn, world_id=world, encounter_id=encounter_id, scope=run)
     saved = repo.get_encounter(conn, world_id=world, encounter_id=encounter_id)
     if (
         not isinstance(saved, CombatEncounterRecord)
@@ -989,7 +989,7 @@ def saved_light(scope, version, principal, encounter_id, request, authorize):
 
     def load():
         with checked_unit_of_work() as conn:
-            return _standard(conn, scope.world_id, encounter_id)
+            return _standard(conn, scope.world_id, encounter_id, request.run)
 
     saved = load()
     result = observe(scope, version, principal, saved, request)

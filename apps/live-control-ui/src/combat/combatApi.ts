@@ -1,3 +1,4 @@
+import type {Options,Position} from './EncounterTime';
 import {encounterPath,type RunEncounterScope} from './runEncountersApi';
 import { authenticatedApiFetch } from "../api/liveApi";
 import {verifyHistoricalAdoptionReceipt} from './CombatMechanicsAdoptionRecovery';
@@ -88,9 +89,9 @@ export async function listWorldCombatEncounterPicker(worldId: string): Promise<C
 export async function getAnyWorldCombatEncounter(worldId:string,encounterId:string,scope?:RunEncounterScope):Promise<AnyCombatRecord> {
   return checkedRecord(await readJson(await fetchCombat(scopedPath(worldId,`/${encodeURIComponent(encounterId)}`,scope))),worldId,encounterId);
 }
-export async function createManualCombatEncounter(worldId:string,title:string,profile:ManualCombatProfile):Promise<ManualCombatRecord> {
+export async function createManualCombatEncounter(worldId:string,title:string,profile:ManualCombatProfile,position?:Position):Promise<ManualCombatRecord> {
   const record=checkedRecord(await readJson(await fetchCombat(scopedPath(worldId),{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schema_version:'dmb_manual_combat_create_v2',title,profile}),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schema_version:'dmb_manual_combat_create_v2',title,profile,position}),
   })),worldId);
   if(!isManualCombatRecord(record))throw new Error('Combat creation returned a different profile version.');
   return record;
@@ -222,6 +223,7 @@ export async function previewConversationVariantMechanics(
 }
 
 interface EffectProjection {
+  occurrence?:{id:string;stream:string|null;placement:import('./EncounterTime').Placement};
   world_id:string; encounter_id:string; revision:number; visibility:string; local:number;
   edges:{id:string; source_label:string; target_label:string; name:string;
     temporal_scope:{payload:import('../fictionalTime/mechanical').Anchor}}[];
@@ -232,6 +234,11 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
   const result=await readJson<EffectProjection>(await fetchCombat(path));
   if(result.world_id!==record.world_id||result.encounter_id!==record.encounter_id||
     result.revision!==record.revision||result.visibility!=='dungeonbuddy.visibility:gm'||
+    !!record.placement!==!!result.occurrence||
+    (record.placement&&(!result.occurrence?.id||result.occurrence.stream!==(record.draft.effects?.history?.stream??null)||
+      result.occurrence.placement.timeline!==record.placement.timeline||
+      result.occurrence.placement.session!==record.placement.session))||
+    result.edges.some(e=>e.temporal_scope.payload.parent!==result.occurrence?.id)||
     result.edges.some(e=>e.temporal_scope.payload.stream_id!==record.draft.effects?.history?.stream))
     throw new Error('Encounter changed. Reload and try again.');
   return result;
@@ -263,4 +270,27 @@ export async function readLight(world:string,id:string,revision:number,body:obje
   return readJson<import('./CombatLight').LightView>(await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,illumination:true,revision}),
   }));
+}
+
+export async function readEncounterInventory(record:AnyCombatRecord, sheet:{pc_id:string;revision:number;operation_id:string},scope?:RunEncounterScope){
+  const run=scope?{run_id:scope.runId,scene_id:scope.sceneId}:undefined;
+  return readJson<import('../players/Inventory').View>(await fetchCombat(
+    scopedPath(record.world_id,'/'+encodeURIComponent(record.encounter_id)+'/inventory'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({expected_revision:record.revision,run,
+        pc_id:sheet.pc_id,revision:sheet.revision,operation_id:sheet.operation_id}),
+    }));
+}
+
+export async function placementOptions(world:string):Promise<Options>{
+  return readJson(await fetchCombat(scopedPath(world,'/placements')));
+}
+export async function placeEncounter(record:AnyCombatRecord,position:Position,scope?:RunEncounterScope){
+  const {world_id,encounter_id,revision}=record;
+  const run=scope?{run_id:scope.runId,scene_id:scope.sceneId}:undefined;
+  const result=await fetchCombat(scopedPath(world_id,'/'+encounter_id+'/placement'),{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({expected_revision:revision,position,run}),
+  });
+  return checkedRecord(await readJson(result),world_id,encounter_id);
 }

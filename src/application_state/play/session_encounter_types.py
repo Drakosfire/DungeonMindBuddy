@@ -4,6 +4,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from application_state.play.types import WorldPlayRunAggregate
 
+from application_state.combat_encounters.placement import Position, RunEncounterScope as RunEncounterScope
+
 class TemplatePin(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     encounter_id: UUID
@@ -23,6 +25,7 @@ class WorldSessionSourceRequest(BaseModel):
     expected_playable_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 class WorldSessionCreateRequest(WorldSessionSourceRequest):
+    position: Position | None = Field(default=None, exclude_if=lambda x: x is None)
     schema_version: Literal["dmb_world_session_create_v1"]
     entry_scene_id: str | None
     encounters: list[SceneEncounterSelection]
@@ -34,12 +37,8 @@ class WorldSessionCreateRequest(WorldSessionSourceRequest):
             raise ValueError("Session scene selections must be unique")
         return self
 
-class RunEncounterScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    run_id: UUID
-    scene_id: str = Field(pattern=r"^scene:[A-Za-z0-9][A-Za-z0-9._:-]*$")
-
 class MaterializeSceneEncounterRequest(BaseModel):
+    position: Position | None = Field(default=None, exclude_if=lambda x: x is None)
     model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal["dmb_scene_encounter_materialize_v1"]
     operation_id: UUID
