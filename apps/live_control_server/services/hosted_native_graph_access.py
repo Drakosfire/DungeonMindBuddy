@@ -68,6 +68,7 @@ _REQUESTS = {
     "/api/live/native-graph-inspection/recap-page": TypeAdapter(NativeRecapPageRequest),
     "/api/live/native-graph-inspection/related-recaps": TypeAdapter(NativeRelatedRecapsRequest),
     "/api/live/native-graph-inspection/catalog": TypeAdapter(CatalogRequest),
+    "/api/live/native-source-inspection/coverage": TypeAdapter(InspectionScope),
     "/api/live/native-source-inspection/catalog": TypeAdapter(InspectionScope),
     "/api/live/native-source-inspection/read": TypeAdapter(NativeSourceRead),
 

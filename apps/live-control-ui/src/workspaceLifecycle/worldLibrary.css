@@ -78,3 +78,7 @@ dialog.world-library {
 .world-library__review li div { margin-block: .15rem; }
 .world-library__review button:disabled { opacity: .65; cursor: wait; }
 .world-library__review h3 { scroll-margin-top: 5rem; }
+.world-library__coverage { font-size: .875rem; overflow-wrap: anywhere; }
+.world-library__coverage summary { cursor: pointer; color: var(--ui-accent-action); }
+.world-library__coverage p { margin: .4rem 0; }
+.world-library__coverage details { margin-block: .5rem; }
