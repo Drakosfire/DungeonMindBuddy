@@ -26,6 +26,7 @@ import type {
 } from "../api/types";
 import {
   announceSelectedWorldLocationChange,
+  useAdmittedBuildSnapshot,
   useSelectedWorld,
 } from "../selectedWorld/SelectedWorldContext";
 import {
@@ -284,6 +285,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const { status: authStatus, subject } = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const admittedSnapshot = useAdmittedBuildSnapshot();
   const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
   const rememberedArticle = useCallback((params: URLSearchParams) => {
     const explicit = ["documentId", "campaign", "campaigns", BUILD_LOCAL_DRAFT_PARAM].some(key => params.has(key));
@@ -396,10 +398,15 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     async (
       search: string,
       urlCommit: DocumentUrlCommit,
-      purpose: "default" | "create_activate" | "resume" = "default",
-      isCurrent:()=>boolean = ()=>true,
-      expectedSnapshot?:{worldId:string;revision:number;digest:string},
-      bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void,
+      {
+        purpose = "default", isCurrent = () => true, expectedSnapshot, bindDraft, entrySnapshot,
+      }: {
+        purpose?: "default" | "create_activate" | "resume";
+        isCurrent?: () => boolean;
+        expectedSnapshot?: { worldId: string; revision: number; digest: string };
+        bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void;
+        entrySnapshot?: WorkspaceDocumentSnapshot;
+      } = {},
     ): Promise<boolean> => {
       if(!isCurrent())return false;
       const generation = ++documentLoadGenerationRef.current;
@@ -435,9 +442,11 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
 
       try {
         const useEditorSnapshot = !!bindDraft || (!expected && purpose !== "create_activate");
-        const snapshot = await (useEditorSnapshot
-          ? getWorkspaceDocumentSnapshot(requestedId)
-          : getCommittedPageSnapshot(requestedId));
+        const admittedPage = entrySnapshot?.record.document_id === requestedId
+          && entrySnapshot.record.world_id === selectedWorldId ? entrySnapshot : undefined;
+        const snapshot = useEditorSnapshot
+          ? admittedPage ?? await getWorkspaceDocumentSnapshot(requestedId)
+          : await getCommittedPageSnapshot(requestedId);
         if (generation !== documentLoadGenerationRef.current) return false;
         if (purpose === "default" && !switchingNow && !expected && selectedWorldId && !guestBuildActive()
             && (authStatus === "local_operator" || (authStatus === "authenticated" && subject))) {
@@ -553,8 +562,10 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       const remembered = resume ? rememberedArticle(params) : null;
       if (remembered) params.set("documentId", remembered);
       createControllerRef.current.supersedePendingCreateIntent();
-      const open = loadBuildDocument(remembered ? `?${params}` : search, { mode: "history" },
-        remembered ? "resume" : "default");
+      const open = loadBuildDocument(remembered ? `?${params}` : search, { mode: "history" }, {
+        purpose: remembered ? "resume" : "default",
+        entrySnapshot: resume && !remembered ? admittedSnapshot ?? undefined : undefined,
+      });
       if (listsStarted) return;
 
       const refreshLists = () => {
@@ -576,7 +587,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
     };
-  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId]);
+  }, [admittedSnapshot, loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {
@@ -604,7 +615,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         documentId,
         campaignHint,
       );
-      return loadBuildDocument(search, { mode: "push", search }, "default", isCurrent, expected);
+      return loadBuildDocument(search, { mode: "push", search }, { isCurrent, expectedSnapshot: expected });
     },
     [documents, loadBuildDocument, persistPendingImportDocumentId],
   );
@@ -647,7 +658,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           createState.phase === "activated");
 
       if (!canUseCreateControllerActivate) {
-        const applied = await loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft);
+        const applied = await loadBuildDocument(search, { mode: "push", search }, { purpose: "create_activate", bindDraft });
         if (applied) {
           setActivationError(null);
           persistPendingImportDocumentId(null);
@@ -657,7 +668,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       const { applied } = await createControllerRef.current.activate(async () =>
-        loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft),
+        loadBuildDocument(search, { mode: "push", search }, { purpose: "create_activate", bindDraft }),
       );
       if (applied) {
         setActivationError(null);

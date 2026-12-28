@@ -132,6 +132,25 @@ describe("useBuildWorkspaceDocumentController", () => {
     } finally { selected.mockRestore(); }
   });
 
+  it("uses the admitted Page on entry and reads it fresh on a subsequent history event", async ({ onTestFinished }) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId: "world", name: "World", documentId: DOC_A,
+    });
+    const entry = mockSnapshot(DOC_A, { world_id: "world", title: "Admitted Page" });
+    const admitted = vi.spyOn(worldSelection, "useAdmittedBuildSnapshot").mockReturnValue(entry);
+    onTestFinished(() => { selected.mockRestore(); admitted.mockRestore(); });
+    window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+    const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.initialEditorSnapshot).toBe(entry));
+    expect(liveApi.getWorkspaceDocumentSnapshot).not.toHaveBeenCalled();
+
+    const fresh = mockSnapshot(DOC_A, { world_id: "world", title: "Current Page", revision: 2 });
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValueOnce(fresh);
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+    await waitFor(() => expect(result.current.initialEditorSnapshot).toBe(fresh));
+    expect(liveApi.getWorkspaceDocumentSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_A);
+  });
+
   it("uses the selected World immediately and discovers other destinations only on demand", async ({ onTestFinished }) => {
     const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
       kind: "managed", worldId: "world", name: "World", documentId: DOC_A,
@@ -2107,6 +2126,8 @@ describe("useBuildWorkspaceDocumentController", () => {
 
   it('refuses a newer source on guided routed entry without admitting it as the bound version',async()=>{
     const selected=vi.spyOn(worldSelection,'useSelectedWorld').mockReturnValue({kind:'managed',worldId:'world',name:'World',documentId:DOC_B});
+    const admitted = vi.spyOn(worldSelection, "useAdmittedBuildSnapshot")
+      .mockReturnValue(mockSnapshot(DOC_B, { world_id: "world", campaign_id: "world", revision: 1 }));
     try{
       vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_B,{world_id:'world',campaign_id:'world',revision:2}));
       window.history.replaceState({},'',`/build?world=world&documentId=${DOC_B}`);
@@ -2114,7 +2135,9 @@ describe("useBuildWorkspaceDocumentController", () => {
       const registry=new TourNavigationRegistry(()=>scope);registry.beginDestination(scope);
       const {result}=renderHook(()=>useBuildWorkspaceDocumentController(),{wrapper:({children})=>createElement(TourNavigationProvider,{registry,children})});
       await waitFor(()=>expect(result.current.loadStatus).toBe('error'));expect(result.current.activeRecord).toBeNull();expect(liveApi.commitTiptapMarkdownWrite).not.toHaveBeenCalled();
-    }finally{selected.mockRestore();}
+      expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+      expect(liveApi.getWorkspaceDocumentSnapshot).not.toHaveBeenCalled();
+    }finally{selected.mockRestore();admitted.mockRestore();}
   });
 
   it.each(['restart','step'])('does not admit a pending guided routed source after %s, allowing explicit ordinary selection',async kind=>{
