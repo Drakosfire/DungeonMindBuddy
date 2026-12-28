@@ -24,6 +24,14 @@ CUSTODY = {"holds", "carries", "possesses"}
 
 
 class Light(Record):
+    additional_dim: int = Field(default=0, strict=True, ge=0, le=100000, exclude_if=lambda v: not v)
+
+    @model_validator(mode="after")
+    def bands(self):
+        if self.additional_dim and self.band != "bright":
+            raise ValueError("Only a bright radius can have a dim fringe.")
+        return self
+
     magical: bool | None = Field(default=None, strict=True)
     band: Literal["bright", "dim", "unknown"]
     feet: int = Field(strict=True, ge=1, le=100000)

@@ -1,4 +1,5 @@
 import {usePublishLineup} from "../../agentInteraction/savedLineup";
+import {useCombatLight} from '../../combat/CombatLight';
 import {ArmorProvider,ArmorValue} from '../../combat/DerivedArmor';
 import {useCombatOpening,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
@@ -893,6 +894,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
     : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
+  const light=useCombatLight(casting?visibleRecord:null,dirty||replacingDraft||!!pendingSave.current);
   const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
     draftRef.current===before&&updateDraft(()=>next),
     visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>,
@@ -961,7 +963,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
-          {effects.rail}
+          {light.rail}{effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
@@ -1005,6 +1007,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   return (
     <div ref={panelRef} className="module-panel combat-roster" data-module-id="combat_roster">
+      {light.modal}
       <CombatTourObservation record={visibleRecord} runScope={scope?.runScope??null} acknowledged={tourAcknowledged} blocked={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current||adoptionBlocked} error={error}/>
       <h2 className={guideToolbar ? "sr-only" : "module-title"} data-guided-control={guideToolbar ? undefined : "combat"} data-guided-control-group={guideToolbar ? undefined : "true"} tabIndex={guideToolbar ? undefined : -1}>Combat</h2>
       {worldMessage ? <p className="module-muted">{worldMessage}</p> : null}
@@ -1111,7 +1114,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={!!moveNeighbor(visibleDraft.entities,entity,'earlier')}
                           canMoveLater={!!moveNeighbor(visibleDraft.entities,entity,'later')}
                           disabled={replacingDraft}
-                          editCondition={effects.editCondition} effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
+                          editCondition={effects.editCondition} effectButton={<>{effects.row(entity.id)}{light.row(entity.id)}</>} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
