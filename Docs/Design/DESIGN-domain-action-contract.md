@@ -27,6 +27,22 @@ accounts, even if their titles or wording overlap. Reopening uses the saved
 revision. Never search another source to rescue a failed binding. A valid
 selection establishes provenance only. Assess claim accuracy separately.
 
+### Saved lineup at Send
+
+An original World question can retain `saved_lineup` with only the encounter
+ID and saved revision. Combat Tracker uses its admitted workspace. Adventure
+also supplies the settled saved scene through `origin_work`. The coordinates
+are untrusted, confer no access or action authority, and participate in the
+original intent fingerprint. A discussion retry inherits them from its parent.
+Omission preserves the earlier request format. Keep the browser producer off
+until all active readers support the field, including recovery after a write.
+
+A selected read must recheck access, World, exact revision and any scene link.
+[Read the saved lineup](../../src/application_state/combat_encounters/roster_evidence.py)
+only for that target. A card plan, historical preparation and played events
+answer different questions. Neither matching counts nor similar titles make
+those sources interchangeable.
+
 ## Execution contract
 
 | Stage | Question it may answer | Boundary |
