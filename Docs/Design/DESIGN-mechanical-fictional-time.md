@@ -160,3 +160,18 @@ pinned sheet and an eligible reviewed light. No time selector in the
 sheet can override the saved event. No record migration runs on startup.
 After writing placements, preserve the reader for the reserved encounter
 field during any forward recovery.
+
+### Production verification · December 28
+
+The signed-in tracker lost the placement response after revision 289
+had committed as 290. A read before any retry showed the selected
+timeline, place and cutoff. The JSON draft with the reserved event field
+excluded had the same checksum before and after. Reopening showed
+round 8 and all 25 actors. Caelynn's two printed dagger entries remained
+distinct. The mushrooms appeared once, possessed, citing Session 5.
+Sight used Session 32 with no inventory light. No GM observation was added.
+
+Treat a lost reply as an unknown outcome. Re-read the same saved encounter
+once in its original scope. Accept only the immediate next revision with
+the same draft, ruleset digest and exact requested position including
+continuation. Never retry the placement write automatically.
