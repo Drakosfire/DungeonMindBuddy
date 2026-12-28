@@ -59,6 +59,7 @@ Allow larger text and recovery messages to expand the rows when necessary.
   closed. Load one folder at a time per World. Keep search and close reachable
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
+  Under Pages, use Check page coverage to compare the saved revisions with Core on demand. Keep per-page flags collapsed by default. The private JSON report includes source identifiers and digests.
   Use Load more for Sessions, PDFs, Pages and Adventures. Sessions show 40 at a time, newest first.
   A failed continuation keeps earlier results visible while Retry reloads only that page.
   Name the World, object and effects before permanent deletion.

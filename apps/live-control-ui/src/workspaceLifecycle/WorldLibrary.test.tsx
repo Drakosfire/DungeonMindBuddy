@@ -16,7 +16,7 @@ const account = vi.hoisted(() => ({subject: "owner"}));
 vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({status:"authenticated", subject:account.subject}) }));
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
-  authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
+  apiFetch: vi.fn(), authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
   workspaceDeletion: vi.fn(), listLibrarySessions: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
 }));
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
@@ -911,4 +911,27 @@ it("updates Continue when another tab removes the remembered Home destination", 
   expect(link()).toBeVisible();
   fireEvent(window, new StorageEvent("storage", {key:"buddy:home-continuation:owner"}));
   expect(link()).toBeNull();
+});
+
+it("checks coverage on demand and withholds a different World's report", async () => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce(page as never);
+  const report = {schema:"dmb_document_coverage_v1", scope:{managed_world_id:"w"},
+    catalog:{catalog_complete:false,sources:[{passage_refs:0}]}, unlinked:[],
+    documents:[{document_id:"a", revision:1, current:[0], issues:["whole_only"]}]};
+  vi.mocked(api.apiFetch).mockResolvedValueOnce(report).mockResolvedValueOnce({
+    ...report, scope:{managed_world_id:"elsewhere"}});
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await screen.findByRole("button", {name:"Check page coverage"});
+  expect(api.apiFetch).not.toHaveBeenCalled();
+  await click("Check page coverage");
+  expect(api.apiFetch).toHaveBeenCalledWith("/api/live/native-source-inspection/coverage",
+    expect.objectContaining({body:JSON.stringify({managed_world_id:"w", scope_mode:"world", campaign_id:null})}));
+  expect(await screen.findByText(/0 of 1 pages/)).toBeVisible();
+  expect(screen.getByText(/partial catalog/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Page details/));
+  expect(screen.getByText(/Whole page only/)).toBeVisible();
+  await click("Recheck page coverage");
+  expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+  expect(screen.queryByText(/Download private report/)).toBeNull();
 });
