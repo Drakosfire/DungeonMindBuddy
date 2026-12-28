@@ -311,7 +311,7 @@ def recap(world, monkeypatch):
         assert (managed_world_id, campaign_id) == (world, "campaign")
         return binding
 
-    monkeypatch.setattr(context, "resolve_verified_recap_campaign", member)
+    monkeypatch.setattr(context, "resolve_document_campaign", member)
     return journal.creation.NewPage(world_id=world, title="Session record", document_class="recap",
         recap_campaign_id="campaign", recap_session=32, binding_token=context.recap_binding_token(binding))
 

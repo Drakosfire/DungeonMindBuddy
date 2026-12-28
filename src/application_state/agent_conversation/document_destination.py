@@ -396,11 +396,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
 
 
 def campaign(conn, page):
-    """Verify the same active campaign before composition and again at commit."""
-    from apps.live_control_server.services.recap_ingest_context import (
-        RecapIngestContextError, recap_binding_token, resolve_verified_recap_campaign,
-    )
-
+    """Verify the same campaign before composition and again at commit."""
     from .document_receipt import PlanVersion
     if isinstance(page, PlanVersion):
         return None
@@ -410,13 +406,23 @@ def campaign(conn, page):
     if (not meta.recap_campaign_id or not meta.recap_session
             or page.campaign_id not in (None, page.world_id, meta.recap_campaign_id)):
         raise Conflict("Missing or inconsistent recap destination")
+    return locked_campaign_token(conn, page.world_id, meta.recap_campaign_id)
+
+
+def locked_campaign_token(conn, world_id, campaign_id):
+    """Lock the same World identity that supplied Core campaign membership."""
+    from apps.live_control_server.services.recap_ingest_context import (
+        RecapIngestContextError, recap_binding_token, resolve_document_campaign,
+    )
+
     try:
-        binding = resolve_verified_recap_campaign(managed_world_id=page.world_id,
-                                                  campaign_id=meta.recap_campaign_id)
+        binding = resolve_document_campaign(managed_world_id=world_id, campaign_id=campaign_id)
     except RecapIngestContextError as exc:
         raise Conflict("Campaign membership unavailable") from exc
     current = conn.execute("""SELECT native_world_id, binding_version FROM workspace.world_native_binding
-        WHERE world_id=%s AND status='active' FOR SHARE""", (page.world_id,)).fetchone()
-    if binding.managed_world_id != page.world_id or current != (binding.native_world_id, binding.binding_version):
+        WHERE world_id=%s AND (status='active' OR
+            (status='provisioning' AND provisioning_id=%s)) FOR SHARE""",
+        (world_id, getattr(binding, "provisioning_id", None))).fetchone()
+    if binding.managed_world_id != world_id or current != (binding.native_world_id, binding.binding_version):
         raise Conflict("Campaign binding changed")
     return recap_binding_token(binding)

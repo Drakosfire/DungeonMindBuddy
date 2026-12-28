@@ -248,3 +248,12 @@ content digest, span, byte offsets and slice digest through reopening.
 A Page carries no recap session or planning claim. Published recaps keep
 their original selector, authority and digest. Both use passage-relative
 lines. Deploy compatible readers before producing these records.
+
+### Recap authorship before Graph publication
+
+Conversation uses the managed World source identity to list and verify existing
+Core campaigns. Creation, editing and Undo recheck campaign membership and lock
+the matching App World binding. A reserved source space requires the exact
+provisioning ID. A display token alone never grants access. Graph operations
+still require their own verified active binding. Saving a recap neither
+initializes a Graph nor registers a new campaign.
