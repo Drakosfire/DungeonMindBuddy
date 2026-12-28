@@ -41,17 +41,40 @@ def _read(world="harbor"):
 
 def test_binding_and_missing_tokens_fail_closed(catalog):
     original = _read()
+    assert service.get_world_binding("harbor", include_graph_support=True).graph_support == original
     assert graph_support_generation("harbor", "native:hill", 3) is None
     assert graph_support_generation("harbor", "native:harbor", 4) is None
     with psycopg.connect(catalog, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id=' native:harbor ' WHERE world_id='harbor'")
+        stored = service.get_world_binding("harbor", include_graph_support=True)
+        assert stored.native_graph_binding.native_world_id == "native:harbor" and stored.graph_support is None
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id='native:harbor' WHERE world_id='harbor'")
         conn.execute("UPDATE workspace.world_native_binding SET status='inactive' WHERE world_id='harbor'")
         assert graph_support_generation("harbor", "native:harbor", 3) is None
+        stored = service.get_world_binding("harbor", include_graph_support=True)
+        assert stored.native_graph_binding.status == "inactive" and stored.graph_support is None
         conn.execute("UPDATE workspace.world_native_binding SET status='active' WHERE world_id='harbor'")
         assert _read() != original
         conn.execute("DELETE FROM workspace.graph_support_generation WHERE world_id='harbor'")
         assert graph_support_generation("harbor", "native:harbor", 3) is None
+        stored = service.get_world_binding("harbor", include_graph_support=True)
+        assert stored.native_graph_binding.status == "active" and stored.graph_support is None
         conn.execute("DELETE FROM workspace.graph_support_generation WHERE world_id IS NULL")
         assert graph_support_generation("hill", "native:hill", 3) is None
+
+
+def test_optional_support_read_failure_retains_the_binding(catalog, monkeypatch):
+    read_binding = service._read_world_binding
+
+    def reject_support(conn, world_id, *, include_graph_support):
+        if include_graph_support:
+            raise psycopg.errors.InsufficientPrivilege("synthetic support read rejection")
+        return read_binding(conn, world_id, include_graph_support=False)
+
+    monkeypatch.setattr(service, "_read_world_binding", reject_support)
+    stored = service.get_world_binding("harbor", include_graph_support=True)
+    assert stored.native_graph_binding.status == "active"
+    assert stored.graph_support is None
 
 
 def test_page_support_is_transactional_and_world_scoped(catalog):

@@ -90,21 +90,16 @@ class _ConditionalGraph:
         self.provenance_checked = False
         self.display_requested = False
         self.revalidation = None
+        self.admitted_support = None
         self.display_base = None
         self.display_token = None
 
-    def finish_display(self):
-        self.display_token = display.finish(self.display_base)
+    def finish_display(self, support):
+        self.display_token = display.finish(self.display_base, support)
 
-    def revalidate_display(self, base):
+    def revalidation_matches(self, base):
         self.display_base = base
-        if base is None or display.projection_proof(base, self.validator) != self.revalidation:
-            return False
-        self.finish_display()
-        self.matched = self.display_token is not None
-        if not self.matched:
-            self.display_base = None
-        return self.matched
+        return base is not None and display.projection_proof(base, self.validator) == self.revalidation
 
     def display_headers(self, digest):
         if self.display_token is None:
