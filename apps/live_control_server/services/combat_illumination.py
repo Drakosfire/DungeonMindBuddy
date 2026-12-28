@@ -9,7 +9,7 @@ from application_state.combat_encounters.placement import RunEncounterScope
 from application_state.errors import ApplicationStateConflictError as Conflict
 from . import attack_worker, combat_inventory
 from .player_inventory import service, lighting
-from .player_inventory.projection import digest, project
+from .player_inventory.projection import digest
 
 PIN = "7d7716dfc16c28c7ad52288adf6e29a39962019de6d97d7343ebe1dcfb42d34c"
 Feet = Annotated[int, Field(ge=0, le=2147483647)]
@@ -44,9 +44,10 @@ def _rules():
     return dict(roles=policy["roles"], vision=policy["darkvision"]["light_perception"])
 
 
-def _pins(scope, version, saved, campaign):
+def _pins(scope, version, saved):
+    if not saved.placement:
+        return []
     actors = {}
-    choices = set()
     for entity in saved.draft.entities:
         pin = entity.player_sheet
         if (
@@ -58,15 +59,8 @@ def _pins(scope, version, saved, campaign):
         if pin.pc_id in actors:
             raise Conflict("Resolve duplicate player rows before checking light.")
         actors[pin.pc_id] = (entity.id, pin)
-        if not saved.campaign_id:
-            choices.update(service.db.campaigns(scope, version, pin.pc_id))
-    if not campaign:
-        return sorted(choices), []
-    if not saved.campaign_id and campaign not in choices:
-        raise Conflict("Choose a reviewed inventory campaign.")
-    return sorted(choices), [
-        (actor, pin, combat_inventory.reviews(scope, version, pc, saved.placement)
-         if getattr(saved, "placement", None) else service.db.history(scope, version, pc, campaign))
+    return [
+        (actor, pin, combat_inventory.reviews(scope, version, pc, saved.placement))
         for pc, (actor, pin) in actors.items()
     ]
 
@@ -81,15 +75,14 @@ def _current(scope, actors):
     }
 
 
-def _emitters(scope, version, actors, campaign, session, rows, current, rules, placement=None):
+def _emitters(scope, version, actors, campaign, rows, current, rules, placement):
     claimed = set()
     contested = set()
     result = []
     for actor, pin, reviews in actors:
         if actor not in current:
             continue
-        items = (combat_inventory.items_at(rows, pin.pc_id, placement, reviews)
-                 if placement else project(rows, pin.pc_id, campaign, session, None, reviews))
+        items = combat_inventory.items_at(rows, pin.pc_id, placement, reviews)
         for item in items:
             if (
                 not item["reviews"]
@@ -197,16 +190,12 @@ def _sample(saved, sample, emitters, rules):
 def observe(scope, version, principal, saved, request):
     if saved.revision != request.revision or saved.world_id != scope.world_id:
         raise Conflict("Refresh this encounter.")
-    if (saved.campaign_id and request.campaign not in (None, saved.campaign_id)) or (
-        saved.session and request.session not in (None, saved.session)
-    ):
+    placement = saved.placement
+    campaign = placement.campaign if placement else None
+    session = placement.session if placement else None
+    if request.campaign not in (None, campaign) or request.session not in (None, session):
         raise Conflict("Use this encounter's campaign and session.")
-    campaign = saved.campaign_id or request.campaign
-    session = saved.session or request.session
-    placement = getattr(saved, "placement", None)
-    if placement and (campaign, session) != (placement.campaign, placement.session):
-        raise Conflict("Check the encounter placement.")
-    choices, actors = _pins(scope, version, saved, campaign)
+    actors = _pins(scope, version, saved)
     rules = _rules()
     emitters = []
     graph = epoch = None
@@ -216,9 +205,9 @@ def observe(scope, version, principal, saved, request):
         if session
         and any(
             r["observation"].get("light") and r["observation"]["session"] <= limit
-            for reviews, limit in (
-                [(row[2][0], session), (row[2][1], placement.prior.through if placement.prior else 0)]
-                if placement else [(row[2], session)])
+            for reviews, limit in [
+                (row[2][0], session), (row[2][1], placement.prior.through if placement.prior else 0)
+            ]
             for r in reviews
         )
     ]
@@ -234,7 +223,7 @@ def observe(scope, version, principal, saved, request):
             combat_inventory.verify(placement, scope, version, graph, rows)
         current = _current(scope, candidates)
         emitters = _emitters(
-            scope, version, candidates, campaign, session, rows, current, rules, placement
+            scope, version, candidates, campaign, rows, current, rules, placement
         )
     lights = [s for _, _, s in emitters]
     if len(lights) > 256:
@@ -256,7 +245,7 @@ def observe(scope, version, principal, saved, request):
         status="illumination",
         campaign=campaign,
         session=session,
-        campaigns=choices,
+        campaigns=[],
         lights=lights,
         basis=basis,
     )
@@ -278,6 +267,6 @@ def observe(scope, version, principal, saved, request):
             or _current(scope, candidates) != current
         ):
             raise Conflict("The World or sheet changed. Refresh lights.")
-    if (choices, actors) != _pins(scope, version, saved, campaign):
+    if actors != _pins(scope, version, saved):
         raise Conflict("Inventory changed. Refresh lights.")
     return reply

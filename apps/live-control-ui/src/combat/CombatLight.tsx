@@ -43,7 +43,7 @@ export function useCombatLight(saved:Saved|null, blocked:boolean,run?:RunEncount
   useEffect(()=>{
     store(undefined);
     show(undefined);
-    if(!saved?.campaign_id||!saved.session||!saved.draft.entities.some(e=>e.player_sheet)) return;
+    if(!saved?.placement||!saved.draft.entities.some(e=>e.player_sheet)) return;
     let alive=true;
     read(saved,context).then(view=>{
       if(alive) store(previous=>previous??{key,view,covered:[]});
@@ -79,8 +79,8 @@ function Point({context,saved,initial,actor,close,update}:{
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const actors=saved.draft.entities.filter(e=>!e.waiting_to_enter);
-  const campaign=saved.campaign_id||'';
-  const session=String(saved.session??'');
+  const campaign=saved.placement?.campaign||'';
+  const session=String(saved.placement?.session??'');
   const [covered,cover]=useState(initial?.covered??[]);
   const [view,setView]=useState<LightView>();
   const [answer,setAnswer]=useState<Answer>();
@@ -139,8 +139,7 @@ function Point({context,saved,initial,actor,close,update}:{
           <label>Ambient<select name="ambient"><option>Darkness</option><option>Dim Light</option><option>Bright Light</option></select></label>
           <label className="light-toggle"><input name="dark" type="checkbox"/> Magical darkness</label>
         </div>
-        {!view.lights.length&&<small>{!scoped&&campaign?'Ambient only. Choose a session to include inventory.':
-          'No inventory light included. Open Players → Inventory to review carried, exposed lights.'}</small>}
+        {!view.lights.length&&<small>No inventory light included. Open Players → Inventory to review carried, exposed lights.</small>}
         {view.lights.map(s=><div key={s.id} className="light-source">
           <label className="light-toggle"><input type="checkbox" checked={!covered.includes(s.id)}
             onChange={e=>{

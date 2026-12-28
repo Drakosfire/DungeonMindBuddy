@@ -28,7 +28,7 @@ afterEach(cleanup);
 it('loads reviewed lights at a session and sends separate point distances and transient cover',async()=>{
   read.mockResolvedValueOnce(view as never)
     .mockResolvedValueOnce({...view,result} as never).mockResolvedValueOnce(view as never);
-  const page=render(<Tracker record={{...saved,campaign_id:'c',session:4}}/>);
+  const page=render(<Tracker record={{...saved,campaign_id:'c',session:4,placement:{campaign:'c',session:4} as CombatEncounterRecord['placement']}}/>);
   fireEvent.click(screen.getByText('Sight'));
   expect(await screen.findByText('c · Session 4')).toBeVisible();
   expect(screen.queryByLabelText('Session')).toBeNull();
@@ -64,14 +64,14 @@ it('allows ordinary sight and clears a stale response on revision change',async(
 });
 
 it('checks ordinary sight without inventing a missing campaign session',async()=>{
-  const unbound={...ambient,campaign:'c',campaigns:[]};
+  const unbound={...ambient,campaigns:[]};
   read.mockResolvedValueOnce(unbound as never).mockResolvedValueOnce({...unbound,result} as never);
   render(<Tracker record={{...saved,campaign_id:'c'}}/>);
   fireEvent.click(screen.getByText('Sight'));
   change(await screen.findByLabelText('To point (ft)'),'3');
   fireEvent.click(screen.getByText('Check sight'));
   expect(await screen.findByText(/Disadvantage on Wisdom/)).toBeVisible();
-  expect(read.mock.calls[1][3]).toMatchObject({campaign:'c',session:null});
+  expect(read.mock.calls[1][3]).toMatchObject({campaign:null,session:null});
 });
 
 it('keeps unplaced observations ambient even when a campaign is available',async()=>{
