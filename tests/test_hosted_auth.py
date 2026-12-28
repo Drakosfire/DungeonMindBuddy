@@ -983,6 +983,57 @@ def test_readiness_stays_nonsensitive_and_not_ready_without_route_policies() -> 
     assert "synthetic-managed-user" not in response.text
 
 
+def test_health_probes_respond_when_the_normal_worker_pool_is_busy(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from anyio import to_thread
+
+    from apps.live_control_server import main
+    from apps.live_control_server.services import runtime_preflight
+
+    monkeypatch.setattr(main, "validate_hosted_auth_configuration", lambda **_: ())
+    preflight = Mock(side_effect=[
+        SimpleNamespace(status="READY"),
+        SimpleNamespace(status="NOT READY"),
+    ])
+    monkeypatch.setattr(runtime_preflight, "run_runtime_preflight", preflight)
+
+    async def check_probes():
+        standard_workers = to_thread.current_default_thread_limiter()
+        previous_capacity = standard_workers.total_tokens
+        standard_workers.total_tokens = 1
+        occupied = asyncio.Event()
+        release = asyncio.Event()
+
+        async def hold_worker_slot():
+            async with standard_workers:
+                occupied.set()
+                await release.wait()
+
+        blocker = asyncio.create_task(hold_worker_slot())
+        try:
+            await occupied.wait()
+            client = _AsyncASGITestClient(main.create_app())
+            async with asyncio.timeout(3):
+                assert (await client._request("GET", "/health")).json() == {"status": "ok"}
+                assert (await client._request("GET", "/health/live")).json() == {"status": "live"}
+                success = await client._request("GET", "/health/ready")
+                assert success.status_code == 200
+                assert success.json() == {"status": "ready"}
+                failure = await client._request("GET", "/health/ready")
+                assert failure.status_code == 503
+                assert failure.json() == {"status": "not_ready", "code": "runtime_preflight_failed"}
+        finally:
+            release.set()
+            await blocker
+            standard_workers.total_tokens = previous_capacity
+
+    asyncio.run(check_probes())
+    assert preflight.call_count == 2
+    assert preflight.call_args.kwargs["include_operator_diagnostics"] is False
+
+
 def test_production_graph_preview_prefix_mounts_only_scoped_build_extraction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
