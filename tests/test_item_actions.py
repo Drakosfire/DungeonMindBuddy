@@ -146,3 +146,59 @@ def test_quote_pins_stack(field, key):
     x.answers.append(c.Answer(request=ask["request"], value=[1]))
     with pytest.raises(Conflict):
         c.resolve(saved, sheet, x.model_copy(update={field: "another"}), items, [])
+
+
+def with_focus(saved, *, pending=None, **fields):
+    from application_state.combat_encounters.effects import EncounterEffects
+
+    focus = dict(
+        id="focus", name="Concentration", source_id="a", concentration=True,
+        target_ids=[], summon_ids=[], owner_id=None, rounds_left=None,
+        notes="", instructions=[],
+    )
+    saved.draft.effects = EncounterEffects(
+        active=[{**focus, **fields}], pending=pending or [], recent=[],
+        review_summons=[], cursor=0, processed=0,
+    )
+    saved.draft.effects.check_roster({"a", "b"})
+    return saved.draft.effects
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed worker replay")
+@pytest.mark.parametrize("faces, hp", [([[1]], 12), ([[16], [3, 2]], 3)])
+def test_outgoing_strike_keeps_plain_focus_through_undo(faces, hp):
+    saved, sheet, x, items = setup()
+    before = with_focus(saved).model_copy(deep=True)
+    for values in faces:
+        ask = c.resolve(saved, sheet, x, items, [])
+        x.answers.append(c.Answer(request=ask["request"], value=values))
+    draft, _, spent, _ = c.resolve(saved, sheet, x, items, [])
+    assert draft.entities[1].hp == hp and spent == 1
+    assert draft.effects == before
+    restored = cast_commit.undo(saved.model_copy(update=dict(draft=draft, revision=2)), x.cast)
+    assert restored.effects == before and restored.entities[1].hp == 12
+
+
+@pytest.mark.parametrize("fields", [
+    {"source_id": "b"}, {"target_ids": ["b"]}, {"rounds_left": 3},
+    {"notes": "changes damage"}, {"concentration": False}, {"summon_ids": ["b"]},
+])
+def test_item_hold_identifies_the_actor_and_linked_effect(fields):
+    saved, sheet, x, items = setup()
+    with_focus(saved, name="Ward", **fields)
+    saved.draft.entities[0].name = "Scout"
+    saved.draft.entities[1].name = "Hybrid"
+    who = "Hybrid" if fields.get("source_id") == "b" else "Scout"
+    with pytest.raises(Conflict, match=who+" · Ward.*Effects"):
+        c.resolve(saved, sheet, x, items, [])
+
+
+def test_pending_decision_wins_over_plain_focus():
+    saved, sheet, x, items = setup()
+    saved.draft.entities[0].name = "Scout"
+    with_focus(saved, pending=[dict(
+        id="check", effect_id="focus", actor_id="a", instruction_index=None,
+        damage=5, dc=10, amount="", instruction="Concentration",
+    )])
+    with pytest.raises(Conflict, match="Open Effects.*Scout.*Concentration"):
+        c.resolve(saved, sheet, x, items, [])
