@@ -40,7 +40,7 @@ class Light(Record):
 
 class Observation(Record):
     session: int = Field(strict=True, ge=1, le=2147483647)
-    state: Literal["carried", "stored", "transferred", "consumed", "unknown"]
+    state: Literal["possessed", "carried", "stored", "transferred", "consumed", "unknown"]
     place: str = Field(max_length=256, default="")
     quantity: int | None = Field(default=None, strict=True, ge=0, le=2147483647)
     note: str = Field(min_length=1, max_length=1000)
@@ -50,7 +50,7 @@ class Observation(Record):
     def consistent(self):
         if self.state in {"consumed", "transferred"} and self.quantity:
             raise ValueError("Record the remaining stack instead.")
-        if self.state in {"carried", "stored"} and self.quantity == 0:
+        if self.state in {"possessed", "carried", "stored"} and self.quantity == 0:
             raise ValueError("Empty stack cannot be held.")
         return self
 

@@ -23,7 +23,7 @@ export interface Entry {
   reviews:{version:number;observation:Finding}[];
 }
 export type View={encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
-const statuses=["carried","stored","consumed","transferred","unknown"];
+const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
   const previous=row?.reviews.at(-1)?.observation;
@@ -162,7 +162,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     if(!view||!editing||busy)return;
     const value=(key:string)=>String(form.get(key)??"").trim();
     const state=value("state"),count=value("quantity"),magic=value("magic");
-    if(count && (["transferred","consumed"].includes(state)?Number(count)>0:["stored","carried"].includes(state)&&Number(count)===0)){
+    if(count && (["transferred","consumed"].includes(state)?Number(count)>0:["possessed","stored","carried"].includes(state)&&Number(count)===0)){
       warn("Count the units still held. Use zero or leave blank if none remain.");return;
     }
     void load(view.campaign,"",{campaign:view.campaign,graph_revision:view.graph_revision,expected:view.expected,
@@ -234,13 +234,16 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     {busy&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
-    <small>Sheet gold · {record.sheet.gold??"—"} gp</small>{view&&<>{" · "}
-      {position?<small>{position.campaign} · S{position.session}
+    <div className="inv-context">
+      {record.sheet.gold!=null&&<small>{record.sheet.gold} gp</small>}
+      {view&&position&&<details className="inv-history"><summary>Inventory sources</summary>
+        <small>{position.campaign} · S{position.session}
         {position.prior&&<> · Earlier inventory from {position.prior.campaign} through S{position.prior.through}</>}
-        {" · Review in Players"}</small>:<>
-      <small>{view.campaign||"World only"} · {through?"Through session "+through+" · Read only":"Last reported · Counts shown only if known."}</small>
-      {!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
-      </>}
+        {" · Review in Players"}</small></details>}
+      {view&&!position&&<small>{view.campaign||"World only"}{through&&" · Through session "+through+" · Read only"}</small>}
+    </div>
+    {view&&<>
+      {!position&&!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
     </>}

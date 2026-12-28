@@ -53,3 +53,7 @@
 .pc .pc-inventory .inv-origin{display:block;margin:.3rem 0}
 .pc .pc-inventory .inv-item .spell-inspection[hidden]{display:none}
 .pc .inv-footnote>div>small{display:block;margin:.2rem 0}
+
+.pc .pc-inventory .inv-context{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pc .pc-inventory .inv-context details{flex:1;min-width:8rem;margin:0}
+.pc .pc-inventory .inv-context summary{font:normal 13px/1.45 var(--ui-font-body);color:#624732}
