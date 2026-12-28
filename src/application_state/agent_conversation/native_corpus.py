@@ -209,11 +209,17 @@ class _PublishedPassage(Strict):
 
 
 class NativePublishedRecapCatalogV1(_PublishedPassage):
+    # Historical catalogs can carry a registered ID without projecting it to the writer.
+    campaign_projection: Literal["request_local_v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
     schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
     selector_policy: Literal["native_published_recap_passage_v1"] = "native_published_recap_passage_v1"
 
     @model_validator(mode="after")
     def recap_source(self):
+        if self.campaign_projection and not self.source.registered_campaign_id:
+            raise ValueError("Campaign grouping requires a registered recap campaign")
         if self.source.artifact.source_classification != "dungeonbuddy.source:session_recap":
             raise ValueError("Published recap coverage differs from its pinned source")
         return self
@@ -298,6 +304,8 @@ def _published_passage(authority, source, passage, planning, record):
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
         selector_policy=record.model_fields["selector_policy"].default, sections=[section],
         body_bytes=passage.source_body_size, planning=planning)
+    if record is NativePublishedRecapCatalogV1 and source.registered_campaign_id:
+        payload["campaign_projection"] = "request_local_v1"
     catalog = record.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
     if catalog.span_pin != pin:
@@ -1394,7 +1402,8 @@ def model_body_frame_records(source_authority, execution, selector, *, passages_
     return body_frame_and_supports(source_authority, execution, selector, passages_only=passages_only)[0]
 
 
-def body_frame_and_supports(source_authority, execution, selector, *, passages_only=False, catalogs=None):
+def body_frame_and_supports(source_authority, execution, selector, *, passages_only=False, catalogs=None,
+                            retained=()):
     """Project the writer frame and the exact supports used to render it."""
     searches = [event for event in execution.events if isinstance(event, NativeBodySearchObservedV1)]
     search = searches[0] if searches else None
@@ -1414,7 +1423,7 @@ def body_frame_and_supports(source_authority, execution, selector, *, passages_o
             result.append(NativeBodySupport(selector(read), read, catalog))
         supports = tuple(result)
     frame = model_body_frame_rows(source_authority, (), selector,
-        search=search, catalog_count=catalog_count, passage_supports=supports)
+        search=search, catalog_count=catalog_count, passage_supports=(*supports, *retained))
     return frame, supports
 
 
@@ -1435,6 +1444,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
     if passage_supports is None:
         passage_supports = (NativeBodySupport(selector(read), read, catalog)
                             for read, catalog in pairs)
+    campaign_groups = {}
     rows = []
     for support in passage_supports:
         excerpt, catalog = support.read.excerpt, support.catalog
@@ -1448,6 +1458,9 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
             text=passage)
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
+            if catalog.campaign_projection:
+                campaign = catalog.source.registered_campaign_id
+                row["campaign_scope"] = campaign_groups.setdefault(campaign, f"Campaign group {len(campaign_groups) + 1}")
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines
