@@ -15,8 +15,18 @@ printed evidence from synthetic coverage and preserve the mastery holds.
 **Delivered** · [Serving changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/9909)
 use the existing [Players reader](../Plans/ROADMAP-players.md#automatic-equipment-recognition).
 On the owner's turn, open Inventory → Sheet gear → weapon → Attack.
-Choose a target directly, supply distance and hands and roll. If the stack
+The same action also appears under Attacks. The modal sits above the
+sheet with attack, damage and weapon properties visible through the rolls.
+Pick a target from Enemies, Allies or Neutral. Attacks open enemies first
+and aid opens allies first. Keep initiative order in the main tracker.
+Supply distance, confirm available hands and roll. If the stack
 is unique, the wizard selects it. Enter the count once when absent.
+A second verified profile printed +4 and 1d8+1 Piercing with no matching
+bolts. The weapon was recognized but no existing stack could pay.
+When no conflicting stock exists, the GM can provide a count in the
+attack itself. A completed attack records the count and spends one.
+A session-start view cannot place a new count. Check ambiguous and
+exhausted stock in Players. Undo keeps the count and refunds the shot.
 At 310 and 440 px the ammunition and action fit inside the card. Setup
 changes after an error cannot retry a previous target or stack.
 

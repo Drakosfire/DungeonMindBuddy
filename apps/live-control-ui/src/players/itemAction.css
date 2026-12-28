@@ -1,0 +1,28 @@
+.pc .sheet-strike{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;padding:5px 0;flex-wrap:wrap;line-height:1.3}
+.pc .sheet-strike+.sheet-strike{border-top:1px solid #c4a97e80}
+.pc .sheet-strike b,.pc .sheet-strike span{display:block}
+.pc .sheet-strike b{color:#742c24}
+.pc .sheet-strike span,.pc .sheet-attacks small{font-size:13px;color:#574026}
+.pc .strike-options{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.pc .sheet-strike .spell-cast{min-height:32px;padding:4px 10px;background:#742c24;color:#fff8e9;border:1px solid #742c24;font-weight:600;border-radius:5px}
+.pc .sheet-strike .spell-cast:disabled{background:transparent;color:#70553a;border-color:#ae8f66;opacity:1}
+.pc .sheet-strike .spell-cast:focus-visible{outline:2px solid #742c24;outline-offset:2px}
+dialog.item-wizard{width:min(26rem,calc(100vw - 16px));padding:0 12px 10px;max-height:calc(100dvh - 24px);box-shadow:0 10px 40px #05081488}
+dialog.item-wizard::backdrop{background:#05091455}
+dialog.item-wizard header{align-items:start;gap:8px;padding:10px 0 7px;background:#141c29}
+.item-wizard .item-profile{font-size:14px;margin-top:3px}
+.item-wizard .item-profile small{display:block;line-height:1.35;color:#c4d0e1}
+.item-wizard .item-aim{margin-top:4px;color:#afd4ff;font-weight:600}
+dialog.item-wizard fieldset{padding:0;margin:0;border:none}
+dialog.item-wizard form{width:100%;margin:0;gap:6px;align-items:center}
+dialog.item-wizard form label{margin:0;flex-wrap:wrap}
+dialog.item-wizard input[type=number]{width:4.5rem}
+dialog.item-wizard small{color:#c1cde1;line-height:1.35}
+dialog.item-wizard summary{padding:4px 0;font-size:13px}
+.item-wizard .item-targets{width:100%;max-height:min(32dvh,240px);overflow:auto;overscroll-behavior:contain}
+.item-wizard .item-targets details{margin:0}
+.item-wizard .item-targets button{display:flex;justify-content:space-between;text-align:left;align-items:center;width:100%;gap:6px;min-height:32px;margin:2px 0;color:#edf1f8}
+.item-wizard .item-targets button span+span{white-space:nowrap;font-size:12px;color:#c4d0e1}
+.item-wizard .item-targets button[aria-pressed=true]{background:#263955;border-color:#9ac7ff;color:white}
+dialog.item-wizard .count-stock{width:100%}
+dialog.item-wizard input[type=checkbox]{width:1rem;height:1rem;margin:0 3px;accent-color:#efbc5b}
