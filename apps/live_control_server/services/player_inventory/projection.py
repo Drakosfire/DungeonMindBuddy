@@ -351,12 +351,17 @@ def infer(history, pc, through):
 
 
 def project(assertions, pc, campaign, through, sheet, reviews):
+    return project_facts(facts(assertions, pc, campaign, through), pc, campaign, through, sheet, reviews)
+
+
+def project_facts(evidence, pc, campaign, through, sheet, reviews):
+    """Project the same authorized identity and custody evidence once per cutoff."""
     from .stock import subtract
     history_rows=reviews
     reviews=[r for r in reviews if not r.get("stock_event")]
     if sheet is not None and sheet.pc_id != pc:
         raise ValueError("Mismatched player sheet")
-    valid, pc_witness, graph = facts(assertions, pc, campaign, through)
+    valid, pc_witness, graph = evidence
     entries = {k: v for k, v in graph.items() if v["linked"]}
     for row in sheet_rows(sheet):
         if through is None or any(

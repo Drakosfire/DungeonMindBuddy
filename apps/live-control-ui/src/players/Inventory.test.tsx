@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
-import {fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {useState,type ComponentProps} from "react";
 import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
@@ -373,7 +373,7 @@ it("requires an explicit finesse choice and posts the selected occurrence",async
   expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"graph:a",observation:{binding:{definition:"blade",ability:"Dexterity",trained:true,ready:false}}});
 });
 
-it("targets a row and uses the exact reviewed stack through attack and damage",async()=>{
+it("targets inside a modal over the sheet and uses the exact reviewed stack through damage",async()=>{
   const {ItemAction,ItemHost}=await import("./ItemAction");
   const {TrackerTargets}=await import("../combat/TrackerTargets");
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
@@ -382,7 +382,7 @@ it("targets a row and uses the exact reviewed stack through attack and damage",a
   const stack={...bow,key:"my bolts",name:"Bolt",quantity:4,reviews:[{observation:{binding:{definition:"ammo/ranged",ready:true}}}]};
   const data={...view,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",hp:20}]};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:"ask",request:"r2",decision:{kind:"damage",pools:[{dice:1,sides:8},{dice:1,sides:4}]}}).mockResolvedValueOnce({status:"saved"});
   const set=vi.fn();
@@ -392,10 +392,9 @@ it("targets a row and uses the exact reviewed stack through attack and damage",a
       <ItemAction view={data as unknown as import("./Inventory").View} item={bow as unknown as import("./Inventory").Entry}/>
     </ItemHost.Provider></TrackerTargets.Provider>);
   fireEvent.click(screen.getByText("Attack"));
-  const selection=set.mock.calls.at(-1)?.[0];
-  expect(selection.eligible).toEqual(["b"]);
-  const {act}=await import("@testing-library/react");
-  act(()=>selection.choose("b",true));
+  expect(set).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog",{name:"Use Custom crossbow"})).toBeVisible();
+  fireEvent.click(screen.getByText("Opponent"));
   fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
   fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
   fireEvent.click(screen.getByText("Attack →"));
@@ -438,7 +437,7 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   const actor={id:"a",name:"Scout"};
   const data={...recognized,items:[printedWeapon,{...bolts,quantity}]};
   const body=(id:string)=>{
-    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",hp:10}]};
+    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
     return <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
       <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
     </ItemHost.Provider>;
@@ -462,7 +461,7 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",hp:10},{id:"c",name:"Second",hp:12}]};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
   const send=vi.fn().mockRejectedValueOnce(Error("Check hands")).mockResolvedValue({status:"saved"});
   const data={...recognized,items:[printedWeapon,bolts,{...bolts,key:"other",quantity:null}]};
   render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
@@ -495,4 +494,51 @@ it("retains the unique inferred ammunition rule when correcting the printed coun
   expect(screen.getByLabelText("Count")).toHaveValue(20);
   expect(screen.getByLabelText("State")).toHaveValue("carried");
   expect(screen.getByLabelText("Ready in Combat")).toBeChecked();
+});
+
+it("shares one read across Attacks and Inventory, keeping the weapon and enemy choice through rolls",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const {StrictMode}=await import("react");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"b",session:32}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const weapon={...printedWeapon,recognition:{...printedWeapon.recognition,attack:"+4 · 1d8+1 Piercing",can_count_ammo:true}};
+  const data={...recognized,definitions:{bow:{...recognized.definitions.bow,grip:2}},items:[weapon],campaign:"b",session:32,encounter_id:"fight",revision:290,can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
+    {id:"x",name:"Unknown",hp:8,team:"enemy",ac:"varies"},{id:"y",name:"Zero",hp:7,team:"enemy",ac:0},
+    {id:"b",name:"Hybrid",hp:10,team:"enemy",ac:13},{id:"gone",name:"Defeated",hp:2,team:"enemy",defeated:true}]};
+  const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
+  const record={...props.record,sheet:{...props.record.sheet,inventory:weapon.name,attacks:weapon.name+" · "+weapon.recognition.attack+"\nUnarmed Strike"}};
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  render(<StrictMode><EncounterInventory.Provider value={{saved}}><ItemHost.Provider
+    value={{draft,actor,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <Inventory {...props} record={record} showAttacks/>
+  </ItemHost.Provider></EncounterInventory.Provider></StrictMode>);
+  const attacks=within(screen.getByText("Attacks").parentElement!);
+  const trigger=await attacks.findByRole("button",{name:"Attack"});
+  expect(attacks.getByText("Unarmed Strike")).toBeVisible();
+  open();
+  fireEvent.click(await screen.findByRole("button",{name:/1 × Crossbow, Light Sheet/}));
+  expect(screen.getAllByRole("button",{name:"Attack"})).toHaveLength(2);
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(trigger);
+  const dialog=within(screen.getByRole("dialog",{name:"Use Crossbow, Light"}));
+  expect(dialog.getByText("Enemies · 3")).toBeVisible();
+  expect(dialog.getByRole("button",{name:/Unknown Needs AC/})).toBeDisabled();
+  expect(dialog.getByRole("button",{name:/Zero Needs AC/})).toBeDisabled();
+  expect(dialog.getByText("Bard")).not.toBeVisible();
+  expect(dialog.queryByText("Defeated")).toBeNull();
+  fireEvent.click(dialog.getByText("Hybrid"));
+  fireEvent.change(dialog.getByLabelText("Distance (ft)"),{target:{value:"20"}});
+  fireEvent.click(dialog.getByLabelText("Two hands free"));
+  fireEvent.change(dialog.getByLabelText(/Record bolt count/),{target:{value:"7"}});
+  fireEvent.click(dialog.getByText("Attack →"));
+  await dialog.findByLabelText("d20");
+  expect(dialog.getByText("+4 · 1d8+1 Piercing")).toBeVisible();
+  expect(dialog.getByText(/80\/320/)).toBeVisible();
+  expect(send.mock.calls[0][0]).toMatchObject({target:"b",opening:7,record_ammo:true});
+  expect(read).toHaveBeenCalledTimes(1);
+  read.mockRestore();
 });

@@ -16,6 +16,7 @@ from .player_inventory.projection import (
     campaign_of,
     facts,
     project,
+    project_facts,
     sheet_rows,
 )
 
@@ -84,21 +85,28 @@ def changes(rows, p):
     return affected, uncertain
 
 
-def items_at(rows, pc, p, decisions, sheet=None):
+def items_at(rows, pc, p, decisions, sheet=None, *, encounter=None):
+    return _placed(rows, pc, p, decisions, sheet, encounter)[0]
+
+
+def _placed(rows, pc, p, decisions, sheet, encounter):
     now, earlier = decisions
     cutoff = p.session - int(p.relation == "start")
     affected, uncertain = changes(rows, p)
     if p.relation not in ("start", "end"):
         uncertain.update(
-            r["key"] for r in now if not r.get("stock_event") and r["observation"]["session"] == p.session
+            r["key"] for r in now
+            if not r.get("stock_event") and r["observation"]["session"] == p.session
+            and (not encounter or r.get("counted_in") != str(encounter))
         )
+    holders = set()
+    evidence = facts(rows, pc, p.campaign, cutoff, verified_holders=holders)
+    valid = evidence[0]
     result = {
-        item["key"]: item for item in project(rows, pc, p.campaign, cutoff, sheet, now)
+        item["key"]: item for item in project_facts(evidence, pc, p.campaign, cutoff, sheet, now)
     }
     if p.prior:
         prior = p.prior
-        holders = set()
-        valid, _, _ = facts(rows, pc, p.campaign, cutoff, verified_holders=holders)
         if valid:
             for item in project(
                 rows, pc, prior.campaign, prior.through, sheet, earlier
@@ -160,7 +168,7 @@ def items_at(rows, pc, p, decisions, sheet=None):
         )
     return sorted(
         result.values(), key=lambda item: (item["name"].casefold(), item["key"])
-    )
+    ), valid
 
 
 def read(scope, version, principal, saved, body):
@@ -198,12 +206,18 @@ def read(scope, version, principal, saved, body):
     graph, rows, _ = sheet_facts(scope, version, principal)
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
-    items = items_at(rows, body.pc_id, p, decisions, sheet)
-    from .player_inventory.recognition import recognize
+    items, valid = _placed(rows, body.pc_id, p, decisions, sheet, saved.encounter_id)
+    from .player_inventory.recognition import recognize, offer_missing_ammo
     now, earlier = decisions
-    valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
+    if p.relation == "start":
+        valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
     prior = [r for r in earlier if p.prior and r["observation"]["session"] <= p.prior.through]
     recognize(items, sheet, now, scope=scope, valid=valid, prior=prior, through=p.session)
+    for item in items:
+        if item["reviews"] and item["reviews"][-1].get("sheet_revision", sheet.revision) != sheet.revision:
+            item.update(available=False, hold="Review this item against the current sheet in Players.")
+    if valid and p.relation != "start":
+        offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
     return dict(
