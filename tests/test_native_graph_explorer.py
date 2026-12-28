@@ -583,6 +583,19 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
         assert not disconnect_after_readback
         assert repo.get_head(space).head_revision_id == head
 
+    def revoke_and_disconnect_after_readback(*args, **kwargs):
+        result = disconnect_catalog_after_readback(*args, **kwargs)
+        set_owner("subject:replacement")
+        return result
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(native_graph_record_commit, "_committed", revoke_and_disconnect_after_readback)
+        denied = explorer.client.post(route + "operations/read", json=confirmation, headers=compact)
+        assert denied.status_code == 403, denied.text
+        assert not disconnect_after_readback
+        assert repo.get_head(space).head_revision_id == head
+    set_owner(owner)
+
     recovered = explorer.client.post(route + "operations/read", json=confirmation, headers=compact)
     assert recovered.status_code == 200, recovered.text
     assert recovered.json()["change"] == saved.json()["change"]
