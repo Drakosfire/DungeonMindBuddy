@@ -1,0 +1,36 @@
+dialog.combat-light {
+  width:min(25rem,calc(100vw - 2rem)); max-height:90dvh; overflow:auto;
+  color:var(--ui-text-primary); background:var(--ui-background-app);
+  border:1px solid var(--ui-border-subtle); border-radius:var(--ui-radius-md);
+  padding:1rem; box-shadow:0 1rem 4rem #0005;
+}
+.combat-light::backdrop { background:rgb(0 0 0 / 55%); }
+.combat-light fieldset,.combat-light form,.combat-light output {
+  display:grid; gap:.65rem; min-width:0; padding:0; margin:0; border:0;
+}
+.combat-light header,.combat-light .light-line {
+  display:flex; gap:.6rem; align-items:center; justify-content:space-between; flex-wrap:wrap;
+}
+.combat-light header { margin-bottom:.55rem; color:var(--ui-accent-action); }
+.combat-light label { display:grid; min-width:0; gap:.16rem; font-size:.85rem; }
+.combat-light .light-line label:first-child { flex:1; }
+.combat-light label.light-toggle { display:flex; align-items:center; gap:.4rem; overflow-wrap:anywhere; }
+.combat-light .light-line:has(label) { align-items:end; }
+.combat-light .light-toggle { padding-block:.36rem; }
+.combat-light :is(input:not([type=checkbox]),select,button) {
+  min-height:2rem; padding:.3rem .5rem; background:var(--ui-background-app); color:inherit;
+  border:1px solid var(--ui-border-subtle); border-radius:.35rem; max-width:100%;
+}
+.combat-light input[type=number] { width:6.2rem; }
+.combat-light input[type=checkbox] { accent-color:var(--ui-accent-action); }
+.combat-light .light-source { border-top:1px solid var(--ui-border-subtle); }
+.combat-light small { line-height:1.4; opacity:.84; }
+.combat-light button { cursor:pointer; }
+.combat-light button:disabled { opacity:.55; cursor:default; }
+.combat-light button.light-check,.combat-light button:hover { border-color:var(--ui-accent-action); color:var(--ui-accent-action); }
+.combat-light output {
+  background:color-mix(in srgb, var(--ui-accent-action) 10%, transparent);
+  border-left:2px solid var(--ui-accent-action); padding:.6rem; gap:.25rem;
+}
+.combat-light [role=alert] { color:var(--ui-text-danger, #ef9886); }
+.combat-roster-table button.carried-light { color:var(--ui-accent-action); line-height:1; padding:.2rem .35rem; }
