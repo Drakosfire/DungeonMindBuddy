@@ -431,6 +431,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     from apps.live_control_server.services.hosted_auth import (
         AUTH_MODE_ENV, DEPLOYMENT_ENVIRONMENT_ENV, HOSTED_WORLD_ACCESS_ENV,
     )
+    from apps.live_control_server.services import native_graph_record_admission as admission
     from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
     from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
     from tests.application_state.test_world_catalog_postgres import _world
@@ -528,14 +529,40 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
         assert repo.get_head(space).head_revision_id == head_before_confirmation
     set_owner(owner)
 
+    inspect_head = admission._inspect_head
+    read_head = Mock(wraps=admission._read_head)
+    transferred = False
+
+    def revoke_before_catalog_binding(cursor, query, *args, **kwargs):
+        nonlocal transferred
+        if not transferred and isinstance(query, str) and "workspace.world_native_binding" in query:
+            transferred = True
+            set_owner("subject:replacement")
+        return capture(cursor, query, *args, **kwargs)
+
+    def inspect_with_transfer(*args, **kwargs):
+        with monkeypatch.context() as during_inspection:
+            during_inspection.setattr(psycopg.Cursor, "execute", revoke_before_catalog_binding)
+            return inspect_head(*args, **kwargs)
+
+    with monkeypatch.context() as at_inspection:
+        at_inspection.setattr(admission, "_inspect_head", inspect_with_transfer)
+        at_inspection.setattr(admission, "_read_head", read_head)
+        denied = explorer.client.post(route + "confirm", json=confirmation, headers=compact)
+        assert denied.status_code == 403, denied.text
+        assert transferred
+        read_head.assert_not_called()
+        assert repo.get_head(space).head_revision_id == head_before_confirmation
+    set_owner(owner)
+
     app_reads.clear()
     catalog_connections.clear()
     saved = explorer.client.post(route + "confirm", json=confirmation, headers=compact)
     assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
     assert saved.json()["change"]["created_node_id"]
     assert "owner and binding" in review_reads and "owner and binding" in app_reads
-    assert len(review_reads) <= 17
-    assert len(app_reads) == 21, app_reads
+    assert len(review_reads) <= 16
+    assert len(app_reads) == 20, app_reads
     assert len({id(conn) for conn in catalog_connections}) == 1
     saved_connection = catalog_connections[0]
     assert saved_connection.autocommit and saved_connection.closed
@@ -547,7 +574,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert repeated.status_code == 200
     assert repeated.json()["change"] == saved.json()["change"]
     assert repo.get_head(space).head_revision_id == head
-    assert len(app_reads) == 18, app_reads
+    assert len(app_reads) == 17, app_reads
     assert len({id(conn) for conn in catalog_connections}) == 1
     repeated_connection = catalog_connections[0]
     assert repeated_connection is not saved_connection and repeated_connection.closed

@@ -79,14 +79,14 @@ def _read_head(database, **kwargs):
 
 
 def _inspect_head(request, principal, bound, database, *, resuming=False):
-    graph._require_access(principal, request.managed_world_id)
+    current, _ = graph._authorized_binding(request.managed_world_id, principal)
     payload = graph._normalize_request(request)
     if (
         bound["managed_world_id"] != request.managed_world_id
         or bound["native_world_id"] != request.native_world_id
         or type(bound["binding_version"]) is not int
         or bound["binding_version"] != request.binding_version
-        or graph._resolve_binding(request.managed_world_id) != bound
+        or current != bound
     ):
         raise graph.NativeGraphExplorerError(
             "binding_changed", "The selected World binding changed.", 409
