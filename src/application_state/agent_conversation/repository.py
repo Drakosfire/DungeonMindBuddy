@@ -1784,13 +1784,17 @@ def _cached_build_dialogue_item(conn, row, references, proposals, *, access):
 
 
 def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None,
-                        with_objective=False, prose_retry_id=None, access=None):
+                        with_objective=False, prose_retry_id=None, access=None, require_conversation=False):
     from .dialogue_projection import project_opening
     from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
         conn, world_id, conversation_id, limit=BUILD_HISTORY_LIMIT, before_sequence=before_sequence,
         lookahead=False, opening=True,
     )
+    # The turn page is scoped by the same composite foreign key as the
+    # conversation. Only an empty physical page needs a separate lookup.
+    if require_conversation and not rows and get_conversation(conn, world_id, conversation_id) is None:
+        raise ApplicationStateNotFoundError("conversation not found in verified World")
     latest = (rows[-1].get("graph_context_execution") or {}) if rows and with_objective else {}
     if any(_offer_quote(row) for row in rows) or any(
             event.get("revision_response") for event in latest.get("events", ())):
