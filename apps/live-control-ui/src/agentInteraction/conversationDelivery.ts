@@ -306,12 +306,14 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
         preview(text);
       } : undefined,onDraft);
       verify();
-      if (!record(result) || !matchesTerminalReply(request, result)
-          || !record(result.conversation) || !record(result.answer))
+      if (!record(result) || !matchesTerminalReply(request, result) || !record(result.conversation))
         throw new Error("Unexpected discussion response.");
       const saved = decodeDiscussion(delivery, result.saved_turn);
+      const matchesAnswer = result.schema === "dmb_saved_discussion_terminal_v1"
+        ? !("answer" in result)
+        : record(result.answer) && saved.answer === result.answer.text;
       if (saved.conversation !== result.conversation.conversation_id
-          || saved.status !== "completed" || saved.answer !== result.answer.text)
+          || saved.status !== "completed" || !matchesAnswer)
         throw new Error("The response differs from the saved answer.");
       return saved;
     } catch (error) {

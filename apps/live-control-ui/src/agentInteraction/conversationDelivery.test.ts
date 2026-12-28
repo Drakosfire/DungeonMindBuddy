@@ -27,6 +27,11 @@ function fixture({message:m,world}: Delivery = delivery) {
     conversation:{conversation_id:conversation}, answer:{text:saved_turn.assistant_text}, saved_turn};
 }
 
+function compactFixture(d = delivery) {
+  const {answer: _answer, ...terminal} = fixture(d);
+  return {schema:"dmb_saved_discussion_terminal_v1", ...terminal};
+}
+
 it("keeps the reply when selected input is ambiguous, invalid or from another World",()=>{
   const saved=fixture().saved_turn;
   const reference={schema:"dmb_authored_graph_reference_v1",managed_world_id:"w",native_world_id:"native",
@@ -60,12 +65,12 @@ beforeEach(() => vi.resetAllMocks());
 it.each(["build","plan","play","workspace"] as const)("streams %s and settles from the single POST", async surface => {
   const d = {...delivery,message:{...message,origin:{surface, instance:"work"}}};
   const preview = vi.fn();
-  const expected = fixture(d);
+  const expected = compactFixture(d);
   vi.mocked(apiFetch).mockImplementationOnce(async (path,init,decode,onDispatch) => {
     expect(path).toBe("/api/live/agent/turn");
     expect(init?.method).toBe("POST");
     expect(init?.headers).toMatchObject({Prefer:"return=saved-turn", Accept:"text/event-stream",
-      "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Reply-Stream":"1"});
+      "X-Buddy-Saved-Discussion":"compact-v1", "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Reply-Stream":"1"});
     expect(JSON.parse(String(init?.body))).toEqual({
       schema:"dmb_agent_turn_request_v1",client_thread_id:key,turn_id:key,message:message.text,
       owner_scope:{kind:"world",world_id:"w"},surface:{surface_id:surface,instance_id:"work"},
@@ -108,12 +113,32 @@ it.each(["build","plan","play","workspace"] as const)("posts selections once fro
   expect(reply.authored_references).toEqual(value);
 });
 
-it("settles JSON without a second read", async () => {
-  vi.mocked(apiFetch).mockResolvedValue(fixture());
-  const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
-  expect(reply.turn).toBe(turn);
-  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn","X-Buddy-Loose-Ends":"1"});
-  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+it.each([["legacy", fixture()], ["compact", compactFixture()]])(
+  "settles %s JSON without a second read", async (_name, response) => {
+    vi.mocked(apiFetch).mockResolvedValue(response);
+    const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
+    expect(reply.turn).toBe(turn);
+    expect(reply.answer).toBe(response.saved_turn.assistant_text);
+    expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({
+      Prefer:"return=saved-turn", "X-Buddy-Saved-Discussion":"compact-v1", "X-Buddy-Loose-Ends":"1",
+    });
+    expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["unmarked", {...compactFixture(), schema:"dmb_agent_turn_response_v1"}],
+  ["ambiguous", {...compactFixture(), answer:{text:"An unexpected copy"}}],
+  ["different owner", {...compactFixture(), owner_scope:{owner_id:"other"}}],
+  ["legacy mismatch", {...fixture(), answer:{text:"A different answer"}}],
+])("recovers a %s terminal response by the original key", async (_name, response) => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(response);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found", saved_turn:fixture().saved_turn});
+  const {signal} = new AbortController();
+  const reply = await discussionTransport(current,false)(delivery,signal,vi.fn());
+  expect(reply.answer).toBe(fixture().saved_turn.assistant_text);
+  expect(apiFetch).toHaveBeenCalledOnce();
+  expect(getWorldTurnOutcome).toHaveBeenCalledExactlyOnceWith("w",key,conversation,{signal});
 });
 
 it.each(["applied","discarded"] as const)("requires a unique action receipt for %s on delivery and recovery",async state=>{

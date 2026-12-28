@@ -1512,6 +1512,9 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
       || (path === "/api/live/agent/turn" && key.toLowerCase() === "x-buddy-draft-stream"
         && exact("x-buddy-draft-stream", "1") && !guestBuildActive()
         && exact("prefer", "return=saved-turn") && exact("accept", "text/event-stream"))
+      || (path === "/api/live/agent/turn" && key.toLowerCase() === "x-buddy-saved-discussion"
+        && exact("x-buddy-saved-discussion", "compact-v1") && exact("prefer", "return=saved-turn")
+        && !guestBuildActive())
       || (key.toLowerCase() === "prefer" && value === "return=saved-turn" && path === "/api/live/agent/turn")
       || (["x-buddy-activity-stream", "x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
@@ -1521,12 +1524,13 @@ function headerRecord(headers: HeadersInit | undefined): Record<string, string> 
   if (headers instanceof Headers) return Object.fromEntries(headers.entries());
   if (Array.isArray(headers)) {
     // Object.fromEntries would keep only the last identical tuple key.
-    // Discard ambiguous Graph negotiation before normalizing the request.
+    // Discard ambiguous representation requests before normalizing the headers.
     const seen = new Set<string>();
     const repeated = new Set<string>();
     for (const [key] of headers) {
       const name = key.toLowerCase();
-      if (!["x-buddy-graph-response", "x-buddy-graph-display", "x-buddy-graph-revalidation"].includes(name)) continue;
+      if (!["x-buddy-graph-response", "x-buddy-graph-display", "x-buddy-graph-revalidation",
+        "x-buddy-saved-discussion"].includes(name)) continue;
       if (seen.has(name)) repeated.add(name);
       seen.add(name);
     }
