@@ -12,6 +12,10 @@ separate citations in a fresh conversation. Test conversation cleanup is
 verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
+## Current follow-up · vocabulary consistency
+
+The [World audit and delivery goal](../Reports/REPORT-world-vocabulary.md) found producer drift after the original delivery. Establish a single current vocabulary, migrate by verified revision on a copy first, then close the writer, reader and identity gaps. Production migration is pending.
+
 ## PostgreSQL document publication
 
 The automatic worker can register several exact passages under the saved
