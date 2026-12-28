@@ -91,8 +91,28 @@ function lexicographicNeighbors(neighbors: readonly LocalWorldObject["id"][]): r
   return sorted;
 }
 
-export function indexLocalWorldGraph(snapshot: LocalWorldRecord["snapshot"]): LocalWorldGraphIndex {
-  const objects = new Map(snapshot.objects.map((object) => [object.id, object]));
+function endpointsStillPresent(index: LocalWorldGraphIndex, objects: LocalWorldGraphIndex["objects"]): boolean {
+  if (objects === index.objects) return true;
+  // An earlier invalid edge might become valid when an object is added.
+  if (index.invalidRelationships) return false;
+  for (const id of index.neighbors.keys()) {
+    if (!objects.has(id)) return false;
+  }
+  return true;
+}
+
+export function indexLocalWorldGraph(
+  snapshot: LocalWorldRecord["snapshot"],
+  previous?: LocalWorldGraphIndex,
+): LocalWorldGraphIndex {
+  const prior = previous?.snapshot.worldId === snapshot.worldId ? previous : undefined;
+  const objects = prior?.snapshot.objects === snapshot.objects
+    ? prior.objects : new Map(snapshot.objects.map(object => [object.id, object]));
+  if (prior?.snapshot.relationships === snapshot.relationships && endpointsStillPresent(prior, objects)) {
+    const relationshipCounts = objects === prior.objects ? prior.relationshipCounts
+      : new Map([...objects.keys()].map(id => [id, prior.relationshipCounts.get(id) ?? 0]));
+    return { ...prior, snapshot, objects, relationshipCounts };
+  }
   const neighbors = new Map<LocalWorldObject["id"], LocalWorldObject["id"][]>();
   const outgoingRelationshipOffsets = new Map<LocalWorldObject["id"], number[]>();
   const validRelationships: LocalWorldRelationship[] = [];
