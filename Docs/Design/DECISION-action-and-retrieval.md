@@ -232,3 +232,9 @@ not imply that a term lookup examined them all or that a writer may read them
 all. Check search completeness separately and retain cumulative transfer
 limits. This entry point alone does not schedule work on save or migrate
 old Worlds.
+
+### Find and List saved Page titles
+
+For a GM lookup, reconcile pending committed saves for the requested World before pinning Core. Join authorized Core source metadata to current App titles by verified producer, revision, classification and digest. Count each Page once even when it has multiple admissions. Matching uses titles alone. Publication can read a pending save to index it. The catalog query never reads passage text.
+
+Report unavailable Page results on pending work, missing membership or incomplete Core data. An authorized empty World can report zero before its first source admission. A statblock-only request skips Page work. A mixed request preserves independently available statblock results. Apply App 0304 before enabling this path and backfill before serving to keep bulk publication off the first request.

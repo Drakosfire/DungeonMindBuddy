@@ -478,3 +478,13 @@ def test_immediate_page_catalog(tmp_path, monkeypatch, application_state_dsn, re
     assert sorted(titles()) == ["Arrival", "River"]
     monkeypatch.setattr(catalog, "membership", lambda _: dict(sources=[], catalog_complete=True))
     assert titles() is None
+
+
+def test_brand_new_catalog_without_head(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.services.world_container_registry import create_world_container
+    from apps.live_control_server.services import core_page_catalog as catalog
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world = create_world_container(name="Empty")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None) == ()

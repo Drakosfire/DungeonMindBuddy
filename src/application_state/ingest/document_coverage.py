@@ -63,3 +63,11 @@ def active_build_recap_links(native_world: str, artifacts: set[str]):
               AND NOT EXISTS (SELECT FROM workspace.purge_operation op
                   WHERE op.world_id = p.world_id AND op.request->>'target_kind' = 'world')
         """, (native_world, list(artifacts))).fetchall()
+
+
+def has_committed_pages(world):
+    with page_read_snapshot() as conn:
+        return conn.execute("""
+                SELECT EXISTS (SELECT FROM content.work_object WHERE world_id=%s
+                    AND kind='worldbuilding_source' AND status='active' AND current_revision_id IS NOT NULL)
+        """, (world,)).fetchone()[0]

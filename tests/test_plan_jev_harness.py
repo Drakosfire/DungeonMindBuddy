@@ -1323,7 +1323,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = draft_choice == "read_saved_lineup"
     domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
@@ -2645,6 +2645,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert saved == replay["saved_turn"] and not queries and not draft_requests
             row, = read_active_messages(world, retry_lineage=True)["messages"]
             assert row["assistant_text"] == saved["assistant_text"]
+            if pending_pages:
+                assert "I couldn’t check saved page titles." in row["assistant_text"]
+                assert row["assistant_text"].count("- Example") == 2
+                return
             assert row["assistant_text"].count("- Example") == 3
             from application_state.agent_conversation.native_completion import _join_retained_completion
 
@@ -4801,12 +4805,23 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
 
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
-    monkeypatch.setattr(world_inventory, "current_titles", lambda *args: ("Example",))
+    pending_pages = flash and hosted and choice == "list"
+    if pending_pages:
+        from apps.live_control_server.services import core_page_catalog as catalog
+        from apps.live_control_server.services.page_search_backfill import SearchProgress
+
+        def pending(root, *, world_id, authorize_world):
+            assert authorize_world(world_id) is None
+            return SearchProgress(0, 1, True)
+
+        monkeypatch.setattr(catalog, "reconcile_page_search", pending)
+    else:
+        monkeypatch.setattr(world_inventory, "current_titles", lambda *args: ("Example",))
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
                         lambda *a, **kw: [("Example", "a", None), ("Example", "b", None)])
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
-                          hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
+                          hosted=boundary, draft_choice=choice, pending_pages=pending_pages, message_override="Check the catalog.",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
     assert len(sent) == 1
 

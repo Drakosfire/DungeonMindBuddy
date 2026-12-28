@@ -1,5 +1,7 @@
 """GM-only name inventory. Never open individual page bodies or run discovery."""
 import asyncio
+from threading import Event
+from dungeonmind.domain.errors import PersistenceUnavailableError
 from types import SimpleNamespace
 from unicodedata import normalize
 
@@ -33,22 +35,27 @@ def _authorize(adapter):
     return world
 
 
-def snapshot(adapter, records="both"):
+def snapshot(adapter, records="both", cancelled=None):
     world = _authorize(adapter)
     pages = sheets = None
     if records != "statblocks":
-        pages = _pages(adapter, world)
+        pages = _pages(adapter, world, cancelled)
     if records != "pages":
         sheets = _sheets(adapter, world)
     return WorldInventory(world_id=world, pages=pages, statblocks=sheets)
 
 
-def _pages(adapter, world):
+def _pages(adapter, world, cancelled):
+    def check(selected):
+        if cancelled is not None and cancelled.is_set():
+            raise PermissionError("Catalog turn cancelled")
+        return adapter.authorize_saved_context(selected)
+
     try:
-        titles = current_titles(adapter.root, world, adapter.native_principal, adapter.authorize_saved_context)
+        titles = current_titles(adapter.root, world, adapter.native_principal, check)
         _authorize(adapter)
         return titles
-    except (ApplicationStateError, ValueError, psycopg.Error, OSError):
+    except (ApplicationStateError, PersistenceUnavailableError, ValueError, psycopg.Error, OSError):
         _authorize(adapter)
         return None
 
@@ -111,14 +118,20 @@ async def lookup(adapter, dialogue, action, calls):
                         "or guess a record type to disambiguate. Keep variants of one name and multiple "
                         "explicitly requested targets. Honor the latest correction." if action == "find" else ""),
         schema=InventoryQuery.model_json_schema(), validate=validate)
-    return await asyncio.to_thread(typed_lookup, adapter, action, query)
+    return await typed_lookup(adapter, action, query)
 
 
-def typed_lookup(adapter, action, query):
+async def typed_lookup(adapter, action, query):
     _authorize(adapter)
     if action == "find" and not query.terms:
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
-    return execute(action, query, snapshot(adapter, query.records))
+    cancelled = Event()
+    try:
+        catalog = await asyncio.to_thread(snapshot, adapter, query.records, cancelled)
+    finally:
+        cancelled.set()
+    _authorize(adapter)
+    return execute(action, query, catalog)
 
 
 def complete(adapter, result):

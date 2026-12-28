@@ -484,8 +484,7 @@ class PlanJevDispatch:
             return complete(self.adapter, None)
         if event.inventory_query is not None:
             from .world_inventory import typed_lookup
-            import asyncio
-            result = await asyncio.to_thread(typed_lookup, self.adapter, self.world_work, event.inventory_query)
+            result = await typed_lookup(self.adapter, self.world_work, event.inventory_query)
         else:
             result = await lookup(self.adapter, dialogue, self.world_work, calls)
         return complete(self.adapter, result)

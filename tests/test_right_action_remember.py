@@ -185,3 +185,39 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
         assert not result.results and render(result) == "Which name should I look for?"
     else:
         assert result.results["pages"].names == (("Thrinn",) if terms else ("Thrinn", "Unrelated"))
+
+
+def test_cancelled_catalog_stops_before_next_publication(monkeypatch):
+    import asyncio
+    from threading import Event
+    from types import SimpleNamespace as NS
+    from apps.live_control_server.services import world_inventory as inventory
+
+    started, release, stopped = Event(), Event(), Event()
+    adapter = NS(request=NS(owner_scope=NS(kind="world", world_id="one"), graph_request=NS(world_id="one")),
+                 native_principal=NS(role="gm", auth_method="local_operator"),
+                 authorize_saved_context=lambda _: None, root=None)
+
+    def publish(root, world, principal, authorize):
+        authorize(world)
+        started.set()
+        assert release.wait(5)
+        try:
+            authorize(world)
+        except PermissionError:
+            stopped.set()
+            raise
+
+    async def run():
+        task = asyncio.create_task(inventory.typed_lookup(adapter, "list", NS(records="pages")))
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        try:
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            release.set()
+        assert await asyncio.to_thread(stopped.wait, 5)
+
+    monkeypatch.setattr(inventory, "current_titles", publish)
+    asyncio.run(run())
