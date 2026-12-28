@@ -2468,7 +2468,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 with pytest.raises(ValueError, match="original encounter"):
                     completion_for(None, execution, opening, binding.inventory_result.model_copy(update={"revision":8}))
                 return
-            assert len(received) == 1 and not wire.calls
+            import os
+            flash_enabled = os.environ.get("DMB_REMEMBER_FLASH") == "1"
+            assert len(received) == int(not flash_enabled) and not wire.calls
+            if flash_enabled:
+                assert any(getattr(o,"provider",None)=="openrouter" for o in trace.observations)
             assert saved == replay["saved_turn"] and not queries and not draft_requests
             row, = read_active_messages(world, retry_lineage=True)["messages"]
             assert row["assistant_text"] == saved["assistant_text"]
@@ -4480,7 +4484,20 @@ def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
 
 @pytest.mark.parametrize("choice", ["find", "list"])
 @pytest.mark.parametrize("hosted", [True, False])
-def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
+@pytest.mark.parametrize("flash", [False, True])
+def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted, flash):
+    monkeypatch.setenv("DMB_REMEMBER_FLASH", str(int(flash)))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+    from apps.live_control_server.services import flash_transport
+    decide = flash_transport.decide
+
+    async def isolated(controller, action, *, live_transport):
+        assert not live_transport
+        with pytest.raises(ValueError, match="custom decision transport"):
+            await decide(controller, action, live_transport=False)
+        return await decide(controller, action, live_transport=True)
+
+    monkeypatch.setattr(flash_transport, "decide", isolated)
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
@@ -4490,6 +4507,13 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
 
     async def arguments(self, req):
         body = json.loads(req.content)
+        if flash:
+            assert not sent and req.url.host == "openrouter.ai"
+            assert "Example" not in req.content.decode()
+            sent.append(body)
+            from tests.test_typed_remember import stream
+            selection = dict(action=choice,records="both",terms=["Example"] if choice=="find" else [])
+            return httpx.Response(200,request=req,headers={"content-type":"text/event-stream"},text=stream(selection))
         assert not sent and body["text"]["format"]["name"] == "search_corpus_catalog"
         assert set(body["text"]["format"]["schema"]["properties"]) == {"records", "terms"}
         assert "Example" not in json.dumps(body) and body["tools"] == []
