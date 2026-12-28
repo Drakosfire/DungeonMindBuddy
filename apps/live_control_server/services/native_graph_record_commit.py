@@ -533,8 +533,9 @@ def _connected_result(
 
 
 def _checkpoint_commit(record, saved, store, bound, principal):
-    graph._assert_binding(bound, principal, authorize_after_read=True)
     if record["status"] != "committed":
+        # Check authority before updating the journal. The resolver checks again before returning.
+        graph._assert_binding(bound, principal, authorize_after_read=True)
         operation = record["operation_id"]
         store.mark_committed(
             operation,
