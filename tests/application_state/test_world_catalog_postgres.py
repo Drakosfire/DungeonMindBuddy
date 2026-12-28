@@ -108,6 +108,34 @@ def test_catalog_connection_reuse_keeps_fresh_snapshots_and_closes_on_error(monk
     assert len(connections) == 1
 
 
+def test_world_container_checks_live_schema_in_one_statement(application_state_dsn):
+    document = _catalog()
+    service.adopt_world_catalog(document, dry_run=False)
+    for record in document.records:
+        with observe_storage() as observed:
+            stored = service.get_world(record.world_id)
+        assert stored == service.StoredWorld(record, revision=1)
+        assert observed["sql_select"].count == 1
+        assert observed["connection"].count == 1
+        assert "commit" not in observed
+
+    with observe_storage() as missing:
+        assert service.get_world("absent") is None
+    assert missing["sql_select"].count == 1
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO application_state.schema_migrations(version_num) VALUES ('wrong_head')",
+        )
+        try:
+            for world in (document.records[0].world_id, "absent"):
+                with pytest.raises(ApplicationStateMigrationError, match="multiple revisions"):
+                    service.get_world(world)
+        finally:
+            conn.execute(
+                "DELETE FROM application_state.schema_migrations WHERE version_num='wrong_head'",
+            )
+
+
 def test_world_owner_projection_uses_one_fresh_statement(application_state_dsn):
     original = service.save_world(_world(), expected_revision=0)
     service.save_world(_world('unowned', owner=None), expected_revision=0)
@@ -259,6 +287,8 @@ def test_corrupt_stored_access_metadata_is_reported_not_recovered(application_st
         conn.execute('UPDATE workspace.managed_world SET owner_subject=NULL')
     with pytest.raises(ApplicationStateIntegrityError):
         service.list_worlds()
+    with pytest.raises(ApplicationStateIntegrityError):
+        service.get_world("elderwyld")
 
 
 def test_offline_file_input_requires_exact_reviewed_hash_and_defaults_to_dry_run(tmp_path):
