@@ -233,17 +233,17 @@ def _assert_binding(
 
 @contextmanager
 def hosted_response_binding(principal: NativeGraphPrincipal, managed_world_id: str):
-    """Withhold every hosted result if its admitted binding changes mid-request."""
-    _require_access(principal, managed_world_id)
-    expected = (
-        _resolve_binding(managed_world_id)
-        if principal.auth_method in {"hosted_owner", "hosted_guest"}
-        else None
-    )
+    """Check access at admission and before returning a result at the admitted binding."""
+    expected = None
+    if principal.auth_method in {"hosted_owner", "hosted_guest"}:
+        expected, _ = _authorized_binding(managed_world_id, principal)
+    else:
+        _require_access(principal, managed_world_id)
     yield
-    _require_access(principal, managed_world_id)
-    if expected is not None:
-        _assert_binding(expected, principal)
+    if expected is None:
+        _require_access(principal, managed_world_id)
+    else:
+        _assert_binding(expected, principal, authorize_after_read=True)
 
 
 @contextmanager

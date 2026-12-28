@@ -1164,6 +1164,46 @@ def test_unresolved_document_mentions_require_current_world_owner(hosted, monkey
     assert calls == [("managed", "Élodie")]
 
 
+def test_hosted_graph_response_checks_static_owner_and_binding_once_at_each_boundary(
+    hosted, monkeypatch, application_state_dsn,
+):
+    import psycopg
+    from application_state.ingest import document_publication
+
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
+    monkeypatch.setattr(catalog, "get_world_owner", _REAL_WORLD_OWNER)
+    monkeypatch.setattr(catalog, "get_world_binding", _REAL_WORLD_BINDING)
+    execute = psycopg.Cursor.execute
+    app_reads = []
+
+    def capture(cursor, query, *args, **kwargs):
+        if isinstance(query, str):
+            if "SELECT owner_subject FROM workspace.managed_world" in query:
+                app_reads.append("owner")
+            elif "workspace.world_native_binding" in query:
+                app_reads.append("owner and binding" if "world.owner_subject" in query else "binding")
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", capture)
+    payload = {"managed_world_id": "managed", "query": "Harbor"}
+    allowed = hosted.client.post("mentions/search", json=payload)
+    assert allowed.status_code == 200 and allowed.json()["matches"] == []
+    # The mention lookup itself reads a binding between the two response guards.
+    assert app_reads == ["owner", "owner", "owner and binding", "binding", "owner and binding"]
+
+    def revoke_before_response(world_id, query):
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute(
+                "UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s",
+                (OTHER_OWNER, world_id),
+            )
+        return [{"label": "Hidden fixture"}]
+
+    monkeypatch.setattr(document_publication, "search_unresolved_document_mentions", revoke_before_response)
+    denied = hosted.client.post("mentions/search", json=payload)
+    assert denied.status_code == 403 and "matches" not in denied.json()
+
+
 def test_owner_prepare_confirm_recovery_use_native_receipt_and_subject_scope(hosted):
     x = hosted
     body = _prepare(x)
