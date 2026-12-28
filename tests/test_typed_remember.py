@@ -187,3 +187,17 @@ def test_catalog_scope_is_explicit_in_typed_action(message):
     assert json.loads(wire["messages"][-1]["content"]) == req.state
     assert "correction overrides prior scope" in wire["messages"][0]["content"]
     assert "Apply exclusions first" in wire["messages"][0]["content"]
+
+
+def test_scope_union_and_unresolved_identity_have_distinct_local_queries():
+    req = request("find", "list", "read_source")
+    wire = flash.body(req)
+    for action, records, terms in (
+        ("find", "both", ["Silver Owl"]),
+        ("find", "both", []),
+        ("list", "pages", ["Tower"]),
+    ):
+        result = flash.decode(stream(dict(action=action, records=records, terms=terms)))
+        result.validate_menu(req, captured=wire)
+        assert result.choice.query.records == records
+        assert result.choice.query.terms == tuple(terms)

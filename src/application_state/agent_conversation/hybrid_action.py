@@ -159,7 +159,15 @@ def body(request):
                     "are requested (including OR) or no kind is specified, choose both. "
                     "Resolve the record kind independently of the search terms. "
                     "If the speaker has left two possible identities open, ask by returning "
-                    "find with empty terms. Never search for a shared fragment as a guess."
+                    "find with empty terms. Never search for a shared fragment as a guess. "
+                    "Distinguish two kinds of alternatives. "
+                    "Multiple requested catalogs are a union: 'Which pages or statblocks "
+                    "mention Silver Owl in the name?' means records=both, terms=['Silver Owl']. "
+                    "Multiple possible identities are ambiguous: after 'I could mean "
+                    "the West Tower or the Bell Tower' then 'Do we have anything for the "
+                    "Tower?', choose find, records=both, terms=[] to clarify. "
+                    "Only an explicit request for every match such as 'list all titles "
+                    "containing Tower' uses list, records=pages, terms=['Tower']."
                 ),
             ),
             dict(role="user", content=json.dumps(request.state, ensure_ascii=False)),
