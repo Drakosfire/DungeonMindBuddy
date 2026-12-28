@@ -31,7 +31,9 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerPrepareRequest,
 )
 from apps.live_control_server.models.native_graph_inspection import CatalogRequest, GraphRead, InspectionPin, InspectionScope, NativeCompleteObjectRead, NativeRecapPageRequest, NativeRelatedRecapsRequest
-from apps.live_control_server.models.native_source_inspection import NativeSourceRead, PublishedRecapObjectsRead, PublishedRecapRead
+from apps.live_control_server.models.native_source_inspection import (
+    NativeSourceDocumentRead, NativeSourceRead, PublishedRecapObjectsRead, PublishedRecapRead,
+)
 from apps.live_control_server.services import hosted_auth
 from apps.live_control_server.services.agent_graph_auth import (
     NativeGraphPrincipal,
@@ -68,6 +70,7 @@ _REQUESTS = {
     "/api/live/native-source-inspection/coverage": TypeAdapter(InspectionScope),
     "/api/live/native-source-inspection/catalog": TypeAdapter(InspectionScope),
     "/api/live/native-source-inspection/read": TypeAdapter(NativeSourceRead),
+    "/api/live/native-source-inspection/document": TypeAdapter(NativeSourceDocumentRead),
 
     INSPECTION_READ_PATH: TypeAdapter(GraphRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
@@ -221,7 +224,7 @@ async def resolve_hosted_explorer_world(request: Request) -> str:
         if body.read.selection.kind != "source" or body.read.scope.scope_mode != "world":
             raise _denied()
         managed_world_id = body.read.scope.managed_world_id
-    elif isinstance(body, (GraphRead, NativeSourceRead, NativeRelatedRecapsRequest)):
+    elif isinstance(body, (GraphRead, NativeSourceRead, NativeSourceDocumentRead, NativeRelatedRecapsRequest)):
         if body.scope.scope_mode != "world":
             raise _denied()
         managed_world_id = body.scope.managed_world_id

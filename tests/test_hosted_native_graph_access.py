@@ -451,6 +451,7 @@ def hosted(monkeypatch, request):
                or key[1].endswith("/build-proposals/{action_id}/suggestion")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
+               or key[1] == "/api/live/native-source-inspection/document"
                or key[1] == "/api/live/native-source-inspection/published-recap"
                or key[1] == "/api/live/native-source-inspection/published-recap/objects"
                or key[1] == "/api/live/world-plan-edit/actions/{action_id}/terminal-diagnostic"
@@ -1144,6 +1145,27 @@ def test_introspected_owner_reads_actual_native_graph_without_writes(hosted):
     assert str(outbound.url) == f"{DMS_ORIGIN}{DMS_CURRENT_USER_PATH}"
     assert outbound.headers["cookie"] == f"{DMS_SESSION_COOKIE_NAME}=owner-session"
     _assert_unchanged(x, before, {})
+
+
+def test_native_document_read_requires_the_hosted_world_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import native_source_inspection
+
+    calls = []
+
+    def document(request, principal):
+        calls.append((request.scope.managed_world_id, request.source_revision_id, principal.managed_world_id))
+        return {"title": "Fixture source"}
+
+    monkeypatch.setattr(native_source_inspection, "document", document)
+    path = "/api/live/native-source-inspection/document"
+    request = {"scope": {"managed_world_id": "managed"}, "source_revision_id": "saved"}
+    assert hosted.client.request("POST", path, json=request, session="other-session").status_code == 403
+    conflict = {**request, "scope": {"managed_world_id": "foreign"}}
+    assert hosted.client.request("POST", path, json=conflict).status_code == 403
+    assert not calls
+    response = hosted.client.request("POST", path, json=request)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert calls == [("managed", "saved", "managed")]
 
 
 def test_unresolved_document_mentions_require_current_world_owner(hosted, monkeypatch):

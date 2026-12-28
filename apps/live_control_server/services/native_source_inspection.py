@@ -117,6 +117,34 @@ def inspect(request, principal):
                          "sections": [row.model_dump(mode="json") for row in sections]}, **choices,
     )
 
+def document(request, principal):
+    context, pin = _pinned(
+        request.scope, principal, record_source_revision=(None, request.source_revision_id),
+    )
+    evidence_ids = tuple(
+        ref for ref, evidence in context.access.parsed.evidence_by_id.items()
+        if evidence.source_revision_id == request.source_revision_id
+    )
+    result = list_admitted_native_text_sources(context.access, evidence_ref_ids=evidence_ids)
+    if len(result.sources) != 1:
+        raise SourceInspectionUnavailable("native_source_inspection_selection_unavailable")
+    source, = result.sources
+    evidence_id = source.evidence_ref_ids[0]
+    opened = open_admitted_native_text(context.access, evidence_id)
+    if (
+        opened.status != "available"
+        or opened.source_revision_id != request.source_revision_id
+        or opened.source_artifact_id != source.source_artifact.source_artifact_id
+        or opened.body_sha256 != source.source_revision.content_sha256
+    ):
+        raise SourceInspectionUnavailable("native_source_inspection_source_unavailable")
+    display, = source_display_metadata((source,), pin.managed_world_id)
+    return _response(
+        context, pin, schema="dmb_native_source_document_v1",
+        source=opened.model_dump(mode="json"), title=display["label"] or "Unnamed document",
+    )
+
+
 def published_recap(request, principal):
     return _published_recap_at_pin(request, principal)
 

@@ -52,7 +52,8 @@ MAX_GUEST_CONVERSATION_BYTES = 32 * 1024 * 1024
 def matches_guest_conversation_route(method: str, path: str) -> bool:
     """Recognize the initial conversation paths; admission is separately gated."""
     if method == 'POST' and path in {'/api/live/native-graph-inspection/catalog', '/api/live/native-graph-inspection/read',
-                                     '/api/live/native-source-inspection/catalog', '/api/live/native-source-inspection/read'}:
+                                     '/api/live/native-source-inspection/catalog', '/api/live/native-source-inspection/read',
+                                     '/api/live/native-source-inspection/document'}:
         return True
     proposal = _BUILD_PROPOSAL.fullmatch(path)
     if proposal and os.getenv("DMB_HOSTED_GUEST_BUILD_PROPOSALS_ENABLED") == "1":
