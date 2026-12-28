@@ -113,6 +113,16 @@ visible. An ambiguous link stops contributing. Re-evaluate GM corrections
 when the supporting identity changes. Do not connect similar item names
 or treat a container as a creature grant.
 
+## Descriptive item properties
+
+Keep possession distinct from carrying. A GM can record the radius and
+descriptive effects of a card on an existing possession without asserting
+that the item is in use. Keep unknown intensity, exposure, count and
+origin unset or unknown. Possession can continue across an explicit
+campaign boundary. Only carried sources qualify for Sight. The session
+citation supports custody, while the GM observation supplies card facts.
+Test both paths with the disposable encounter in test_combat_inventory.py.
+
 ## Saved Combat sight
 
 The authorized saved encounter route accepts a read-only illumination
