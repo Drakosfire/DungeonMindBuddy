@@ -62,11 +62,14 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
   });
   const current = enabled ? session : localSession;
   const { status, subject } = current;
-  const requestSequence = useRef(0);
+  const pendingSessionCheck = useRef<AbortController | null>(null);
 
   const refreshSession = useCallback(async () => {
     if (!enabled) return;
-    const sequence = ++requestSequence.current;
+    pendingSessionCheck.current?.abort();
+    const controller = new AbortController();
+    pendingSessionCheck.current = controller;
+    const { signal } = controller;
     const accept = (nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null) => {
       invalidateHostedGraphAccess(nextSubject);
       if (nextStatus === "authenticated" || nextStatus === "local_operator") {
@@ -85,15 +88,16 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
         redirect: "error",
         cache: "no-store",
         headers: { Accept: "application/json" },
+        signal,
       });
-      if (sequence !== requestSequence.current) return;
+      if (signal.aborted) return;
       if (response.status === 401) {
         accept("signed_out");
         return;
       }
       if (!response.ok) throw new Error("Session status is unavailable");
       const payload = await response.json() as { status?: unknown; subject?: unknown; display_name?: unknown };
-      if (sequence !== requestSequence.current) return;
+      if (signal.aborted) return;
       if (payload.status === "authenticated" && typeof payload.subject === "string"
         && payload.subject.length > 0 && payload.subject === payload.subject.trim()) {
         accept("authenticated", payload.subject,
@@ -106,9 +110,11 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
         throw new Error("Session status is unavailable");
       }
     } catch {
-      if (sequence !== requestSequence.current) return;
+      if (signal.aborted) return;
       // Never retain the previous account's sensitive children on an auth outage.
       accept("unavailable");
+    } finally {
+      if (pendingSessionCheck.current === controller) pendingSessionCheck.current = null;
     }
   }, [enabled]);
 
@@ -119,7 +125,8 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
     window.addEventListener("focus", onFocus);
     const timer = window.setInterval(onFocus, SESSION_REFRESH_MS);
     return () => {
-      requestSequence.current += 1;
+      pendingSessionCheck.current?.abort();
+      pendingSessionCheck.current = null;
       invalidateHostedGraphAccess(null);
       window.removeEventListener("focus", onFocus);
       window.clearInterval(timer);
