@@ -199,7 +199,7 @@ def test_current_graph_profile_and_no_extension_escape():
     for label in allowed:
         assert graph._native_predicate(label, current) == RELATIONS[label].term
     assert graph._native_predicate("met_at", current) == "dungeonbuddy.custom:met_at"
-    for label in ("child_of", "belongs_to", "dungeonbuddy.custom:possesses"):
+    for label in ("within", "child_of", "belongs_to", "dungeonbuddy.custom:possesses"):
         with pytest.raises(graph.NativeGraphExplorerError):
             graph._native_predicate(label, current)
     for label in ("possesses", "allied_with", "occurred_at"):

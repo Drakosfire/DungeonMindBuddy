@@ -351,10 +351,10 @@ def _native_predicate(label: str, profile: Any) -> str:
         if rule and rule.term in {
             p.term for p in profile.predicates if "entity_ref" in p.allowed_value_kinds
         }:
-            if not rule.reverse:
-                return rule.term
+            label = rule.term.split(":", 1)[1]
+            prefix = "Swap the endpoints and use" if rule.reverse else "Use"
             raise NativeGraphExplorerError(
-                "inverse_predicate", "Swap the endpoints and select the canonical relationship.", 409,
+                "canonical_predicate_required", f"{prefix} {label} for this relationship.", 409,
             )
     raise NativeGraphExplorerError(
         "unsupported_predicate",

@@ -29,7 +29,7 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringObjectRefPayload,
     GraphObjectAuthoringProposalPayload,
 )
-from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, directed
+from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, directed, validate_endpoints
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS, GM_LABEL
 
 _KINDS = {kind: classification(kind) for kind in ("npc", "location", "faction", "organization")}
@@ -233,6 +233,19 @@ class WorldKeeperGraphAuthoringConsumer:
                 operations.append(_relationship(proposal, object_ids, metadata))
             else:
                 raise PlayAuthoringMappingError("unsupported_proposal_kind")
+        kinds = {
+            ResultOf(op.client_op_id): {
+                fact.value.term for fact in op.facts if isinstance(fact.value, TermRefFactValue)
+                and fact.predicate == "dnd5e:classification"
+            } for op in operations if isinstance(op, CreateObject)
+        }
+        for op in operations:
+            if isinstance(op, CreateRelationship):
+                try:
+                    validate_endpoints(op.predicate, kinds.get(op.source, set()), kinds.get(op.target, set()))
+                except ReviewRequired as exc:
+                    # A durable reference alone does not supply an admitted kind.
+                    raise PlayAuthoringMappingError("relationship_requires_review") from exc
         all_ids = [
             item.client_op_id
             for operation in operations

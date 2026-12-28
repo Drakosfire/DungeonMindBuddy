@@ -590,7 +590,7 @@ def test_unauthenticated_before_any_IO(manual_case, monkeypatch, headers):
 
 
 @pytest.mark.parametrize("manual_case", ["memory", "sql"], indirect=True)
-def test_all_45_directed_relationship_rules_and_inspectable_descriptions(manual_case):
+def test_all_44_directed_relationship_rules_and_inspectable_descriptions(manual_case):
     c = manual_case
     endpoints = {}
     for kind in service.TARGET.buddy_to_dm_kind:
@@ -617,7 +617,8 @@ def test_all_45_directed_relationship_rules_and_inspectable_descriptions(manual_
     )
     vocabulary = service.TARGET.world_object_loader()
     labels = service._catalog()["predicates"]
-    assert len(labels) == 45
+    assert len(labels) == 44
+    assert "belongs_to" not in labels
     from dungeonmind.domain.canonical import canonical_sha256
 
     matrix = {
@@ -642,7 +643,7 @@ def test_all_45_directed_relationship_rules_and_inspectable_descriptions(manual_
     }
     assert (
         canonical_sha256(matrix)
-        == "0ac3bb2a41df5ddf129acd3f267bed46940a94676d62d2a028ea65b191a8b371"
+        == "29b8a3caf46222ae38c541b378fa0f278016b30532e72c386afc8b1a3e8309b3"
     )
     for label in labels:
         a, z = next(
@@ -659,8 +660,6 @@ def test_all_45_directed_relationship_rules_and_inspectable_descriptions(manual_
             )
             is None
         )
-        if label == "belongs_to":
-            a, z = "creature", "npc"
         ctx = c.client.post(PATH + "/context", json=c.selector).json()
         body = dict(
             schema="dmb_native_manual_prepare_v1",

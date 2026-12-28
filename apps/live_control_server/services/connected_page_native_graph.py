@@ -90,6 +90,10 @@ def validate_identities(intent, principal, *, repository=None):
         for obj in selected:
             _, facts, _ = reader._subject(obj.node_id, include_campaigns=True)
             _check_identity(obj, facts)
+            if obj == intent.person and "operates" in intent.relationships:
+                require({a.value.term for a in facts
+                         if a.predicate == "dnd5e:classification" and a.value.kind == "term_ref"}
+                        == {"dnd5e:npc"}, "Operating a place requires an identified NPC")
         reader.check()
     require(native.binding(intent.world_id) == bound, 'The World binding changed during identity review')
     return bound
@@ -291,7 +295,14 @@ def confirm(root, state, intent, principal, *, authorize=None):
         require(document.current(repo, bound) is not None, "The reviewed storage changed")
         prepared = restore_document_review(encoded["review"])
         desired = _intent(intent, packet, audience_schema=encoded["audience"])
-        require(prepared.prepared_operations == desired.operations, "The reviewed page declarations changed")
+        if prepared.prepared_operations != desired.operations:
+            # Signed pre-cutover operations may recover an exact prior commit only.
+            if authorize is not None:
+                authorize()
+            saved = document.commit(repo, bound, encoded["document"], encoded["review"], None,
+                                    PRODUCER, publication_id(intent), recover_only=True)
+            require(saved is not None, "The reviewed page declarations changed")
+            return _result(saved, bound)
 
         @contextmanager
         def first_commit():
@@ -306,10 +317,8 @@ def confirm(root, state, intent, principal, *, authorize=None):
                                  PRODUCER, publication_id(intent), confirmed_by=principal.subject)
         return _result(result, bound)
     prepared = transport.decode_prepared(encoded)
-    desired = _intent(intent, packet, audience_schema=encoded['schema'] == transport.AUDIENCE_CODEC)
     require(prepared.space_id == bound['native_world_id'] and prepared.producer == PRODUCER
-            and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(intent)
-            and prepared.prepared_operations == desired.operations,
+            and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(intent),
             'The prepared native connections differ from the reviewed intent')
     def check():
         require(native.binding(intent.world_id) == bound, "World binding changed")

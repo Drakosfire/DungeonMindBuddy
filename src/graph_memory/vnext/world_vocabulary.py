@@ -179,3 +179,11 @@ def directed(label: str, source, target):
     if rule.reverse:
         source, target = target, source
     return source, rule.term, target
+
+
+def validate_endpoints(predicate: str, subjects: set[str], targets: set[str]) -> None:
+    """Check the directed, stored pair after resolving any source alias."""
+    if predicate.startswith("dnd5e:"):
+        if len(subjects) != 1 or len(targets) != 1:
+            raise ReviewRequired("unresolved_endpoint")
+        qualify(predicate.removeprefix("dnd5e:"), *subjects, *targets)

@@ -271,9 +271,16 @@ def test_response_loss_retries_one_reserved_page(case, monkeypatch, failure_poin
         return result
     monkeypatch.setattr(boundary, name, lose_response)
     if failure_point == 'publish':
+        # The old image generated custom terms. After losing its response the
+        # new image may only recover the signed publication, never repeat it.
+        from graph_memory.vnext import world_vocabulary
+        current = world_vocabulary.directed
+        monkeypatch.setattr(world_vocabulary, 'directed',
+                            lambda label, a, b: (a, "dungeonbuddy.custom:" + label, b))
         operation = prepare(c)
         assert confirm(c, operation).status_code == 409
         monkeypatch.setattr(boundary, name, original)
+        monkeypatch.setattr(world_vocabulary, 'directed', current)
         assert confirm(c, operation).status_code == 200
     else:
         assert c.client.post('/api/live/connected-pages/prepare', json=c.request).status_code == 409
@@ -330,7 +337,7 @@ def test_discard_refuses_confirmation_without_native_write(case, target):
     assert case.authority.publish_calls == 0
 
 
-def seed_existing(c):
+def seed_existing(c, kind_term='dungeonbuddy:character'):
     from contextlib import nullcontext
 
     from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
@@ -358,13 +365,20 @@ def seed_existing(c):
         wk.CreateFact(key+".name", "dnd5e:name", wk.LiteralFactValue(label), meta),
         wk.CreateFact(key+".kind", "dnd5e:classification", wk.TermRefFactValue(kind), meta)))
         for key, label, kind in [
-            ("person", "Brin", "dungeonbuddy:character"),
+            ("person", "Brin", kind_term),
             ("place", "Brin’s Blacksmithy", "dnd5e:location"),
         ])
     operation = "fixture:existing-identities"
     prepared = document.prepare(c.repo, c.bound, context, operation, wk.WorldChangeIntent(space, "fixture", ops), evidence_ids)
     result = document.commit(c.repo, c.bound, context, prepared, nullcontext, "fixture", operation)
     return {r.client_op_id:r.durable_object_id for r in result.object_results}
+
+
+def test_role_neutral_person_cannot_operate_place(case):
+    case.request['person']['node_id'] = seed_existing(case)['person']
+    response = case.client.post('/api/live/connected-pages/prepare', json=case.request)
+    assert response.status_code == 409
+    assert case.authority.publish_calls == 0
 
 
 def test_existing_identity_must_match_current_world_label_and_kind(case, monkeypatch):
@@ -378,7 +392,7 @@ def test_existing_identity_must_match_current_world_label_and_kind(case, monkeyp
 
 
 def test_reuse_existing_person_and_location_keeps_exact_node_identities(case, monkeypatch):
-    identities = seed_existing(case)
+    identities = seed_existing(case, "dnd5e:npc")
     case.request['person']['node_id'] = identities['person']
     case.request['place']['node_id'] = identities['place']
     operation = prepare(case)
@@ -392,7 +406,7 @@ def test_reuse_existing_person_and_location_keeps_exact_node_identities(case, mo
     from dungeonmind.application.vnext import EntityReadService
     read, *_ = native.read_context(case.repo,case.binding.native_world_id,case.repo.get_head(case.binding.native_world_id).head_revision_id,None,'gm',scope_mode='world')
     person = EntityReadService().get_complete_entity(read, identities['person'])
-    assert {a.value.term for a in person.assertions if a.predicate=='dnd5e:classification'} == {'dungeonbuddy:character'}
+    assert {a.value.term for a in person.assertions if a.predicate=='dnd5e:classification'} == {'dnd5e:npc'}
 
 
 @pytest.mark.parametrize('existing', [False, True])

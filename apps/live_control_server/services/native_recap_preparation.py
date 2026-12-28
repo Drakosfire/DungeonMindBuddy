@@ -25,7 +25,7 @@ from apps.live_control_server import config
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as world_admission
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
-from graph_memory.vnext.world_vocabulary import classification, directed
+from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, directed, validate_endpoints
 from apps.live_control_server.services import native_recap_source_admission as admission
 from apps.live_control_server.services import automatic_record_document as document
 from apps.live_control_server.services.automatic_record_identity import CandidateReader
@@ -476,14 +476,32 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
         if description_selection is not None:
             inventory[-1]["selected_description_extent"] = description_selection
             inventory[-1]["held_description_extents"] = held_description_extents
+    def selected_kinds(endpoint):
+        terms = {
+            fact.value.term for op in operations if isinstance(op, (wk.CreateObject, wk.UseExisting))
+            and (wk.ResultOf(op.client_op_id) if isinstance(op, wk.CreateObject)
+                 else wk.DurableObjectRef(op.durable_object_id)) == endpoint
+            for fact in op.facts if fact.predicate == "dnd5e:classification"
+            and isinstance(fact.value, wk.TermRefFactValue)
+        }
+        if isinstance(endpoint, wk.DurableObjectRef) and isinstance(access, _RecordReview):
+            terms.update(f.value.term for f in access.facts(endpoint.durable_object_id)
+                         if f.predicate == "dnd5e:classification" and f.value.kind == "term_ref")
+        return terms
+
     precedences = []
     for index, edge in enumerate(preview.edges):
         selection = by_key.get(("edge", edge.edge_id))
         if selection and selection.action == "create":
             _require(edge.from_node_id in endpoints and edge.to_node_id in endpoints, "selected_edge_endpoint_held")
-            source, predicate, target = directed(
-                edge.relationship_type, endpoints[edge.from_node_id], endpoints[edge.to_node_id]
-            )
+            try:
+                source, predicate, target = directed(
+                    edge.relationship_type, endpoints[edge.from_node_id], endpoints[edge.to_node_id]
+                )
+                if predicate.startswith("dnd5e:"):
+                    validate_endpoints(predicate, selected_kinds(source), selected_kinds(target))
+            except ReviewRequired as exc:
+                raise ReviewRefused("relationship_requires_review") from exc
             _require(predicate != TIMELINE_PREDICATE, "timeline_edge_requires_reviewed_placement")
             if edge.relationship_type == SOURCE_PRECEDENCE_PREDICATE:
                 _require(producer == PRODUCER, "precedence_requires_recap")

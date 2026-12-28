@@ -239,7 +239,6 @@ def _catalog():
             for label in sorted(
                 set(mapping._DIRECT_PREDICATE_MAP)
                 | set(mapping._RENAME_PREDICATE_MAP)
-                | set(mapping._REVERSE_ENDPOINT_PREDICATE_MAP)
                 | set(TARGET.predicate_map_additions or {})
             )
             for term, reverse in [

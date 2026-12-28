@@ -398,6 +398,17 @@ def test_race_after_actual_preparation_refuses(manual_lane, monkeypatch, race):
     assert ("candidate_binding_changed" if race == "binding" else "candidate_parent_stale") in response.text
 
 
+def test_recap_refuses_incompatible_relationship_before_publication(manual_lane):
+    lane = manual_lane
+    before = lane.repo.get_head(SPACE_ID)
+    lane.payload["edges"][0]["relationship_type"] = "holds"
+    lane.payload["nodes"][0]["node_type"] = "item"
+    lane.refresh()
+    response = lane.post()
+    assert "relationship_requires_review" in response.text
+    assert lane.repo.get_head(SPACE_ID) == before
+
+
 def test_all_current_kinds_and_explicit_action_fact(manual_lane):
     lane = manual_lane
     lane.body["selections"] = [choice("new")]
