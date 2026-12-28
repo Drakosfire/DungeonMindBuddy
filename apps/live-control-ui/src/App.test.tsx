@@ -607,7 +607,7 @@ describe("App inspector integration", () => {
     });
     expect(planSnapshot).toHaveBeenCalledWith(planId, expect.any(AbortSignal));
     expect(context).toHaveBeenCalledWith("eldyrwild", expect.any(AbortSignal));
-    expect(plans).toHaveBeenCalledWith("eldyrwild");
+    expect(plans).not.toHaveBeenCalled();
     await userEvent.setup().click(await screen.findByRole("button", { name: "Open conversation" }));
     expect(await screen.findByRole("textbox", { name: "Message DungeonBuddy" })).toBeInTheDocument();
     await waitFor(() => {
@@ -620,6 +620,7 @@ describe("App inspector integration", () => {
     });
 
     expect(committed).not.toHaveBeenCalled();
+    expect(plans).not.toHaveBeenCalled();
     unmountPlan();
     expect(document.querySelectorAll('[data-testid="surface-tool-host"], [data-testid="surface-edit-host"], [data-testid="agent-interaction-chrome"], .plan-conversation-dock')).toHaveLength(0);
 
