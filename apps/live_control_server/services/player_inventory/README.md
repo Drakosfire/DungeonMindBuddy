@@ -302,3 +302,11 @@ observation in this encounter, then debit it under the same transaction.
 A miss also pays. Undo refunds the debit and retains the GM's count.
 Another encounter with unclear order in the same session cannot spend that
 stack. Refresh or correct it in Players with the appropriate campaign.
+
+For a single inventory read, reuse the same projection facts for eligibility
+and custody at the same cutoff. A prior campaign and a session-start boundary
+still require separate evidence. After authorization, immutable PDF counts
+can be reused for the exact World pair, PC, sheet revision, operation and
+digest. The process retains only recognized names and numeric counts from
+successful layout reads. Payment history, ownership and turn eligibility
+are always checked again.

@@ -4,7 +4,8 @@ This produces a projection, never a GM observation. Explicit rulings win.
 """
 
 from collections import Counter, defaultdict
-from functools import cache
+from functools import cache, lru_cache
+from hashlib import sha256
 import re
 import subprocess
 
@@ -83,20 +84,37 @@ def counts(text):
 def source_counts(scope, sheet):
     if scope is None:
         return {}
-    pdf = player_sheets.source(scope, sheet.pc_id, sheet.revision)
-    if not pdf:
-        return {}
     try:
-        result = subprocess.run(
-            ["pdftotext", "-l", "12", "-layout", "-", "-"],
-            input=pdf,
-            capture_output=True,
-            check=True,
-            timeout=3,
-        )
-        return counts(result.stdout.decode())
-    except (subprocess.SubprocessError, OSError, UnicodeError):
+        if isinstance(scope, player_sheets.Scope):
+            return dict(_pinned_counts(scope.params(), sheet.pc_id, sheet.revision,
+                                       sheet.operation_id, sheet.digest))
+        return _read_counts(scope, sheet.pc_id, sheet.revision, sheet.digest)
+    except (subprocess.SubprocessError, OSError, UnicodeError, _Unavailable):
         return {}
+
+
+class _Unavailable(Exception):
+    pass
+
+
+@lru_cache(maxsize=64)
+def _pinned_counts(world, pc_id, revision, operation, digest):
+    # A fresh authorized snapshot supplies this complete immutable key.
+    # Cache only numeric table facts, never the PDF, custody or failed reads.
+    scope = player_sheets.Scope(world_id=world[0], native_world_id=world[1])
+    return tuple(_read_counts(scope, pc_id, revision, digest).items())
+
+
+def _read_counts(scope, pc_id, revision, digest):
+    pdf = player_sheets.source(scope, pc_id, revision)
+    if not pdf or sha256(pdf).hexdigest() != digest:
+        raise _Unavailable
+    result = subprocess.run(
+        ["pdftotext", "-l", "12", "-layout", "-", "-"],
+        input=pdf, capture_output=True, check=True, timeout=3,
+    )
+    weapons, ammo = catalog()
+    return {k: v for k, v in counts(result.stdout.decode()).items() if k in weapons or k in ammo}
 
 
 def printed(key, sheet, attacks):
