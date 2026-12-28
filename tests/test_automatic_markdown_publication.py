@@ -478,3 +478,31 @@ def test_explicit_settlement_requires_complete_same_run_decisions(change):
     elif change == "unexpected":
         journal[("edge", "extra")] = replace(journal[key], candidate_id="extra")
     assert not automatic._review_ready(records, journal, "run", _BINDING)
+
+
+@pytest.mark.parametrize("term,allowed", [
+    ("dnd5e:npc", True), ("dnd5e:player_character", False), ("dungeonbuddy:character", False),
+])
+def test_identity_match_preserves_exact_role_for_relationships(term, allowed):
+    def claim(predicate, **value):
+        return SimpleNamespace(subject_entity_id="keeper", predicate=predicate,
+                               metadata=SimpleNamespace(scope=()), value=SimpleNamespace(**value))
+
+    identities, _ = automatic._identity_rows({
+        "n": claim("dnd5e:name", kind="literal", value="Keeper"),
+        "c": claim("dnd5e:classification", kind="term_ref", term=term),
+    }, "a")
+    (identity,) = identities
+    assert identity.node_type == "character"
+    endpoints = {"keeper": ("keeper", identity.endpoint_kind), "tower": ("tower", "location")}
+    edge = CandidateEdge("edge", "keeper", "tower", "part", "part_of", _DRAFT, (), "create", "high")
+
+    def make():
+        return automatic_relationship_operation(edge, endpoints, automatic._metadata(("e",), "a", True),
+                                                target=CURRENT_WORLD_BUILDING_V6_TARGET)
+
+    if allowed:
+        assert make().predicate == "dnd5e:part_of"
+    else:
+        with pytest.raises(ValueError, match="endpoint_kind_not_admitted"):
+            make()

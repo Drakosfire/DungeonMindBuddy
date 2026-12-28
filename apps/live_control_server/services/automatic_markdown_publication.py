@@ -79,6 +79,7 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
     rows = []
     for (entity, scope), assertions in facts.items():
         names, summaries, classifications = [], [], []
+        endpoint_kinds = set()
         observed_sessions, occurrence_supports = set(), []
         for item in assertions:
             if item.predicate == "dnd5e:name" and item.value.kind == "literal" and isinstance(item.value.value, str):
@@ -95,11 +96,14 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
                                 observed_sessions.add(session)
                                 occurrence_supports.append(tuple(item.metadata.evidence_ref_ids))
             elif item.predicate == "dnd5e:classification" and item.value.kind == "term_ref":
-                classifications.append(kinds.get(item.value.term, item.value.term))
+                label = kinds.get(item.value.term, item.value.term)
+                classifications.append(label)
+                endpoint_kinds.add({"dnd5e:npc": "npc", "dnd5e:player_character": "pc"}.get(item.value.term, label))
         if names:
             rows.append(PublicationIdentity(
                 entity, scope, classifications[0] if len(set(classifications)) == 1 else "",
                 tuple(names), tuple(summaries), frozenset(observed_sessions), tuple(occurrence_supports),
+                endpoint_kind=next(iter(endpoint_kinds)) if len(endpoint_kinds) == 1 else "",
             ))
     return tuple(rows), scoped
 
@@ -653,12 +657,15 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 assertions = tuple(read_access.parsed.get_assertion(i) for i in admitted_ids)
             visible_kinds = {}
             for identity_row in identities:
-                visible_kinds.setdefault(identity_row.entity_id, set()).add(identity_row.node_type)
+                role = identity_row.endpoint_kind
+                visible_kinds.setdefault(identity_row.entity_id, set()).add(
+                    identity_row.node_type if role is None else role
+                )
             verified_endpoints = {}
             for key in (record.from_node_id, record.to_node_id):
                 entity, _ = endpoints[key]
                 kinds = visible_kinds.get(entity, set())
-                if len(kinds) == 1:
+                if len(kinds) == 1 and "" not in kinds:
                     verified_endpoints[key] = (entity, next(iter(kinds)))
             try:
                 if recap_session is not None and record.relationship_type == SOURCE_PRECEDENCE_PREDICATE:

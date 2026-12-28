@@ -223,3 +223,11 @@ def test_previous_ownership_guess_cannot_be_dispatched_as_a_new_write():
         _require_unambiguous_edges(Row(accepted_assertions=[
             Row(assertion_kind="edge", predicate="belongs_to", value='{"dm_predicate":"dnd5e:owns"}')
         ]))
+
+
+def test_current_chronology_excludes_retired_event_spelling():
+    from apps.live_control_server.services.native_graph_inspection import _event_term
+
+    assert _event_term(Row(profile_revision="4"), "dungeonbuddy:event")
+    assert _event_term(Row(profile_revision="5"), "dnd5e:event")
+    assert not _event_term(Row(profile_revision="5"), "dungeonbuddy:event")

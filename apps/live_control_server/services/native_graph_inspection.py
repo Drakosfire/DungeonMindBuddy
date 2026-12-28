@@ -364,6 +364,12 @@ def _current_entity_context(pin, selection, principal):
     return related_context
 
 
+def _event_term(profile, term):
+    return term == "dnd5e:event" or (
+        profile.profile_revision in {"1", "2", "3", "4"} and term == "dungeonbuddy:event"
+    )
+
+
 def inspect(
     request, principal, *, include_source_span=False, source_classification=None,
     _reuse_revision=False,
@@ -389,9 +395,7 @@ def inspect(
             row.subject_entity_id for row in admitted
             if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
             # Historical descriptors admitted the old Event term.
-            and (row.value.term == "dnd5e:event" or (
-                profile.profile_revision in {"1", "2", "3", "4"} and row.value.term == "dungeonbuddy:event"
-            ))
+            and _event_term(profile, row.value.term)
         }
         # Core always supplies a temporal scope, including unknown and timeless.
         # Preserve all admitted Event claims, including order without a timestamp.
