@@ -176,9 +176,9 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
     monkeypatch.setenv(GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, "d2c4-unit-test-key")
     # These unit tests isolate proposal/signature behavior; registered ownership
     # and distinct native routing are exercised by test_graph_object_authoring_world_binding.
-    from apps.live_control_server.services.graph_object_authoring_binding import GraphReviewPublicationContext
+    from tests.classic_graph_review_source_fixture import GraphReviewPublicationContext
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_binding.resolve_publication_context",
+        "tests.classic_graph_review_source_fixture.resolve_publication_context",
         lambda request, resolved, **_: GraphReviewPublicationContext(request.world_id or request.campaign_id, request.campaign_id),
     )
     monkeypatch.setattr(
@@ -207,10 +207,6 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
             )
             for assertion in assertions
         }
-    monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_prepare.verify_graph_review_assertion_spans",
-        verified_unit_spans,
-    )
     monkeypatch.setattr(
         "tests.classic_graph_review_fixture.verify_graph_review_assertion_spans",
         verified_unit_spans,

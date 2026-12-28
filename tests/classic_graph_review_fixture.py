@@ -11,7 +11,6 @@ from apps.live_control_server.services.graph_object_authoring_commit import (
     _commit_response,
     _validate_original_confirmation,
 )
-from apps.live_control_server.services.graph_object_authoring_overlap import detect_prepare_overlap_warnings
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringCommitRequest,
     GraphObjectAuthoringCommitResponse,
@@ -31,15 +30,18 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     decode_publication_intent,
     graph_review_actor,
     proposed_assertions_digest,
-    prove_graph_review_source,
-    prove_or_admit_graph_review_source,
     publication_intent_payload,
-    resolve_graph_review_source,
     sign_publication_intent,
     translate_assertions_to_contribution,
     validate_authoring_campaign_scope,
     validate_graph_review_object_kinds,
     validate_graph_review_predicates,
+)
+from tests.classic_graph_review_overlap_fixture import detect_prepare_overlap_warnings
+from tests.classic_graph_review_source_fixture import (
+    prove_graph_review_source,
+    prove_or_admit_graph_review_source,
+    resolve_graph_review_source,
     verify_graph_review_assertion_spans,
 )
 
@@ -156,7 +158,7 @@ def prepare_classic_graph_review_fixture(
             world_id=world_id,
             campaign_id=request.campaign_id,
         )
-        from apps.live_control_server.services.graph_object_authoring_binding import resolve_publication_context
+        from tests.classic_graph_review_source_fixture import resolve_publication_context
 
         context = resolve_publication_context(request, resolved, source_root=(corpus_root or repo_root()).resolve())
         world_id = context.world_id
@@ -288,7 +290,7 @@ def publish_classic_graph_review_fixture(
         world_id=world_id,
         campaign_id=request.campaign_id,
     )
-    from apps.live_control_server.services.graph_object_authoring_binding import resolve_publication_context
+    from tests.classic_graph_review_source_fixture import resolve_publication_context
 
     context = resolve_publication_context(request, resolved, source_root=(corpus_root or repo_root()).resolve())
     world_id = context.world_id
