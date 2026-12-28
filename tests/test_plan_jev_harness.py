@@ -1669,7 +1669,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if not first_read and response_move == "read_source":
                     progress.append(dict(type="message", id="msg_progress", role="assistant",
                         phase="commentary", status="completed",
-                        content=[dict(type="output_text", text="" if review_move == "read_source" else "Checking the record.", annotations=[])]))
+                        content=[dict(type="output_text", text="Checking the record." if third_read else "", annotations=[])]))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
                     output=[*progress, dict(type="function_call", id="fc_review", name="read_source",
