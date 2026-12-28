@@ -57,7 +57,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
             raise ValueError('The interrupted source read is retained; submit a new request to acquire it again')
         # Reuse the original source identities and read events, while Core
         # refreshes current access to those exact original-revision members.
-        from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+        from application_state.agent_conversation.native_corpus import NativePublishedPassage
         from ..integrations.dungeonmind.native_corpus_source import (
             is_recap_artifact, read_native_corpus_member, reopen_published_recap_passages,
         )
@@ -67,7 +67,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         budget = NativeRecapTransferBudget(lambda: prepared.access)
         budget.restore_checkpoint(existing_turn.graph_context_execution)
         for row in captured:
-            if isinstance(row.catalog, NativePublishedRecapCatalogV1):
+            if isinstance(row.catalog, NativePublishedPassage):
                 text, = reopen_published_recap_passages(prepared, authority=frozen.authority,
                     catalogs=(row.catalog,), principal=principal, reserve_transfer=budget.reserve)
             else:

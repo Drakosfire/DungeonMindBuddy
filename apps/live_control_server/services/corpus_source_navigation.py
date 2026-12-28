@@ -648,7 +648,7 @@ class NativeBodyNavigation:
 
     def offered(self, *, view=None, admitted_passages=()):
         from application_state.agent_conversation.native_corpus import (
-            NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
+            NativeCorpusAuthorityV1, NativePublishedPassage, lexical_query_text, native_corpus_search_handle,
             native_body_handle, native_full_document_handle, short_world_note_candidate,
         )
         if self.adapter.fence is None:
@@ -737,7 +737,7 @@ class NativeBodyNavigation:
         direct_pairs = {pair for pair, _, _ in direct.values()}
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:
-            if (not isinstance(catalog, NativePublishedRecapCatalogV1)
+            if (not isinstance(catalog, NativePublishedPassage)
                     and is_recap_artifact(catalog.source.artifact)):
                 continue
             identity = source_identity(catalog)
@@ -774,7 +774,7 @@ class NativeBodyNavigation:
                         label=name + " · " + label,
                         kind="Exact source section"))
             handle = native_full_document_handle(catalog.catalog_sha256)
-            if (not isinstance(catalog, NativePublishedRecapCatalogV1) and identity[:2] not in direct_pairs
+            if (not isinstance(catalog, NativePublishedPassage) and identity[:2] not in direct_pairs
                     and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes)):
                 terms = sorted({term for section in matched
                                 for term in hits[(catalog.catalog_sha256, section.section_id)]})
@@ -914,7 +914,7 @@ class NativeBodyNavigation:
     def _select_with_read_session(self, handles, source_session, *, conclude_if_terminal, admitted_passages,
                                   admitted_selection):
         from application_state.agent_conversation.native_corpus import (
-            NativeBodyReadAuthorizedV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
+            NativeBodyReadAuthorizedV1, NativePublishedPassage, lexical_query_text, native_corpus_search_handle,
         )
         from application_state.agent_conversation.native_reads import NativeBodyCapture, selected_body_extents
         from .native_retrieval_runtime import CORPUS_READ_PREFIXES
@@ -1156,7 +1156,7 @@ class NativeBodyNavigation:
                 reads = []
                 bounded_runs = {}
                 ordered_catalogs = (catalogs[grant.catalog_sha256] for _, grant, _ in body_group)
-                for published, run in groupby(ordered_catalogs, lambda c: isinstance(c, NativePublishedRecapCatalogV1)):
+                for published, run in groupby(ordered_catalogs, lambda c: isinstance(c, NativePublishedPassage)):
                     if published:
                         batch = tuple(run)
                         bounded_runs[batch[0].catalog_sha256] = batch
@@ -1166,7 +1166,7 @@ class NativeBodyNavigation:
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             catalog = catalogs[digest]
-                            if isinstance(catalog, NativePublishedRecapCatalogV1):
+                            if isinstance(catalog, NativePublishedPassage):
                                 if batch := bounded_runs.get(digest):
                                     with measure('native_source_materialization'):
                                         ensure_read_connection()
