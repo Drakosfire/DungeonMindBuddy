@@ -161,3 +161,80 @@ def test_private_grants(application_state_dsn):
                 'public.player_inventory_observation', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')""").scalar_one()
     finally:
         engine.dispose()
+
+
+def test_item_transaction(application_state_dsn, monkeypatch):
+    """Pay, fail CAS, retry, reopen and undo against a real isolated App database."""
+    from datetime import UTC, datetime
+    from application_state.combat_encounters import service, repository
+    from application_state.combat_encounters.placement import Placement
+    from application_state.combat_encounters.types import (
+        CreateCombatEncounterRequest, PlayerSheetPin, SaveCombatEncounterRequest,
+        CombatEncounterDraft, CombatEntity,
+    )
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import combat_cast, combat_items as c
+    from apps.live_control_server.services.player_inventory import stock
+    from tests.test_item_actions import setup
+
+    _seed_worlds()
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+    host = sheets.append(scope, pc_id="pc", expected=0, operation_id=uuid4(), pdf=b"%PDF-test",
+        sheet=sheets.Sheet(name="Scout",level=3,extraction="manual"))
+    pin = PlayerSheetPin(pc_id="pc",initiative_bonus=None, revision=1, operation_id=host.operation_id, native_world_id=scope.native_world_id)
+    draft = CombatEncounterDraft(title="Trial",active_turn_entity_id="a",entities=[
+        CombatEntity(id="a",name="Scout",order=1,player_sheet=pin,hp=5,max_hp=12,team="pc")])
+    world=scope.world_id
+    enc=service.create_encounter(world_id=world,request=CreateCombatEncounterRequest()).encounter_id
+    service.save_encounter(world_id=world, encounter_id=enc,verified_player_world=scope.native_world_id,
+        request=SaveCombatEncounterRequest(expected_revision=1,draft=draft))
+    with checked_unit_of_work() as conn:
+        saved=repository.assign_placement(conn,world_id=world,encounter_id=enc,expected=2,now=datetime.now(UTC),
+            placement=Placement(native_world_id=scope.native_world_id,binding_version=3,graph_revision="g",
+                campaign="a",session=4,relation="session",timeline="t"))
+    args=(scope,3,"pc","a")
+    _,_,x,items=setup()
+    dose=items[-1]
+    dose["reviews"][-1]["version"]=1
+    db.append(*args,revision=1,graph="g",expected=0,operation=uuid4(),
+        payload=dict(key="dose",basis="r",name="dose",observation=dose["reviews"][-1]["observation"]))
+    def projection(*_):
+        rows=db.history(*args)
+        return dict(items=items,graph_revision="g",stock_pin=c.inventory.token(saved,"pc",rows,[],"g"))
+    monkeypatch.setattr(c.inventory,"read",projection)
+    op=x.model_copy(update=dict(mode="drink",target="a",item="dose",feet=0,ammunition=None,revision=3,stock_pin=projection()["stock_pin"]))
+    def worker(data):
+        ledger=data["item"]["snapshot"]["ledger"]
+        ledger["stock"]["a"]["quantity"]["s"]=1
+        return dict(status="settled",ledger=ledger,restored=4,after=dict(state=dict(hp=9)))
+    monkeypatch.setattr(c.attack_worker,"ask",worker)
+    def execute(check=lambda:None):
+        return c.handle(scope,3,None,enc,op,check)
+    def reopen():
+        return service.get_encounter(world_id=world,encounter_id=enc)
+    monkeypatch.setattr(c.inventory,"sheet_facts",lambda *_:("new",[],[]))
+    with pytest.raises(ApplicationStateConflictError,match="World changed"):
+        execute()
+    monkeypatch.setattr(c.inventory,"sheet_facts",lambda *_:("g",[],[]))
+    calls=[]
+    def stop():
+        calls.append(True)
+        if len(calls)==2:
+            raise ApplicationStateConflictError("late failure")
+    with pytest.raises(ApplicationStateConflictError,match="late failure"):
+        execute(stop)
+    assert reopen()==saved and len(db.history(*args))==1
+    assert execute()==execute()
+    assert reopen().draft.entities[0].hp==9
+    def units():
+        from copy import deepcopy
+        return stock.subtract([deepcopy(dose)],db.history(*args),4)[0]["quantity"]
+    assert units()==1
+    undo=combat_cast.Undo(revision=4,undo=op.cast)
+    assert combat_cast.handle(scope,"owner",enc,undo,lambda:None)==combat_cast.handle(scope,"owner",enc,undo,lambda:None)
+    assert units()==2 and reopen().draft.entities[0].hp==5
+    db.append(*args,revision=1,graph="g",expected=3,operation=uuid4(),
+        payload=dict(key="graph:item",observation=dict(session=2,state="carried")))
+    with checked_unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError,match="competing"):
+            db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)

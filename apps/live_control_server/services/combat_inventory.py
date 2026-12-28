@@ -20,6 +20,12 @@ from .player_inventory.projection import (
 )
 
 
+from .player_inventory.stock import current,subtract
+from .player_inventory.projection import digest
+
+def token(saved,pc,now,prior,graph):
+    return digest([str(saved.encounter_id),saved.revision,pc,current(now),current(prior),graph])
+
 class Request(Closed):
     run: RunEncounterScope | None = None
     expected_revision: int = Field(strict=True, ge=1)
@@ -84,7 +90,7 @@ def items_at(rows, pc, p, decisions, sheet=None):
     affected, uncertain = changes(rows, p)
     if p.relation not in ("start", "end"):
         uncertain.update(
-            r["key"] for r in now if r["observation"]["session"] == p.session
+            r["key"] for r in now if not r.get("stock_event") and r["observation"]["session"] == p.session
         )
     result = {
         item["key"]: item for item in project(rows, pc, p.campaign, cutoff, sheet, now)
@@ -138,6 +144,11 @@ def items_at(rows, pc, p, decisions, sheet=None):
                 light=None,
             ),
         )
+    # At session start, exclude current-session acquisition facts but
+    # retain stock already spent at the table, including this encounter.
+    if cutoff < p.session:
+        subtract(result.values(), [r for r in now if r.get("stock_event") and r["observation"]["session"]==p.session], p.session)
+    subtract(result.values(),now,p.session,continued=True)
     for key in uncertain & result.keys():
         result[key].update(
             state="unknown",
@@ -196,6 +207,7 @@ def read(scope, version, principal, saved, body):
         graph_revision=graph,
         expected=0,
         items=items,
+        stock_pin=token(saved,body.pc_id,*decisions,graph),
         definitions=service.options(),
         can_review=False,
         session=p.session,
