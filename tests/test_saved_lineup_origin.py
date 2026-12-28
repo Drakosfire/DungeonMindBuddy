@@ -72,3 +72,16 @@ def test_lineup_requires_exact_context_at_intake_and_replay(case):
         AgentTurnRequest.model_validate(body)
     with pytest.raises(ValidationError):
         WorldQuestionIntentV1.model_validate(wire)
+
+
+@pytest.mark.parametrize("surface", ["workspace", "plan"])
+def test_pending_sheet_answer_cannot_replace_original_target(surface):
+    body = payload(surface)
+    question = uuid4()
+    body["conversation_baseline"] = dict(
+        expected_active_conversation_id=uuid4(), expected_pointer_revision=1,
+        observed_reply_id=question, question_answer=dict(question_turn=question, action="select", key=uuid4()))
+    with pytest.raises(ValidationError, match="original World question"):
+        AgentTurnRequest.model_validate(body)
+    del body["saved_lineup"]
+    assert AgentTurnRequest.model_validate(body).world_question

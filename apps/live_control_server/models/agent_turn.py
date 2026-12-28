@@ -347,7 +347,8 @@ class AgentTurnRequest(BaseModel):
         ):
             raise ValueError("Discussion retries cannot supply draft or action authority")
         if self.saved_lineup:
-            if not self.world_question or (self.conversation_baseline and self.conversation_baseline.retry_discussion):
+            baseline = self.conversation_baseline
+            if not self.world_question or (baseline and (baseline.retry_discussion or baseline.question_answer)):
                 raise ValueError("A saved lineup can only accompany an original World question")
             self.saved_lineup.require_origin(self.surface.surface_id, self.surface.instance_id, self.origin_work,
                                              self.client_work_state, self.pending_scene, self.working_text)
