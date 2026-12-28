@@ -455,20 +455,29 @@ describe("managed native graph API", () => {
     expect(revisions).toEqual(["read-graph", "prepare-result", "confirm-result", "operation-result"]);
   });
 
-  it("indexes node IDs only once and only on a live inspection", async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(response(envelope()));
+  it.each([
+    { indexed: false, extraPasses: 1 },
+    { indexed: true, extraPasses: 0 },
+  ])("makes $extraPasses extra node passes for first inspection", async ({ indexed, extraPasses }) => {
+    const full = response(envelope());
+    if (indexed) full.headers.set("X-Buddy-Graph-Display", "b".repeat(64));
+    const fetcher = vi.fn().mockResolvedValueOnce(full).mockImplementationOnce(async (_path, init) => {
+      const request = JSON.parse(String(init.body)) as { scope: unknown };
+      return response(entityDetail(request.scope));
+    });
     const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
     const map = vi.spyOn(Array.prototype, "map");
     try {
       const graph = await api.readGraph();
       const passes = () => map.mock.contexts.filter(nodes => nodes === graph.nodes).length;
+      const initialPasses = indexed ? 1 : 0;
       await expect(api.inspectNode?.(graph, "entity:lina", AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
-      expect(passes()).toBe(0);
-      for (const id of ["entity:unknown", "entity:other"]) {
-        await expect(api.inspectNode?.(graph, id)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
-        expect(passes()).toBe(1);
-      }
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(passes()).toBe(initialPasses);
+      await expect(api.inspectNode?.(graph, "entity:lina")).resolves.toMatchObject({ entity: { found: true } });
+      expect(passes() - initialPasses).toBe(extraPasses);
+      await expect(api.inspectNode?.(graph, "entity:unknown")).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+      expect(passes() - initialPasses).toBe(extraPasses);
+      expect(fetcher).toHaveBeenCalledTimes(2);
     } finally {
       map.mockRestore();
     }
@@ -881,6 +890,13 @@ describe("managed change receipts", () => {
     expect(next.completeness).toMatchObject({ listed_entities: 2, listed_assertions: 3 });
     expect(fetcher.mock.calls.map(([, init]) => new Headers(init.headers).get("X-Buddy-Graph-Display")))
       .toEqual(["1", key, update.display.token]);
+    await expect(api.inspectNode?.(base, node.id)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    fetcher.mockImplementationOnce(async (_path, init) => {
+      const request = JSON.parse(String(init.body)) as { scope: unknown };
+      return response(entityDetail(request.scope));
+    });
+    await expect(api.inspectNode?.(next, node.id)).resolves.toMatchObject({ scope: { revision_id: "revision-5" } });
   });
 
   it.each([
