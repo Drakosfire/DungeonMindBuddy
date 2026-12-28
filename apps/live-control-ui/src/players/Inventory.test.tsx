@@ -56,8 +56,10 @@ it("preserves campaign and historical scope across failure and retry",async()=>{
   fireEvent.click(screen.getByText("Show"));
   await screen.findByText(/Through session 8/);
   fireEvent.click(screen.getByText("Filters"));
+  screen.getByLabelText("Campaign").focus();
   fireEvent.change(screen.getByLabelText("Campaign"),{target:{value:"b"}});
   await screen.findByText("Unavailable");
+  expect(screen.getByText("Inventory")).toHaveFocus();
   fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   await screen.findByText(/Through session 8/);
   expect(get.mock.calls[3][1]).toContain("campaign=b&through=8");

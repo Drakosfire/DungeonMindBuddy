@@ -185,13 +185,19 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
     showFilter(false);
     filterButton.current?.focus();
   }
+  // The filters disappear during a read. Keep keyboard focus on the results.
+  function readScope(campaign?:string,time=""){
+    showFilter(false);
+    jumpTo(panel.current);
+    void load(campaign,time);
+  }
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
   return <>
     {toolbar&&createPortal(<>
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
       {open&&<>
-        <button type="button" disabled={disabled} onClick={()=>{showFilter(false);jumpTo(panel.current);void load(scope,through);}}
+        <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}
           aria-label={retry?"Retry inventory":"Refresh inventory"} className="pc-inventory-refresh">
           <span aria-hidden="true">↻</span>{retry?" Retry":<span className="pc-refresh-label">Refresh inventory</span>}
         </button>
@@ -200,7 +206,7 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
           {view&&<button type="button" ref={filterButton} aria-expanded={filter}
             aria-controls={filter?id+"-filters":undefined} disabled={!!editing}
             onClick={()=>showFilter(!filter)}>Filters</button>}
-          {retry&&(scope||through)&&<button type="button" onClick={()=>{showFilter(false);void load("");}}>Show World only</button>}
+          {retry&&(scope||through)&&<button type="button" onClick={()=>readScope("")}>Show World only</button>}
         </>}
       </>}
       {open&&filter&&!combat&&view&&(
@@ -208,13 +214,14 @@ function BoundInventory({world,record,catalog,toolbar}:Props){
         onKeyDown={e=>{
           if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeFilters();}
         }} key={view.campaign+":"+through} onSubmit={e=>{
-        e.preventDefault();closeFilters();const data=new FormData(e.currentTarget);void load(view.campaign,String(data.get("time")??""));
+        e.preventDefault();
+        readScope(view.campaign,String(new FormData(e.currentTarget).get("time")??""));
       }}>
-        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>{closeFilters();void load(e.target.value,through);}}>
+        {view.campaigns.length>0&&<select aria-label="Campaign" disabled={!!editing||busy} value={view.campaign} onChange={e=>readScope(e.target.value,through)}>
           <option value="">World only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}</select>}
         <input aria-label="Through session" placeholder="Session" name="time" disabled={!!editing||busy} type="number" min="1" defaultValue={through}/>
         <button disabled={!!editing||busy}>Show</button>
-        {through&&<button disabled={busy} type="button" onClick={()=>{closeFilters();void load(view.campaign);}}>Latest</button>}
+        {through&&<button disabled={busy} type="button" onClick={()=>readScope(view.campaign)}>Latest</button>}
       </form>
       )}
     </>,toolbar)}
