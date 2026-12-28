@@ -194,3 +194,46 @@ def test_strict_endpoints_and_padded_session_ids():
         e = edge.model_dump(mode="json")
         e["metadata"]["temporal_scope"]["payload"] = payload
         assert anchor(Assertion.model_validate(e).metadata) == expected
+
+
+def test_external_light_needs_a_review_and_observation():
+    from apps.live_control_server.services.player_inventory.lighting import sources
+
+    rows = world()
+    (item,) = read(rows)
+    roles = dict(
+        inner_brightness="bright_light",
+        outer_brightness="dim_light",
+        observer_sense="glossary_darkvision",
+    )
+    vision = {"Darkness": "Dim Light", "Dim Light": "Bright Light"}
+
+    def sample(distance=5, state="carried", graph=None, **changes):
+        info = dict(band="dim", feet=5, exposure="exposed", magical=True) | changes
+        observation = Observation(session=6, state=state, note="Reviewed", light=info)
+        review = dict(
+            key=item["key"],
+            version=1,
+            basis=item["basis"],
+            name=item["name"],
+            observation=observation.model_dump(),
+        )
+        return sources(
+            read(graph or rows, None, [review]),
+            scope=["harbor", 1, "a"],
+            distances={item["key"]: distance},
+            roles=roles,
+            vision=vision,
+        )
+
+    (source,) = sample()
+    assert source["kind"] == "Dim Light" and source["magical"]
+    assert sample(band="bright")[0]["kind"] == "Bright Light"
+    assert sample(0) == sample() and not sample(6) and not sample(None)
+    assert not sample(state="stored") and not sample(state="transferred")
+    assert not sample(exposure="covered") and not sample(exposure="unknown")
+    assert not sample(band="unknown") and not sample(magical=None)
+    assert not sample(graph=rows + [assertion("lost", "x", "holds", "i", 7, "a")])
+    roles.pop("observer_sense")
+    with pytest.raises(ValueError):
+        sample()
