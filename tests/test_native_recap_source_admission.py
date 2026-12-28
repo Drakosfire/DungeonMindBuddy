@@ -516,6 +516,62 @@ def test_changed_source_gets_new_origin_and_bad_APP_or_generic_update_refuses(la
     assert ingest.get_extraction_run(first["run_id"]) == run
 
 
+def test_page_coverage_reads_postgres_span_metadata_in_one_batch(lane, monkeypatch):
+    from psycopg import Connection
+
+    from apps.live_control_server.integrations.dungeonmind import native_source_coverage
+    from apps.live_control_server.routes import native_source_inspection
+
+    first = native(post(lane))
+    selection = register_source(
+        lane.root, lane.context.native_world_id, lane.text + "A second source.\n",
+    )
+    second = native(post(lane, native_recap_source=selection))
+    lane.client.app.include_router(native_source_inspection.router)
+    scope = {"managed_world_id": lane.world.world_id, "scope_mode": "world"}
+    statements = []
+    execute = Connection.execute
+
+    def trace(conn, query, *args, **kwargs):
+        if "AS span_index_matches" in str(query):
+            statements.append(str(query))
+        return execute(conn, query, *args, **kwargs)
+
+    def read():
+        response = lane.client.post(
+            "/api/live/native-source-inspection/coverage", json=scope, headers=lane.headers,
+        )
+        assert response.status_code == 200, response.text
+        assert lane.text.splitlines()[2] not in response.text
+        return response.json()["catalog"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Connection, "execute", trace)
+        catalog = read()
+    by_digest = {item["sha256"]: item for item in catalog["sources"]}
+    assert set(by_digest) == {first["app_body_sha256"], second["app_body_sha256"]}
+    assert all(item["origin"] and item["body_bytes"] for item in by_digest.values())
+    assert all(item["unresolved_refs"] == 0 for item in by_digest.values())
+    assert len(statements) == 1
+    assert "NULL AS body_bytes" in statements[0]
+
+    statements.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(Connection, "execute", trace)
+        patch.setattr(native_source_coverage, "_SOURCES_PER_BATCH", 1)
+        assert read() == catalog
+    assert len(statements) == 2
+
+    hidden = by_digest[second["app_body_sha256"]]
+    lane.repo.withdraw_native_source(
+        space_id=lane.context.native_world_id, source_artifact_id=hidden["artifact_id"],
+        source_revision_id=hidden["revision_id"],
+    )
+    current = read()
+    assert current["epoch"] > catalog["epoch"]
+    assert current["sources"] == [by_digest[first["app_body_sha256"]]]
+
+
 def test_definitive_prewrite_stale_requires_explicit_new_parent_and_keeps_attempt(
     lane, monkeypatch
 ):

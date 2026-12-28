@@ -1,6 +1,11 @@
 """Read-only inventory of authorized Core references. Never opens or searches prose."""
 
+from itertools import batched
+
 from . import native_corpus_source as corpus
+
+
+_SOURCES_PER_BATCH = 32
 
 
 def _geometry(bounds):
@@ -12,29 +17,31 @@ def _geometry(bounds):
     return covered
 
 
-def _source(access, item):
-    artifact, revision = item.source_artifact, item.source_revision
-    pair = artifact.source_artifact_id, revision.source_revision_id
-    keys = []
+def _source_refs(access, item):
+    pair = item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
     refs = []
-    unresolved = 0
     for ref in item.evidence_ref_ids:
         evidence = access.parsed.get_evidence(ref)
         if evidence is None or evidence.source_span_ref_id is None:
-            unresolved += 1
+            refs.append((ref, None))
             continue
         if (evidence.source_artifact_id, evidence.source_revision_id) != pair:
             raise ValueError("Catalog reference belongs to another source")
-        keys.append((*pair, evidence.source_span_ref_id))
-        refs.append(ref)
+        refs.append((ref, (*pair, evidence.source_span_ref_id)))
+    return refs
 
+
+def _source(access, item, refs, records):
+    artifact, revision = item.source_artifact, item.source_revision
+    pair = artifact.source_artifact_id, revision.source_revision_id
+    unresolved = 0
     size = None
     spans = []
     whole = oversized = 0
     declarations = []
     substantive_start = None
-    records = access.source_view.get_native_span_metadata(tuple(keys)) if keys else ()
-    for key, ref, record in zip(keys, refs, records, strict=True):
+    for ref, key in refs:
+        record = records.get(key)
         if record is None:
             unresolved += 1
             continue
@@ -87,8 +94,23 @@ def inventory(access):
         access.space_id, access.revision_id, access.source_view.epoch
     ):
         raise ValueError("Source inventory differs from the authorized snapshot")
+    sources = []
+    for batch in batched(catalog.sources, _SOURCES_PER_BATCH):
+        refs_by_source = [_source_refs(access, item) for item in batch]
+        keys = tuple(dict.fromkeys(
+            key for refs in refs_by_source for _, key in refs if key is not None
+        ))
+        records = {}
+        if keys:
+            # Buddy's projection evaluates each exact origin independently.
+            metadata = access.source_view.get_native_span_metadata(keys)
+            records = dict(zip(keys, metadata, strict=True))
+        sources.extend(
+            _source(access, item, refs, records)
+            for item, refs in zip(batch, refs_by_source, strict=True)
+        )
     return dict(
         space_id=catalog.space_id, revision_id=catalog.revision_id,
         epoch=catalog.source_authority_epoch, catalog_complete=catalog.complete,
-        sources=[_source(access, item) for item in catalog.sources],
+        sources=sources,
     )
