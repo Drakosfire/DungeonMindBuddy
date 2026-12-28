@@ -692,9 +692,12 @@ def test_rulesengine_cache_uses_checked_executable_and_exact_recipe(tmp_path):
 
     # The Dockerfile is the complete executable recipe: no local files or build arguments enter this stage.
     dockerfile = (root / "Dockerfile.production").read_text()
-    stage = re.search(r"^FROM .* AS attack-build\n([\s\S]+?)\n\n", dockerfile, re.M)
+    stage = re.search(r"^FROM .* AS attack-build\n[\s\S]+?(?=^FROM |\Z)", dockerfile, re.M)
     assert stage is not None
-    recipe = stage.group().strip().splitlines()
+    recipe = [
+        line.strip() for line in stage.group().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
     assert len(recipe) == 4
     assert re.fullmatch(r"FROM rust:[^ ]+@sha256:[a-f0-9]{64} AS attack-build", recipe[0])
     assert recipe[1] == "WORKDIR /engine"
