@@ -502,6 +502,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert len(review_reads) <= 17 and len(app_reads) <= 22
 
     head = repo.get_head(space).head_revision_id
+    app_reads.clear()
     repeated = explorer.client.post(
         route + "confirm",
         json={"managed_world_id": world, "operation_id": body["operation_id"]},
@@ -510,6 +511,34 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert repeated.status_code == 200
     assert repeated.json()["change"] == saved.json()["change"]
     assert repo.get_head(space).head_revision_id == head
+    assert len(app_reads) == 19, app_reads
+
+    from apps.live_control_server.services import native_graph_record_commit
+
+    read_committed = native_graph_record_commit._committed
+
+    def revoke_after_readback(*args, **kwargs):
+        result = read_committed(*args, **kwargs)
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute(
+                "UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s",
+                ("subject:replacement", world),
+            )
+        return result
+
+    with monkeypatch.context() as late_revocation:
+        late_revocation.setattr(native_graph_record_commit, "_committed", revoke_after_readback)
+        denied = explorer.client.post(
+            route + "operations/read",
+            json={"managed_world_id": world, "operation_id": body["operation_id"]},
+            headers={"X-Buddy-Graph-Response": "change-v1"},
+        )
+        assert denied.status_code == 403, denied.text
+        assert "change" not in denied.json()
+        assert repo.get_head(space).head_revision_id == head
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s", (owner, world))
 
     blocked = explorer.client.post(route + "prepare", json={
         **body,
