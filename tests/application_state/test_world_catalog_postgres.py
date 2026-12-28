@@ -50,16 +50,17 @@ def _catalog():
 
 def test_dry_run_adoption_and_exact_replay_preserve_all_metadata_without_files(monkeypatch):
     document = _catalog()
-    monkeypatch.setattr(Path, 'open', lambda *_a, **_k: pytest.fail('World store opened a file'))
-    report = service.adopt_world_catalog(document)
-    assert report.status == 'would_adopt' and report.world_count == 5
-    assert service.list_worlds() == []
-    assert service.adopt_world_catalog(document, dry_run=False).status == 'adopted'
-    expected = sorted(document.records, key=lambda record: record.world_id)
-    assert [row.record for row in service.list_worlds()] == expected
-    assert {row.revision for row in service.list_worlds()} == {1}
-    assert service.adopt_world_catalog(document, dry_run=False).status == 'already_present'
-    assert service.get_world('absent') is None
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'open', lambda *_a, **_k: pytest.fail('World store opened a file'))
+        report = service.adopt_world_catalog(document)
+        assert report.status == 'would_adopt' and report.world_count == 5
+        assert service.list_worlds() == []
+        assert service.adopt_world_catalog(document, dry_run=False).status == 'adopted'
+        expected = sorted(document.records, key=lambda record: record.world_id)
+        assert [row.record for row in service.list_worlds()] == expected
+        assert {row.revision for row in service.list_worlds()} == {1}
+        assert service.adopt_world_catalog(document, dry_run=False).status == 'already_present'
+        assert service.get_world('absent') is None
 
 
 def test_owned_catalog_snapshot_preserves_scope_and_grant_order():
@@ -322,16 +323,17 @@ def test_provisioning_operation_cannot_be_claimed_by_another_world():
 
 
 def test_create_world_is_file_free_and_reuses_exact_null_owner_reservation(monkeypatch):
-    monkeypatch.setattr(Path, 'open', lambda *_a, **_k: pytest.fail('World creation opened a file'))
-    first = service.create_world(name='  Glass   Orchard  ', owner_subject=None)
-    second = service.create_world(name='GLASS ORCHARD', owner_subject=None)
-    assert first == second
-    assert first.record.name == 'Glass Orchard'
-    assert first.record.world_id == 'glass-orchard'
-    assert first.record.owner_subject is None
-    assert first.revision == 1
-    assert isinstance(first.record.native_graph_binding, NativeGraphProvisioningRecord)
-    assert service.list_worlds() == [first]
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'open', lambda *_a, **_k: pytest.fail('World creation opened a file'))
+        first = service.create_world(name='  Glass   Orchard  ', owner_subject=None)
+        second = service.create_world(name='GLASS ORCHARD', owner_subject=None)
+        assert first == second
+        assert first.record.name == 'Glass Orchard'
+        assert first.record.world_id == 'glass-orchard'
+        assert first.record.owner_subject is None
+        assert first.revision == 1
+        assert isinstance(first.record.native_graph_binding, NativeGraphProvisioningRecord)
+        assert service.list_worlds() == [first]
 
 
 def test_concurrent_create_uses_normalized_name_not_only_derived_id():
