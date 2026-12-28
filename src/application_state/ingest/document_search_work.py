@@ -63,15 +63,18 @@ def _transaction():
 
 def pending_document_search_work(
     *, world_id: str | None = None, after_generation: int = 0, limit: int = 100,
+    through_generation: int | None = None, newest_first: bool = False,
 ) -> list[DocumentSearchWork]:
     """Read a batch of identities without loading any Page text."""
     if limit < 1:
         raise ValueError("Expected a positive batch size")
     with _transaction() as conn:
+        order = "DESC" if newest_first else "ASC"
         rows = conn.execute(
-            _PENDING + """ AND (%s::text IS NULL OR page.world_id = %s)
-                AND generation > %s ORDER BY generation LIMIT %s""",
-            (world_id, world_id, after_generation, limit),
+            _PENDING + f""" AND (%s::text IS NULL OR page.world_id = %s)
+                AND generation > %s AND (%s::bigint IS NULL OR generation <= %s)
+                ORDER BY generation {order} LIMIT %s""",
+            (world_id, world_id, after_generation, through_generation, through_generation, limit),
         ).fetchall()
     return [DocumentSearchWork(*row) for row in rows]
 

@@ -326,3 +326,134 @@ def test_recap_save_requires_complete_authorized_delivery(
     else:
         assert statuses[0].state == "admitted"
     assert pending_document_search_work(world_id=world.world_id) == [work]
+
+
+def test_world_search_sweep_preserves_gaps_and_later_saves(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services import page_search_backfill as search
+    from tests.page_fixtures import save_page
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, tiny = _committed_source(tmp_path, provisioned=True, markdown="x")
+    _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown="North.\n\nSouth.")
+    _, recap = _committed_source(tmp_path, world=world, provisioned=True, markdown="Arrival.\n\nDeparture.")
+    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
+                      recap_session=2, recap_campaign_id="river-campaign")
+
+    def sweep():
+        return search.reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda w: None)
+
+    with pytest.raises(PermissionError):
+        search.reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda w: False)
+    assert len(pending_document_search_work()) == 3
+    assert sweep() == search.SearchProgress(2, 1, True)
+    pending, = pending_document_search_work()
+    assert str(pending.source_id) == tiny.document_id
+    save_page(tmp_path, tiny.document_id, "Two passages.\n\nNow searchable.")
+    original = search.publish_pending_page
+
+    def save_during_publication(*args, **kwargs):
+        save_page(tmp_path, page.document_id, "Edited during the sweep.\n\nNorth.")
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(search, "publish_pending_page", save_during_publication)
+        assert sweep() == search.SearchProgress(1, 0, True)
+    assert sweep() == search.SearchProgress(1, 0, False)
+    assert sweep() == search.SearchProgress(0, 0, False)
+
+
+def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from apps.live_control_server.services import page_search_backfill as search
+
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2, 3)]
+    calls = []
+
+    def pending(*, world_id, newest_first=False, after_generation=0, through_generation=None, **kwargs):
+        assert world_id is None
+        if newest_first:
+            return rows[-1:]
+        assert through_generation == 3
+        return rows[after_generation:after_generation + 1]
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
+
+        def publish(root, work, *, authorize_world):
+            authorize_world("w")
+            calls.append(work.generation)
+            if calls == [1]:
+                raise TimeoutError("Core unavailable")
+            if calls == [1, 2, 3, 1]:
+                loop.call_soon_threadsafe(stop.set)
+                return True
+            return True
+
+        monkeypatch.setattr(search, "pending_document_search_work", pending)
+        monkeypatch.setattr(search, "publish_pending_page", publish)
+        await asyncio.wait_for(search.reconcile_page_search_until_stopped(tmp_path, stop, retry_seconds=.01), 5)
+
+    asyncio.run(run())
+    assert calls[:4] == [1, 2, 3, 1]
+
+
+def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from apps.live_control_server.services import page_search_backfill as search
+
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    calls = []
+
+    def authorize(world):
+        if calls == [1]:
+            raise HTTPException(status_code=403)
+
+    def publish(root, work, *, authorize_world):
+        calls.append(work.generation)
+        try:
+            authorize_world("w")
+        except HTTPException:
+            return False
+
+    monkeypatch.setattr(search, "pending_document_search_work", lambda **kw: rows[-1:] if kw.get("newest_first") else rows)
+    monkeypatch.setattr(search, "publish_pending_page", publish)
+    with pytest.raises(HTTPException) as error:
+        search.reconcile_page_search(tmp_path, world_id="w", authorize_world=authorize)
+    assert error.value.status_code == 403 and calls == [1]
+
+
+def test_cancelled_search_does_not_start_next_page(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from apps.live_control_server.services import page_search_backfill as search
+
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def publish(root, work, *, authorize_world):
+        calls.append(work.generation)
+        started.set()
+        assert release.wait(5)
+        return True
+
+    async def run():
+        task = asyncio.create_task(search.reconcile_page_search_until_stopped(tmp_path, asyncio.Event()))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            release.set()
+
+    monkeypatch.setattr(search, "pending_document_search_work", lambda **kw: rows[-1:] if kw.get("newest_first") else rows)
+    monkeypatch.setattr(search, "publish_pending_page", publish)
+    asyncio.run(run())
+    assert calls == [1]
