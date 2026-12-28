@@ -198,6 +198,14 @@ PDF and 18 MiB of PNGs for visual extraction.
 
 ## Combat handoff
 
+Players and the Combat document button use the same CharacterSheet.
+Keep ability scores, spells, actions, features and inventory there.
+The Combat adapter selects the exact pinned occurrence and supplies
+casting controls. Only Players stages new readings and manages revisions.
+Expand Inventory on either current sheet to inspect campaign evidence or
+save a GM observation. A historical revision shows only the sheet's
+recorded inventory and gold. Never substitute current custody for history.
+
 Add to combat opens Combat Tracker with only the World and sheet operation
 ID. Open or create a standard encounter and confirm Add player to draft.
 Alternatively use Add combatants → Choose a player. A changed sheet requires

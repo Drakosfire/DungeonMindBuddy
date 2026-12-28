@@ -1,3 +1,4 @@
+import {fromFields} from '../players/importSheet';
 import {useState} from 'react';
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -208,4 +209,84 @@ it('offers the document control for a PC and refuses another operation',async()=
   render(<CombatRosterWorkspace playerWorld="w" draft={value} renderRow={(entity,p)=>p.available?row(entity,p):null}/>);
   fireEvent.click(screen.getByText('Project Bridge brute'));
   expect(await screen.findByText(/Pinned sheet unavailable/)).toBeTruthy();
+});
+
+function openPlayer(historical=false,unread=false){
+  const value=draft();
+  const actor=value.entities[0];
+  actor.mechanics_snapshot=null;
+  actor.player_sheet={native_world_id:'n',pc_id:'p',revision:2,operation_id:'op',initiative_bonus:null};
+  const record={pc_id:'p',revision:2,operation_id:'op',digest:'digest',
+    sheet:{...fromFields([]),name:'Scout',level:2,inventory:'Old rope'},created_at:'2026-01-01'};
+  const newer={...record,revision:3,operation_id:'new',sheet:{...record.sheet,name:'Later name'}};
+  vi.spyOn(players,'roster').mockResolvedValue({native_world_id:'n',binding_version:4,
+    sheets:historical?[newer,record]:[record]} as players.Catalog);
+  vi.spyOn(players,'companion').mockResolvedValue(null);
+  const reading=vi.spyOn(players,'readCharacter').mockResolvedValue(unread?null:{base:'base',exceptions:[],reading:{
+    evidence:{spans:[],source:{managed_world:'w',native_world:'n',pc:'p',revision:2,sha256:'digest'}},
+    interpretation:{version:'v',review:'accepted',links:[],unresolved:[],
+      entries:[{id:'feature',label:'Quick recovery',roles:['feature'],refs:[],facts:[]}]},
+    view:{groups:[{id:'g',label:'Training',layout:'list',entries:['feature']}]}
+  }});
+  render(<CombatRosterWorkspace playerWorld="w" draft={value} renderRow={row}/>);
+  fireEvent.click(screen.getByText('Project Bridge brute'));
+  return reading;
+}
+
+it('opens the shared features and saves a reviewed inventory light from the pinned Combat document',async()=>{
+  const view={items:[{key:'graph:item',name:'Glowing mushrooms',state:'possessed',available:true,
+    history:[],reviews:[]}],campaign:'c',campaigns:['c'],graph_revision:'graph',expected:0,can_review:true};
+  const inventory=vi.spyOn(players,'api').mockImplementation(async()=>Response.json(view));
+  const reading=openPlayer();
+  expect(await screen.findByText('Quick recovery')).toBeVisible();
+  expect(screen.queryByText('Accept reading')).toBeNull();
+  expect(reading).toHaveBeenCalledTimes(1);
+  expect(reading.mock.calls[0][3]).toBe(false);
+  expect(inventory).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Inventory'));
+  fireEvent.click(await screen.findByText('Glowing mushrooms'));
+  expect(inventory.mock.calls[0][0]).toBe('w');
+  expect(inventory.mock.calls[0][1]).toContain('pc_id=p&revision=2&native_world_id=n&binding_version=4');
+  fireEvent.click(screen.getByText('Update item'));
+  const choose=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  choose('Session','5');
+  choose('State','carried');
+  fireEvent.click(screen.getByText('Light source'));
+  choose('Radius in feet','5');
+  choose('Intensity','dim');
+  choose('Exposure','exposed');
+  choose('Origin','ordinary');
+  choose('Evidence or GM ruling','Test only');
+  fireEvent.click(screen.getByText('Save observation'));
+  expect(await screen.findByText('Observation saved.')).toBeVisible();
+  const [world,path,options]=inventory.mock.calls[1];
+  expect([world,path,options?.method]).toEqual(['w','/inventory','POST']);
+  expect(JSON.parse(String(options?.body))).toMatchObject({pc_id:'p',revision:2,binding_version:4,
+    campaign:'c',key:'graph:item',graph_revision:'graph',observation:{session:5,state:'carried',
+      light:{feet:5,band:'dim',exposure:'exposed',magical:false}}});
+});
+
+it('keeps a historical sheet on its exact inventory with no live reads or edits',async()=>{
+  const inventory=vi.spyOn(players,'api');
+  openPlayer(true);
+  await screen.findByText('Quick recovery');
+  fireEvent.click(screen.getByText('Inventory'));
+  expect(screen.getByText('Old rope')).toBeVisible();
+  expect(screen.getByText(/Sheet v2 · Read only/)).toBeVisible();
+  expect(screen.queryByText('Later name')).toBeNull();
+  expect(screen.queryByText('+ Item')).toBeNull();
+  expect(inventory).not.toHaveBeenCalled();
+});
+
+it('does not stage, accept or offer actions when the Combat sheet has no saved reading',async()=>{
+  vi.spyOn(players,'original').mockRejectedValue(Error('No original PDF'));
+  const offers=vi.spyOn(players,'stagedOffer');
+  const reading=openPlayer(false,true);
+  expect(await screen.findByText(/Review this revision in Players/)).toBeVisible();
+  expect(reading).toHaveBeenCalledTimes(1);
+  expect(reading.mock.calls[0][3]).toBe(false);
+  expect(screen.queryByText('Accept reading')).toBeNull();
+  expect(offers).not.toHaveBeenCalled();
+  expect(players.companion).not.toHaveBeenCalled();
+  expect(screen.getByText('Inventory')).toBeVisible();
 });

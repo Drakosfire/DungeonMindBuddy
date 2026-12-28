@@ -2,7 +2,7 @@ import {useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
 import "./inventory.css";
 
-type Props={world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
+type Props={historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
   session:number; note:string; quantity:number|null; place:string; state:string;
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
@@ -50,6 +50,12 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
 
 export function Inventory(props:Props){
   const {world,catalog,record}=props;
+  if(props.historical)return <details className="pc-inventory">
+    <summary>Inventory</summary>
+    <small>Sheet v{record.revision} · Read only. Open the current sheet in Players to review World items.</small>
+    <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
+    <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
+  </details>;
   const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id]);
   return <BoundInventory key={key} {...props}/>;
 }
