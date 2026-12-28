@@ -72,8 +72,8 @@ class Transport(httpx.AsyncHTTPTransport):
         capture.emit("sending")
         try:
             response = await super().handle_async_request(outgoing)
-            self.response = (await response.aread()).decode()
             capture.response(response, httpx.AsyncByteStream)
+            self.response = (await response.aread()).decode()
         except BaseException:
             capture.emit("outcome_unknown")
             self.record("outcome_unknown")

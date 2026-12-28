@@ -127,3 +127,40 @@ def test_navigation_keeps_alternatives_for_guesses():
     assert named_page(target, "Check that document", pages[:1], {"a"}) is None
     assert named_page(target, "Check Field Notes", pages, {"a", "b"}) is None
     assert named_page(target, "Check Field Notes", pages[:1], set()) is None
+    assert named_page(target, "Check Field Notesbook", pages[:1], {"a"}) is None
+    assert named_page(target, "Check MyField Notes", pages[:1], {"a"}) is None
+
+
+def test_disconnect_captures_first_chunk(monkeypatch):
+    import asyncio
+    import httpx
+    from generationengine.dispatch_observation import observe_dispatch
+    from apps.live_control_server.services.flash_transport import (
+        Prepared,
+        Transport,
+        URL,
+    )
+
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"data: {"
+            raise httpx.ReadError("lost stream")
+
+    async def response(self, request):
+        return httpx.Response(200, request=request, stream=Interrupted())
+
+    events = []
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", response)
+    controller = SimpleNamespace(authorize=lambda req: True, record=lambda event: True)
+
+    async def exercise():
+        async with Transport(controller, Prepared(b"{}")) as transport:
+            with pytest.raises(httpx.ReadError):
+                await transport.handle_async_request(
+                    httpx.Request("POST", URL, content=b"{}")
+                )
+
+    with observe_dispatch(events.append):
+        asyncio.run(exercise())
+    assert [e.body for e in events if e.phase == "chunk"] == [b"data: {"]
+    assert events[-1].phase in ("interrupted", "outcome_unknown")

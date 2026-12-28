@@ -17,7 +17,9 @@ def named_page(target, message, candidates, pages):
     """Narrow navigation only for a unique title explicitly supplied in this Send."""
     from .world_inventory import _fold
     title = _fold(target.document_title)
-    if not title or title not in _fold(message):
+    utterance = _fold(message)
+    before, found, after = utterance.partition(title) if title else ("", "", "")
+    if not found or before[-1:].isalnum() or after[:1].isalnum():
         return None
     exact = [item for item in candidates if item.handle in pages and _fold(item.label) == title]
     return exact[0] if len(exact) == 1 else None
