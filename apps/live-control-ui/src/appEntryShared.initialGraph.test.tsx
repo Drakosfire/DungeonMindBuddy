@@ -3,33 +3,37 @@ import { useContext, useEffect, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ManagedWorldGraph, WarmWorldGraph } from "./appEntryShared";
+import { WorldWorkspaceLayout } from "./LocalWorkspace";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 
 const { readGraph, readOperation, confirmChange, readChange } = vi.hoisted(() => ({
   readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(),
 }));
-const timing = vi.hoisted(() => ({ defer: false }));
-vi.mock("./nativeGraphDemo/graphStartupTiming", () => ({
-  get deferGraphWarmupForTiming() { return timing.defer; },
-}));
 vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
   createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation, confirmChange, readChange }, invalidate: vi.fn() }),
 }));
-vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated" }) }));
+vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated", subject: "owner" }) }));
+vi.mock("./selectedWorld/SelectedWorldContext", async original => ({
+  ...await original<typeof import("./selectedWorld/SelectedWorldContext")>(),
+  useSelectedWorld: () => ({ kind: "managed", worldId: "world", name: "World", graphStatus: "active" }),
+}));
 vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
   const [state, setState] = useState("loading");
   useEffect(() => { void api.readInitialGraph().then(setState, () => setState("failed")); }, [api]);
   return <div data-testid="graph-readonly" data-readonly={String(Boolean(readOnly))}>{state}</div>;
 } }));
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); timing.defer = false; });
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-it("defers the measured projection until Graph opens when the comparison is enabled", async () => {
-  timing.defer = true;
+it.each(["build", "plan", "play"] as const)("stays idle on %s entry until Graph opens", async route => {
   readGraph.mockResolvedValue("requested graph");
-  const view = render(<WarmWorldGraphProvider worldId="world"><span>Build</span></WarmWorldGraphProvider>);
+  const view = render(<WorldWorkspaceLayout route={route} pageAdmitted><span>{route}</span></WorldWorkspaceLayout>);
   expect(readGraph).not.toHaveBeenCalled();
-  view.rerender(<WarmWorldGraphProvider worldId="world"><ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" /></WarmWorldGraphProvider>);
+  view.rerender(
+    <WorldWorkspaceLayout route="graph" pageAdmitted>
+      <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+    </WorldWorkspaceLayout>,
+  );
   expect(await screen.findByText("requested graph")).toBeInTheDocument();
   expect(readGraph).toHaveBeenCalledTimes(1);
 });
@@ -52,7 +56,7 @@ it("reads the activated Graph without reusing a delayed pre-activation failure",
   let rejectOld!: (reason: Error) => void;
   readGraph.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }))
     .mockResolvedValueOnce("fresh graph");
-  const view = render(<WarmWorldGraphProvider worldId="new-world"><span>Opening</span></WarmWorldGraphProvider>);
+  const view = render(<WarmWorldGraphProvider worldId="new-world" warmOnEntry><span>Opening</span></WarmWorldGraphProvider>);
   await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
   view.rerender(<WarmWorldGraphProvider worldId="new-world"><ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" freshInitialRead /></WarmWorldGraphProvider>);
   expect(await screen.findByText("fresh graph")).toBeTruthy();
@@ -69,7 +73,7 @@ it("discards an old warm read for a chat write and Undo only once in its own Wor
   readGraph.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
     .mockResolvedValueOnce("committed").mockResolvedValueOnce("withdrawn");
   const graph = <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />;
-  const workspace = (show: boolean) => <WarmWorldGraphProvider worldId="world">
+  const workspace = (show: boolean) => <WarmWorldGraphProvider worldId="world" warmOnEntry>
     {show ? graph : <span>Build</span>}
   </WarmWorldGraphProvider>;
   const view = render(workspace(false));
@@ -98,7 +102,7 @@ it("drops the cached relationship when the actual Undo settles after leaving the
   let finish!: () => void;
   const undo = vi.spyOn(library, "undoSavedAction").mockImplementation(() =>
     new Promise(resolve => { finish = () => resolve({operation_id:"turn", receipt:"1"}); }));
-  readGraph.mockResolvedValueOnce("before save").mockResolvedValueOnce("with relationship").mockResolvedValueOnce("after withdrawal");
+  readGraph.mockResolvedValueOnce("with relationship").mockResolvedValueOnce("after withdrawal");
   const view = render(<WarmWorldGraphProvider worldId="world"><span>Build</span></WarmWorldGraphProvider>);
   const chat = render(<SavedAction world="world" conversation="c" turn="turn" summary="Saved"
     graph={{node_id:"node", assertion_id:"edge", change:{before:null, after:"A → guides → B"}}} />);
@@ -121,7 +125,7 @@ it("does not remember an operation snapshot started before a chat change", async
   readOperation.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({status:"committed", graph:"stale operation"});
   }));
-  readGraph.mockResolvedValueOnce("before").mockResolvedValueOnce("after");
+  readGraph.mockResolvedValueOnce("after");
   let pending!: Promise<unknown>;
   function Control() {
     const api = useContext(WarmWorldGraph);
@@ -150,7 +154,7 @@ function warmClient() {
     if (api) current = api;
     return null;
   }
-  render(<WarmWorldGraphProvider worldId="world"><Control /></WarmWorldGraphProvider>);
+  render(<WarmWorldGraphProvider worldId="world" warmOnEntry><Control /></WarmWorldGraphProvider>);
   return () => current;
 }
 
@@ -215,7 +219,7 @@ it.each([false, true])("opens Graph during confirmation without a stale read (fr
     const api = useContext(WarmWorldGraph);
     return api && <button onClick={() => void api.confirmChange!(operation)}>Save</button>;
   }
-  const view = render(<WarmWorldGraphProvider worldId="world"><Control /></WarmWorldGraphProvider>);
+  const view = render(<WarmWorldGraphProvider worldId="world" warmOnEntry><Control /></WarmWorldGraphProvider>);
   fireEvent.click(await screen.findByText("Save"));
   view.rerender(<WarmWorldGraphProvider worldId="world">
     <ManagedWorldGraph freshInitialRead={freshInitialRead} worldTitle="World" stateScopeId="world" openBuildHref="/build" />
