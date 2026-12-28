@@ -244,3 +244,28 @@ def test_new_printed_stack_cannot_replenish_gm_count(prior):
                   observation=dict(binding=dict(definition="ammo/" + weapon)))
     rec.recognize(items, sheet, [] if prior else [record], prior=[record] if prior else [])
     assert "recognition" not in items[1] and "earlier sheet" in items[1]["hold"]
+
+
+def test_reuse_successful_printed_counts_only_for_same_pinned_source(monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    calls = []
+    def read(scope, pc, revision):
+        calls.append(scope.world_id)
+        return b"pdf" if len(calls) > 1 else None
+
+    table = b"NAME               QTY   WEIGHT\nCrossbow Bolts     12    1 lb."
+    scope = rec.player_sheets.Scope(world_id="one", native_world_id="n")
+    sheet = SimpleNamespace(pc_id="pc", revision=1, operation_id=uuid4(),
+                            digest=sha256(b"pdf").hexdigest())
+    monkeypatch.setattr(rec.player_sheets, "source", read)
+    monkeypatch.setattr(rec.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=table))
+    assert rec.source_counts(scope, sheet) == {}
+    rec.source_counts(scope, sheet).clear()
+    assert rec.source_counts(scope, sheet) == {"crossbow bolts": 12}
+    sheet.operation_id = uuid4()
+    rec.source_counts(scope, sheet)
+    rec.source_counts(scope.model_copy(update={"world_id": "two"}), sheet)
+    assert calls == ["one", "one", "one", "two"]
