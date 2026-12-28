@@ -258,6 +258,14 @@ class PlanJevDriver:
             from application_state.agent_conversation.world_session_selection import candidates
             from application_state.agent_conversation.world_statblock_selection import candidates as sheet_candidates
             events = self.adapter._broker_execution().events
+            from application_state.agent_conversation.hybrid_action import resolved_target
+            target = resolved_target(events)
+            if target and target.document_title.strip() and not self.attempted_related_pages:
+                from .world_inventory import _fold
+                exact = [item for item in result if item.handle in self.related_saved_pages
+                         and _fold(item.label) == _fold(target.document_title)]
+                if len(exact) == 1:
+                    return tuple(exact)
             result.extend(candidates(events))
             result.extend(sheet_candidates(events))
         result.extend(self._saved_statblock_candidates())

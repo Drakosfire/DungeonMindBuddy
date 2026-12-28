@@ -44,10 +44,10 @@ def check_domain_history(events, surface):
             previous = event
 
 
-def verify_domain_capture(turn, trace, parent, link, proof):
+def verify_domain_capture(turn, trace, parent, link, proof, *, flash=False):
     from .native_retrieval import verify_response_capture
 
     raw = proof["domain_response_json"]
     verify_response_capture(turn, trace, f"unvalidated-native-retrieval-result:{link.provider_attempt_id}", raw)
     verify_action_v1(parent, link, domain_request=proof["domain_request_json"].encode(),
-                     domain_response=raw, action_request=proof["request_json"].encode())
+                     domain_response=raw, flash=flash, action_request=proof["request_json"].encode())
