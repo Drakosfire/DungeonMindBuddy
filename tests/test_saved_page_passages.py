@@ -399,3 +399,61 @@ def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatc
 
     asyncio.run(run())
     assert calls[:4] == [1, 2, 3, 1]
+
+
+def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from apps.live_control_server.services import page_search_backfill as search
+
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    calls = []
+
+    def authorize(world):
+        if calls == [1]:
+            raise HTTPException(status_code=403)
+
+    def publish(root, work, *, authorize_world):
+        calls.append(work.generation)
+        try:
+            authorize_world("w")
+        except HTTPException:
+            return False
+
+    monkeypatch.setattr(search, "pending_document_search_work", lambda **kw: rows[-1:] if kw.get("newest_first") else rows)
+    monkeypatch.setattr(search, "publish_pending_page", publish)
+    with pytest.raises(HTTPException) as error:
+        search.reconcile_page_search(tmp_path, world_id="w", authorize_world=authorize)
+    assert error.value.status_code == 403 and calls == [1]
+
+
+def test_cancelled_search_does_not_start_next_page(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from apps.live_control_server.services import page_search_backfill as search
+
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def publish(root, work, *, authorize_world):
+        calls.append(work.generation)
+        started.set()
+        assert release.wait(5)
+        return True
+
+    async def run():
+        task = asyncio.create_task(search.reconcile_page_search_until_stopped(tmp_path, asyncio.Event()))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            release.set()
+
+    monkeypatch.setattr(search, "pending_document_search_work", lambda **kw: rows[-1:] if kw.get("newest_first") else rows)
+    monkeypatch.setattr(search, "publish_pending_page", publish)
+    asyncio.run(run())
+    assert calls == [1]

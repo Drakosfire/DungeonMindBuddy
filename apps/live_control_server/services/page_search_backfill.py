@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from pathlib import Path
+from threading import Event
 
 from application_state.ingest.document_search_work import pending_document_search_work
 from .. import config
@@ -29,9 +30,19 @@ def reconcile_page_search(
     if not world_id:
         raise ValueError("A World is required")
 
+    denied = None
+
     def check(selected):
-        if selected != world_id or authorize_world(selected) is not None:
-            raise PermissionError("Page search access denied")
+        nonlocal denied
+        if denied is not None:
+            raise denied
+        try:
+            if selected != world_id or authorize_world(selected) is not None:
+                raise PermissionError("Page search access denied")
+        except Exception as exc:
+            # An admission owner may translate a callback failure into status.
+            denied = exc
+            raise
 
     check(world_id)
     config.world_graph_authority_mode()
@@ -58,13 +69,18 @@ def _sweep(root, world_id, authorize, stopped):
             publish = (publish_pending_recap if work.recap_session is not None or work.document_class == "recap"
                        else publish_pending_page)
             try:
-                if publish(root, work, authorize_world=authorize):
+                published = publish(root, work, authorize_world=authorize)
+                if world_id is not None:
+                    authorize(world_id)
+                if published:
                     acknowledged += 1
                     continue
             except PermissionError:
                 if world_id is not None:
                     raise
             except Exception as exc:
+                if world_id is not None:
+                    authorize(world_id)
                 _LOG.warning("Page search generation %s deferred (%s)", cursor, type(exc).__name__)
             deferred += 1
     return acknowledged, deferred
@@ -72,15 +88,23 @@ def _sweep(root, world_id, authorize, stopped):
 
 async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *, retry_seconds: float = 15):
     """The system worker acts only on pending, committed, non-guest saves."""
+    cancelled = Event()
+
+    def stopped():
+        return stop.is_set() or cancelled.is_set()
+
     def check(_world):
         config.world_graph_authority_mode()
-        if stop.is_set():
+        if stopped():
             raise PermissionError("Stopping Page publication")
 
     while not stop.is_set():
         try:
             check(None)
-            await asyncio.to_thread(_sweep, root, None, check, stop.is_set)
+            await asyncio.to_thread(_sweep, root, None, check, stopped)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
         except config.WorldGraphAuthorityConfigurationError:
             _LOG.warning("Page search disabled by mounted authority configuration")
             return
