@@ -477,3 +477,51 @@ def test_app_state_failure_skips_world_check_only_for_periodic_probe(
         )
     assert report.status == "NOT READY"
     assert world.call_count == expected_world_calls
+
+
+@pytest.mark.parametrize(
+    "required_world, failure, expected",
+    [
+        (None, None, "READY"),
+        ("world:verified", None, "READY"),
+        ("world:absent", None, "NOT_READY"),
+        (None, "unavailable", "UNAVAILABLE"),
+        (None, "integrity", "INTEGRITY_ERROR"),
+    ],
+)
+def test_periodic_readiness_uses_one_verified_inventory(
+    monkeypatch, tmp_path, required_world, failure, expected
+):
+    from types import SimpleNamespace
+
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+
+    from apps.live_control_server.services import runtime_preflight
+
+    monkeypatch.setenv(WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV, "postgresql://localhost/synthetic")
+    monkeypatch.setenv(WORLD_GRAPH_AUTHORITY_ENV, "dungeonmind")
+    app_ready = RuntimePreflightCheck(
+        id="app_state", label="Application state", required=True,
+        status="READY", summary="Application state is ready",
+    )
+    failures = {
+        "unavailable": PersistenceUnavailableError("offline"),
+        "integrity": PersistenceIntegrityError("invalid receipt"),
+    }
+    with (
+        patch.object(runtime_preflight, "_check_app_state", return_value=app_ready),
+        patch.object(runtime_preflight, "verify_world_inventory",
+                     return_value=(SimpleNamespace(world_id="world:verified"),),
+                     side_effect=failures.get(failure)) as inventory,
+        patch.object(runtime_preflight, "list_world_heads") as enumerate_heads,
+        patch.object(runtime_preflight, "_load_direct_authority_binding") as bind_world,
+    ):
+        report = run_runtime_preflight(
+            repo_root=tmp_path, require_world=required_world, load_env=False,
+            include_runbooks=False, include_operator_diagnostics=False,
+        )
+    assert report.checks[1].status == expected
+    assert report.status == ("READY" if expected == "READY" else "NOT READY")
+    inventory.assert_called_once()
+    enumerate_heads.assert_not_called()
+    bind_world.assert_not_called()
