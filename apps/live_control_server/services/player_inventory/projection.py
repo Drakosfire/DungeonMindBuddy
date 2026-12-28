@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 from application_state.player_sheets import Record
-from .capabilities import Binding
+from .capabilities import Binding, options
 
 AXIS = "dungeonbuddy.scope:campaign"
 SAME_CHARACTER = "dungeonbuddy.custom:same_as"
@@ -50,6 +50,8 @@ class Observation(Record):
 
     @model_validator(mode="after")
     def consistent(self):
+        if self.binding and self.light and options()[self.binding.definition].get("light", {}).get("shape") == "cone":
+            raise ValueError("A cone cannot be treated as a radius.")
         if self.binding and self.binding.ready and (self.state != "carried" or not self.quantity):
             raise ValueError("Ready items must be carried with a known quantity.")
         if self.state in {"consumed", "transferred"} and self.quantity:

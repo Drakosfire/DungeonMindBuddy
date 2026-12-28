@@ -40,3 +40,22 @@ def test_review_occurrence():
         dict(quantity=0),
     ]:
         assert not prepared(row | stale, 3)
+
+
+def test_distinct_ammunition_and_cone_hold():
+    table = options()
+    ammo = [v["weapon"] for v in table.values() if v.get("unit") == "Bullet"]
+    assert len(set(ammo)) == 3
+    assert "ammo/Bullet" not in table
+    cone = next(
+        k for k, v in table.items() if v.get("light", {}).get("shape") == "cone"
+    )
+    with pytest.raises(ValueError, match="cone"):
+        Observation(
+            state="carried",
+            note="review",
+            session=3,
+            quantity=1,
+            binding=dict(definition=cone, ready=False),
+            light=dict(band="bright", feet=60, exposure="exposed", magical=False),
+        )

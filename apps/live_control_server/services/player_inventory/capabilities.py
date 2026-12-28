@@ -27,7 +27,9 @@ def options():
                 w["delivery"].lower()
             ]
             if ammo := w.get("ammo"):
-                result["ammo/" + ammo] = dict(kind="ammo", name=ammo, unit=ammo)
+                result["ammo/" + k] = dict(
+                    kind="ammo", name=ammo + " · " + b["name"], unit=ammo, weapon=k
+                )
             modes = (
                 ["ranged"]
                 if w.get("ammo")

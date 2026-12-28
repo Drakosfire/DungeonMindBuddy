@@ -47,12 +47,13 @@ function Editor({definitions,row,save,cancel,busy}:{definitions:Definitions;row?
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={old?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
-    <ItemBinding initial={old?.binding} definitions={definitions} apply={(d,lowered)=>{
+    <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding} definitions={definitions} apply={(d,lowered)=>{
       const source=d.light!;
       const band=lowered?"dim":"bright";
       setLight({feet:lowered?source.lowered!:source.feet,additional_dim:lowered?0:source.additional_dim,band,magical:null,exposure:"unknown"});
       setBand(band);enable(true);
     }}/>
+    {row?.source==="sheet"&&<small>Sheet light is descriptive. Review a World item to use Sight.</small>}
     {!emits?<details className="full">
       <summary>+ Add property</summary>
       <button type="button" onClick={()=>enable(true)}>Emits light</button>

@@ -355,3 +355,20 @@ it("keeps possession when recording descriptive light without claiming exposure 
   expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation).toMatchObject({
     session:7,state:"possessed",quantity:null,light:{feet:5,band:"unknown",exposure:"unknown",magical:null}});
 });
+
+it("requires an explicit finesse choice and posts the selected occurrence",async()=>{
+  const definitions={blade:{name:"Knife",kind:"attack",abilities:["Strength","Dexterity"],damage:"Piercing"}};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,definitions})).mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.click(screen.getByText("Link a rule"));
+  fireEvent.change(screen.getByLabelText("Use as"),{target:{value:"blade"}});
+  expect(screen.getByLabelText("Ability")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Ability"),{target:{value:"Dexterity"}});
+  fireEvent.change(screen.getByLabelText("Proficient"),{target:{value:"yes"}});
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Review"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await waitFor(()=>expect(get).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"graph:a",observation:{binding:{definition:"blade",ability:"Dexterity",trained:true,ready:false}}});
+});
