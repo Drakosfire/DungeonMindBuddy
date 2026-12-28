@@ -552,3 +552,44 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
     remaining, complete = current_page_passages(current)
     assert not complete and set(remaining) == {third}
     assert remaining[third][1] == current_refs
+
+
+def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from application_state.agent_conversation import document_creation, document_destination
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import conversation_document, recap_ingest_context as context
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from tests.application_state.test_document_journal import prepare
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="Start.\n\nOther.")
+    scope = world.world_id
+    assert not reconcile_page_search(tmp_path, world_id=scope, authorize_world=lambda _: None).pending
+    binding = context.resolve_managed_source_identity(scope)
+    assert binding.provisioning_id
+    context.register_recap_campaign(binding, "river-campaign")
+    token, campaigns = conversation_document.list_recap_campaigns(scope)
+    assert "river-campaign" in campaigns
+    with pytest.raises(context.RecapIngestContextError, match="active Graph"):
+        context.resolve_verified_recap_campaign(managed_world_id=scope, campaign_id="river-campaign")
+    with unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError, match="membership unavailable"):
+            document_destination.locked_campaign_token(conn, scope, "other-campaign")
+    with monkeypatch.context() as stale:
+        from dataclasses import replace
+        stale.setattr(context, "resolve_document_campaign", lambda **_: replace(
+            binding, provisioning_id="provision:" + "0" * 32))
+        with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="binding changed"):
+            document_destination.locked_campaign_token(conn, scope, "river-campaign")
+    target = document_creation.NewPage(world_id=scope, title="Account", document_class="recap",
+        recap_campaign_id="river-campaign", recap_session=31, binding_token=token)
+    creation = prepare(monkeypatch, scope, target, "First version")
+    creation.commit()
+    assert creation.current().metadata == target.metadata()
+    edit = prepare(monkeypatch, scope, document_creation.document_id(creation.turn), "Second version", previous=creation)
+    edit.commit()
+    assert edit.current().markdown == "Second version"
+    edit.undo()
+    assert edit.current().markdown == "First version"
+    assert context.resolve_managed_source_identity(scope) == binding

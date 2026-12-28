@@ -1100,7 +1100,7 @@ def _bind_campaigns(monkeypatch, *, unavailable=False):
     binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
     monkeypatch.setattr(conversation_document, "list_recap_campaigns",
                         lambda scope: (context.recap_binding_token(binding), ["C2"] if unavailable else ["C2", "C20", "cancel"]))
-    monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
+    monkeypatch.setattr(context, "resolve_document_campaign", lambda **kw: binding)
 
 
 @pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected", "later_campaign", "reaffirm"])

@@ -52,16 +52,9 @@ def conflicts(conn, target):
 
 
 def _campaign(conn, target):
-    from apps.live_control_server.services.recap_ingest_context import (
-        recap_binding_token, resolve_verified_recap_campaign,
-    )
+    from .document_destination import locked_campaign_token
 
-    binding = resolve_verified_recap_campaign(managed_world_id=target.world_id,
-                                              campaign_id=target.recap_campaign_id)
-    current = conn.execute("""SELECT native_world_id, binding_version FROM workspace.world_native_binding
-        WHERE world_id=%s AND status='active' FOR SHARE""", (target.world_id,)).fetchone()
-    if (not current or current != (binding.native_world_id, binding.binding_version)
-            or binding.managed_world_id != target.world_id or target.binding_token != recap_binding_token(binding)):
+    if target.binding_token != locked_campaign_token(conn, target.world_id, target.recap_campaign_id):
         raise Conflict("Recap campaign binding changed")
 
 
