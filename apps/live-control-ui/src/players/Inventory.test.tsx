@@ -67,3 +67,13 @@ it("does not revive stale light or retain a draft on rebind",async()=>{
   expect(screen.queryByText("Gem")).toBeNull();
   expect(screen.queryByLabelText("State")).toBeNull();
 });
+it("can explicitly leave a removed campaign without silently switching on retry",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockRejectedValueOnce(Error("Campaign changed"))
+    .mockResolvedValueOnce(json({...view,campaign:"",campaigns:[]}));
+  render(<Inventory {...props}/>);open();
+  await screen.findByText("Gem");
+  fireEvent.click(screen.getByText("Refresh"));
+  fireEvent.click(await screen.findByText("Show World only"));
+  await screen.findByText("Gem");
+  expect(get.mock.calls[2][1]).toMatch(/campaign=$/);
+});

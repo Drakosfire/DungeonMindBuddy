@@ -92,6 +92,7 @@ function BoundInventory({world,record,catalog}:Props){
   }}><summary>Inventory</summary>
     <div className="inv-tools"><span>Sheet gold · {record.sheet.gold??"—"} gp</span>
       <button disabled={busy||!!editing} onClick={()=>load(scope,through)}>{view?"Refresh":"Load World"}</button>
+      {!view&&!busy&&error&&(scope||through)&&<button onClick={()=>load("")}>Show World only</button>}
       {view?.can_review&&<button disabled={busy||!!editing} onClick={()=>edit("new")}>+ Item</button>}
     </div>
     {busy&&<p role="status">Checking inventory…</p>}
