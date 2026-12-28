@@ -338,12 +338,19 @@ def test_unclaimed_mixed_rules_library_keeps_prose_without_reply_object(applicat
 
 
 def test_active_selection_is_independent_of_message_projection(application_state_dsn, monkeypatch):
+    from application_state.storage_observation import observe_storage
+
     service = AgentConversationService()
     empty = {
         "schema": "dmb_active_conversation_selection_v1", "world_id": "world-one",
         "active_conversation_id": None, "pointer_revision": 0, "next_turn_sequence": 1,
     }
-    assert library.read_active_selection("world-one") == empty
+    with observe_storage() as missing:
+        assert library.read_active_selection("world-one") == empty
+    assert missing["sql_select"].count == 1
+    with observe_storage() as empty_history:
+        assert library.read_active_messages("world-one")["messages"] == []
+    assert empty_history["sql_select"].count == 1
     cid = archive(service, 3, keep_active=True)
     pointer = service.get_world_pointer("world-one")
 
@@ -353,10 +360,37 @@ def test_active_selection_is_independent_of_message_projection(application_state
     monkeypatch.setattr(library, "_message_page", broken)
     with pytest.raises(AssertionError, match="Message projection failed"):
         library.read_active_messages("world-one")
-    assert library.read_active_selection("world-one") == {
-        **empty, "active_conversation_id": str(cid),
-        "pointer_revision": pointer.revision, "next_turn_sequence": 4,
-    }
+    with observe_storage() as active:
+        assert library.read_active_selection("world-one") == {
+            **empty, "active_conversation_id": str(cid),
+            "pointer_revision": pointer.revision, "next_turn_sequence": 4,
+        }
+    assert active["sql_select"].count == 1
+
+
+def test_active_reads_require_the_schema_even_when_the_world_has_no_pointer(application_state_dsn):
+    import psycopg
+    from application_state.errors import ApplicationStateMigrationError
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        schema = "application_state.schema_migrations"
+        current, = conn.execute(f"SELECT version_num FROM {schema}").fetchone()
+
+        def reject(message):
+            for read in (library.read_active_selection, library.read_active_messages):
+                with pytest.raises(ApplicationStateMigrationError, match=message):
+                    read("no-pointer-world")
+
+        conn.execute(f"UPDATE {schema} SET version_num='old_history_stamp'")
+        try:
+            reject("schema is behind")
+        finally:
+            conn.execute(f"UPDATE {schema} SET version_num=%s", (current,))
+        conn.execute(f"INSERT INTO {schema}(version_num) VALUES ('old_history_stamp')")
+        try:
+            reject("multiple revisions")
+        finally:
+            conn.execute(f"DELETE FROM {schema} WHERE version_num='old_history_stamp'")
 
 
 def test_shared_history_isolates_a_foreign_reference(application_state_dsn, monkeypatch, caplog):
@@ -419,9 +453,13 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
                 projections = projections.replace(library._VARIANT_APPROVAL_PREVIEW_SELECT, "")
             if "AS opening_action" in projections:
                 projection = library._OPENING_ACTION_SELECT
-                assert projection.count("graph_context_execution") == 1
+                assert projection.count("graph_context_execution") == 2
                 assert "jsonb_path_query_first(t.graph_context_execution," in projection
                 assert ")->>'world_action' END AS opening_action" in projection
+                assert "jsonb_path_exists(t.graph_context_execution," in projection
+                assert "exists(@.build_suggestion.placement)" in projection
+                assert "END AS build_was_bound" in projection
+                assert projections.count(projection) == 1
                 projections = projections.replace(projection, "", 1)
             # Delivery reads only the opening surface discriminator, never the ledger.
             delivery = repo.delivery_status_sql()
@@ -500,9 +538,12 @@ def test_library_refuses_stale_schema_before_loading_messages(application_state_
     from application_state import cli
     from application_state.agent_conversation import repository
 
+    archive(AgentConversationService(), 2, keep_active=True)
     monkeypatch.setattr(cli, "_alembic_head", lambda: "newer-schema")
-    monkeypatch.setattr(repository, "get_active_conversation_snapshot",
-                        lambda *_: pytest.fail("read message owner before checking schema"))
+    monkeypatch.setattr(repository.Conversation, "model_validate",
+                        lambda *_: pytest.fail("decoded message owner before checking schema"))
+    monkeypatch.setattr(library, "_message_page",
+                        lambda *_: pytest.fail("loaded messages before checking schema"))
     with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
         library.read_active_messages("world-one")
     with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
