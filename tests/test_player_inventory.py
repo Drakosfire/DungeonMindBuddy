@@ -1,0 +1,196 @@
+from types import SimpleNamespace
+import pytest
+from dungeonmind.contracts.vnext.domain import Assertion, AssertionV2
+from apps.live_control_server.services.player_inventory.projection import (
+    AXIS,
+    Observation,
+    project,
+)
+
+
+def assertion(k, s, p, t, when=None, scope="", mode="fact", lifecycle=None):
+    meta = dict(
+        scope=[dict(axis=AXIS, value=scope)] if scope else [],
+        visibility=dict(kind="labels_any", labels=["role:gm"]),
+        epistemic_basis="asserted",
+        claim_mode="dungeonbuddy.claim:" + mode,
+        evidence_ref_ids=["source:" + k],
+        temporal_scope=dict(
+            kind="domain_ref",
+            schema="dungeonbuddy.time:fictional_anchor_v1",
+            payload={"start": {"session": when}},
+        )
+        if when
+        else dict(kind="unknown"),
+    )
+    if lifecycle:
+        meta["lifecycle"] = lifecycle
+    else:
+        meta["standing"] = "established"
+    value = dict(kind="entity_ref", entity_id=t)
+    if p == "name":
+        value = dict(kind="literal", value=t)
+    if p == "classification":
+        value = dict(kind="term_ref", term="dnd5e:" + t)
+    return (AssertionV2 if lifecycle else Assertion)(
+        assertion_id=k,
+        subject_entity_id=s,
+        predicate="dnd5e:" + p,
+        value=value,
+        metadata=meta,
+    )
+
+
+def world():
+    return [
+        assertion("pc", "pc", "classification", "player_character"),
+        assertion("item", "i", "classification", "item"),
+        assertion("n", "i", "name", "Lantern"),
+        assertion("get", "pc", "possesses", "i", 5, "a"),
+    ]
+
+
+def read(rows, session=None, reviews=(), sheet=None):
+    return project(rows, "pc", "a", session, sheet, reviews)
+
+
+def test_separate_occurrences_and_campaigns():
+    sheet = SimpleNamespace(
+        pc_id="pc",
+        revision=3,
+        digest="abc",
+        sheet=SimpleNamespace(inventory="Lantern\nLantern"),
+    )
+    rows = world() + [
+        assertion("j", "j", "classification", "item"),
+        assertion("nj", "j", "name", "Lantern"),
+        assertion("c", "pc", "carries", "j", 8, "a", lifecycle="active"),
+        assertion("other", "x", "holds", "j", 9, "b"),
+        assertion("gone", "x", "holds", "j", 10, "a", lifecycle="retracted"),
+        assertion("creature", "pc", "holds", "fey"),
+        assertion("b", "fey", "classification", "creature"),
+    ]
+    assert [x["key"] for x in read(rows, sheet=sheet)] == [
+        "graph:i",
+        "graph:j",
+        "sheet:3:1",
+        "sheet:3:2",
+    ]
+    assert read(rows, 4, sheet=sheet) == []
+    assert [x["state"] for x in read(rows, 9)] == ["possessed", "carried"]
+    assert read(rows, 9)[0]["history"][0]["refs"] == ["source:get"]
+
+
+def test_offer_does_not_transfer_or_set_amount():
+    rows = world() + [
+        assertion("offer", "other", "holds", "i", 7, "a", "plan"),
+        assertion("again", "pc", "possesses", "i", 6, "a"),
+    ]
+    (item,) = read(rows)
+    assert item["state"] == "possessed" and item["quantity"] is None
+    assert len(item["history"]) == 3
+    rows.append(assertion("box", "chest", "contains", "i", 8, "a"))
+    assert read(rows, 8)[0]["place"] == "chest"
+    rows.append(assertion("sold", "buyer", "carries", "i", 9, "a"))
+    assert read(rows)[0]["state"] == "held elsewhere"
+    rows.append(assertion("other", "pc", "holds", "i", 9, "a"))
+    assert read(rows)[0]["state"] == "unknown"
+
+
+def test_gm_witness_and_later_evidence():
+    rows = world()
+    (item,) = read(rows)
+    review = dict(
+        version=1,
+        key=item["key"],
+        name=item["name"],
+        basis=item["basis"],
+        observation=Observation(
+            session=6,
+            state="carried",
+            quantity=2,
+            note="GM count",
+            light=dict(feet=5, band="dim", exposure="exposed"),
+        ).model_dump(),
+    )
+    assert read(rows, 5, [review])[0]["quantity"] is None
+    assert read(rows, 6, [review])[0]["light"]["feet"] == 5
+    changed = rows + [assertion("storage", "i", "located_in", "chest", 9, "a")]
+    (stale,) = read(changed, None, [review])
+    assert stale["stale"] and not stale["light"] and stale["reviews"] == [review]
+    assert read(changed, 7, [review])[0]["quantity"] == 2
+    assert read(rows[:-1], None, [review])[0]["stale"]
+    assert (
+        read(rows + [assertion("else", "pc", "owns", "j")], None, [review])[0][
+            "quantity"
+        ]
+        == 2
+    )
+    with pytest.raises(ValueError):
+        Observation(session=1, state="stored", quantity=0, note="GM")
+
+
+def test_ownership_and_uncertain_scope():
+    rows = world()[:-1] + [
+        assertion("title", "pc", "owns", "i"),
+        assertion("plan", "pc", "holds", "i", 2, "a", "rumor"),
+    ]
+    assert read(rows)[0]["state"] == "unknown"
+    assert (
+        read(rows + [assertion("time", "pc", "carries", "i")], 8)[0]["state"]
+        == "unknown"
+    )
+
+
+def test_unsupported_intervals_do_not_leak_and_foreign_sheet_rejected():
+    edge = assertion("new", "pc", "carries", "i", 6, "a")
+    before = read(world(), 5)
+    for payload in (
+        {"start": {"session": 6}, "stop": {"session": 7}},
+        {"episode": "session-9"},
+    ):
+        e = edge.model_dump(mode="json")
+        e["metadata"]["temporal_scope"]["payload"] = payload
+        rows = world() + [Assertion.model_validate(e)]
+        assert read(rows, 5) == before
+        assert read(rows)[0]["state"] == (
+            "carried" if "episode" in payload else "possessed"
+        )
+    with pytest.raises(ValueError, match="Mismatched"):
+        read(world(), sheet=SimpleNamespace(pc_id="other"))
+
+
+def test_gm_identity_and_order():
+    def review(v, name):
+        return dict(
+            key="gm:1",
+            basis="",
+            version=v,
+            name=name,
+            observation=Observation(
+                session=6, state="stored", note="inspected"
+            ).model_dump(),
+        )
+
+    a, b = review(1, "First"), review(2, "Last")
+    rows = world()[:1]
+    b["basis"] = read(rows, None, [a, b])[0]["basis"]
+    result = read(rows, None, [b, a])
+    assert result == read(rows, None, [a, b])
+    assert result[0]["name"] == "Last" and not result[0]["stale"]
+    assert read(
+        [assertion("new", "pc", "classification", "player_character")], None, [b]
+    )[0]["stale"]
+
+
+def test_strict_endpoints_and_padded_session_ids():
+    from apps.live_control_server.services.player_inventory.projection import anchor
+
+    edge = assertion("new", "pc", "holds", "i", 1, "a")
+    for payload, expected in [
+        ({"episode": "session-007"}, 7),
+        ({"start": {"session": 1}, "stop": {"session": True}}, None),
+    ]:
+        e = edge.model_dump(mode="json")
+        e["metadata"]["temporal_scope"]["payload"] = payload
+        assert anchor(Assertion.model_validate(e).metadata) == expected

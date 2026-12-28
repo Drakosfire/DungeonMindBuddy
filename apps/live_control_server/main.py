@@ -480,6 +480,8 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): resolve_hosted_conversation_world,
     ("GET", PLAYERS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/inventory"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH + "/inventory"): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/reading"): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/reading/inventory"): resolve_hosted_build_pdf_world,
     ("POST", PLAYER_PREVIEW_PATH): resolve_hosted_build_pdf_world,

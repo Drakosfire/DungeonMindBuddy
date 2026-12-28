@@ -1,0 +1,144 @@
+"""Owner reads and reviewed observations on an admitted, pinned graph."""
+
+from uuid import UUID
+from fastapi import HTTPException
+from pydantic import Field
+from application_state import player_inventory as db, player_sheets as sheets
+from apps.live_control_server.models.native_graph_inspection import InspectionScope
+from apps.live_control_server.services import native_graph_inspection as inspection
+from .projection import Observation, LINKS, campaign_of, active, facts, project
+
+
+class Correction(sheets.Record):
+    pc_id: sheets.Name
+    native_world_id: sheets.Name
+    binding_version: int = Field(strict=True, gt=0)
+    revision: int = Field(strict=True, gt=0)
+    campaign: str = Field(max_length=256)
+    graph_revision: str = Field(min_length=1)
+    expected: int = Field(ge=0, strict=True)
+    operation_id: UUID
+    key: str | None = Field(default=None, min_length=1)
+    name: sheets.Name | None = None
+    observation: Observation
+
+
+def admitted(scope, version, principal):
+    try:
+        bound, pin, listing, records, _ = inspection.presentation_records(
+            InspectionScope(managed_world_id=scope.world_id),
+            principal,
+            reuse_graph_proof=True,
+        )
+        if (
+            bound != inspection.native.binding(scope.world_id)
+            or (pin.managed_world_id, pin.native_world_id, pin.binding_version)
+            != (*scope.params(), version)
+            or listing.completeness.status != "complete"
+            or (listing.identity.space_id, listing.identity.revision_id)
+            != (pin.native_world_id, pin.revision_id)
+        ):
+            raise ValueError("Graph changed or incomplete")
+        rows = [
+            inspection.native.assertion_contract(r)
+            for r in records
+            if r.predicate in LINKS
+            or r.predicate in ("dnd5e:name", "dnd5e:classification")
+        ]
+        campaigns = sorted(
+            {campaign_of(a) for a in rows if active(a) and campaign_of(a)}
+        )
+        return pin.revision_id, rows, campaigns
+    except Exception:
+        raise HTTPException(
+            503, "World evidence unavailable. Your sheet is unchanged."
+        ) from None
+
+
+def read(
+    scope,
+    version,
+    principal,
+    pc,
+    native,
+    binding,
+    revision,
+    campaign,
+    through=None,
+    *,
+    correction=None,
+):
+    if (native, binding) != (scope.native_world_id, version):
+        raise HTTPException(409, "World changed. Reopen Players.")
+    snapshots = sheets.history(scope, pc)
+    if not snapshots or snapshots[0].revision != revision:
+        raise HTTPException(409, "Sheet changed. Reopen Players.")
+    sheet = snapshots[0]
+    graph, rows, campaigns = admitted(scope, version, principal)
+    campaigns = sorted(set(campaigns) | db.campaigns(scope, version, pc))
+    if campaign is None:
+        campaign = campaigns[0] if len(campaigns) == 1 else ""
+    if campaign and campaign not in campaigns:
+        raise HTTPException(409, "Campaign changed. Reload inventory.")
+    args = (scope, version, pc, campaign)
+    reviews = db.history(*args)
+    expected = reviews[-1]["version"] if reviews else 0
+    items = project(rows, pc, campaign, through, sheet, reviews)
+    valid, _, _ = facts(rows, pc, campaign, through)
+    if correction:
+        if (
+            not valid
+            or through is not None
+            or (graph, expected) != (correction.graph_revision, correction.expected)
+        ):
+            raise HTTPException(409, "Inventory changed. Reload before saving.")
+        key = correction.key
+        if key is None:
+            if not correction.name:
+                raise HTTPException(422, "Name this item.")
+            key = "gm:" + str(correction.operation_id)
+            seed = dict(
+                key=key,
+                name=correction.name,
+                version=expected + 1,
+                basis="",
+                observation=correction.observation.model_dump(),
+            )
+            items = project(rows, pc, campaign, None, sheet, [*reviews, seed])
+        elif correction.name is not None:
+            raise HTTPException(422, "Existing items keep their source identity.")
+        item = next((i for i in items if i["key"] == key and i["available"]), None)
+        if item is None:
+            raise HTTPException(409, "Item unavailable. Reload inventory.")
+        if any(
+            r["observation"]["session"] > correction.observation.session
+            for r in item["reviews"]
+        ):
+            raise HTTPException(422, "Use the latest GM session or later.")
+        if any(
+            (e["session"] or 0) > correction.observation.session
+            for e in item["history"]
+        ):
+            raise HTTPException(422, "Use the latest recorded session or later.")
+        db.append(
+            *args,
+            revision=revision,
+            graph=graph,
+            expected=expected,
+            operation=correction.operation_id,
+            payload=dict(
+                key=key,
+                name=item["name"],
+                basis=item["basis"],
+                observation=correction.observation.model_dump(mode="json"),
+            ),
+        )
+        return {"version": expected + 1}
+    return dict(
+        campaign=campaign,
+        campaigns=campaigns,
+        graph_revision=graph,
+        expected=expected,
+        items=items,
+        can_review=valid and through is None,
+    )
