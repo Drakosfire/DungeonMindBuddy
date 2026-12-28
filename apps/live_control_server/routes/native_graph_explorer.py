@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from pydantic_core import to_json
 
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
@@ -189,7 +189,7 @@ def _conditional_projection(result, validator: str | None, response: Response, c
         })
     if validator is None:
         return result
-    representation = JSONResponse(result)
+    representation = Response(to_json(result), media_type="application/json")
     digest = sha256(representation.body).hexdigest()
     if conditional is not None:
         conditional.remember(digest)
