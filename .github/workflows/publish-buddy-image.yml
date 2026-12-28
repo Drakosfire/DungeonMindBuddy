@@ -216,7 +216,6 @@ jobs:
           test -z "$(git status --porcelain)"
       - name: Identify compiled UI inputs
         id: ui
-        if: inputs.serving_pr == ''
         env:
           FLAGS: ${{ toJSON(inputs) }}
         shell: bash
