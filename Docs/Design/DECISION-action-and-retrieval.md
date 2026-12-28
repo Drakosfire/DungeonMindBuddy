@@ -164,6 +164,16 @@ Three former frontend entry points have no production callers in the Buddy UI at
 
 Buddy owns the loop. MIND owns source authority and published Graph projections. Share preparation, ranking, navigation and budgets across surfaces. Keep public Rules and World permissions distinct. Reuse immutable projection data only under matching authority, audience, revision, digest and policy. Recheck access at use. Retained conversation evidence can answer discussion. Source claims require an admitted, reopenable reference.
 
+### Saved document search through Core
+
+Target architecture for [Agent Intelligence](../Roadmaps/ROADMAP-agent-intelligence.md#core-search-for-every-saved-document). This supersedes direct App page search for fresh factual answers. Migration remains open.
+
+Buddy owns editing, commit identity, user intent, tool orchestration and presentation. Every committed revision must become searchable through Core without Graph extraction or approval. Bind World, stable document identity, exact revision, digest, access policy and typed metadata. A Graph processing receipt or a single whole-body reference does not prove passage readiness. Preserve recap campaign and session authority through domain annotations. Keep processing independent and avoid duplicate sources.
+
+For saved knowledge, use Core for catalog searches, scope, discovery and authorized passage opening. Buddy can rank authorized matches and choose the next operation. All adapters must supply the same evidence checks before any model sees prose, including follow-ups, review and writing. Keep provenance, qualifiers, byte ranges and cumulative coverage. Recheck access and revision on use. A missing, pending or stale index must remain visible as incomplete coverage. Never substitute old text, a local scan or the whole source. Distinguish this from a verified miss.
+
+This does not move drafts, explicit selections, conversational history, document pickers or edit targeting into Core. Use direct product context only for the authorized operation. A factual question about a saved page still uses Core when that page is open. Reopening an earlier citation verifies its original source under current access and cannot authorize a fresh lookup.
+
 ### Retrieve passages, never whole recaps
 
 Apply this rule equally to saved World pages and indexed sources. A verified
