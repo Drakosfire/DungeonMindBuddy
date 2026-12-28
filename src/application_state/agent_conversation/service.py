@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
-from psycopg import Connection, Error as DatabaseError
+from psycopg import Connection, Error as DatabaseError, InterfaceError, OperationalError
 from psycopg.errors import CheckViolation
 from psycopg.pq import TransactionStatus
 
@@ -382,27 +382,15 @@ class IdleTurnConnection:
             conn.close()
             raise
 
-    def take(self, target: str) -> Connection:
+    def take_retained(self, target: str) -> Connection | None:
         with self._lock:
             idle, self._idle = self._idle, None
         if idle is not None:
             previous, conn = idle
             if previous == target and not conn.closed:
-                try:
-                    # Detect a server-side idle disconnect before any turn SQL.
-                    # Avoid separate BEGIN and COMMIT round trips for the probe.
-                    # A failed connection is closed below and never handed out.
-                    conn.autocommit = True
-                    conn.execute("SELECT 1")
-                    conn.autocommit = False
-                    return conn
-                except DatabaseError:
-                    pass
+                return conn
             conn.close()
-        conn = connect(target, observe_later=True)
-        # DEALLOCATE ALL drops server statements. Never retain client-side names.
-        conn.prepare_threshold = None
-        return conn
+        return None
 
     def release(self, target: str, conn: Connection) -> None:
         if not conn.closed and conn.info.transaction_status == TransactionStatus.IDLE:
@@ -494,6 +482,33 @@ def evidence_connection():
 
 
 @contextmanager
+def _open_turn_transaction(target: str, idle: IdleTurnConnection | None):
+    """Open the required transaction before handing out the connection."""
+    with ExitStack() as transaction:
+        conn = idle.take_retained(target) if idle is not None else None
+        if conn is not None:
+            try:
+                # BEGIN detects an idle disconnect before any turn operation runs.
+                transaction.enter_context(conn.transaction())
+            except BaseException as exc:
+                conn.close()
+                if not isinstance(exc, (OperationalError, InterfaceError)):
+                    raise
+                conn = None
+        if conn is None:
+            conn = connect(target, observe_later=True)
+            try:
+                if idle is not None:
+                    # Session reset drops server statements and their names.
+                    conn.prepare_threshold = None
+                transaction.enter_context(conn.transaction())
+            except BaseException:
+                conn.close()
+                raise
+        yield conn
+
+
+@contextmanager
 def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
     session = _session.get()
     if (session is None or not session.active or session.thread != get_ident()
@@ -505,16 +520,19 @@ def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
     target = dsn if dsn is not None else load_runtime_dsn()
     conn = session.connection
     if conn is None or conn.closed:
-        session.connection = conn = (session.idle.take(target) if session.idle is not None
-                                     else connect(target, observe_later=True))
-        session.dsn = target
+        with _open_turn_transaction(target, session.idle) as conn:
+            session.connection, session.dsn = conn, target
+            yield conn
+        return
     # A grant must see peer revocation even inside a repeatable-read write.
     # Reuse only the connection, never its transaction or a grant decision.
     if (catalog_read and session.dsn == target and session.idle is not None
             and conn.info.transaction_status != TransactionStatus.IDLE):
         if session.catalog is None or session.catalog[1].closed:
-            slot = session.idle.catalog
-            session.catalog = target, (slot.take(target) if slot is not None else connect(target, observe_later=True))
+            with _open_turn_transaction(target, session.idle.catalog) as catalog:
+                session.catalog = target, catalog
+                yield catalog
+            return
         if session.catalog[0] == target:
             conn = session.catalog[1]
     if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
