@@ -297,12 +297,15 @@ def test_source_views_do_not_copy_producer_session_to_unmatched_revision(monkeyp
         return Record(sources=(selected,))
 
     monkeypatch.setattr(adapter, "list_admitted_native_text_sources", select)
-    monkeypatch.setattr(adapter, "source_display_metadata", lambda items, world: [
-        {"origin_matches_current_metadata": True, "campaign_id": "campaign",
-         "session_id": "session-9"}
-    ])
+
+    def display(items, scope):
+        assert (scope.managed_world_id, scope.native_world_id) == ("world", "world:test")
+        return [{"origin_matches_current_metadata": True, "campaign_id": "campaign",
+                 "session_id": "session-9"}]
+
+    monkeypatch.setattr(adapter, "source_display_metadata", display)
     evidence, artifacts = adapter.project_source_views(
-        Record(source_reader=source_reader), support, access=object(), managed_world_id="world"
+        Record(source_reader=source_reader), support, access=Record(space_id="world:test"), managed_world_id="world"
     )
     assert artifacts[0].session_id == "session-9"
     assert [(row.campaign_id, row.session_id) for row in evidence] == [

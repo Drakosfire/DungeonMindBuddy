@@ -138,7 +138,7 @@ def document(request, principal):
         or opened.body_sha256 != source.source_revision.content_sha256
     ):
         raise SourceInspectionUnavailable("native_source_inspection_source_unavailable")
-    display, = source_display_metadata((source,), pin.managed_world_id)
+    display, = source_display_metadata((source,), pin)
     return _response(
         context, pin, schema="dmb_native_source_document_v1",
         source=opened.model_dump(mode="json"), title=display["label"] or "Unnamed document",
