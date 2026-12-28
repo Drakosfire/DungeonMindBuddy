@@ -178,7 +178,8 @@ def test_query_does_not_open_clauses_before_selected_read(lane, monkeypatch):
     assert ctx is not None and result.matches
 
 
-def test_selected_recap_statement_uses_shared_reservation(application_state_dsn, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["session_recap", "worldbuilding"])
+def test_selected_recap_statement_uses_shared_reservation(application_state_dsn, tmp_path, monkeypatch, kind):
     from hashlib import sha256
 
     from tests.test_native_direct_source_selection import install_recap_passage_reader
@@ -188,7 +189,8 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
     from apps.live_control_server.services import source_statements as statements
 
-    lane = make_lane(tmp_path, monkeypatch, narrow=True, source_classification='dungeonbuddy.source:session_recap')
+    lane = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=kind == 'worldbuilding',
+                     source_classification=f'dungeonbuddy.source:{kind}')
     clause = BODY.split(';', 1)[0]
     clause_bytes = clause.encode()
     lane.selection = lane.selection.model_copy(update={

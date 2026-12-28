@@ -100,9 +100,14 @@ def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
     if reserve_transfer is not None:
         if not callable(getattr(access.source_view, "read_native_evidence_spans", None)):
             return None
+        reuse = getattr(reserve_transfer, "reuse_transfer", None)
         passage, = open_admitted_native_evidence_spans(
             access, (evidence_id,), reserve_transfer=reserve_transfer,
+            **({"reuse_transfer": reuse} if reuse is not None else {}),
         ).passages
+        remember = getattr(reserve_transfer, "remember_graph_passage", None)
+        if remember is not None and passage is not None:
+            remember(passage)
         return passage
 
     # Publication and saved citation readback use the original exact proof.

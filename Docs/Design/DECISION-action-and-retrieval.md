@@ -257,3 +257,14 @@ the matching App World binding. A reserved source space requires the exact
 provisioning ID. A display token alone never grants access. Graph operations
 still require their own verified active binding. Saving a recap neither
 initializes a Graph nor registers a new campaign.
+
+### Graph support before passage discovery
+
+A Graph statement or assertion can be the first read of a Worldbuilding
+page. Count the full Core support span against the same per-revision
+coverage allowance even when the displayed clause is shorter. Recaps
+continue to use their declared substantive extent. Each later read needs
+its own current authorization and proof. Core may reuse already charged
+bytes from this attempt only after checking the new grant, source,
+revision, digest and range. On reclaim, restore coverage from recorded
+reads and Core proof metadata without carrying over cached prose.

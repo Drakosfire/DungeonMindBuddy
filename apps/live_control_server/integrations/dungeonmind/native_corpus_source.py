@@ -860,6 +860,20 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
+    def _register_graph_page(self, artifact, revision, size):
+        # Graph may precede lexical discovery. Use the size from Core's span
+        # proof, never the length of the asserted text or a selected clause.
+        from .native_world_source_admission import SOURCE_CLASSIFICATION
+
+        if artifact.source_classification != SOURCE_CLASSIFICATION:
+            return False
+        pair = artifact.source_artifact_id, revision.source_revision_id
+        extent = revision.content_sha256, size, 0
+        with self._lock:
+            if self._extents.setdefault(pair, extent) != extent:
+                raise ValueError("Conflicting Graph Page extent")
+        return True
+
     def _reservation(self, key, ranges, *, body_size=None, transfer=True, prior=None):
         extent = self._extents.get(key[:2])
         if extent is None or extent[0] != key[2]:
@@ -903,14 +917,23 @@ class NativeRecapTransferBudget:
                 captured[key].append((pin.start_byte, pin.end_byte, catalog.body_bytes, excerpt.text.encode("utf-8")))
         self._captured_ranges = captured
 
+    def remember_graph_passage(self, passage):
+        """Keep only already charged bytes for another independently granted Graph read."""
+        pin = passage.pin
+        if self.covers_pin(pin):
+            key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+            entry = pin.start_byte, pin.end_byte, passage.source_body_size, passage.text.encode("utf-8")
+            with self._lock:
+                rows = self._captured_ranges.setdefault(key, [])
+                if entry not in rows:
+                    rows.append(entry)
+
     @property
     def reuse_transfer(self):
         return self._reuse_captured_span if self._captured_ranges else None
 
     def _reuse_captured_span(self, artifact, revision, proof, body_size):
         """Core supplies and verifies the independently authorized target proof."""
-        if not is_recap_artifact(artifact):
-            return None
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         for start, end, size, body in self._captured_ranges.get(key, ()):
             if size == body_size and start <= proof.start_byte < proof.end_byte <= end:
@@ -954,46 +977,57 @@ class NativeRecapTransferBudget:
                 revision = source.revision
                 key = revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
                 ranges.setdefault(key, set()).add((source.access_start_byte, source.access_end_byte))
+        supports = []
         for _, read in assertions(execution):
             for span in read.spans:
+                if not hasattr(span, 'start_byte'):
+                    continue
                 pair = span.source_artifact_id, span.source_revision_id
-                if pair in self._extents and hasattr(span, 'start_byte'):
+                if pair in self._extents:
                     ranges.setdefault((*pair, span.body_sha256), set()).add((span.start_byte, span.end_byte))
-        recap_statements = [read for _, read in statements(execution) if (
-            read.support.source_artifact_id, read.support.source_revision_id) in self._extents]
-        if recap_statements:
-            self._restore_statement_spans(recap_statements, ranges)
+                else:
+                    supports.append((span, span.evidence_ref_id, None))
+        for _, read in statements(execution):
+            supports.append((read.support, read.support.payload['proof']['evidence_ref_id'], read.source_body_bytes))
+        if supports:
+            self._restore_graph_spans(supports, ranges)
         with self._lock:
             for key, spans in ranges.items():
                 reservation = self._reservation(key, spans, transfer=False)
                 if reservation is None:
-                    raise ValueError('Committed recap coverage exceeds the current substantive allowance')
+                    raise ValueError('Committed source coverage exceeds the current substantive allowance')
                 self._covered[key] = reservation[1]
 
-    def _restore_statement_spans(self, reads, ranges):
-        """Resolve the transferred evidence extent, which can contain a shorter saved clause."""
+    def _restore_graph_spans(self, supports, ranges):
+        """Bind prior text reads to Core metadata without transferring any prose."""
         access = self._access_for_recaps()
-        by_span = {}
-        for read in reads:
-            support = read.support
+        by_span = defaultdict(list)
+        for support, identifier, size in supports:
             pair = support.source_artifact_id, support.source_revision_id
-            identifier = support.payload['proof']['evidence_ref_id']
             evidence = access.parsed.get_evidence(identifier)
             if (evidence is None or (evidence.source_artifact_id, evidence.source_revision_id) != pair
                     or evidence.source_span_ref_id is None):
-                raise ValueError('Committed recap statement lacks its exact source evidence')
-            by_span.setdefault((*pair, evidence.source_span_ref_id), []).append((identifier, read))
+                raise ValueError('Committed Graph read lacks its exact source evidence')
+            by_span[(*pair, evidence.source_span_ref_id)].append((support, identifier, size))
         records = access.source_view.get_native_span_metadata(tuple(by_span))
-        for (key, statements), record in zip(by_span.items(), records, strict=True):
+        for (key, reads), record in zip(by_span.items(), records, strict=True):
             if record is None or (record.artifact.source_artifact_id, record.revision.source_revision_id,
                     record.proof.span_id) != key or not 0 <= record.epoch <= access.source_view.epoch:
-                raise ValueError('Committed recap statement source span is unavailable')
+                raise ValueError('Committed Graph source span is unavailable')
+            if not (is_recap_artifact(record.artifact) or self._register_graph_page(
+                    record.artifact, record.revision, record.body_size)):
+                continue
             proof, digest = record.proof, record.revision.content_sha256
-            if any(identifier != proof.evidence_ref_id or read.source_body_bytes != record.body_size
-                    or read.support.source_body_sha256 != digest
-                    or not proof.start_byte <= read.support.clause_start_byte < read.support.clause_end_byte <= proof.end_byte
-                    for identifier, read in statements):
-                raise ValueError('Committed recap statement differs from its transferred span')
+            for support, identifier, size in reads:
+                if identifier != proof.evidence_ref_id:
+                    raise ValueError('Committed Graph evidence differs from its transferred span')
+                if size is None:
+                    if (support.body_sha256 != digest or support.start_byte != proof.start_byte
+                            or support.end_byte != proof.end_byte or support.span_sha256 != proof.slice_sha256):
+                        raise ValueError('Committed assertion differs from its transferred span')
+                elif (size != record.body_size or support.source_body_sha256 != digest
+                        or not proof.start_byte <= support.clause_start_byte < support.clause_end_byte <= proof.end_byte):
+                    raise ValueError('Committed statement differs from its transferred span')
             ranges.setdefault((*key[:2], digest), set()).add((proof.start_byte, proof.end_byte))
 
     def _project_coverage(self, key, pins, priority, matched_terms):
@@ -1239,7 +1273,7 @@ class NativeRecapTransferBudget:
         return self._reserve(artifact, revision, proof, body_size, allow_replay=True)
 
     def _reserve(self, artifact, revision, proof, body_size, *, allow_replay):
-        if not is_recap_artifact(artifact):
+        if not is_recap_artifact(artifact) and not self._register_graph_page(artifact, revision, body_size):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
