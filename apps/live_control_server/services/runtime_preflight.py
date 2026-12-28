@@ -27,7 +27,9 @@ from apps.live_control_server.integrations.dungeonmind.world_graph_reads import 
     _load_direct_authority_binding,
     list_world_heads,
 )
+from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresRepositoryBundle
+from dungeonmind.infrastructure.postgres.world_inventory import verify_world_inventory
 from apps.live_control_server.services.graph_ingest_run_registry import (
     GRAPH_INGEST_RUNS_ENV,
 )
@@ -97,7 +99,9 @@ def run_runtime_preflight(
     checks = (_check_app_state(load_env=load_env, include_runbooks=include_runbooks),)
     if not include_operator_diagnostics and overall_status(checks) != "READY":
         return RuntimePreflightReport(status="NOT READY", checks=checks)
-    checks += (_check_dungeonmind_world(require_world=require_world),)
+    checks += (_check_dungeonmind_world(
+        require_world=require_world, periodic=not include_operator_diagnostics,
+    ),)
     if include_operator_diagnostics:
         checks += (
             _check_campaign_registry(),
@@ -225,7 +229,9 @@ def _check_app_state(*, load_env: bool, include_runbooks: bool = True) -> Runtim
     )
 
 
-def _check_dungeonmind_world(*, require_world: str | None) -> RuntimePreflightCheck:
+def _check_dungeonmind_world(
+    *, require_world: str | None, periodic: bool = False,
+) -> RuntimePreflightCheck:
     details: dict[str, PreflightDetailValue] = {}
     try:
         mode = config.world_graph_authority_mode()
@@ -253,6 +259,31 @@ def _check_dungeonmind_world(*, require_world: str | None) -> RuntimePreflightCh
 
     details["database_url_redacted"] = redact_dsn(database_url)
     details["database"] = redact_dsn(database_url)
+
+    if periodic:
+        try:
+            heads = verify_world_inventory(PostgresDatabase(database_url))
+        except PersistenceUnavailableError:
+            return RuntimePreflightCheck(
+                id="dungeonmind_world",
+                label="DungeonMind World Graph",
+                required=True,
+                status="UNAVAILABLE",
+                summary="Authority database is unavailable",
+                details=details,
+            )
+        except (PersistenceIntegrityError, TypeError, ValueError):
+            return RuntimePreflightCheck(
+                id="dungeonmind_world",
+                label="DungeonMind World Graph",
+                required=True,
+                status="INTEGRITY_ERROR",
+                summary="World head or genesis receipt could not be verified",
+                details=details,
+            )
+        return _world_inventory_readiness(
+            {head.world_id for head in heads}, require_world=require_world, details=details,
+        )
 
     try:
         worlds = list_world_heads(database_url=database_url)
@@ -313,35 +344,36 @@ def _check_dungeonmind_world(*, require_world: str | None) -> RuntimePreflightCh
             details=details,
         )
 
-    if require_world:
-        known_world_ids = {world.world_id for world in worlds}
-        if require_world not in known_world_ids:
-            details["required_world"] = require_world
-            return RuntimePreflightCheck(
-                id="dungeonmind_world",
-                label="DungeonMind World Graph",
-                required=True,
-                status="NOT_READY",
-                summary=f"Required world {require_world!r} was not found in the authority database",
-                details=details,
-            )
+    return _world_inventory_readiness(
+        {world.world_id for world in worlds}, require_world=require_world, details=details,
+    )
 
-    if not worlds:
+
+def _world_inventory_readiness(
+    world_ids: set[str], *, require_world: str | None, details: dict[str, PreflightDetailValue],
+) -> RuntimePreflightCheck:
+    details["world_count"] = len(world_ids)
+    if require_world and require_world not in world_ids:
+        details["required_world"] = require_world
         return RuntimePreflightCheck(
             id="dungeonmind_world",
             label="DungeonMind World Graph",
             required=True,
-            status="READY",
-            summary="Authority database is reachable with 0 worlds",
+            status="NOT_READY",
+            summary=f"Required world {require_world!r} was not found in the authority database",
             details=details,
         )
 
+    summary = (
+        f"Discovered {len(world_ids)} world(s) with readable heads"
+        if world_ids else "Authority database is reachable with 0 worlds"
+    )
     return RuntimePreflightCheck(
         id="dungeonmind_world",
         label="DungeonMind World Graph",
         required=True,
         status="READY",
-        summary=f"Discovered {len(worlds)} world(s) with readable heads",
+        summary=summary,
         details=details,
     )
 

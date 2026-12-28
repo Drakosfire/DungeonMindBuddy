@@ -91,11 +91,13 @@ def test_postgres_preflight_read_only_with_application_state(
         assert after == before
 
 
+@pytest.mark.parametrize("operator_diagnostics", [True, False])
 def test_require_world_missing_on_fresh_database(
     application_state_dsn: str,
     cutover_test_dsn: str | None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    operator_diagnostics: bool,
 ) -> None:
     """Fresh migrated DB + --require-world without mocking list_world_heads.
 
@@ -121,6 +123,7 @@ def test_require_world_missing_on_fresh_database(
         repo_root=tmp_path,
         require_world="eldyrwild",
         load_env=False,
+        include_operator_diagnostics=operator_diagnostics,
     )
 
     world = next(check for check in report.checks if check.id == "dungeonmind_world")
