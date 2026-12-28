@@ -2,6 +2,8 @@
 
 ## Inventory at an encounter
 
+**Read recovery** · A dropped World inventory response left only printed gear visible in Combat. Retry the identical read once while open, validate the original scope, and label any remaining gap. Never replay an observation write. Check Caelynn at the saved placement after release.
+
 [Combat placement](../Roadmaps/ROADMAP-combat.md#encounter-placement-in-fictional-time)
 owns the reading position. Reuse the shared sheet. In Combat, hide the
 independent campaign and history form, show unresolved context explicitly
