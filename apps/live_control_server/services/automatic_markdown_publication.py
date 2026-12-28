@@ -76,10 +76,18 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
     kinds = {term: kind for kind, term in _KINDS.items() if kind not in KIND_ALIASES}
     kinds["dnd5e:encounter"] = "combat_encounter"
     kinds.update({"dnd5e:npc": "character", "dnd5e:player_character": "character"})
+    roles = {}
+    for a in scoped.values():
+        if a.predicate == "dnd5e:classification" and a.value.kind == "term_ref":
+            roles.setdefault(a.subject_entity_id, set()).add(a.value.term)
     rows = []
     for (entity, scope), assertions in facts.items():
         names, summaries, classifications = [], [], []
-        endpoint_kinds = set()
+        terms = roles.get(entity, set())
+        endpoint_kind = ""
+        if len(terms) == 1:
+            term, = terms
+            endpoint_kind = {"dnd5e:npc": "npc", "dnd5e:player_character": "pc"}.get(term, kinds.get(term, ""))
         observed_sessions, occurrence_supports = set(), []
         for item in assertions:
             if item.predicate == "dnd5e:name" and item.value.kind == "literal" and isinstance(item.value.value, str):
@@ -98,12 +106,11 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
             elif item.predicate == "dnd5e:classification" and item.value.kind == "term_ref":
                 label = kinds.get(item.value.term, item.value.term)
                 classifications.append(label)
-                endpoint_kinds.add({"dnd5e:npc": "npc", "dnd5e:player_character": "pc"}.get(item.value.term, label))
         if names:
             rows.append(PublicationIdentity(
                 entity, scope, classifications[0] if len(set(classifications)) == 1 else "",
                 tuple(names), tuple(summaries), frozenset(observed_sessions), tuple(occurrence_supports),
-                endpoint_kind=next(iter(endpoint_kinds)) if len(endpoint_kinds) == 1 else "",
+                endpoint_kind=endpoint_kind,
             ))
     return tuple(rows), scoped
 

@@ -506,3 +506,18 @@ def test_identity_match_preserves_exact_role_for_relationships(term, allowed):
     else:
         with pytest.raises(ValueError, match="endpoint_kind_not_admitted"):
             make()
+
+
+def test_unnamed_campaign_role_cannot_hide_a_conflict_with_world_role():
+    def claim(predicate, scope, **value):
+        return SimpleNamespace(subject_entity_id="keeper", predicate=predicate,
+                               metadata=SimpleNamespace(scope=scope), value=SimpleNamespace(**value))
+    rows, _ = automatic._identity_rows({
+        "n": claim("dnd5e:name", (), kind="literal", value="Keeper"),
+        "c": claim("dnd5e:classification", (), kind="term_ref", term="dnd5e:npc"),
+        "role": claim("dnd5e:classification", (wk.ScopeBinding(automatic.CAMPAIGN_SCOPE_AXIS, "a"),),
+                      kind="term_ref", term="dnd5e:player_character"),
+    }, "a")
+    (identity,) = rows
+    assert identity.node_type == "character"
+    assert identity.endpoint_kind == ""
