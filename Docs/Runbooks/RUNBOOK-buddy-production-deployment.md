@@ -132,6 +132,13 @@ serving source diverged, the candidate must preserve the deployed tree at every
 path changed by that overlay outside Markdown under `Docs/`. Stage the immutable
 candidate with the actual live source SHA and image ID, current release mode
 and approved document digest.
+
+A release that supplies `serving_pr` starts with shallow `main`. The source
+verifier completes the history with a fetch of the configured serving branch
+and checks each merged PR in release order, the exact serving tip and the
+deployed predecessor. Releases from `main` fetch full history when shallow
+checkout cannot establish the required ancestry.
+
 The staging and activation receipts verify the image identity and guest
 configuration. [Image publication](../../.github/workflows/publish-buddy-image.yml) · [Source verifier](../../scripts/verify_buddy_serving_release.py)
 
