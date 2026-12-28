@@ -181,3 +181,16 @@ def test_gm_identity_and_order():
     assert read(
         [assertion("new", "pc", "classification", "player_character")], None, [b]
     )[0]["stale"]
+
+
+def test_strict_endpoints_and_padded_session_ids():
+    from apps.live_control_server.services.player_inventory.projection import anchor
+
+    edge = assertion("new", "pc", "holds", "i", 1, "a")
+    for payload, expected in [
+        ({"episode": "session-007"}, 7),
+        ({"start": {"session": 1}, "stop": {"session": True}}, None),
+    ]:
+        e = edge.model_dump(mode="json")
+        e["metadata"]["temporal_scope"]["payload"] = payload
+        assert anchor(Assertion.model_validate(e).metadata) == expected

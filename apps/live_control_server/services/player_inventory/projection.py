@@ -89,7 +89,7 @@ def anchor(meta):
         bounds = time.payload
         if isinstance(bounds, dict) and set(bounds) <= {"episode", "qualified"}:
             match = re.fullmatch(
-                r"session-([1-9][0-9]{0,8})", str(bounds.get("episode"))
+                r"session-0*([1-9][0-9]{0,9})", str(bounds.get("episode"))
             )
             if match:
                 return int(match[1])
@@ -101,6 +101,7 @@ def anchor(meta):
                 and type(start["session"]) is int
                 and start["session"] > 0
                 and bounds.get("stop", start) == start
+                and type(bounds.get("stop", start)["session"]) is int
             ):
                 return start["session"]
     return None
