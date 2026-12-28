@@ -1,5 +1,5 @@
 .pc .pc-inventory{--ink:#742c24;--rule:#bc9c70;--wash:#fff8e9}
-.pc .pc-inventory :is(button,input,select,textarea){
+.pc .pc-inventory :is(button:not(.spell-name,.source-citation__button),input,select,textarea){
   color:var(--ui-text-on-paper);background:var(--wash);border:1px solid var(--rule);min-height:32px;
   font:inherit;padding:4px 7px;margin:0;border-radius:5px;box-sizing:border-box
 }
@@ -20,3 +20,23 @@
 .pc-inventory label{display:grid;gap:3px;font-size:13px}
 .pc .pc-inventory button.inv-save{background:var(--ink);color:var(--wash);border-color:var(--ink)}
 .pc .pc-inventory :is(input,textarea)::placeholder{color:#755b48}
+.pc .pc-inventory .inv-item{
+  --accent:#782e23;--ink:#742c24;--rule:#bc9c70;
+  line-height:1.45;overflow-wrap:anywhere
+}
+.pc .pc-inventory .inv-item.spell-open{--ink:#392c20}
+.pc .pc-inventory .inv-item button.spell-name{min-width:0;display:flex;align-items:baseline}
+.pc .pc-inventory .inv-item button.spell-name svg{flex:none;align-self:center}
+.pc .pc-inventory .inv-item .spell-name small{max-width:45%;flex-shrink:0;font:normal .8rem/1.35 var(--ui-font-body)}
+.pc .pc-inventory .inv-item .spell-inspection{font:normal .93rem/1.4 var(--ui-font-body)}
+.pc .pc-inventory .inv-item .spell-sources p{margin:.7em 0}
+.pc .pc-inventory .inv-proof .source-citation__button{font-size:.84rem;width:1.65rem;height:1.65rem;min-height:0}
+.pc .pc-inventory .inv-quote{margin:8px 0}
+.pc .pc-inventory .inv-quote img{max-width:100%}
+.pc .pc-inventory .inv-quote blockquote{margin:.4em 0;white-space:pre-wrap;font:1rem/1.42 Georgia,serif}
+.pc .pc-inventory button:focus-visible{outline:2px solid #762e21;outline-offset:2px}
+.pc .pc-inventory .inv-item :is(label,input,textarea,select){min-width:0;max-width:100%}
+
+.pc .pc-inventory .inv-proof .inv-source-label{display:inline-block;margin-right:5px}
+.pc .pc-inventory .inv-origin{display:block;margin:.3rem 0}
+.pc .pc-inventory .inv-item .spell-inspection[hidden]{display:none}

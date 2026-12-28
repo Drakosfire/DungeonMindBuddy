@@ -1,3 +1,4 @@
+import * as live from "../api/liveApi";
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Inventory} from "./Inventory";
@@ -61,7 +62,7 @@ it("does not revive stale light or retain a draft on rebind",async()=>{
   fireEvent.click(await screen.findByText("Gem"));
   fireEvent.click(screen.getByText("Update item"));
   expect(screen.getByLabelText("Count")).toHaveValue(null);
-  expect(screen.getByLabelText("Radius in feet")).toHaveValue(null);
+  expect(screen.queryByLabelText("Radius in feet")).toBeNull();
   expect(screen.getByLabelText("State")).toHaveValue("unknown");
   rerender(<Inventory {...props} catalog={{...props.catalog,binding_version:2}}/>);
   expect(screen.queryByText("Gem")).toBeNull();
@@ -91,4 +92,79 @@ it('retains the dim fringe when updating a bright source',async()=>{
   fireEvent.click(screen.getByText("Save observation"));
   await screen.findByText("Gem");
   expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation.light).toEqual(light);
+});
+it("compares each sheet occurrence independently and never gives a Light weapon illumination",async()=>{
+  const dagger={...item,source:"sheet",state:"unknown",history:[],name:"Dagger"};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[
+    {...dagger,key:"sheet:3:1"},{...dagger,key:"sheet:3:2"}
+  ]})).mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  const rows=await screen.findAllByRole("button",{name:/Dagger/});
+  expect(rows).toHaveLength(2);
+  fireEvent.click(rows[1]);
+  expect(rows[0]).toHaveAttribute("aria-expanded","false");
+  expect(screen.getByText("1d4 Piercing")).toBeVisible();
+  fireEvent.click(screen.getByText(/Rules & sources/));
+  expect(screen.getByText(/You can't attack a target beyond/)).toBeVisible();
+  expect(screen.getByText(/only by a character who has a feature/)).toBeVisible();
+  expect(screen.getByRole("link",{name:/p. 91/})).toHaveAttribute("href",expect.stringMatching(/#page=91$/));
+  fireEvent.click(screen.getByRole("button",{name:"Update item"}));
+  expect(screen.queryByText("Light source")).toBeNull();
+  expect(screen.queryByLabelText("Radius in feet")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Session"),{target:{value:"5"}});
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Counted"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("Gem");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"sheet:3:2",observation:{light:null}});
+});
+
+it("reads only requested custody evidence, hides keys and rejects a changed pin",async()=>{
+  const ref="ev:private",assertion="asrt:private";
+  const pin={managed_world_id:"test",native_world_id:"space",binding_version:1,revision_id:"r",scope_mode:"campaign",campaign_id:"a"};
+  const packet={schema:"dmb_native_graph_source_v1",scope:pin,source:{text:"A scout found glowing mushrooms.",status:"available",
+    evidence_ref_id:ref,source_revision_id:"edition",body_sha256:"hash",span_start_byte:3}};
+  const inspect=vi.spyOn(live,"inspectNativeGraph").mockResolvedValueOnce(packet as never)
+    .mockResolvedValueOnce({...packet,scope:{...pin,revision_id:"wrong"},source:{...packet.source,text:"Do not show"}} as never);
+  const history=[{...item.history[0],campaign:"a",confirmed:true,refs:[ref],identity_refs:["ev:identity"],assertion}];
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,history}]}));
+  const {container}=render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("History & sources"));
+  expect(container.textContent).not.toMatch(/graph:a|asrt:private|ev:/);
+  expect(inspect).not.toHaveBeenCalled();
+  const marker=screen.getByRole("button",{name:/Read source 1/});
+  fireEvent.click(marker);
+  expect(await screen.findByText(packet.source.text)).toBeVisible();
+  expect(inspect).toHaveBeenCalledWith(pin,{kind:"source",assertion_id:assertion,evidence_ref_id:ref});
+  fireEvent.click(screen.getByText("Close passage"));
+  fireEvent.click(marker);
+  await screen.findByText(/original passage is unavailable/);
+  expect(screen.queryByText(/Do not show/)).toBeNull();
+  inspect.mockRestore();
+});
+
+it("removes the current custom property only on an explicit edit",async()=>{
+  const observation={note:"Reviewed",state:"carried",session:7,light:{feet:5,band:"dim",magical:true,exposure:"exposed"}};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,reviews:[{version:1,observation}]}]}))
+    .mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  expect(screen.getByText(/5 ft · dim/)).toBeVisible();
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.click(screen.getByText("Remove light"));
+  expect(screen.queryByLabelText("Radius in feet")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Extinguished"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("Gem");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:item.key,observation:{light:null}});
+});
+
+it("keeps weapon rules readable when World evidence cannot load, without allowing reviews",async()=>{
+  vi.mocked(api).mockReset().mockRejectedValueOnce(Error("Offline"));
+  const record={...props.record,sheet:{...props.record.sheet,inventory:"Dagger"}};
+  render(<Inventory {...props} record={record}/>);open();
+  await screen.findByText("Offline");
+  fireEvent.click(screen.getByText("Dagger"));
+  expect(screen.getByText("1d4 Piercing")).toBeVisible();
+  expect(screen.queryByText("Update item")).toBeNull();
 });
