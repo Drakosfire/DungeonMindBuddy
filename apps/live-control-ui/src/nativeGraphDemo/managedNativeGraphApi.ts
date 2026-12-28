@@ -315,8 +315,10 @@ export function createManagedNativeGraphApi(
       throw invalidManagedGraph("The graph snapshot no longer matches its verified managed World pin.");
     }
     if (nodeId !== undefined) {
-      snapshot.nodeIds ??= new Set(graph.nodes.map(node => node.id));
-      if (!nonEmptyString(nodeId) || !snapshot.nodeIds.has(nodeId)) {
+      // The display set can grow in place when an edit advances its snapshot.
+      const nodeIds = display?.graph === graph ? display.nodes
+        : (snapshot.nodeIds ??= new Set(graph.nodes.map(node => node.id)));
+      if (!nonEmptyString(nodeId) || !nodeIds.has(nodeId)) {
         throw invalidManagedGraph("The selected object is not part of this exact graph snapshot.");
       }
     }
