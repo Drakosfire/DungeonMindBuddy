@@ -2155,6 +2155,7 @@ it("shares pending Build and Graph source reads without invalidating object list
 });
 
 it.each([
+  ["coverage", { managed_world_id: "managed-a", scope_mode: "world", campaign_id: null }],
   ["published-recap", { managed_world_id: "managed-a", campaign_id: "campaign", session_id: "session" }],
   ["published-recap/objects", { managed_world_id: "managed-a", scope: entityInspectionBody.scope, entity_id: "node" }],
 ] as const)("shares pending %s reads only within the current account", async (suffix, body) => {

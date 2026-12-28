@@ -1,3 +1,4 @@
+import { PageCoverage } from "./PageCoverage";
 import { forgetWorldRequests } from "../agentInteraction/conversationRequestStorage";
 import { WorldDeletionPanel } from "./WorldDeletionPanel";
 import { discoverDeletions, type Operation } from "./worldDeletion";
@@ -89,6 +90,7 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   finishFolder: (deleted: boolean) => HTMLElement | null;
 }) {
   const [page, setPage] = useState<Page>();
+  const [coverageVersion, setCoverageVersion] = useState(0);
   const [cursor, setCursor] = useState<Cursor>();
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -105,6 +107,7 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   const onRemove = useCallback((item: Entry, row: HTMLElement | null) => {
     remove({ world, item, finish(deleted) {
       if (!deleted) return finishFolder(false);
+      setCoverageVersion(version => version + 1);
       setPage(prior => prior && { ...prior, items: prior.items.filter(entry => entry.href !== item.href) });
       return row?.nextElementSibling?.querySelector("a") ?? row?.previousElementSibling?.querySelector("a")
         ?? finishFolder(true);
@@ -113,6 +116,7 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   const rows = useMemo(() => page?.items.map(item =>
     <FileRow key={item.href} item={item} open={open} onRemove={onRemove} />), [page, open, onRemove]);
   return <div className="world-library__files">
+    {folder === "Pages" && page && <PageCoverage key={world.world_id + ":" + coverageVersion} world={world.world_id} entries={page.items} />}
     {rows}
     {status === "loading" ? <p role="status">Loading…</p> : status === "error"
       ? <p role="alert">Couldn’t load {folder}. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
