@@ -88,6 +88,7 @@ export type SavedDiscussionOrigin =
       playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1; scene_saved?:true; text_selection?:true}
   | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_field?:PlayFieldOrigin;play_target:import("./types").WorldPlayTarget};
 
+export type SavedLineup = Readonly<{encounter_id:string;revision:number}>;
 export type PendingScene = Readonly<{document_id:string; scene_id:string; generation:number}>;
 export type SavedSceneReply = Readonly<{target:PendingScene; revision:number; revision_n:number;
   work_revision_id:string; content_sha256:string}>;
@@ -95,6 +96,7 @@ export type SavedSceneReply = Readonly<{target:PendingScene; revision:number; re
 export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
   authored_references?: import("./types").AuthoredReferencesV2;
   origin_work?: SavedDiscussionOrigin;
+  saved_lineup?: SavedLineup;
   pending_scene?: PendingScene;
   surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
   client_work_state:"none";
