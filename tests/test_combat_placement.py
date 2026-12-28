@@ -59,6 +59,11 @@ def graph():
 def test_exact_event_and_timeline():
     rows = graph()
     view = {**BASE, **port.catalog(rows)}
+    with pytest.raises(HTTPException):
+        port.resolve(
+            Position(**WHEN),
+            {**view, "timelines": {"first": "shared", "second": "shared"}},
+        )
     saved = port.resolve(Position(**WHEN), view)
     assert saved.label == "Revelation" and saved.place == "Old Bath House"
     assert saved.witness == "edge" and saved.prior_timeline == "id:first"
@@ -106,6 +111,14 @@ def test_save_reopen_and_protect_position(client, monkeypatch):
         http.get(url + "/placements", params=params).json()["events"][0]["id"]
         == "event"
     )
+
+    def revoke(*args):
+        raise HTTPException(403, "Revoked")
+
+    with monkeypatch.context() as revoked:
+        revoked.setattr(players, "check", revoke)
+        assert http.post(url, params=params, json={"position": WHEN}).status_code == 403
+    assert http.get(url, params=params).json() == []
     placed = http.post(
         url, params=params, json={"title": "Old Bath House", "position": WHEN}
     )

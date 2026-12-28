@@ -76,6 +76,7 @@ def resolve(choice, current, *, reread=False):
     require(choice.campaign in timelines)
     prior = choice.prior
     require(not prior or prior.campaign in timelines)
+    require(not prior or timelines[prior.campaign] != timelines[choice.campaign])
     event = next(
         (
             e

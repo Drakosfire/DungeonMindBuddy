@@ -56,7 +56,7 @@ def _now() -> datetime:
 
 
 def create_encounter(
-    *, world_id: str, request: AnyCreateEncounterRequest, placement=None
+    *, world_id: str, request: AnyCreateEncounterRequest, placement=None, authorize=None
 ) -> AnyCombatRecord:
     canonical_world_id = _world_id(world_id)
     if request.position and (not placement or any(
@@ -79,7 +79,10 @@ def create_encounter(
         dsn = load_runtime_dsn()
         assert_at_head(dsn=dsn)
         with unit_of_work(dsn) as conn:
-            return repo.insert_encounter(conn, record)
+            saved = repo.insert_encounter(conn, record)
+            if authorize:
+                authorize()
+            return saved
     try:
         ruleset = load_ruleset(request.ruleset_id)
     except ValueError as exc:
@@ -100,7 +103,10 @@ def create_encounter(
     dsn = load_runtime_dsn()
     assert_at_head(dsn=dsn)
     with unit_of_work(dsn) as conn:
-        return repo.insert_encounter(conn, record)
+        saved = repo.insert_encounter(conn, record)
+        if authorize:
+            authorize()
+        return saved
 
 
 def get_encounter(*, world_id: str, encounter_id: UUID | str, scope=None) -> AnyCombatRecord:

@@ -118,10 +118,15 @@ def create_encounter_route(
     owner = _verified_world(world_id)
     try:
         if body.position:
-            from .players import authorized
+            from .players import authorized, check
             with authorized(request, owner) as (principal, scope, version):
                 placement = combat_placement.resolve(body.position, combat_placement.options(scope, version, principal))
-                return encounter_state.create_encounter(world_id=owner, request=body, placement=placement).model_dump(mode="json")
+                def verify():
+                    require_combat_encounter_access(request, owner)
+                    check(request, scope, version)
+                return encounter_state.create_encounter(
+                    world_id=owner, request=body, placement=placement, authorize=verify,
+                ).model_dump(mode="json")
         return combat_encounters.create_world_combat_encounter(
             world_id=owner, request=body
         ).model_dump(mode="json")
