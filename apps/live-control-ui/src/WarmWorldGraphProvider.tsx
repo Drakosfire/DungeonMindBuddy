@@ -2,9 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { watchGraphReceipts } from "./graphReceipt";
 import { WarmWorldGraph, type GraphClient } from "./appEntryShared";
 import { createManagedNativeGraphApi, type GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
-import { deferGraphWarmupForTiming } from "./nativeGraphDemo/graphStartupTiming";
 
-export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projectionReuse, children }: {
+export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectionReuse, children }: {
   worldId: string | null;
   warmOnEntry?: boolean;
   projectionReuse?: GraphProjectionReuse;
@@ -107,8 +106,8 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
 
   const initial = current?.worldId === worldId ? current.api.readInitialGraph : undefined;
   useEffect(() => {
-    // Speculative warmup can fail. A mounted Graph handles its own read errors.
-    if (warmOnEntry && !deferGraphWarmupForTiming) void initial?.().catch(() => undefined);
+    // The opt-in startup comparison can prefetch before Graph mounts.
+    if (warmOnEntry) void initial?.().catch(() => undefined);
   }, [initial, warmOnEntry]);
 
   return <WarmWorldGraph.Provider value={current?.worldId === worldId ? current.api : null}>

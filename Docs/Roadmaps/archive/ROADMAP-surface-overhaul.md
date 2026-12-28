@@ -45,7 +45,7 @@ requests it. Both modes log relative milliseconds for authenticated request star
 response headers, body decoding, snapshot validation and the first overview
 frame opportunity. Compare signed-in Build and Run readiness under both
 modes, then enter Graph in the same World. Use a fresh document for each
-variant. Ordinary navigation uses the existing warming policy.
+variant. Ordinary navigation now starts the projection when Graph opens. The explicit warm mode retains the earlier startup policy for comparison.
 
 Record click to readable content, click to first usable action, blocking request count and bytes, and visible content replacements. Compare fresh entry, warm same-World navigation, and a World switch. Standalone request timings include browser navigation overhead. Use paired request and render traces to attribute remaining time.
 
