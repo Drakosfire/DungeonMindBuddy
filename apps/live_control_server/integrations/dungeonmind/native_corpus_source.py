@@ -6,7 +6,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import sha256
-from itertools import batched, chain
+from itertools import batched
 from threading import Lock
 import logging
 import os
@@ -1625,6 +1625,12 @@ def _direct_recap_refs(fresh, source):
     return published, legacy if has_extent else [], adjacent
 
 
+def _direct_term_matches(access, references, token_batches):
+    for refs in batched(references, MAX_NATIVE_SPAN_SEARCH_CANDIDATES):
+        for tokens in token_batches:
+            yield from search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches
+
+
 def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
     candidates = {}
     for ref in adjacent:
@@ -1637,19 +1643,15 @@ def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token
                     and budget.allows_adjacent_prefix(source_key, start, end)):
                 candidates[ref] = start, end
                 break
-    refs = tuple(candidates)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
-    if not refs:
-        return None
     best = None
-    for tokens in token_batches:
-        for match in search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches:
-            pin = match.pin
-            if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
-                    or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
-                raise ValueError('Adjacent recap nomination differs from its published geometry')
-            rank = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
-            if match.matched_terms and (best is None or rank < best[0]):
-                best = rank, pin
+    for match in _direct_term_matches(access, candidates, token_batches):
+        pin = match.pin
+        if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
+                or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
+            raise ValueError('Adjacent recap nomination differs from its published geometry')
+        rank = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
+        if match.matched_terms and (best is None or rank < best[0]):
+            best = rank, pin
     return None if best is None else best[1]
 
 
@@ -1765,10 +1767,7 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
     if not term_batches:
         return None
     if prefetched_matches is None:
-        prefetched_matches = chain.from_iterable(search_admitted_native_spans(
-            fresh.access, candidates, token_batch, max_matches=len(candidates),
-        ).matches for candidates in batched(published, MAX_NATIVE_SPAN_SEARCH_CANDIDATES)
-            for token_batch in term_batches)
+        prefetched_matches = _direct_term_matches(fresh.access, published, term_batches)
     pins = {}
     matched_terms = {}
     for match in prefetched_matches:

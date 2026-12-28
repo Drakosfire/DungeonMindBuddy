@@ -233,7 +233,28 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
 
 
-def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, monkeypatch):
+def test_adjacent_prefix_late_match(monkeypatch):
+    refs = list(range(core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES + 1))
+    waves = []
+    pin = SimpleNamespace(evidence_ref_id=refs[-1], start_byte=refs[-1], end_byte=refs[-1]+2,
+                          source_artifact_id='a', source_revision_id='r', content_sha256='s')
+
+    def search(access, batch, tokens, *, max_matches):
+        waves.extend(batch)
+        match = SimpleNamespace(pin=pin, matched_terms=tokens)
+        return SimpleNamespace(matches=[match] if refs[-1] in batch else [])
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, '_recap_annotations', lambda access, ref: [
+        dict(context_type=core.ADJACENT_RECAP_PASSAGE, parent_start_byte=0, parent_end_byte=5000,
+             start_byte=ref, end_byte=ref+2)])
+    budget = SimpleNamespace(allows_adjacent_prefix=lambda *args: True)
+    assert core._nominate_adjacent_recap_prefix(None, refs, ('a','r','s'), {(0,5000)}, [('gate',)], budget) == pin
+    assert waves == refs
+
+
+@pytest.mark.parametrize('grouped', [False, True])
+def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, monkeypatch, grouped):
     from datetime import timedelta
     from hashlib import sha256
     from itertools import batched
@@ -250,15 +271,22 @@ def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, 
     digest = sha256(raw).hexdigest()
     spans = [_recap_source_spans(body, raw, digest)[0]]
     offset = 0
+    tags = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                 payload={'context_type': 'recap_passage', 'planned': False})] if grouped else []
     for i, line in enumerate(lines):
         data = line.encode()
-        spans.append(dict(client_ref=f"entry-{i}", evidence_role="support",
+        spans.append(dict(client_ref=f"entry-{i}", domain_metadata=tags, evidence_role="support",
                           start_byte=offset, end_byte=offset + len(data),
                           expected_slice_sha256=sha256(data).hexdigest()))
         offset += len(data)
 
+    options = {}
+    if grouped:
+        options['origin'] = dict(namespace='dungeonbuddy.app-recap-source.v1', object_id='large', revision_id='1')
+        spans.append(dict(client_ref="legacy", evidence_role="support", start_byte=offset, end_byte=len(raw),
+                          expected_slice_sha256=sha256(raw[offset:]).hexdigest()))
     batches = batched(spans, MAX_NATIVE_TEXT_SPANS)
-    receipt = admit(lane, "legacy-recap", body=body, recap=True, spans=list(next(batches)))
+    receipt = admit(lane, "legacy-recap", body=body, recap=True, spans=list(next(batches)), **options)
     bindings = list(receipt.bindings[1:])
     previous = receipt
     for i, chunk in enumerate(batches, 1):
@@ -272,16 +300,35 @@ def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, 
                 spans=list(chunk)))
         bindings.extend(previous.bindings)
     by_entry = {f"entry-{i}": line for i, line in enumerate(lines)}
-    by_ref = {b.evidence_ref_id: by_entry[b.client_ref] for b in bindings}
+    by_ref = {b.evidence_ref_id: by_entry[b.client_ref] for b in bindings if b.client_ref in by_entry}
     last = max(by_ref)
     assert len(by_ref) == len(lines)
     expected = by_ref[last]
+    if grouped:
+        other_body = 'North gate.\n\nThe bells are silent.\n'
+        other_raw = other_body.encode()
+        other_digest = sha256(other_raw).hexdigest()
+        other = admit(lane, 'smaller', body=other_body, recap=True,
+            origin=dict(namespace='dungeonbuddy.app-recap-source.v1', object_id='small', revision_id='1'),
+            spans=_recap_source_spans(other_body, other_raw, other_digest))
+        keys = ((receipt.source_artifact_id, receipt.source_revision_id, digest),
+                (other.source_artifact_id, other.source_revision_id, other_digest))
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    result = core.read_direct_native_source(context, authority=context.authority,
-        source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
-        content_sha256=digest, user_text=expected.split()[0])
+    if grouped:
+        budget = core.NativeRecapTransferBudget(lambda: context.access)
+        with ExitStack() as scope:
+            batch = core.DirectNativeSourceBatch(context, context.authority, scope,
+                reserve_transfer=budget.reserve, transfer_budget=budget)
+            assert batch.read_published_group(keys, user_text='closing').results == (None, None)
+            assert not requested
+            result, absent = batch.read_published_group(keys, user_text=expected.split()[0]).results
+            assert absent is None
+    else:
+        result = core.read_direct_native_source(context, authority=context.authority,
+            source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
+            content_sha256=digest, user_text=expected.split()[0])
     assert result is not None
     catalog, excerpt = result
     assert catalog.span_pin.evidence_ref_id == last and excerpt.text == expected
