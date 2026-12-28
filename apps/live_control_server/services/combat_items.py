@@ -60,7 +60,8 @@ def actor(row, allow_zero=False):
     check(
         not row.conditions
         or (not row.hp and set(row.conditions) <= {"Prone", "Unconscious"}),
-        "Resolve other conditions manually before using this item.",
+        f"{row.name} has {', '.join(row.conditions)}. "
+        "Resolve this use at the table while the condition applies.",
     )
     return dict(
         actor=dict(
@@ -78,6 +79,41 @@ def actor(row, allow_zero=False):
     )
 
 
+def check_effects(state, actors, source, dest, mode):
+    if not state:
+        return
+    if state.pending:
+        prompt = state.pending[0]
+        name = actors[prompt.actor_id].name
+        raise Conflict(f"Open Effects and resolve {name}’s {prompt.instruction} first.")
+    for effect in state.active:
+        if effect.sense:
+            continue
+        linked = {effect.source_id, *effect.target_ids}
+        if source.id not in linked and dest.id not in linked:
+            continue
+        # The brain toggle records maintenance only. An outgoing weapon
+        # strike cannot damage its owner. Never ignore a recipient, duration,
+        # owned effect, extra mechanic or a target's concentration check.
+        if (
+            mode in {"melee", "ranged", "thrown"}
+            and source.id != dest.id
+            and effect.source_id == source.id
+            and effect.model_dump(exclude_defaults=True, exclude={"id", "source_id"})
+            == dict(
+                name="Concentration", concentration=True, target_ids=[], summon_ids=[], owner_id=None,
+                instructions=[], notes="", rounds_left=None,
+            )
+            and not any(child.owner_id == effect.id for child in state.active)
+        ):
+            continue
+        who = source if source.id in linked else dest
+        raise Conflict(
+            f"{who.name} · {effect.name}. This item can’t account for that effect. "
+            "Resolve this use at the table or review it in Effects."
+        )
+
+
 def resolve(saved, sheet, x, items, rows):
     draft = saved.draft
     actors = {row.id: row for row in draft.entities}
@@ -91,19 +127,7 @@ def resolve(saved, sheet, x, items, rows):
         x.wake == (dest.id if dest.hp == 0 else None),
         "Confirm unconsciousness is from zero HP only.",
     )
-    state = draft.effects
-    check(
-        not state
-        or (
-            not state.pending
-            and not any(
-                not e.sense
-                and {source.id, dest.id}.intersection([e.source_id, *e.target_ids])
-                for e in state.active
-            )
-        ),
-        "Resolve relevant effects manually before using this item.",
-    )
+    check_effects(draft.effects, actors, source, dest, x.mode)
     stock_items = {i["key"]: i for i in items}
 
     def get(k, *, weapon=None):
