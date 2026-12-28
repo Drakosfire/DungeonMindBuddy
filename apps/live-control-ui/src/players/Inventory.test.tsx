@@ -416,7 +416,7 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   fireEvent.click(screen.getByText("Opponent"));
   fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
   fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Roll attack →"));
   fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"15"}});
   fireEvent.click(screen.getByText("Resolve →"));
   fireEvent.change(await screen.findByLabelText("d8"),{target:{value:"5"}});
@@ -470,7 +470,7 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
   if(quantity===null)fireEvent.change(screen.getByLabelText(/How many Crossbow Bolts/),{target:{value:"7"}});
   else expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Roll attack →"));
   await waitFor(()=>expect(send).toHaveBeenCalledOnce());
   expect(send.mock.calls[0][0]).toMatchObject({opening:quantity===null?7:undefined,item:printedWeapon.key,ammunition:bolts.key,target:"b"});
 });
@@ -492,13 +492,13 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:"other"}});
   fireEvent.change(screen.getByLabelText(/How many/),{target:{value:"4"}});
-  fireEvent.click(screen.getByText("Attack →"));
-  await screen.findByText("Check hands");
+  fireEvent.click(screen.getByText("Roll attack →"));
+  expect(await screen.findByText("Check hands")).toHaveFocus();
   fireEvent.click(screen.getByText("Second"));
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:bolts.key}});
   expect(screen.queryByText("Retry")).toBeNull();
   expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Roll attack →"));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[1][0]).toMatchObject({target:"c",ammunition:bolts.key,opening:undefined});
 });
@@ -553,7 +553,7 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   fireEvent.change(dialog.getByLabelText("Distance (ft)"),{target:{value:"20"}});
   fireEvent.click(dialog.getByLabelText("Two hands free"));
   fireEvent.change(dialog.getByLabelText(/Record bolt count/),{target:{value:"7"}});
-  fireEvent.click(dialog.getByText("Attack →"));
+  fireEvent.click(dialog.getByText("Roll attack →"));
   await dialog.findByLabelText("d20");
   expect(dialog.getByText("+4 · 1d8+1 Piercing")).toBeVisible();
   expect(dialog.getByText(/80\/320/)).toBeVisible();
