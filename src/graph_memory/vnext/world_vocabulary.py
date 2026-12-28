@@ -73,6 +73,7 @@ INVERSE = MappingProxyType(
 BUDDY_RELATIONS = frozenset(
     {
         "about",
+        "among",
         "alias_of",
         "also_known_as",
         "attends",

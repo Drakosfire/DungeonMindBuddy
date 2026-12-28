@@ -455,6 +455,7 @@ def materialize_first_world_plan(
             accepted_create_new_ids.add(node_id)
             assertion = _map_node(
                 node,
+                reviewed_kind=node.node_type if node.node_type in {"character", "clue", "quest"} else None,
                 source_revision_id=revision,
                 source_artifact_id=artifact,
                 campaign_scope=campaign_scope,
@@ -469,6 +470,7 @@ def materialize_first_world_plan(
         else:
             assertion = _map_node(
                 node,
+                reviewed_kind=node.node_type if node.node_type in {"character", "clue", "quest"} else None,
                 source_revision_id=revision,
                 source_artifact_id=artifact,
                 campaign_scope=campaign_scope,

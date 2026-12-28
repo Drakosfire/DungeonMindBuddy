@@ -43,6 +43,7 @@ from apps.live_control_server.services.world_container_registry import (
 )
 from graph_memory.vnext.domain_runtime import (
     DUNGEONBUDDY_DOMAIN_DIGEST, DUNGEONBUDDY_PROFILE_DIGEST,
+    dungeonbuddy_dnd5e_world_profile, DUNGEONBUDDY_WORLD_PROFILE_DIGEST,
     DUNGEONBUDDY_CUSTOM_PROFILE_DIGEST, dungeonbuddy_world_domain_contract,
     dungeonbuddy_dnd5e_semantic_profile, dungeonbuddy_dnd5e_custom_predicate_profile,
     resolve_dungeonbuddy_descriptors,
@@ -77,7 +78,12 @@ def _domain_ref():
                              descriptor_sha256=DUNGEONBUDDY_DOMAIN_DIGEST)
 
 
-def _profile_ref(custom=False):
+def _profile_ref(revision):
+    if revision == "5":
+        descriptor = dungeonbuddy_dnd5e_world_profile()
+        return SemanticProfileRef(profile_id=descriptor.profile_id, profile_revision="5",
+                                  descriptor_sha256=DUNGEONBUDDY_WORLD_PROFILE_DIGEST)
+    custom = revision == "2"
     descriptor = dungeonbuddy_dnd5e_custom_predicate_profile() if custom else dungeonbuddy_dnd5e_semantic_profile()
     return SemanticProfileRef(profile_id=descriptor.profile_id, profile_revision=descriptor.profile_revision,
                               descriptor_sha256=DUNGEONBUDDY_CUSTOM_PROFILE_DIGEST if custom else DUNGEONBUDDY_PROFILE_DIGEST)
@@ -105,7 +111,7 @@ def _source_only(parsed):
              "This native World already contains semantic Graph state.")
     domain, profile = resolve_dungeonbuddy_descriptors(domain_ref=parsed.domain_contract_ref,
                                                       profile_ref=parsed.semantic_profile_ref)
-    _require(domain.domain_revision == "2" and profile.profile_revision in {"1", "2"},
+    _require(domain.domain_revision == "2" and profile.profile_revision in {"1", "2", "5"},
              "native_first_world_profile_unsupported", "This native World has an unsupported first-World profile.")
     return domain, profile
 
@@ -270,7 +276,7 @@ def prepare_native_first_world(request: NativeFirstWorldPrepareRequest, *, princ
         existing_bindings=_existing_bindings(repo, parsed, prior, intent.audit, view) if prior is not None else [])
     if head is not None:
         _verify_genesis(repo, stage, target.native_world_id, head.head_revision_id)
-    custom = intent.audit["required_profile_revision"] == "2" or (parsed is not None and parsed.semantic_profile_ref.profile_revision == "2")
+    revision = max(intent.audit["required_profile_revision"], parsed.semantic_profile_ref.profile_revision if parsed else "1")
     draft = NativeFirstWorldPlanDraft(plan_id="native-first-world-plan:" + uuid4().hex,
         decision_digest=materialized.decision_digest, source_evidence_sha256=evidence_commitment,
         world_id=world, native_target=target, run_id=resolved.run_id, run_revision=resolved.data.run.revision,
@@ -281,7 +287,7 @@ def prepare_native_first_world(request: NativeFirstWorldPrepareRequest, *, princ
         contribution_payload_sha256=compute_contribution_payload_sha256(materialized.contribution),
         reviewed_effect=materialized.effect, summary=materialized.summary, confirmable=materialized.confirmable,
         diagnostics=materialized.diagnostics, compiler_intent_json=intent.canonical_json,
-        compiler_intent_sha256=intent.sha256, domain_contract_ref=_domain_ref(), target_profile_ref=_profile_ref(custom),
+        compiler_intent_sha256=intent.sha256, domain_contract_ref=_domain_ref(), target_profile_ref=_profile_ref(revision),
         source_stage=stage, publication_id=operation, prepared_by=principal_subject,
         created_at=stamp.isoformat(), expires_at=(stamp + PREPARE_TTL).isoformat())
     body = draft.model_dump(mode="json", by_alias=True)
@@ -313,13 +319,19 @@ def prepare_native_first_world(request: NativeFirstWorldPrepareRequest, *, princ
     return plan
 
 
-def _intent(plan):
+def _intent(plan, *, recovery_only=False):
     """Rebuild the sealed pure intent without consulting today's candidate run."""
     from graph_memory.source_span import source_span_index_from_dict
     original = FirstWorldNativeIntent(plan.compiler_intent_json, plan.compiler_intent_sha256)
     audit = original.audit
-    rebuilt = compile_first_world_native_intent(audit["reviewed_effect"], world_id=plan.world_id,
-        source_text=audit["source_text"], span_index=source_span_index_from_dict(audit["source_span_index"]))
+    # A verified signature plus a prior receipt selects the original sealed
+    # mapping. Only the read-only repository can confirm that correspondence.
+    from hashlib import sha256
+    _require(sha256(original.canonical_json.encode()).hexdigest() == original.sha256
+             and audit["world_id"] == plan.world_id, "native_first_world_plan_invalid", "Invalid intent.")
+    rebuilt = original if recovery_only else compile_first_world_native_intent(
+        audit["reviewed_effect"], world_id=plan.world_id, source_text=audit["source_text"],
+        span_index=source_span_index_from_dict(audit["source_span_index"]))
     _require(rebuilt == original and audit["reviewed_effect"] == plan.reviewed_effect
              and audit["source_body_sha256"] == plan.source_stage.body_sha256
              and audit["policy"] == plan.policy,
@@ -684,7 +696,8 @@ def _stage_profile(repository, plan, audit, parent_id, epoch, recovery_only):
         if receipt is not None:
             raise PersistenceIntegrityError("native first-World unexpected profile transition")
         return parent_id
-    if current_ref != _profile_ref(False) or plan.target_profile_ref != _profile_ref(True):
+    if (current_ref not in (_profile_ref("1"), _profile_ref("2"))
+            or plan.target_profile_ref not in (_profile_ref("2"), _profile_ref("5"))):
         raise PersistenceIntegrityError("native first-World non-additive profile stage")
     request = KnowledgeProfileTransitionV1(space_id=space, publication_id=stage.profile_transition_id,
         expected_parent_revision_id=parent_id, created_at=_time(plan.created_at),
@@ -696,7 +709,8 @@ def _stage_profile(repository, plan, audit, parent_id, epoch, recovery_only):
         _stage_fresh(repository, plan, audit, parent_id, epoch)
         receipt = transition_knowledge_semantic_profile(repository=repository, request=request,
             domain_contract=domain, current_profile=current_profile,
-            target_profile=dungeonbuddy_dnd5e_custom_predicate_profile())
+            target_profile=(dungeonbuddy_dnd5e_world_profile() if plan.target_profile_ref == _profile_ref("5")
+                            else dungeonbuddy_dnd5e_custom_predicate_profile()))
     stored = repository.get_revision(space, parent_id)
     if stored is None:
         raise PersistenceIntegrityError("native first-World profile parent missing")
@@ -721,10 +735,10 @@ def resolve_native_first_world_stages(repository, plan, *, recovery_only=False):
     from apps.live_control_server.models.native_first_world_compilation import FirstWorldNativeSpanBinding
 
     plan = NativeFirstWorldPlan.model_validate(plan.model_dump(mode="json", by_alias=True))
-    audit = _intent(plan).audit
+    audit = _intent(plan, recovery_only=recovery_only).audit
     _require(plan.domain_contract_ref == _domain_ref()
-             and plan.target_profile_ref in (_profile_ref(False), _profile_ref(True))
-             and (audit["required_profile_revision"] != "2" or plan.target_profile_ref == _profile_ref(True)),
+             and plan.target_profile_ref in (_profile_ref("1"), _profile_ref("2"), _profile_ref("5"))
+             and plan.target_profile_ref.profile_revision >= audit["required_profile_revision"],
              "native_first_world_profile_unsupported", "The signed stage descriptors do not match the compiler policy.")
     parent_id = _stage_genesis(repository, plan, audit, recovery_only)
     admission, parent_id, epoch = _stage_admission(repository, plan, audit, parent_id, recovery_only)
@@ -870,7 +884,7 @@ def _confirm_reserved_world(plan, principal_subject, authorize_world, repository
     from apps.live_control_server.models.native_first_world_publication import (
         NativeFirstWorldConfirmReceipt,
     )
-    from apps.live_control_server.services.native_first_world_compilation import bind_first_world_native_intent
+    from apps.live_control_server.services.native_first_world_compilation import bind_first_world_native_intent, _bind_sealed
     from apps.live_control_server.services.world_graph_binding import (
         _NativeFirstWorldReadOnlyRepository, activate_native_first_world, WorldGraphBindingError,
     )
@@ -917,8 +931,9 @@ def _confirm_reserved_world(plan, principal_subject, authorize_world, repository
         parent, bindings = resolve_native_first_world_stages(selected, plan, recovery_only=recovered)
         graph_parent = parent.revision_id
         if recovered:
-            sealed_intent = _intent(plan)
-        compilation = bind_first_world_native_intent(sealed_intent, parent=parent,
+            sealed_intent = _intent(plan, recovery_only=True)
+        bind = _bind_sealed if recovered else bind_first_world_native_intent
+        compilation = bind(sealed_intent, parent=parent,
             native_space_id=plan.native_target.native_world_id, bindings=bindings, produced_at=_time(plan.created_at))
         domain, profile = resolve_dungeonbuddy_descriptors(domain_ref=plan.domain_contract_ref,
                                                           profile_ref=plan.target_profile_ref)
