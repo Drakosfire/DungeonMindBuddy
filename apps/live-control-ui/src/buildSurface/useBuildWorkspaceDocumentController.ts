@@ -5,7 +5,7 @@ import {useTourNavigationRegistry} from '../guidedTour/Navigation';
 import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
 import { readStoredBuildStarter, readBuildDraft, belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   LiveApiError,
@@ -268,6 +268,7 @@ export interface BuildWorkspaceDocumentController {
   }) => void;
   retryImportSource: (payload: { markdown: string }) => void;
   retryCreatedDocument: () => void;
+  loadDocuments: () => void;
   refreshDocuments: () => void;
   hasMoreDocuments: boolean;
   loadMoreDocuments: () => void;
@@ -284,6 +285,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const tourNavigation=useTourNavigationRegistry();
   const { status: authStatus, subject } = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
+  const worldLoading = selectedWorld.kind === "loading";
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const admittedSnapshot = useAdmittedBuildSnapshot();
   const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
@@ -336,8 +338,23 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   locationSearchRef.current = locationSearch;
   const documentLoadGenerationRef = useRef(0);
   const selectorListGenerationRef = useRef(0);
+  const inventoryStatus = useRef<BuildDocumentListStatus | null>(null);
+
+  const updateInventoryStatus = useCallback((status: BuildDocumentListStatus) => {
+    inventoryStatus.current = status;
+    setListStatus(status);
+  }, []);
 
   const activeDocumentId = activeRecord?.document_id ?? null;
+  useLayoutEffect(() => {
+    inventoryStatus.current = null;
+    setDocuments(null);
+    setCampaignTags([]);
+    setDocumentCursor(null);
+    setListStatus("loading");
+    return () => { selectorListGenerationRef.current += 1; };
+  }, [authStatus, subject, selectedWorldId, worldLoading]);
+
   useEffect(() => {
     setManagedWorlds(undefined);
     return () => {
@@ -361,20 +378,17 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     }
   }, []);
 
-  const loadDestinationOptions = useCallback(() => {
-    if (!catalogRequest.current) return refreshManagedWorlds();
-  }, [refreshManagedWorlds]);
-
   const refreshDocuments = useCallback(async (
     before?: { updatedAt: string; documentId: string },
   ) => {
+    if (worldLoading) return;
     const generation = ++selectorListGenerationRef.current;
-    if (authStatus === "authenticated" && selectedWorldId === null) {
+    if (authStatus === "authenticated" && (!subject || selectedWorldId === null)) {
       setDocuments([]);
-      setListStatus("ready");
+      updateInventoryStatus("ready");
       return;
     }
-    setListStatus("loading");
+    updateInventoryStatus("loading");
     try {
       const list = await listWorkspacePageInventory({ worldId: selectedWorldId ?? undefined }, before);
       if (generation !== selectorListGenerationRef.current) return;
@@ -387,12 +401,25 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       setDocumentCursor(list.next_before_updated_at && list.next_before_document_id
         ? { updatedAt: list.next_before_updated_at, documentId: list.next_before_document_id }
         : null);
-      setListStatus("ready");
+      updateInventoryStatus("ready");
     } catch {
       if (generation !== selectorListGenerationRef.current) return;
-      setListStatus("error");
+      updateInventoryStatus("error");
     }
-  }, [authStatus, selectedWorldId]);
+  }, [authStatus, selectedWorldId, subject, updateInventoryStatus, worldLoading]);
+
+  const loadDocuments = useCallback(() => {
+    if (inventoryStatus.current === null || inventoryStatus.current === "error") void refreshDocuments();
+  }, [refreshDocuments]);
+
+  const refreshLoadedDocuments = useCallback(() => {
+    if (inventoryStatus.current !== null) void refreshDocuments();
+  }, [refreshDocuments]);
+
+  const loadDestinationOptions = useCallback(() => {
+    loadDocuments();
+    if (!managedWorlds && !catalogRequest.current) return refreshManagedWorlds();
+  }, [loadDocuments, managedWorlds, refreshManagedWorlds]);
 
   const loadBuildDocument = useCallback(
     async (
@@ -550,11 +577,6 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     if (typeof window === "undefined") return;
     let historyOpen = 0;
     let listsStarted = false;
-    setDocuments(null);
-    setCampaignTags([]);
-    setDocumentCursor(null);
-    setListStatus("loading");
-
     const sync = (resume = false) => {
       const sequence = ++historyOpen;
       const search = window.location.search;
@@ -568,14 +590,15 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       });
       if (listsStarted) return;
 
-      const refreshLists = () => {
-        if (sequence !== historyOpen || listsStarted) return;
+      const loadEntryLists = (opened: boolean) => {
+        if (sequence !== historyOpen || listsStarted || worldLoading) return;
+        if (opened && selectedWorldId && !guestBuildActive()) return;
         listsStarted = true;
-        void refreshDocuments();
+        loadDocuments();
         if (!selectedWorldId) void refreshManagedWorlds();
       };
-      if (remembered || readDocumentIdFromSearch(search)) void open.then(refreshLists);
-      else refreshLists();
+      if (remembered || readDocumentIdFromSearch(search)) void open.then(loadEntryLists);
+      else loadEntryLists(false);
     };
     const syncHistory = () => sync();
     sync(true);
@@ -585,9 +608,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       createControllerRef.current.supersedePendingCreateIntent();
       window.removeEventListener("popstate", syncHistory);
       documentLoadGenerationRef.current += 1;
-      selectorListGenerationRef.current += 1;
     };
-  }, [admittedSnapshot, loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId]);
+  }, [admittedSnapshot, loadBuildDocument, loadDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId, worldLoading]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {
@@ -829,7 +851,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           firstSaveId: allocation?.id,
           requireProcessingIntent: !guestBuildActive() && (allocation ? allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true"),
         });
-        void refreshDocuments();
+        refreshLoadedDocuments();
         if (!created.intentCurrent || !current()) {
           return;
         }
@@ -891,7 +913,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, authStatus, bindComposer, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, selectedWorldId, subject],
+    [activateCreatedRecord, authStatus, bindComposer, persistPendingImportDocumentId, refreshLoadedDocuments, refreshManagedWorlds, selectedWorldId, subject],
   );
 
   const importSourceDocument = useCallback(
@@ -954,7 +976,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           const created = await createControllerRef.current.create(
             buildWorldbuildingCreateIntent(title, campaign, worldId),
           );
-          void refreshDocuments();
+          refreshLoadedDocuments();
           if (!created.intentCurrent) {
             return;
           }
@@ -1028,7 +1050,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       activateCreatedRecord,
       commitSourceImport,
       persistPendingImportDocumentId,
-      refreshDocuments,
+      refreshLoadedDocuments,
       refreshManagedWorlds,
     ],
   );
@@ -1198,12 +1220,14 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     importSourceDocument: (payload) => void importSourceDocument(payload),
     retryImportSource: (payload) => void retryImportSource(payload),
     retryCreatedDocument: () => void retryCreatedDocument(),
-    refreshDocuments: () => void refreshDocuments(),
+    loadDocuments,
+    refreshDocuments: refreshLoadedDocuments,
     hasMoreDocuments: documentCursor !== null,
     loadMoreDocuments: () => {
-      if (documentCursor && listStatus === "ready") void refreshDocuments(documentCursor);
+      if (documentCursor && inventoryStatus.current === "ready") void refreshDocuments(documentCursor);
     },
-    loadDestinationOptions: selectedWorldId && !managedWorlds && !guestBuildActive() ? loadDestinationOptions : undefined,
+    loadDestinationOptions: selectedWorldId && !guestBuildActive() &&
+      (!managedWorlds || documents === null || listStatus === "error") ? loadDestinationOptions : undefined,
     destinationOptions,
     suggestedDestinationValue,
     suggestedCreateCampaignId,
