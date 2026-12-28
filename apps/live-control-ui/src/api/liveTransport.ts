@@ -342,6 +342,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     || /^\/api\/live\/agent\/worlds\/[^/]+\/build-image-moves\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/review$/i.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/plan-proposals\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/review$/i.test(pathname)
     || pathname === "/api/live/agent/turn"
+    || pathname === "/api/live/native-source-inspection/coverage"
     || /^\/api\/live\/native-(?:graph|source)-inspection\/(?:catalog|read)$/.test(pathname)
     || pathname === "/api/live/world-graph/projection"
     || pathname === "/api/live/world-graph/managed-projection"
@@ -1364,6 +1365,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   if (method !== "POST") return false;
   if (path === "/api/live/native-graph-inspection/authoring-identities" ||
       path === "/api/live/native-graph-inspection/catalog" ||
+      path === "/api/live/native-source-inspection/coverage" ||
       path === "/api/live/native-source-inspection/catalog" ||
       path === "/api/live/native-source-inspection/read") {
     const body = requestBodyRecord(init?.body);
@@ -1718,6 +1720,7 @@ function canRetryLocalSessionRequest(path: string, init?: RequestInit): boolean 
   }
   return isRecapSelectionContextPath(pathname)
     || pathname === "/api/live/recap-name-review"
+    || pathname === "/api/live/native-source-inspection/coverage"
     || /^\/api\/live\/native-(?:graph|source)-inspection\/(?:catalog|read)$/.test(pathname)
     || pathname === "/api/live/world-graph/projection"
     || pathname === "/api/live/world-graph/managed-projection"
@@ -1915,6 +1918,7 @@ function admittedReadResponse(response: Response, assertCurrent: () => void): Re
 }
 
 const nativeGraphQueries = new Set([
+  "/api/live/native-source-inspection/coverage",
   "/api/live/native-source-inspection/catalog",
   "/api/live/native-source-inspection/read",
   "/api/live/native-source-inspection/published-recap",

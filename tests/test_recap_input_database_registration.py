@@ -128,3 +128,30 @@ def test_object_locator_uses_existing_native_admission_owner(tmp_path):
     assert admitted.content_sha256 == artifact.content_sha256
     assert sources.get_revision(admitted.source_revision_id).locator == artifact.uri
     assert adapter.prove_or_admit(request) == admitted
+
+
+def test_coverage_resolves_registered_build_page_before_processing(tmp_path):
+    from apps.live_control_server.services.document_coverage import _verified_links
+    from application_state.ingest.document_coverage import saved_coordinates
+
+    (tmp_path / "corpus/managed-a-markdown").mkdir(parents=True)
+    document = create_page_fixture(
+        tmp_path, title="Notes", world_id="managed-a", campaign_id="workspace-campaign",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal",
+    )
+    save_page(tmp_path, document.document_id, BODY)
+    page = get_workspace_document(tmp_path, document.document_id)
+    artifact = registry.create_recap_source_artifact_from_workspace_document(
+        tmp_path, document_id=page.document_id, expected_revision=page.revision,
+        expected_content_sha256=hashlib.sha256(BODY.encode()).hexdigest(),
+        managed_world_id="managed-a", native_world_id="native-a",
+        campaign_id="source-campaign", session_id="session-8",
+    )
+    pages, links = saved_coordinates("managed-a", "native-a")
+    link, = _verified_links("managed-a", "native-a", links)
+    assert link["artifact"] == artifact.source_artifact_id
+    assert any(p["document_id"] == link["document_id"] and p["revision"] == link["page_revision"]
+               and p["sha256"] == link["sha256"] for p in pages)
+    assert not list(_verified_links("elsewhere", "native-a", links))
+    assert not saved_coordinates("managed-a", "elsewhere")[1]
