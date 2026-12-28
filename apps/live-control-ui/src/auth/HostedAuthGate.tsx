@@ -63,14 +63,27 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
   const current = enabled ? session : localSession;
   const { status, subject } = current;
   const pendingSessionCheck = useRef<AbortController | null>(null);
+  const sessionRefreshTimer = useRef<number | null>(null);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async function checkSession() {
     if (!enabled) return;
+    const startedAt = performance.now();
+    const hasScheduledCheck = sessionRefreshTimer.current !== null;
+    const scheduleNextCheck = () => {
+      if (sessionRefreshTimer.current !== null) window.clearTimeout(sessionRefreshTimer.current);
+      sessionRefreshTimer.current = window.setTimeout(() => {
+        sessionRefreshTimer.current = null;
+        void checkSession();
+      }, Math.max(0, SESSION_REFRESH_MS - (performance.now() - startedAt)));
+    };
+    if (!hasScheduledCheck) scheduleNextCheck();
     pendingSessionCheck.current?.abort();
     const controller = new AbortController();
     pendingSessionCheck.current = controller;
     const { signal } = controller;
     const accept = (nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null) => {
+      // An explicit check only displaces the pending poll after a conclusive session response.
+      if (hasScheduledCheck && nextStatus !== "unavailable") scheduleNextCheck();
       invalidateHostedGraphAccess(nextSubject);
       if (nextStatus === "authenticated" || nextStatus === "local_operator") {
         markRecoveryStartup("Hosted session accepted");
@@ -123,13 +136,13 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
     void refreshSession();
     const onFocus = () => void refreshSession();
     window.addEventListener("focus", onFocus);
-    const timer = window.setInterval(onFocus, SESSION_REFRESH_MS);
     return () => {
+      if (sessionRefreshTimer.current !== null) window.clearTimeout(sessionRefreshTimer.current);
+      sessionRefreshTimer.current = null;
       pendingSessionCheck.current?.abort();
       pendingSessionCheck.current = null;
       invalidateHostedGraphAccess(null);
       window.removeEventListener("focus", onFocus);
-      window.clearInterval(timer);
     };
   }, [enabled, refreshSession]);
 
