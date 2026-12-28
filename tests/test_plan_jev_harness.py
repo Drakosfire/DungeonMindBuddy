@@ -2515,6 +2515,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert events[-1]["kind"] == "error" and not wire.calls
         assert events[-1]["status"] == 502, events[-1]
         assert events[-1]["detail"]["code"] == "malformed_provider_response"
+        original = wire.adapter.fence.turn
+        saved = next(t for t in service.list_turns(world, original.conversation_id) if t.turn_id == original.turn_id)
+        assert saved.status == "interrupted" and saved.assistant_text is None
+        assert saved.failure_code == "malformed_provider_response"
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
         assert any(o.kind == "failure" and o.code == "malformed_provider_response" for o in trace.observations)
         auth, failed = [o for o in trace.observations if getattr(o, "review_basis", None)]
