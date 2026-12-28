@@ -598,18 +598,25 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     page = dict(document_id="page", revision=4, sha256=sha256(BODY.encode()).hexdigest(),
                 campaign="c", session=7, document_class="recap")
     links = []
+    binding = dict(schema="dmb_build_recap_source_v1", mode="recap", document_id="page",
+                   document_revision=4, content_sha256=page["sha256"], managed_world_id="managed",
+                   native_world_id="world:test", campaign_id="c", session_id="session-7")
+    artifact = f"artifact:recap:build:page:r4:{audit._sha(binding)}"
     admit(inspection.lane, "native", recap=True, multiple=True, origin=dict(
-        namespace="dungeonbuddy.app-recap-source.v1", object_id="source", revision_id="saved"))
+        namespace="dungeonbuddy.app-recap-source.v1", object_id=artifact, revision_id="saved"))
     monkeypatch.setattr(audit, "saved_coordinates", lambda *args: ([page], links))
 
     def read():
         return inspection.client.post(PATH + "/coverage", json=SCOPE).json()["documents"][0]
 
     assert read()["issues"] == ["no_verified_link"]
-    links.append(dict(artifact="source", revision="saved", page_revision="4", campaign="c",
+    links.append(dict(artifact=artifact, revision="saved", page_revision=4, campaign="c",
                       session="session-8", sha256=page["sha256"], document_id="page"))
-    assert read()["issues"] == ["older_only"]
+    assert read()["issues"] == ["no_verified_link"]
     links[0]["session"] = "session-7"
+    page["session"] = 8
+    assert read()["issues"] == ["older_only"]
+    page["session"] = 7
     assert read()["current"] == [0]
     page["sha256"] = "0" * 64
     assert "digest_mismatch" in read()["issues"]
@@ -621,3 +628,29 @@ def test_coverage_excludes_guest_and_campaign(inspection):
     inspection.app.dependency_overrides[native_graph_explorer_dependency] = lambda: SimpleNamespace(
         role="gm", auth_method="hosted_guest")
     assert inspection.client.post(PATH + "/coverage", json=SCOPE).status_code == 403
+
+
+@pytest.mark.parametrize("initial_owner", ["another", "owner"])
+def test_coverage_static_grant_does_not_replace_ownership(inspection, monkeypatch, initial_owner):
+    from apps.live_control_server.services import hosted_native_graph_access as access
+    from apps.live_control_server.services import document_coverage as audit
+
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(auth, "auth_mode", lambda: auth.HOSTED_MODE)
+    monkeypatch.setattr(auth, "hosted_world_access", lambda: {"managed": {"owner"}})
+    monkeypatch.setattr(auth, "authorize_world_access", lambda *a, **kw: frozenset())
+    inspected = []
+    monkeypatch.setattr(access.catalog, "get_world_owner", lambda world: "another" if inspected else initial_owner)
+    inspection.app.dependency_overrides[native_graph_explorer_dependency] = lambda: access.HostedOwnerGraphPrincipal(
+        subject="hosted_dms:owner", dms_subject="owner", role="gm", auth_method="hosted_owner",
+        managed_world_id="managed")
+
+    def read(*args):
+        inspected.append(True)
+        return {"private": "withhold"}
+
+    monkeypatch.setattr(audit, "coverage", read)
+    response = inspection.client.post(PATH + "/coverage", json=SCOPE)
+    assert response.status_code == 403 and "withhold" not in response.text
+    assert bool(inspected) == (initial_owner == "owner")

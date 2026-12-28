@@ -436,7 +436,7 @@ identifiers and digests, excluding source prose. It does not start processing.
 `dmb_document_coverage_v1` compares active authored Pages from one App snapshot
 with a pinned Core catalog. Each document lists zero-based indices into
 `catalog.sources` for current and historical origins. For a published recap
-the recorded Build launch connects the Page revision to the source artifact
+the immutable Build source binding connects the Page revision to the source artifact
 and exact source revision through its digest, campaign, session and World
 binding. An unlinked source may be independent of the Page library. A missing
 verified link alone cannot establish that the source does not exist.
