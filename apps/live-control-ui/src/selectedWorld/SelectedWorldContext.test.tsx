@@ -87,6 +87,28 @@ describe("selected managed World", () => {
     }).kind).toBe("error");
   });
 
+  it("still requires exact document ownership when the World was admitted at entry", async () => {
+    vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+      status: "authenticated", subject: "owner", displayName: null,
+    });
+    vi.mocked(getWorkspaceDocumentAny).mockResolvedValue({ ...document, world_id: "another-world" });
+    try {
+      render(
+        <SelectedWorldProvider
+          locationSnapshot={`/build?world=${world.world_id}&documentId=${document.document_id}`}
+          initialHostedWorld={world}
+        >
+          <RecoveryProbe />
+        </SelectedWorldProvider>,
+      );
+      expect(await screen.findByText("error")).toBeVisible();
+      expect(getWorkspaceDocumentAny).toHaveBeenCalledWith(document.document_id);
+      expect(getHostedWorldContainer).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(hostedAuth.useHostedAuthStatus).mockRestore();
+    }
+  });
+
   it("verifies a managed source before Build graph mapping becomes available", async () => {
     vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [world] });
     vi.mocked(getWorkspaceDocument).mockResolvedValue(document);

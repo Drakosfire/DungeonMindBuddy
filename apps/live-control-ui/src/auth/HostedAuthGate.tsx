@@ -1,4 +1,6 @@
 import { invalidateHostedGraphAccess } from "../api/liveApi";
+import { hostedWorldLookupPath } from "../api/liveTransport";
+import type { WorldContainerRecord } from "../api/types";
 import { AppNavigationLinks } from "../chrome/AppNavigationLinks";
 import { markRecoveryStartup } from "../agentInteraction/recoveryStartupTiming";
 import "../chrome/CompactAppNavigation.css";
@@ -24,11 +26,19 @@ function SignedOutNavigation() {
 
 export type HostedAuthStatus = "checking" | "authenticated" | "signed_out" | "unavailable" | "local_operator";
 
+export type HostedWorldEntryTarget = Readonly<{ worldId: string }>;
+
+type HostedWorldEntry = {
+  readonly target: HostedWorldEntryTarget;
+  readonly world: WorldContainerRecord;
+};
+
 interface HostedAuthContextValue {
   readonly status: HostedAuthStatus;
   /** Presentation scope only. The server remains the owner/access authority. */
   readonly subject: string | null;
   readonly displayName: string | null;
+  readonly worldEntry?: HostedWorldEntry;
 }
 
 const localSession: HostedAuthContextValue = { status: "local_operator", subject: null, displayName: null };
@@ -39,11 +49,35 @@ type HostedAuthGateProps = {
   enabled: boolean;
   /** Permit only the canonical index to render its distinct signed-out playground. */
   allowSignedOutChildren?: boolean;
+  worldEntryTarget?: HostedWorldEntryTarget;
 };
 
 const SESSION_PATH = "/api/auth/session";
 const LOGIN_PATH = "/api/auth/login";
 const SESSION_REFRESH_MS = 60_000;
+
+type AuthenticatedSession = { status: "authenticated"; subject: string; display_name?: unknown };
+
+function isAuthenticatedSession(value: unknown): value is AuthenticatedSession {
+  if (!value || typeof value !== "object") return false;
+  const session = value as Partial<AuthenticatedSession>;
+  return session.status === "authenticated" && typeof session.subject === "string"
+    && session.subject.length > 0 && session.subject === session.subject.trim();
+}
+
+function worldFromEntry(value: unknown, worldId: string): WorldContainerRecord | null {
+  if (!value || typeof value !== "object") return null;
+  const entry = value as { schema_version?: unknown; world?: Partial<WorldContainerRecord> };
+  const world = entry.world;
+  if (entry.schema_version !== "dmb_hosted_world_entry_v1" || !world
+    || world.schema_version !== "dmb_world_container_record_v1" || world.world_id !== worldId
+    || typeof world.name !== "string" || typeof world.source_root_relpath !== "string"
+    || typeof world.created_at !== "string") return null;
+  const binding = world.native_graph_binding;
+  if (!binding || !["unbound", "active", "inactive", "provisioning"].includes(binding.status)
+    || !Number.isSafeInteger(binding.binding_version) || binding.binding_version < 0) return null;
+  return world as WorldContainerRecord;
+}
 
 export function useHostedAuthStatus(): HostedAuthContextValue {
   return useContext(HostedAuthContext);
@@ -56,7 +90,7 @@ export function dungeonMindLoginHref(locationHref: string): string {
   return `${LOGIN_PATH}?return_to=${encodeURIComponent(returnTo)}`;
 }
 
-export function HostedAuthGate({ children, enabled, allowSignedOutChildren = false }: HostedAuthGateProps) {
+export function HostedAuthGate({ children, enabled, allowSignedOutChildren = false, worldEntryTarget }: HostedAuthGateProps) {
   const [session, setSession] = useState<HostedAuthContextValue>({
     status: enabled ? "checking" : "local_operator", subject: null, displayName: null,
   });
@@ -64,6 +98,7 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
   const { status, subject } = current;
   const pendingSessionCheck = useRef<AbortController | null>(null);
   const sessionRefreshTimer = useRef<number | null>(null);
+  const pendingWorldEntry = useRef(worldEntryTarget);
 
   const refreshSession = useCallback(async function checkSession() {
     if (!enabled) return;
@@ -81,40 +116,66 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
     const controller = new AbortController();
     pendingSessionCheck.current = controller;
     const { signal } = controller;
-    const accept = (nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null) => {
+    const accept = (
+      nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null,
+      worldEntry?: HostedWorldEntry,
+    ) => {
       // An explicit check only displaces the pending poll after a conclusive session response.
       if (hasScheduledCheck && nextStatus !== "unavailable") scheduleNextCheck();
       invalidateHostedGraphAccess(nextSubject);
       if (nextStatus === "authenticated" || nextStatus === "local_operator") {
         markRecoveryStartup("Hosted session accepted");
       }
-      setSession(previous => previous.status === nextStatus && previous.subject === nextSubject
-        && previous.displayName === nextDisplayName
-        ? previous
-        : { status: nextStatus, subject: nextSubject, displayName: nextDisplayName });
+      setSession(previous => {
+        const sameIdentity = previous.status === nextStatus && previous.subject === nextSubject;
+        if (sameIdentity && previous.displayName === nextDisplayName && !worldEntry) return previous;
+        return { status: nextStatus, subject: nextSubject, displayName: nextDisplayName,
+          worldEntry: worldEntry ?? (sameIdentity ? previous.worldEntry : undefined) };
+      });
+    };
+    const acceptAuthenticated = (session: AuthenticatedSession, worldEntry?: HostedWorldEntry) => {
+      accept("authenticated", session.subject,
+        typeof session.display_name === "string" ? session.display_name.trim() || null : null,
+        worldEntry);
     };
     try {
       markRecoveryStartup("First hosted session check started");
-      const response = await fetch(SESSION_PATH, {
-        method: "GET",
-        credentials: "same-origin",
-        redirect: "error",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-        signal,
-      });
+      const init: RequestInit = {
+        method: "GET", credentials: "same-origin", redirect: "error", cache: "no-store", signal,
+      };
+      const target = pendingWorldEntry.current;
+      pendingWorldEntry.current = undefined;
+      if (target) {
+        const entry = await fetch(hostedWorldLookupPath(target.worldId), {
+          ...init, headers: { Accept: "application/json", "X-Buddy-World-Entry": "1" },
+        }).catch(() => null);
+        if (signal.aborted) return;
+        if (entry?.status === 401) {
+          accept("signed_out");
+          return;
+        }
+        if (entry?.ok) {
+          const payload: unknown = await entry.json().catch(() => null);
+          if (signal.aborted) return;
+          const world = worldFromEntry(payload, target.worldId);
+          if (world && isAuthenticatedSession(payload)) {
+            acceptAuthenticated(payload, { target, world });
+            return;
+          }
+        }
+        // A World rejection or failed offer does not decide the browser session.
+      }
+      const response = await fetch(SESSION_PATH, { ...init, headers: { Accept: "application/json" } });
       if (signal.aborted) return;
       if (response.status === 401) {
         accept("signed_out");
         return;
       }
       if (!response.ok) throw new Error("Session status is unavailable");
-      const payload = await response.json() as { status?: unknown; subject?: unknown; display_name?: unknown };
+      const payload = await response.json() as { status?: unknown };
       if (signal.aborted) return;
-      if (payload.status === "authenticated" && typeof payload.subject === "string"
-        && payload.subject.length > 0 && payload.subject === payload.subject.trim()) {
-        accept("authenticated", payload.subject,
-          typeof payload.display_name === "string" ? payload.display_name.trim() || null : null);
+      if (isAuthenticatedSession(payload)) {
+        acceptAuthenticated(payload);
       } else if (payload.status === "local_operator") {
         accept("local_operator");
       } else if (payload.status === "signed_out") {
