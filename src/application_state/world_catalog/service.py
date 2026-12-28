@@ -24,6 +24,7 @@ from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateIntegrityError,
     ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
 )
+from application_state.graph_support import GraphSupportGeneration
 from application_state.storage_observation import connect_with_observation
 from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.world_catalog.types import (
@@ -47,6 +48,7 @@ class StoredWorldBinding:
     world_id: str
     source_root_relpath: str
     native_graph_binding: NativeGraphBindingRecord | NativeGraphProvisioningRecord | None
+    graph_support: GraphSupportGeneration | None = None
 
 
 @dataclass(frozen=True)
@@ -241,40 +243,64 @@ def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
     return rows[0] if rows else None
 
 
-def _read_world_binding(conn, world_id: str):
+def _read_world_binding(conn, world_id: str, *, include_graph_support: bool):
+    selects = ""
+    joins = ""
+    if include_graph_support:
+        selects = ", support_local.generation, support_shared.generation"
+        joins = """
+           LEFT JOIN workspace.graph_support_generation AS support_local
+                ON support_local.world_id = world.world_id
+           LEFT JOIN workspace.graph_support_generation AS support_shared
+                ON support_shared.world_id IS NULL"""
     return conn.execute(
-        """SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2),
-                  world.world_id, world.source_root_relpath, to_jsonb(binding)
+        f"""SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2),
+                  world.world_id, world.source_root_relpath, to_jsonb(binding){selects}
            FROM (VALUES (%s::text)) AS requested(world_id)
            LEFT JOIN workspace.managed_world AS world USING (world_id)
-           LEFT JOIN workspace.world_native_binding AS binding ON binding.world_id = world.world_id""",
+           LEFT JOIN workspace.world_native_binding AS binding ON binding.world_id = world.world_id{joins}""",
         (world_id,),
     ).fetchone()
 
 
-def get_world_binding(world_id: str) -> StoredWorldBinding | None:
-    """Read the current binding and schema stamp from one statement snapshot."""
+def get_world_binding(world_id: str, *, include_graph_support: bool = False) -> StoredWorldBinding | None:
+    """Read the binding, schema stamp and requested Graph support at one statement snapshot."""
     try:
         open_connection = _world_read_connection.get()
         if open_connection is None:
             with world_read_statement() as conn:
-                row = _read_world_binding(conn, world_id)
+                row = _read_world_binding(conn, world_id, include_graph_support=include_graph_support)
         else:
             conn = open_connection()
             with conn.transaction():
-                row = _read_world_binding(conn, world_id)
+                row = _read_world_binding(conn, world_id, include_graph_support=include_graph_support)
     except psycopg.Error as exc:
+        # Support is optional. Retry the binding alone if its combined read is unavailable.
+        if include_graph_support:
+            return get_world_binding(world_id)
         raise ApplicationStateUnavailableError('World binding storage is unavailable.') from exc
-    revisions, stored_id, source_root, raw_binding = row
+    revisions, stored_id, source_root, raw_binding, *generations = row
     assert_observed_schema_at_head(revisions)
     if stored_id is None:
         return None
     try:
         binding = None
+        support = None
         if raw_binding is not None:
             model = NativeGraphProvisioningRecord if raw_binding['status'] == 'provisioning' else NativeGraphBindingRecord
             binding = model.model_validate(_binding_payload(raw_binding))
-        return StoredWorldBinding(stored_id, source_root, binding)
+        if (
+            generations
+            and isinstance(binding, NativeGraphBindingRecord)
+            and binding.status == 'active'
+            and raw_binding['native_world_id'] == binding.native_world_id
+        ):
+            local, shared = generations
+            if local is not None and shared is not None:
+                support = GraphSupportGeneration(
+                    stored_id, binding.native_world_id, binding.binding_version, local, shared,
+                )
+        return StoredWorldBinding(stored_id, source_root, binding, support)
     except (ValueError, KeyError, TypeError) as exc:
         raise ApplicationStateIntegrityError('stored World binding is invalid') from exc
 

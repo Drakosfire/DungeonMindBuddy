@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from application_state.graph_support import GraphSupportGeneration
 from application_state.world_catalog.service import StoredWorldBinding
 
 from apps.live_control_server import config
@@ -82,9 +83,14 @@ class ManagedWorldSourceIdentity:
     provisioning_id: str | None = None
 
 
-def _verified_binding_record(managed_world_id: str) -> StoredWorldBinding:
+def _verified_binding_record(
+    managed_world_id: str, *, include_graph_support: bool = False,
+) -> StoredWorldBinding:
     try:
-        record = get_world_binding(managed_world_id)
+        record = (
+            get_world_binding(managed_world_id, include_graph_support=True)
+            if include_graph_support else get_world_binding(managed_world_id)
+        )
     except WorldContainerRegistryError as exc:
         code = (
             "managed_world_not_found"
@@ -141,7 +147,17 @@ def resolve_managed_world_binding(
 ) -> VerifiedManagedWorldBinding:
     """Resolve the existing verified managed World and active native binding."""
 
-    record = _verified_binding_record(managed_world_id)
+    return _resolved_binding(_verified_binding_record(managed_world_id))
+
+
+def resolve_managed_world_binding_with_support(
+    managed_world_id: str,
+) -> tuple[VerifiedManagedWorldBinding, GraphSupportGeneration | None]:
+    record = _verified_binding_record(managed_world_id, include_graph_support=True)
+    return _resolved_binding(record), record.graph_support
+
+
+def _resolved_binding(record: StoredWorldBinding) -> VerifiedManagedWorldBinding:
     native_world_id, binding_version = _active_binding(record)
     return VerifiedManagedWorldBinding(
         managed_world_id=record.world_id,

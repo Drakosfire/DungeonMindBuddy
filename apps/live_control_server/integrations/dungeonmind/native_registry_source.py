@@ -35,7 +35,10 @@ from dungeonmind.infrastructure.postgres.record_lineage import read_retained_rec
 from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from apps.live_control_server import config
-from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+from apps.live_control_server.services.managed_world_graph_projection import (
+    resolve_managed_world_binding,
+    resolve_managed_world_binding_with_support,
+)
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 
 from .native_document_support import project_current_document_sources
@@ -318,6 +321,11 @@ def retained_lineage(repo, space_id, revision_id, ancestor_id):
 
 def binding(managed_world_id):
     return asdict(resolve_managed_world_binding(managed_world_id))
+
+
+def binding_with_support(managed_world_id):
+    bound, support = resolve_managed_world_binding_with_support(managed_world_id)
+    return asdict(bound), support
 
 
 def access_context(repo, space_id):
