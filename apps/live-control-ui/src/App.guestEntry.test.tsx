@@ -847,8 +847,10 @@ describe("canonical local guest entry", () => {
       render(<App />);
 
       await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain(planId));
+      expect(await screen.findByRole("button", { name: "Save Adventure", exact: true })).toBeVisible();
       expect(fetchMock.mock.calls.map(([path]) => String(path))
-        .filter(path => [lookup, snapshotPath, "/api/auth/session"].includes(path))).toEqual([lookup, snapshotPath]);
+        .filter(path => path.startsWith("/api/live/plan-view?") ||
+          [lookup, snapshotPath, "/api/auth/session"].includes(path))).toEqual([lookup, snapshotPath]);
     });
 
     it("discards a World entry offer when the selected route changes before it arrives", async () => {
