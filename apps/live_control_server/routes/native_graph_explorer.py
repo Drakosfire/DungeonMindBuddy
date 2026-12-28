@@ -10,6 +10,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic_core import to_json
 
+from application_state.world_catalog.service import reuse_world_read_connection
+
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
@@ -216,9 +218,6 @@ def prepare(
 
 
 def _operation_response(operation, body, principal, representation, display_token=None):
-    if representation != "change-v1":
-        return _call(operation, body, principal)
-
     def change(request, actor):
         result = operation(request, actor, record_receipt_only=True)
         # Snapshots keep the existing canvas. Nonterminal and rejected replies
@@ -231,7 +230,10 @@ def _operation_response(operation, body, principal, representation, display_toke
             receipt["display"] = update
         return receipt
 
-    return _call(change, body, principal)
+    with reuse_world_read_connection():
+        if representation == "change-v1":
+            return _call(change, body, principal)
+        return _call(operation, body, principal)
 
 
 def _change_receipt(result):
