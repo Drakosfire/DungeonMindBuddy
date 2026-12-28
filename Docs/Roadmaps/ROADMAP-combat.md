@@ -20,6 +20,8 @@ See the [standing goal and latest verification](#standing-h4h5-goal--determinist
 
 ## Rules graph and Combat
 
+**Carried illumination · in progress.** [Four-slice goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination). Reuse approved inventory properties, project them at the encounter session and resolve a GM-observed point for an ordinary or enhanced observer. Combat owns temporary cover. Players owns durable observations. Keep incomplete properties descriptive.
+
 [Inventory from the World Graph](../Plans/ROADMAP-players.md#inventory-from-the-world-graph)
 provides [reviewed offline item observations](../../apps/live_control_server/services/player_inventory/README.md#offline-illumination-handoff).
 Eight light samples passed against the existing Gold and Rust observer.
