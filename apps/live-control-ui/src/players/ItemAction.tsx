@@ -61,7 +61,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
   const publish=tracker?.set;
   useLayoutEffect(()=>{
     if(dock&&publish){
-      publish({eligible:eligible.map(e=>e.id),limit:1,targets:target?[target]:[],choose:(id,add)=>pick(add?id:""),cancel,busy});
+      publish({eligible:eligible.map(e=>e.id),limit:1,targets:target?[target]:[],choose:(id,add)=>{if(!lock.current){warn("");pick(add?id:"")}},cancel,busy});
       return ()=>publish(null);
     }
     const node=dialog.current!;
@@ -84,8 +84,8 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
     <header><strong>{item.name} · {selected?.name||"Choose a target"}</strong>
       <button type="button" aria-label="Cancel item action" disabled={busy} onClick={cancel}>×</button>
     </header>
-    {error&&<div role="alert">{error} {request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
-    <fieldset disabled={busy}>
+    {error&&<div role="alert">{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
+    <fieldset disabled={busy} onChange={()=>warn("")}>
     {ask&&request?<form key={ask.request} onSubmit={e=>{
       e.preventDefault();
       const value=new FormData(e.currentTarget).getAll("face").map(Number);
