@@ -7,7 +7,7 @@ import type {
   LocalWorldRecord,
   WriteLayoutResult,
 } from "../localWorldRepository";
-import { samePackingInputs, type PackingInputs, graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
+import { samePackingInputs, type PackingInputs, graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type LocalWorldGraphIndex, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
 import type { NewLocalGraphObject, NewLocalGraphRelationship } from "./localWorldGraphAdapter";
 import { SurfaceContextAction, SurfaceContextPopover } from "../../surfaceInteraction/contextHost";
 import { DEFAULT_GRAPH_TYPE_STYLES, graphTypeColor, type GraphTypeStyleRegistry } from "./graphTypeStyles";
@@ -470,7 +470,9 @@ export function WorldGraphCanvas({
 }: WorldGraphCanvasProps) {
   const [inspectedEdgeId, setInspectedEdgeId] = useState<string | null>(null);
   const [openControl, setOpenControl] = useState<"tools" | "view" | "types" | null>(null);
-  const index = useMemo(() => indexLocalWorldGraph(record.snapshot), [record.snapshot]);
+  const committedIndex = useRef<LocalWorldGraphIndex>(undefined);
+  const index = useMemo(() => indexLocalWorldGraph(record.snapshot, committedIndex.current), [record.snapshot]);
+  useLayoutEffect(() => { committedIndex.current = index; }, [index]);
   const fullCorpus = projectionOptions?.fullCorpus === true;
   const initialDraft = editorDraftState?.draft ?? emptyEditorDraft(editorDraftState?.version ?? 0);
   const [selectedIds, setSelectedIds] = useState<LocalObjectId[]>([...initialDraft.selectedIds]);
