@@ -199,6 +199,10 @@ def test_world_player_cleanup_keeps_identical_pdf_and_rolls_back(application_sta
         _sheet(target)
         with psycopg.connect(application_state_dsn) as conn:
             _character(conn, target, "hosted_dms:owner")
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO public.player_inventory_observation
+            (world_id,native_world_id,pc_id,binding_version,campaign,version,operation_id,sheet_revision,graph_revision,payload)
+            VALUES (%s,%s,'scout',1,'',1,gen_random_uuid(),1,'r','{}')""",scope.params())
     key = uuid4()
     from tests.application_state.test_purge_journal import _insert
     with reserve(scope, key, "a"*64), psycopg.connect(application_state_dsn, autocommit=True) as peer:
@@ -216,6 +220,8 @@ def test_world_player_cleanup_keeps_identical_pdf_and_rolls_back(application_sta
         with conn.transaction(force_rollback=True):
             conn.execute(mark, (operation,))
             assert conn.execute("SELECT world_id FROM public.player_sheet_source").fetchall() == [("other",)]
+            assert conn.execute("SELECT count(*) FROM public.player_inventory_observation").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM public.player_inventory_observation").fetchone() == (1,)
         assert conn.execute("SELECT count(*) FROM public.character_decision").fetchone() == (3,)
         conn.execute(mark, (operation,))
     with psycopg.connect(application_state_dsn) as conn:

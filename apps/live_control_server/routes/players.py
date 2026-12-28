@@ -12,6 +12,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
+from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
 from apps.live_control_server.services.character_review import Correction, Original
@@ -465,3 +466,23 @@ def reading_inventory(request: Request, response: Response, world_id: str,
         if (scope.native_world_id, current) != (native_world_id, binding_version):
             raise HTTPException(409, "World changed. Reopen Players.")
         return readings.inventory(scope, principal.subject)
+
+
+@router.get("/inventory")
+def inventory_view(request: Request, response: Response, world_id: str, pc_id: NativeWorldId,
+                   native_world_id: NativeWorldId, binding_version: int, revision: int,
+                   campaign: str | None = None, through: int | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    if through is not None and through < 1:
+        raise HTTPException(422, "Select a positive session number.")
+    with authorized(request, world_id) as (principal, scope, version):
+        return inventory.read(scope, version, principal, pc_id, native_world_id,
+                              binding_version, revision, campaign, through)
+
+
+@router.post("/inventory")
+def record_inventory(request: Request, response: Response, world_id: str, body: inventory.Correction):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, version):
+        return inventory.read(scope, version, principal, body.pc_id, body.native_world_id,
+                              body.binding_version, body.revision, body.campaign, correction=body)
