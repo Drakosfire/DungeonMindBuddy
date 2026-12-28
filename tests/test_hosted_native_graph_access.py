@@ -8922,12 +8922,18 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     from apps.live_control_server.routes import players
 
     path = "/api/live/worlds/managed/players"
+    monkeypatch.setattr(players.inventory, "read", lambda *args, **kwargs: {})
     monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "test", "binding_version": 1})
     monkeypatch.setattr(players, "catalog", lambda *_: {})
     monkeypatch.setattr(players.store, "history", lambda *_: [])
     monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
     assert hosted.client.request("GET", path, session=session).status_code == expected
     assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    inventory_path = path + "/inventory"
+    assert hosted.client.request("GET", inventory_path + "?pc_id=test&revision=1&native_world_id=test&binding_version=1", session=session).status_code == expected
+    correction = dict(pc_id="test", revision=1, native_world_id="test", binding_version=1, campaign="", graph_revision="r", expected=0,
+                      operation_id="12345678-1234-1234-1234-123456789000", name="Gem", observation=dict(session=1, state="carried", note="GM"))
+    assert hosted.client.request("POST", inventory_path, session=session, origin=FRONTEND_ORIGIN, json=correction).status_code == expected
     monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
     monkeypatch.setattr(players.store, "history", lambda scope, pc: [{"pc_id": pc or "test"}])
     for suffix in ("?view=sheets", "?pc_id=test&view=sheets"):

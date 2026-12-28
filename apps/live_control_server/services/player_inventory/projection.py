@@ -22,6 +22,7 @@ CUSTODY = {"holds", "carries", "possesses"}
 
 
 class Light(Record):
+    magical: bool | None = Field(default=None, strict=True)
     band: Literal["bright", "dim", "unknown"]
     feet: int = Field(strict=True, ge=1, le=100000)
     exposure: Literal["exposed", "covered", "unknown"]
