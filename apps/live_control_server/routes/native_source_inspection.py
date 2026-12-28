@@ -68,3 +68,17 @@ def published_recap_objects(body: PublishedRecapObjectsRead, principal=Depends(n
             return _call(service.published_recap_objects, body, principal)
     except NativeGraphExplorerError as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code}) from None
+
+
+@router.post("/coverage")
+def coverage(body: InspectionScope, principal=Depends(native_graph_explorer_dependency)):
+    from apps.live_control_server.services.document_coverage import coverage as report
+
+    if principal.role != "gm" or principal.auth_method not in {"hosted_owner", "local_operator", "local_session"}:
+        raise HTTPException(status_code=403)
+    from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
+
+    require_explorer_access(principal, body.managed_world_id)
+    response = _call(report, body, principal)
+    require_explorer_access(principal, body.managed_world_id)
+    return response

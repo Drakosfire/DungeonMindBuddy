@@ -547,3 +547,110 @@ def test_body_only_skips_section_index_and_preserves_verified_source(inspection,
     response = inspection.client.post(PATH + "/read", json={**request, "include_sections": False})
     assert response.status_code == 200
     assert response.json() == expected
+
+
+@pytest.fixture
+def span_inventory(inspection, monkeypatch):
+    # Expose the PostgreSQL metadata contract over the memory fixture.
+    view_type = type(inspection.lane.repo.open_native_source_view("world:test"))
+
+    def metadata(view, keys):
+        for artifact, revision, span in keys:
+            stored = view.get_native_text_source(
+                source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+            yield SimpleNamespace(artifact=stored.source_artifact, revision=stored.source_revision,
+                                  proof=stored.span_proof, body_size=len(stored.body_bytes))
+
+    monkeypatch.setattr(view_type, "get_native_span_metadata", metadata, raising=False)
+
+
+@pytest.mark.usefixtures("span_inventory")
+def test_coverage_distinguishes_history_whole_and_repeated_passages(inspection, monkeypatch):
+    from apps.live_control_server.services import document_coverage as audit
+
+    page = dict(document_id="page", revision=2, sha256=sha256(BODY.encode()).hexdigest(),
+                document_class=None)
+    origin = dict(namespace="dungeonbuddy.workspace-document-registry", object_id="page",
+                  revision_id="registry-revision:2")
+    admit(inspection.lane, "previous", origin=dict(origin, revision_id="registry-revision:1"))
+    admit(inspection.lane, "current", origin=origin, spans=[dict(
+        client_ref="whole", evidence_role="context", start_byte=0, end_byte=len(BODY.encode()),
+        expected_slice_sha256=page["sha256"])])
+    monkeypatch.setattr(audit, "saved_coordinates", lambda *args: ([page], []))
+    response = inspection.client.post(PATH + "/coverage", json=SCOPE)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "Éphanna" not in response.text
+    row, = response.json()["documents"]
+    assert len(row["current"]) == len(row["historical"]) == 1
+    assert "whole_only" in row["issues"]
+    admit(inspection.lane, "duplicate", origin=origin, multiple=True)
+    result = inspection.client.post(PATH + "/coverage", json=SCOPE).json()
+    assert "duplicate_current" in result["documents"][0]["issues"]
+    complete, = [s for s in result["catalog"]["sources"] if s["passage_refs"] == 2]
+    assert complete["covered_bytes"] == len(BODY.encode()) and complete["uncovered_bytes"] == 0
+
+
+@pytest.mark.usefixtures("span_inventory")
+def test_coverage_recap_requires_exact_producer_and_current_session(inspection, monkeypatch):
+    from apps.live_control_server.services import document_coverage as audit
+
+    page = dict(document_id="page", revision=4, sha256=sha256(BODY.encode()).hexdigest(),
+                campaign="c", session=7, document_class="recap")
+    links = []
+    binding = dict(schema="dmb_build_recap_source_v1", mode="recap", document_id="page",
+                   document_revision=4, content_sha256=page["sha256"], managed_world_id="managed",
+                   native_world_id="world:test", campaign_id="c", session_id="session-7")
+    artifact = f"artifact:recap:build:page:r4:{audit._sha(binding)}"
+    admit(inspection.lane, "native", recap=True, multiple=True, origin=dict(
+        namespace="dungeonbuddy.app-recap-source.v1", object_id=artifact, revision_id="saved"))
+    monkeypatch.setattr(audit, "saved_coordinates", lambda *args: ([page], links))
+
+    def read():
+        return inspection.client.post(PATH + "/coverage", json=SCOPE).json()["documents"][0]
+
+    assert read()["issues"] == ["no_verified_link"]
+    links.append(dict(artifact=artifact, revision="saved", page_revision=4, campaign="c",
+                      session="session-8", sha256=page["sha256"], document_id="page"))
+    assert read()["issues"] == ["no_verified_link"]
+    links[0]["session"] = "session-7"
+    page["session"] = 8
+    assert read()["issues"] == ["older_only"]
+    page["session"] = 7
+    assert read()["current"] == [0]
+    page["sha256"] = "0" * 64
+    assert "digest_mismatch" in read()["issues"]
+
+
+def test_coverage_excludes_guest_and_campaign(inspection):
+    assert inspection.client.post(PATH + "/coverage", json=dict(
+        SCOPE, scope_mode="campaign", campaign_id="c")).status_code == 409
+    inspection.app.dependency_overrides[native_graph_explorer_dependency] = lambda: SimpleNamespace(
+        role="gm", auth_method="hosted_guest")
+    assert inspection.client.post(PATH + "/coverage", json=SCOPE).status_code == 403
+
+
+@pytest.mark.parametrize("initial_owner", ["another", "owner"])
+def test_coverage_static_grant_does_not_replace_ownership(inspection, monkeypatch, initial_owner):
+    from apps.live_control_server.services import hosted_native_graph_access as access
+    from apps.live_control_server.services import document_coverage as audit
+
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(auth, "auth_mode", lambda: auth.HOSTED_MODE)
+    monkeypatch.setattr(auth, "hosted_world_access", lambda: {"managed": {"owner"}})
+    monkeypatch.setattr(auth, "authorize_world_access", lambda *a, **kw: frozenset())
+    inspected = []
+    monkeypatch.setattr(access.catalog, "get_world_owner", lambda world: "another" if inspected else initial_owner)
+    inspection.app.dependency_overrides[native_graph_explorer_dependency] = lambda: access.HostedOwnerGraphPrincipal(
+        subject="hosted_dms:owner", dms_subject="owner", role="gm", auth_method="hosted_owner",
+        managed_world_id="managed")
+
+    def read(*args):
+        inspected.append(True)
+        return {"private": "withhold"}
+
+    monkeypatch.setattr(audit, "coverage", read)
+    response = inspection.client.post(PATH + "/coverage", json=SCOPE)
+    assert response.status_code == 403 and "withhold" not in response.text
+    assert bool(inspected) == (initial_owner == "owner")
