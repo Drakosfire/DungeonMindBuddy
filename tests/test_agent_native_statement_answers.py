@@ -324,7 +324,8 @@ def test_history_checks_all_inputs_in_one_batch_and_keeps_independent_receipts(l
 
 
 @pytest.mark.parametrize("withdraw", [False, True])
-def test_saved_preference_rechecks_both_projections(lane, monkeypatch, tmp_path, withdraw):
+@pytest.mark.parametrize("compact", [False, True])
+def test_saved_preference_rechecks_both_projections(lane, monkeypatch, tmp_path, withdraw, compact):
     from application_state.agent_conversation import library
 
     commit(lane)
@@ -338,16 +339,25 @@ def test_saved_preference_rechecks_both_projections(lane, monkeypatch, tmp_path,
         return read(*args, **kwargs)
 
     monkeypatch.setattr(library, "read_saved_outcome", during_read)
+    headers = {"Prefer": "return=saved-turn"}
+    if compact:
+        headers["X-Buddy-Saved-Discussion"] = "compact-v1"
     with native_client(lane, monkeypatch, tmp_path, wire) as client:
         for _ in range(2):
-            result = client.post("/api/live/agent/turn", json=request, headers={"Prefer": "return=saved-turn"})
+            result = client.post("/api/live/agent/turn", json=request, headers=headers)
             if withdraw:
                 assert result.status_code == 409, result.text
                 assert result.json()["detail"]["code"] == "native_statement_context_unavailable"
                 assert set(result.json()) == {"detail"} and "B fled" not in result.text
             else:
                 assert result.status_code == 200, result.text
-                assert result.json()["saved_turn"]["assistant_text"] == result.json()["answer"]["text"]
+                payload = result.json()
+                if compact:
+                    assert payload["schema"] == "dmb_saved_discussion_terminal_v1"
+                    assert "answer" not in payload
+                    assert "B fled" in payload["saved_turn"]["assistant_text"]
+                else:
+                    assert payload["saved_turn"]["assistant_text"] == payload["answer"]["text"]
         assert len(wire.requests) == 1
 
 
