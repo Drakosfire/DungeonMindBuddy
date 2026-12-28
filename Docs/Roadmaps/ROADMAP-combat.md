@@ -2,6 +2,25 @@
 
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 
+## Encounter placement in fictional time
+
+**Goal** · Every played encounter has a stable event identity and a place on a
+World timeline. The GM sets it once. Inventory and Sight answer at that
+position. Reopening or changing initiative never moves the event.
+
+1. Persist an admitted existing event or a new GM event on a campaign
+   timeline. Bind an existing fight by encounter ID and expected revision.
+2. Place direct encounters on creation and inherit Play context on materialization.
+   Keep prepared templates outside fiction. Show the position beside the encounter.
+3. Parent the saved mechanical stream to the event without rewriting ticks.
+4. [Project custody](../Plans/ROADMAP-players.md#inventory-at-an-encounter)
+   and Sight with explicit continuity. Keep campaign and history controls in Players.
+
+Prove with a disposable Old Bath House replay and the glowing mushrooms,
+a second timeline, duplicate titles, missing and superseded evidence,
+and a later transfer. Follow [the time contract](../Design/DESIGN-mechanical-fictional-time.md#encounter-parent).
+Preserve the GM-only projection boundary and historical evidence.
+
 ## H5 resume
 
 See the [standing goal and latest verification](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells).

@@ -56,13 +56,21 @@ def _now() -> datetime:
 
 
 def create_encounter(
-    *, world_id: str, request: AnyCreateEncounterRequest
+    *, world_id: str, request: AnyCreateEncounterRequest, placement=None
 ) -> AnyCombatRecord:
     canonical_world_id = _world_id(world_id)
+    if request.position and (not placement or any(
+        getattr(placement, k) != getattr(request.position, k) for k in type(request.position).model_fields
+    )):
+        raise ApplicationStateValidationError("Unverified encounter position")
+    if placement:
+        if request.campaign_id not in (None, placement.campaign) or request.session not in (None, placement.session):
+            raise ApplicationStateValidationError("Encounter conflicts with timeline")
+        request = request.model_copy(update={"campaign_id": placement.campaign, "session": placement.session})
     if isinstance(request, CreateManualEncounterRequest):
         now = _now()
         record = ManualEncounterRecord(
-            encounter_id=uuid4(), world_id=canonical_world_id,
+            encounter_id=uuid4(), placement=placement, world_id=canonical_world_id,
             campaign_id=request.campaign_id, session=request.session, revision=1,
             ruleset=request.profile, ruleset_digest=manual_profile_digest(request.profile),
             draft=empty_manual_draft(request.profile, request.title),
@@ -78,7 +86,7 @@ def create_encounter(
         raise ApplicationStateValidationError(str(exc)) from exc
     now = _now()
     record = CombatEncounterRecord(
-        encounter_id=uuid4(),
+        encounter_id=uuid4(), placement=placement,
         world_id=canonical_world_id,
         campaign_id=request.campaign_id,
         session=request.session,
@@ -262,3 +270,17 @@ def _require_integrity(record: AnyCombatRecord) -> None:
     # Encounters own the complete immutable ruleset snapshot. Reads validate the
     # snapshot digest and never resolve a saved encounter through a mutable
     # "current" catalog entry.
+
+def assign_placement(*, world_id, encounter_id, expected, placement, authorize, scope=None):
+    from application_state.combat_encounters.access import guard
+    dsn = load_runtime_dsn()
+    assert_at_head(dsn=dsn)
+    with unit_of_work(dsn) as conn:
+        guard(conn, world_id=world_id, encounter_id=encounter_id, scope=scope, for_mutation=True)
+        saved = repo.assign_placement(conn, world_id=world_id, encounter_id=encounter_id,
+            expected=expected, placement=placement, now=_now())
+        if saved is None:
+            raise ApplicationStateConflictError("Reopen the played encounter before placing it")
+        _require_integrity(saved)
+        authorize()
+        return saved

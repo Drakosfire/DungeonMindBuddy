@@ -927,7 +927,7 @@ async def resolve_hosted_combat_encounter(request: Request) -> str:
 
 
 async def resolve_hosted_combat_cast(request: Request) -> str:
-    """Only the cast route needs both the encounter and private Players reading."""
+    """Authorize Combat operations that also require the private World reading."""
     world_id = await resolve_hosted_combat_encounter(request)
     await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
     request.state.hosted_build_pdf_world = world_id

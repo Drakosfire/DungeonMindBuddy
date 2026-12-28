@@ -12,6 +12,26 @@ Combat stores the stream ID once and uses append order for position, the recorde
 
 The first editor supports required checks, acknowledgements and passive labels. Additional response modes, independent per-recipient termination, arbitrary mid-turn insertion and external rules execution remain design extensions. A GM can export history and explicitly restart recording near storage limits. That preserves current effects and required decisions and starts a new history window.
 
+## Encounter parent
+
+The parent is an occurrence in the selected World, distinct from the
+encounter title, a location, the session in which a report was written,
+the Play run and the mechanical stream. Bind an existing placed event by
+its admitted identity, or derive a GM-only event from the saved encounter
+with its own stable identity and optional relative position. Project new
+events under the same publication hold as mechanical intervals. Do not
+publish speculative events as permanent lore. Revalidate the selected
+timeline, event and location when reading dependent facts. Reopening,
+renaming and correcting a turn must preserve identity.
+
+Old Bath House is a location name shared across multiple preparations and
+runs. The active standalone record has no placement evidence of its own.
+Bathhouse events in a second campaign and a mushroom report in the first
+share an actor. Neither the common actor nor the numbering proves succession.
+Keep the GM choice of prior timeline and cutoff explicit. A session-level
+report does not prove whether an item changed hands before a particular
+turn. Do not promote a recap order edge into an absolute calendar.
+
 ## Where time lives
 
 Keep the [three clocks](EXPLORATION-tick-ledger-and-temporal-adjudication.md) distinct. A mechanical tick marks a meaningful occurrence in fiction. A save revision orders edits. A scene or beat locates play. A single edit can record several past moments. Saving, sorting, opening a panel and changing narrative position emit zero mechanical ticks.

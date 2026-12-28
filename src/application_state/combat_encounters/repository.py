@@ -33,7 +33,11 @@ _WORLD_INVENTORY = """
 
 
 def _record(row: dict) -> CombatEncounterRecord:
+    # Placement is stored beside the draft in the same atomic JSON document.
+    # Keep it outside the editable draft and all workflow-specific undo payloads.
+    draft = dict(row["draft"])
     payload = {
+        "placement": draft.pop("encounter_event", None),
         "encounter_id": row["encounter_id"],
         "world_id": row["world_id"],
         "campaign_id": row["campaign_id"],
@@ -41,11 +45,16 @@ def _record(row: dict) -> CombatEncounterRecord:
         "revision": row["revision"],
         "ruleset": row["ruleset_snapshot"],
         "ruleset_digest": row["ruleset_digest"],
-        "draft": row["draft"],
+        "draft": draft,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
-    return decode_combat_record(payload)
+    record = decode_combat_record(payload)
+    if record.placement and (record.campaign_id, record.session) != (
+        record.placement.campaign, record.placement.session
+    ):
+        raise ApplicationStateIntegrityError("Encounter placement does not match the saved time")
+    return record
 
 
 def _pdf_regions(world_id, resources):
@@ -118,6 +127,8 @@ def locked_pdf_encounters(scope: LockedPdfInventory):
 def insert_encounter(conn: psycopg.Connection, record: CombatEncounterRecord) -> CombatEncounterRecord:
     draft = record.draft.model_dump(mode="json", by_alias=True)
     _guard_pdf_draft(conn, record.world_id, draft)
+    if record.placement:
+        draft["encounter_event"] = record.placement.model_dump(mode="json")
     if isinstance(record, ManualEncounterRecord):
         size = conn.execute("SELECT octet_length(%s::jsonb::text)",
             (Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),)).fetchone()[0]
@@ -232,7 +243,10 @@ def cas_replace_draft(
         cur.execute(
             f"""
             UPDATE combat.encounter
-            SET draft = %(draft)s,
+            SET draft = (%(draft)s::jsonb - 'encounter_event') ||
+                CASE WHEN draft ? 'encounter_event'
+                     THEN jsonb_build_object('encounter_event', draft->'encounter_event')
+                     ELSE '{{}}'::jsonb END,
                 revision = revision + 1,
                 updated_at = %(updated_at)s
             WHERE encounter_id = %(encounter_id)s
@@ -255,3 +269,18 @@ def cas_replace_draft(
     from application_state.combat_encounters.scene_templates import append_version
     append_version(conn, saved)
     return saved
+
+def assign_placement(conn, *, world_id, encounter_id, expected, placement, now):
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"""
+            UPDATE combat.encounter AS target
+            SET draft = jsonb_set(draft, '{{encounter_event}}', %s),
+                campaign_id = %s, session_n = %s, revision = revision + 1, updated_at = %s
+            WHERE world_id = %s AND encounter_id = %s AND revision = %s
+              AND NOT EXISTS (SELECT 1 FROM combat.scene_template AS t
+                              WHERE t.encounter_id = target.encounter_id)
+            RETURNING {_COLUMNS}
+        """, (Jsonb(placement.model_dump(mode="json")), placement.campaign,
+              placement.session, now, world_id, encounter_id, expected))
+        row = cur.fetchone()
+    return _record(row) if row else None
