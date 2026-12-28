@@ -1288,7 +1288,15 @@ def test_guest_normal_turn_uses_guest_conversation(guests, monkeypatch, tmp_path
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
     runtime = FakeRuntime()
     client.app.state.agent_turn_runtime = runtime
-    payload = {**_payload(), "owner_scope": {"kind": "world", "world_id": world}}
+    payload = {
+        **_payload(),
+        "owner_scope": {"kind": "world", "world_id": world},
+        "conversation_baseline": {
+            "expected_active_conversation_id": None,
+            "expected_pointer_revision": 0,
+            "observed_reply_id": None,
+        },
+    }
     headers = {"X-DMB-Index-Graph-CSRF": csrf}
     response = client.post("/api/live/agent/turn", json=payload, headers=headers)
     assert response.status_code == 200, response.text

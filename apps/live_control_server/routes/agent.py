@@ -114,6 +114,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     get_committed_page_snapshot,
 )
 from apps.live_control_server.services.world_container_registry import (
+    WorldContainerRecord,
     WorldContainerRegistryError,
     get_world_container,
 )
@@ -1390,10 +1391,10 @@ def _guest_proposal_options(request: Request) -> dict[str, Any]:
             "validate_transaction": conversation._validate_transaction}
 
 
-def _verified_world_id(world_id: str) -> str:
+def _verified_world_id(world_id: str, *, owned_world: WorldContainerRecord | None = None) -> str:
     try:
         _managed_world_root()
-        return get_world_container(world_id).world_id
+        return (owned_world if owned_world is not None else get_world_container(world_id)).world_id
     except WorldContainerRegistryError as exc:
         raise HTTPException(
             status_code=exc.status_code,

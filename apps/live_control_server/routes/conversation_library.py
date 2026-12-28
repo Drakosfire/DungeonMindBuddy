@@ -32,19 +32,49 @@ router = APIRouter(
 )
 
 
+def _selectors_match(request, allowed):
+    return set(request.query_params) <= set(allowed) and all(
+        len(request.query_params.getlist(k)) == 1 for k in request.query_params
+    )
+
+
 def scope(request, world, allowed):
     require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
-    if set(request.query_params) - set(allowed) or any(
-        len(request.query_params.getlist(k)) != 1 for k in request.query_params
-    ):
+    if not _selectors_match(request, allowed):
         raise HTTPException(422, detail="Unexpected or repeated conversation selector")
     return _verified_world_id(world)
 
 
-def _saved_turn_scope(request, world, allowed):
-    verified_world = scope(request, world, allowed)
+def _require_signed_in_history(request):
     if getattr(request.state, "guest_conversation_world", None) is not None:
         raise HTTPException(403, detail="Saved turn inspection requires a signed-in World")
+
+
+def _saved_turn_scope(request, world, allowed):
+    verified_world = scope(request, world, allowed)
+    _require_signed_in_history(request)
+    return verified_world
+
+
+def _active_history_scope(request, world, allowed, *, signed_in=False):
+    if not _selectors_match(request, allowed):
+        return scope(request, world, allowed)
+    try:
+        owned_world = require_conversation_access(
+            request, world, authorize_local=enforce_native_graph_gm, read_owned_world=True,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        # Recheck access through the usual scope to preserve distinct metadata errors.
+        verified_world = scope(request, world, allowed)
+    else:
+        verified_world = (
+            _verified_world_id(world, owned_world=owned_world) if owned_world is not None
+            else _verified_world_id(world)
+        )
+    if signed_in:
+        _require_signed_in_history(request)
     return verified_world
 
 
@@ -210,12 +240,14 @@ def active_messages(
     with turn_connection(request, history=True):
         with measure("route_scope"):
             if view == "selection":
-                world = _saved_turn_scope(request, world_id, {"view", "first_turn_id"})
+                world = _active_history_scope(request, world_id, {"view", "first_turn_id"}, signed_in=True)
                 selectors = {"first_turn_id": first_turn_id} if first_turn_id is not None else {}
                 return JSONResponse(call(library.read_active_selection, world, **selectors),
                                     headers={"Cache-Control": "no-store"})
             if warm_conversation is not None or warm_revision is not None or warm_surface is not None:
-                world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision", "warm_surface"})
+                world = _active_history_scope(
+                    request, world_id, {"warm_conversation", "warm_revision", "warm_surface"}, signed_in=True,
+                )
                 if warm_conversation is None or warm_revision is None:
                     raise HTTPException(422, detail="Conversation warming requires the exact selection")
                 # An empty slot tuple primes Build once per selection. Normal
@@ -226,7 +258,7 @@ def active_messages(
                     warm_conversation, warm_revision, slots, timing,
                 )
                 return Response(status_code=204, headers={"Cache-Control": "no-store"})
-            world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
+            world = _active_history_scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
         options = {"limit": limit, "before_sequence": before_sequence}
         if retry_lineage:
             options["retry_lineage"] = True
