@@ -10,11 +10,13 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringError,
     GraphObjectAuthoringPrepareRequest,
     build_assertions_from_proposals,
-    resolve_graph_review_source,
-    verify_graph_review_assertion_spans,
 )
 from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
+from tests.classic_graph_review_source_fixture import (
+    resolve_graph_review_source,
+    verify_graph_review_assertion_spans,
+)
 from apps.live_control_server.services.recap_artifacts import (
     RecapArtifactRecord,
     upsert_recap_artifact_record,

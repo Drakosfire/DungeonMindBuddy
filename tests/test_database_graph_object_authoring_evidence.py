@@ -9,6 +9,7 @@ import pytest
 
 from apps.live_control_server.services import graph_object_authoring_prepare as owner
 from apps.live_control_server.services.graph_object_authoring_commit import recover_classic_graph_review_receipt
+from tests.classic_graph_review_source_fixture import verify_graph_review_assertion_spans
 from tests.classic_graph_review_fixture import (
     prepare_classic_graph_review_fixture,
     publish_classic_graph_review_fixture,
@@ -62,15 +63,15 @@ def case(tmp_path, monkeypatch):
     assertions, _ = owner.build_assertions_from_proposals(request)
     admitted = Mock(return_value=SimpleNamespace(outcome="enough", content=source.source_text.strip()))
     monkeypatch.setattr("apps.live_control_server.services.worldbuilding_source_span_read.read_admitted_worldbuilding_span", admitted)
-    from apps.live_control_server.services.graph_object_authoring_binding import GraphReviewPublicationContext
-    monkeypatch.setattr("apps.live_control_server.services.graph_object_authoring_binding.resolve_publication_context",
+    from tests.classic_graph_review_source_fixture import GraphReviewPublicationContext
+    monkeypatch.setattr("tests.classic_graph_review_source_fixture.resolve_publication_context",
         lambda request, resolved, **_: GraphReviewPublicationContext(request.world_id, request.campaign_id))
     return SimpleNamespace(root=tmp_path, data=data, resolved=resolved, request=request,
         assertions=assertions, admitted=admitted)
 
 
 def verify(case):
-    return owner.verify_graph_review_assertion_spans(assertions=case.assertions, resolved_source=case.resolved,
+    return verify_graph_review_assertion_spans(assertions=case.assertions, resolved_source=case.resolved,
         source_root=case.root, world_id=case.request.world_id, campaign_id=case.request.campaign_id)
 
 
@@ -127,19 +128,19 @@ def test_worldbuilding_scope_and_selection_are_required(case):
         campaign_id=case.request.campaign_id,
     )
     with pytest.raises(owner.GraphObjectAuthoringError) as scope:
-        owner.verify_graph_review_assertion_spans(**{**options, "campaign_id": "another-campaign"})
+        verify_graph_review_assertion_spans(**{**options, "campaign_id": "another-campaign"})
     assert scope.value.code == "source_inadmissible"
 
     missing = [item.model_copy(update={"source_anchor": None}) for item in case.assertions]
     with pytest.raises(owner.GraphObjectAuthoringError) as selection:
-        owner.verify_graph_review_assertion_spans(**{**options, "assertions": missing})
+        verify_graph_review_assertion_spans(**{**options, "assertions": missing})
     assert selection.value.code == "source_span_unreadable"
 
     case.resolved.source_artifact = case.data.source_artifact.model_copy(
         update={"content_sha256": "b" * 64},
     )
     with pytest.raises(owner.GraphObjectAuthoringError) as drift:
-        owner.verify_graph_review_assertion_spans(**options)
+        verify_graph_review_assertion_spans(**options)
     assert drift.value.code == "source_span_drift"
 
 
@@ -343,13 +344,10 @@ def test_real_postgres_historical_manual_recovery_after_withdrawal_and_descendan
     before = (_database_rows_fingerprint(dsn, core=True), _database_rows_fingerprint(application_state_dsn))
     def forbidden(*args, **kwargs):
         pytest.fail("historical recovery opened mutable authority or a writer")
-    for module, names in (
-        (owner, ("resolve_graph_review_source", "verify_graph_review_assertion_spans", "prove_graph_review_source")),
-        (writes, ("_direct_services", "_build_pair_to_dm", "publish_contribution_via_dungeonmind")),
-    ):
-        for name in names:
-            monkeypatch.setattr(module, name, forbidden)
+    for name in ("_direct_services", "_build_pair_to_dm", "publish_contribution_via_dungeonmind"):
+        monkeypatch.setattr(writes, name, forbidden)
     for path in (
+        "apps.live_control_server.ports.world_graph_source_admission_access.get_world_graph_source_admission_authority",
         "apps.live_control_server.services.graph_run_registry.get_extraction_run",
         "apps.live_control_server.services.graph_run_registry.load_reviewable_extraction_data",
         "apps.live_control_server.services.workspace_document_registry.get_workspace_document",

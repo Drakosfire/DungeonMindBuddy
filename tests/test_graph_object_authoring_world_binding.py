@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from apps.live_control_server.services.graph_object_authoring_binding import resolve_publication_context
+from tests.classic_graph_review_source_fixture import resolve_publication_context
 from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV,
