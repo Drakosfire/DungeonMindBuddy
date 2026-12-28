@@ -12,6 +12,15 @@ Undo. Use the [Players projection](../Plans/ROADMAP-players.md#automatic-equipme
 and existing H4 worker. Prove base attacks across all 38 weapons, separate
 printed evidence from synthetic coverage and preserve the mastery holds.
 
+**Dropped sheet reads** · During live verification both equipment and saved
+actions failed to fetch. A manual retry restored both. The first successful
+Combat inventory read took 36.5 seconds server-side. The original cause of
+the disconnect is unconfirmed. Space automatic reconnects over 11 seconds
+only for dropped Combat sheet reads while still viewing the same sheet
+with unchanged access. Keep HTTP errors and manual recovery visible.
+Never replay a save, cast, attack or reading preview. Track the separate
+[cold read cost](../Plans/ROADMAP-players.md#inventory-at-an-encounter).
+
 **Delivered** · [Serving changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/9909)
 use the existing [Players reader](../Plans/ROADMAP-players.md#automatic-equipment-recognition).
 On the owner's turn, open Inventory → Sheet gear → weapon → Attack.
