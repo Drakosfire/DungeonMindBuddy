@@ -234,7 +234,8 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
   const result=await readJson<EffectProjection>(await fetchCombat(path));
   if(result.world_id!==record.world_id||result.encounter_id!==record.encounter_id||
     result.revision!==record.revision||result.visibility!=='dungeonbuddy.visibility:gm'||
-    (record.placement&&(!result.occurrence?.id||result.occurrence.stream!==record.draft.effects?.history?.stream||
+    !!record.placement!==!!result.occurrence||
+    (record.placement&&(!result.occurrence?.id||result.occurrence.stream!==(record.draft.effects?.history?.stream??null)||
       result.occurrence.placement.timeline!==record.placement.timeline||
       result.occurrence.placement.session!==record.placement.session))||
     result.edges.some(e=>e.temporal_scope.payload.parent!==result.occurrence?.id)||
