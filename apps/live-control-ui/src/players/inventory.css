@@ -30,13 +30,27 @@
 .pc .pc-inventory .inv-item .spell-name small{max-width:45%;flex-shrink:0;font:normal .8rem/1.35 var(--ui-font-body)}
 .pc .pc-inventory .inv-item .spell-inspection{font:normal .93rem/1.4 var(--ui-font-body)}
 .pc .pc-inventory .inv-item .spell-sources p{margin:.7em 0}
-.pc .pc-inventory .inv-proof .source-citation__button{font-size:.84rem;width:1.65rem;height:1.65rem;min-height:0}
+.pc .pc-inventory .inv-item .source-citation__button{
+  display:inline-flex;color:#762e21;background:transparent;border:0;padding:0;
+  font:600 .8rem/1 var(--ui-font-body);width:auto;min-width:1.5rem;min-height:1.5rem;
+  border-radius:4px;gap:0;vertical-align:baseline
+}
+.pc .pc-inventory .source-citation__button::before{content:"["}
+.pc .pc-inventory .source-citation__button::after{content:"]"}
+.pc .pc-inventory .source-citation__button:is(:hover,[aria-expanded=true]){background:#782e2312}
+.pc .inv-footer{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.pc .inv-footer>form,.pc .inv-footnote:has([aria-expanded=true]){flex-basis:100%;min-width:0}
+.pc .inv-footnote{margin-right:auto;overflow-wrap:anywhere}
+.pc .pc-inventory .inv-history{margin:.4em 0;padding:0;border:0}
+.pc .pc-inventory .inv-history summary{font-size:.81rem;font-weight:500}
+.pc .inv-report{font-size:.88rem;margin:.25rem 0}
+.pc .pc-inventory .inv-footnote small{font-size:.78rem}
+.pc .inv-report small{display:block}
 .pc .pc-inventory .inv-quote{margin:8px 0}
 .pc .pc-inventory .inv-quote img{max-width:100%}
 .pc .pc-inventory .inv-quote blockquote{margin:.4em 0;white-space:pre-wrap;font:1rem/1.42 Georgia,serif}
 .pc .pc-inventory button:focus-visible{outline:2px solid #762e21;outline-offset:2px}
 .pc .pc-inventory .inv-item :is(label,input,textarea,select){min-width:0;max-width:100%}
 
-.pc .pc-inventory .inv-proof .inv-source-label{display:inline-block;margin-right:5px}
 .pc .pc-inventory .inv-origin{display:block;margin:.3rem 0}
 .pc .pc-inventory .inv-item .spell-inspection[hidden]{display:none}

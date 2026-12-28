@@ -36,7 +36,7 @@ describe one sheet and serve as a baseline for comparing designs.
 Use one item card in Players and Combat. Keep the collapsed row to name,
 quantity if known and a short status. Reuse spellbook paper and typography.
 Expand in place for the item, then disclose rules and history separately.
-Cite original passages with Graph's numbered marker. Only GM edits expose
+Keep a single report as a small session footnote with Graph’s numbered marker. Group multiple reports under History. Only GM edits expose
 the property picker. A comparison never grants an action or a light source.
 
 ## Shared navigation and page identity
