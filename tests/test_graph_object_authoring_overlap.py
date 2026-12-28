@@ -1,5 +1,5 @@
 """Current native prepare duplicate guidance only inspects the submitted batch."""
-from apps.live_control_server.services.graph_object_authoring_overlap import detect_prepare_overlap_warnings
+from tests.classic_graph_review_overlap_fixture import detect_prepare_overlap_warnings
 from tests.test_graph_object_authoring_prepare import object_proposal, prepare_request
 
 

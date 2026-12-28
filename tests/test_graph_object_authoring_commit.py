@@ -40,9 +40,9 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
     monkeypatch.setenv(GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, "d2c4-unit-test-key")
     # These unit tests isolate proposal/signature behavior; registered ownership
     # and distinct native routing are exercised by test_graph_object_authoring_world_binding.
-    from apps.live_control_server.services.graph_object_authoring_binding import GraphReviewPublicationContext
+    from tests.classic_graph_review_source_fixture import GraphReviewPublicationContext
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_binding.resolve_publication_context",
+        "tests.classic_graph_review_source_fixture.resolve_publication_context",
         lambda request, resolved, **_: GraphReviewPublicationContext(request.world_id or request.campaign_id, request.campaign_id),
     )
     # Match the existing prepare-unit seam: these fixtures carry an object://
@@ -74,10 +74,6 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
             )
             for assertion in assertions
         }
-    monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_prepare.verify_graph_review_assertion_spans",
-        verified_unit_spans,
-    )
     monkeypatch.setattr(
         "tests.classic_graph_review_fixture.verify_graph_review_assertion_spans",
         verified_unit_spans,
@@ -726,7 +722,7 @@ def test_historical_manual_reconstruction_uses_original_buddy_source_pair(monkey
     )
     original, mapped, kwargs = _historical_manual_recipe()
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_prepare.resolve_graph_review_source",
+        "apps.live_control_server.services.source_artifact_registry.load_source_input_bytes",
         lambda *a, **k: pytest.fail("historical reconstruction read a mutable source"),
     )
     recovered = reconstruct_original_contribution(**kwargs)
@@ -1057,9 +1053,13 @@ def _signed_historical_manual_request(monkeypatch):
 
 def test_historical_manual_service_recovers_expired_packet_before_mutable_preflight(monkeypatch):
     request, fixture, calls = _signed_historical_manual_request(monkeypatch)
-    for name in ("resolve_graph_review_source", "verify_graph_review_assertion_spans", "prove_graph_review_source"):
+    for mutable_source_access in (
+        "apps.live_control_server.services.graph_run_registry.get_extraction_run",
+        "apps.live_control_server.services.source_artifact_registry.load_source_input_bytes",
+        "apps.live_control_server.ports.world_graph_source_admission_access.get_world_graph_source_admission_authority",
+    ):
         monkeypatch.setattr(
-            f"apps.live_control_server.services.graph_object_authoring_prepare.{name}",
+            mutable_source_access,
             lambda *a, **k: pytest.fail("recovery entered mutable source preflight"),
         )
     monkeypatch.setattr(

@@ -12,10 +12,10 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringCommitRequest,
     GraphObjectAuthoringError,
     build_assertions_from_proposals,
-    verify_graph_review_assertion_spans,
 )
 from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
+from tests.classic_graph_review_source_fixture import verify_graph_review_assertion_spans
 from graph_memory.source_span import build_source_span_index_for_text, build_stable_source_span_id, source_span_index_to_dict
 from tests.test_graph_object_authoring_prepare import (
     CAMPAIGN_ID, FakeSourceAdmission, FakeWorldGraphAuthority, fake_resolved_source,
@@ -26,9 +26,9 @@ from tests.test_graph_object_authoring_prepare import (
 @pytest.fixture
 def frozen(tmp_path, monkeypatch):
     # This suite owns frozen occurrence proof; the binding suite exercises managed/native routing.
-    from apps.live_control_server.services.graph_object_authoring_binding import GraphReviewPublicationContext
+    from tests.classic_graph_review_source_fixture import GraphReviewPublicationContext
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_binding.resolve_publication_context",
+        "tests.classic_graph_review_source_fixture.resolve_publication_context",
         lambda request, resolved, **_: GraphReviewPublicationContext(request.world_id or request.campaign_id, request.campaign_id),
     )
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))

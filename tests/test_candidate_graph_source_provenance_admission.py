@@ -891,9 +891,7 @@ def test_same_token_different_artifacts_collision_safe_through_prepare(
 def test_graph_review_and_candidate_admission_share_recap_fingerprint(
     tmp_path: Path, graph_review_first: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from apps.live_control_server.services.graph_object_authoring_prepare import (
-        prove_or_admit_graph_review_source,
-    )
+    from tests.classic_graph_review_source_fixture import prove_or_admit_graph_review_source
 
     admission = RecordingAdmission()
     source, revision = _source_file(tmp_path)
