@@ -180,7 +180,7 @@ def test_outgoing_strike_keeps_plain_focus_through_undo(faces, hp):
 
 
 @pytest.mark.parametrize("fields", [
-    {"source_id": "b"}, {"target_ids": ["b"]}, {"rounds_left": 3},
+    {}, {"source_id": "b"}, {"target_ids": ["b"]}, {"rounds_left": 3},
     {"notes": "changes damage"}, {"concentration": False}, {"summon_ids": ["b"]},
 ])
 def test_item_hold_identifies_the_actor_and_linked_effect(fields):

@@ -99,9 +99,9 @@ def check_effects(state, actors, source, dest, mode):
             mode in {"melee", "ranged", "thrown"}
             and source.id != dest.id
             and effect.source_id == source.id
-            and effect.model_dump(exclude_defaults=True, exclude={"id", "name", "source_id"})
+            and effect.model_dump(exclude_defaults=True, exclude={"id", "source_id"})
             == dict(
-                concentration=True, target_ids=[], summon_ids=[], owner_id=None,
+                name="Concentration", concentration=True, target_ids=[], summon_ids=[], owner_id=None,
                 instructions=[], notes="", rounds_left=None,
             )
             and not any(child.owner_id == effect.id for child in state.active)
