@@ -367,25 +367,6 @@ def _exercise_source_admission() -> None:
     _assert_no_forbidden_loaded()
 
 
-def _exercise_hermes_and_mounted_modules() -> None:
-    from apps.live_control_server.services.hermes_graph_query import (
-        HERMES_GRAPH_READ_TOOL_NAMES,
-        classify_hermes_graph_result,
-    )
-    from apps.live_control_server.services import threat_publication_commits
-    from apps.live_control_server.services import worldbuilding_graph_publication
-    from apps.live_control_server.services import graph_object_authoring_prepare
-    from apps.live_control_server.services import graph_object_authoring_commit
-
-    assert "expand_graph_retrieval" in HERMES_GRAPH_READ_TOOL_NAMES
-    assert classify_hermes_graph_result is not None
-    assert threat_publication_commits is not None
-    assert worldbuilding_graph_publication is not None
-    assert graph_object_authoring_prepare is not None
-    assert graph_object_authoring_commit is not None
-    _assert_no_forbidden_loaded()
-
-
 def run_witness() -> None:
     root = Path(os.environ["DMB_D3A_WITNESS_ROOT"])
     legacy = root / "graph_memory" / "worlds"
