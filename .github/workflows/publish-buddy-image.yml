@@ -263,12 +263,28 @@ jobs:
           tar -xf "$cache/runtime.tar" -C "$context"
           test -s "$context/app/.venv/pyvenv.cfg"
           echo "path=$context" >> "$GITHUB_OUTPUT"
+      - name: Identify pinned RulesEngine build inputs
+        id: rulesengine_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fxq 'COPY --from=attack-build /engine/target/release/attacks /usr/local/bin/buddy-attacks' Dockerfile.production; then
+            key=$(git rev-parse HEAD:Dockerfile.production HEAD:.dockerignore | sha256sum)
+            echo "key=buddy-rulesengine-amd64-v1-${key%% *}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: rulesengine_restored
+        if: steps.rulesengine_inputs.outputs.key != ''
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-rulesengine
+          key: ${{ steps.rulesengine_inputs.outputs.key }}
       - name: Build and check the release image
         id: build
         env:
+          RULESENGINE_HIT: ${{ steps.rulesengine_restored.outputs.cache-hit }}
           PYTHON_CONTEXT: ${{ steps.python_context.outputs.path }}
           UI_HIT: ${{ steps.restored.outputs.cache-hit }}
-          UI_KEY: ${{ steps.ui.outputs.key }}
           REVISION: ${{ inputs.revision }}
           GUEST_GRAPH: ${{ inputs.hosted_guest_graph && '1' || '0' }}
           GUEST_BUILD: ${{ inputs.hosted_guest_build && '1' || '0' }}
@@ -316,6 +332,12 @@ jobs:
           if [[ -n "${PYTHON_CONTEXT:-}" ]]; then
             context+=(--build-context "locked-python=$PYTHON_CONTEXT")
           fi
+          rulesengine="$RUNNER_TEMP/buddy-rulesengine"
+          binary="$rulesengine/engine/target/release/attacks"
+          if [[ "${RULESENGINE_HIT:-}" == true && -f "$binary" && -x "$binary" && ! -L "$binary" ]] &&
+             (cd "$rulesengine" && sha256sum --status --strict --check manifest); then
+            context+=(--build-context "attack-build=$rulesengine")
+          fi
           docker buildx build "${context[@]}" --platform linux/amd64 --target api --file Dockerfile.production \
             --build-arg VITE_HOSTED_GUEST_GRAPH="$GUEST_GRAPH" \
             --build-arg VITE_HOSTED_GUEST_BUILD="$GUEST_BUILD" \
@@ -335,11 +357,9 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "org.dungeonmindbuddy.serving-parent"}}' "$image")" = "$SERVING_PARENT"
           fi
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.dungeonmindbuddy.guest-build"}}' "$image")" = "$REVISION $guest_config"
-          if [[ -n "$UI_KEY" && "$UI_HIT" != true ]]; then
-            echo "image=$image" >> "$GITHUB_OUTPUT"
-          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Extract compiled UI from the checked image
-        if: steps.build.outputs.image != ''
+        if: steps.build.outputs.image != '' && steps.ui.outputs.key != '' && steps.restored.outputs.cache-hit != 'true'
         id: extract
         continue-on-error: true
         env:
@@ -388,6 +408,30 @@ jobs:
         with:
           path: ${{ runner.temp }}/buddy-python
           key: ${{ steps.python_inputs.outputs.key }}
+      - name: Export the RulesEngine executable from the checked image
+        id: export_rulesengine
+        if: steps.build.outputs.image != '' && steps.rulesengine_inputs.outputs.key != '' && steps.rulesengine_restored.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          container=$(docker create "$IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir -p "$RUNNER_TEMP/buddy-rulesengine"
+          cd "$RUNNER_TEMP/buddy-rulesengine"
+          binary=engine/target/release/attacks
+          mkdir -p "$(dirname "$binary")"
+          docker cp "$container:/usr/local/bin/buddy-attacks" "$binary"
+          [[ -f "$binary" && -x "$binary" && ! -L "$binary" ]]
+          sha256sum "$binary" > manifest
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.export_rulesengine.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-rulesengine
+          key: ${{ steps.rulesengine_inputs.outputs.key }}
       - name: Publish and record the immutable registry reference
         id: receipt
         env:

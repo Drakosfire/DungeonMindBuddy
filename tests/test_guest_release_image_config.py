@@ -668,6 +668,72 @@ def test_locked_python_release_cache_keys_and_restores_exact_bundle(tmp_path):
     assert output.read_text() == ""
 
 
+def test_rulesengine_cache_uses_checked_executable_and_exact_recipe(tmp_path):
+    import re
+
+    import yaml
+
+    root = SCRIPT.parents[1]
+    workflow = yaml.load(
+        (root / ".github/workflows/publish-buddy-image.yml").read_text(), Loader=yaml.BaseLoader,
+    )
+    steps = {step.get("id"): step for step in workflow["jobs"]["publish"]["steps"]}
+    output = tmp_path / "key"
+    output.write_text("")
+    subprocess.run(
+        ["bash", "-c", steps["rulesengine_inputs"]["run"]], cwd=root, check=True,
+        env=dict(os.environ, GITHUB_OUTPUT=str(output)),
+    )
+    pins = subprocess.check_output(
+        ["git", "rev-parse", "HEAD:Dockerfile.production", "HEAD:.dockerignore"], cwd=root,
+    )
+    assert output.read_text() == f"key=buddy-rulesengine-amd64-v1-{hashlib.sha256(pins).hexdigest()}\n"
+    assert "restore-keys" not in steps["rulesengine_restored"]["with"]
+
+    # The Dockerfile is the complete executable recipe: no local files or build arguments enter this stage.
+    dockerfile = (root / "Dockerfile.production").read_text()
+    stage = re.search(r"^FROM .* AS attack-build\n[\s\S]+?(?=^FROM |\Z)", dockerfile, re.M)
+    assert stage is not None
+    recipe = [
+        line.strip() for line in stage.group().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(recipe) == 4
+    assert re.fullmatch(r"FROM rust:[^ ]+@sha256:[a-f0-9]{64} AS attack-build", recipe[0])
+    assert recipe[1] == "WORKDIR /engine"
+    assert re.fullmatch(
+        r"ADD --checksum=sha256:[a-f0-9]{64} "
+        r"https://codeload\.github\.com/Drakosfire/RulesEngine/tar\.gz/[a-f0-9]{40} /engine/source\.tar\.gz",
+        recipe[2],
+    )
+    assert recipe[3] == (
+        "RUN tar xzf source.tar.gz --strip-components=1 && cargo build --locked --release "
+        "--features controls --bin attacks"
+    )
+
+    script = steps["build"]["run"]
+    decision = script[script.index('cache="$RUNNER_TEMP'):script.index("docker buildx build")]
+
+    def context(hit):
+        return subprocess.check_output(
+            ["bash", "-euo", "pipefail", "-c", decision + 'echo "${context[*]}"'],
+            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), UI_HIT="false", RULESENGINE_HIT=hit),
+            text=True,
+        ).strip()
+
+    cache = tmp_path / "buddy-rulesengine"
+    binary = cache / "engine/target/release/attacks"
+    assert context("true") == ""
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"fixture executable")
+    binary.chmod(0o755)
+    (cache / "manifest").write_text(f"{hashlib.sha256(binary.read_bytes()).hexdigest()}  engine/target/release/attacks\n")
+    assert context("false") == ""
+    assert context("true") == f"--build-context attack-build={cache}"
+    binary.write_bytes(b"damaged")
+    assert context("true") == ""
+
+
 @pytest.mark.parametrize("failures,message,attempts,success", [
     (0, "unknown blob", 1, True),
     (2, "unknown blob", 3, True),
