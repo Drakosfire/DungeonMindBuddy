@@ -37,6 +37,7 @@ from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledg
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import (
     resolve_managed_world_binding,
+    resolve_managed_world_binding_for_owner,
     resolve_managed_world_binding_with_support,
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
@@ -325,6 +326,13 @@ def binding(managed_world_id):
 
 def binding_with_support(managed_world_id):
     bound, support = resolve_managed_world_binding_with_support(managed_world_id)
+    return asdict(bound), support
+
+
+def binding_for_owner(managed_world_id, owner_subject, *, include_graph_support):
+    bound, support = resolve_managed_world_binding_for_owner(
+        managed_world_id, owner_subject, include_graph_support=include_graph_support,
+    )
     return asdict(bound), support
 
 
