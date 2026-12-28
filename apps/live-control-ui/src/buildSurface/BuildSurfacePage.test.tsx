@@ -246,6 +246,50 @@ describe("BuildSurfacePage", () => {
     });
   });
 
+  it("loads the saved World's Page list only when the picker opens and retries on reopen", async ({onTestFinished}) => {
+    const snapshot = buildLongmontSnapshot(DOC_ID, "Saved Page");
+    const other = buildLongmontSnapshot(DOC_B, "Another saved Page");
+    const metadata = vi.spyOn(liveApi, "getWorkspaceDocumentAny").mockResolvedValue(snapshot.record);
+    onTestFinished(() => metadata.mockRestore());
+    window.history.replaceState({}, "", `/build?world=eldyrwild&documentId=${DOC_ID}`);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records:[{schema_version:"dmb_world_container_record_v1", world_id:"eldyrwild",
+        name:"Fixture World", source_root_relpath:"", created_at:""}],
+    });
+    const inventory = vi.mocked(liveApi.listWorkspacePageInventory);
+    inventory.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue({
+      schema_version:"dmb_workspace_document_registry_v1", records:[snapshot.record, other.record],
+      campaign_tags:[], next_before_updated_at:null, next_before_document_id:null,
+    });
+    const user = userEvent.setup();
+
+    renderBuildPage({managedWorld:true});
+    await screen.findByRole("button", {name:"Switch World: Fixture World"});
+    await screen.findByTestId("build-markdown-editor");
+    expect(inventory).not.toHaveBeenCalled();
+
+    const opener = screen.getByRole("button", {name:"Open Build document"});
+    const open = async () => {
+      await user.click(opener);
+      return within(await screen.findByRole("dialog", { name:"Switch Build document" }));
+    };
+    const failedPicker = await open();
+    expect(await failedPicker.findByText("Pages unavailable")).toBeVisible();
+    await user.click(failedPicker.getByRole("button", {name:"Close document picker"}));
+
+    const picker = await open();
+    await user.click(picker.getByRole("button", {name:"Pages"}));
+    expect(await picker.findByRole("button", {name:"Another saved Page"})).toBeVisible();
+    await user.click(picker.getByRole("button", {name:"Close document picker"}));
+
+    const reopened = await open();
+    await user.click(reopened.getByRole("button", {name:"Pages"}));
+    expect(reopened.getByRole("button", {name:"Another saved Page"})).toBeVisible();
+    expect(inventory.mock.calls).toEqual([[{worldId:"eldyrwild"}, undefined], [{worldId:"eldyrwild"}, undefined]]);
+  });
+
   it("passes the exact document revision straight to preview without paging the catalog", async () => {
     window.history.replaceState({}, "", "/build?world=elderwyld&pdf=srev%3Alate");
     vi.mocked(liveApi.listWorldContainers).mockResolvedValue({

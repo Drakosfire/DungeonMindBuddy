@@ -65,6 +65,7 @@ interface BuildDocumentSelectorProps {
   onPageTrashed?: (documentId: string) => void;
   activePageTrashBlocked?: boolean;
   loadMorePages?: () => void;
+  onOpenPages?: () => void;
   onSelect: (documentId: string) => void;
 }
 
@@ -81,6 +82,7 @@ export function BuildDocumentSelector({
   onPageTrashed,
   activePageTrashBlocked,
   loadMorePages,
+  onOpenPages,
   onSelect,
 }: BuildDocumentSelectorProps) {
   const guest = guestBuildActive();
@@ -112,6 +114,10 @@ export function BuildDocumentSelector({
   }, [recent, worldId, activePdfId]);
   const all = Boolean(filter) || category === "All documents";
   const onRecent = !filter && category === "Recent";
+  const needsPages = all || onRecent || category === "Pages" || category === "Recaps";
+  useEffect(() => {
+    if (pickerOpen && needsPages) onOpenPages?.();
+  }, [pickerOpen, needsPages, onOpenPages]);
   const needReviews = !filter && category === "Statblock drafts";
   const activeStatblock = externalOpener ? null : readSavedStatblockTarget(window.location.href);
   const needStatblocks = all || category === "Statblocks" ||
@@ -183,7 +189,7 @@ export function BuildDocumentSelector({
       pages.push({
         id: activeRecord.document_id, page: activeRecord, category: "Pages",
         detail: pageDetail(activeRecord, labelFor(pageCampaign(activeRecord))),
-        label: `${activeRecord.title} (no longer listed as active)`,
+        label: listStatus === "ready" ? `${activeRecord.title} (no longer listed as active)` : activeRecord.title,
       });
     }
     for (const id of campaignOrder) {
@@ -196,7 +202,7 @@ export function BuildDocumentSelector({
       appendPages(pages, records, labelFor(id));
     }
     return pages;
-  }, [pickerOpen, activeRecord, documents, preferredCampaignId, selectedWorld]);
+  }, [pickerOpen, activeRecord, documents, listStatus, preferredCampaignId, selectedWorld]);
 
   const directStatblockId = !guest && activeStatblock && activeStatblock.worldId === worldId
     ? buildSavedStatblockHref({ worldId: activeStatblock.worldId, draftId: activeStatblock.draftId, revisionId: activeStatblock.revisionId })
@@ -262,7 +268,7 @@ export function BuildDocumentSelector({
       : entries.filter(entry => category === "All documents" ? entry.category !== "Statblock drafts" :
           category === "Recaps" ? entry.page?.document_class === "recap" : entry.category === category);
   const visible = groupPageHistory(matches, byId, worldId);
-  const pending = ((all || onRecent || category === "Pages" || category === "Recaps") && listStatus === "loading") ||
+  const pending = (needsPages && listStatus === "loading") ||
     Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && (!currentPdfCatalog || currentPdfCatalog.pending)) || (needNative && !currentNativeCatalog)));
   const errors = [

@@ -9,9 +9,10 @@ import {useMarkdownCanvasSession} from "../markdownCanvas/MarkdownCanvasSession"
 import {campaignLabels, suggestedSession} from "./BuildRecapConfiguration";
 import {buildSaveStateFor} from "./useBuildAutosave";
 
-export function BuildProcessing({worldId, documentId, documents, result, inlineSettingsVisible = false}: {
+export function BuildProcessing({worldId, documentId, documents, result, loadPageInventory, inlineSettingsVisible = false}: {
   worldId:string; documentId:string; documents?: WorkspaceDocumentRecord[] | null; result?:ReceiptResult;
   inlineSettingsVisible?: boolean;
+  loadPageInventory?: () => void;
 }) {
   const canvas = useMarkdownCanvasSession();
   const {record: page, settings, snapshot} = canvas;
@@ -33,7 +34,12 @@ export function BuildProcessing({worldId, documentId, documents, result, inlineS
   const canProcess = !!fields?.mode && !settings?.invalid && catalog !== "unavailable" &&
     (!recap || !listing || (campaigns.includes(fields.campaign) && (!fields.binding || fields.binding === listing.binding)));
   const selection = JSON.stringify([fields?.title.trim(), fields?.mode, fields?.campaign, Number(fields?.session), canvas.documentKey]);
-  const needsCatalog = (recap && (editing || inlineSettingsVisible)) || settings?.needsBinding || !!intent;
+  const recapSettingsVisible = recap && (editing || inlineSettingsVisible);
+  const needsCatalog = recapSettingsVisible || settings?.needsBinding || !!intent;
+
+  useEffect(() => {
+    if (recapSettingsVisible) loadPageInventory?.();
+  }, [recapSettingsVisible, loadPageInventory]);
 
   const current = result?.data?.current;
   const mismatch = result?.data && (result.data.revision !== snapshot?.loaded_revision ||
@@ -181,7 +187,7 @@ export function BuildProcessing({worldId, documentId, documents, result, inlineS
   const firstCampaign = listing?.can_create && !campaigns.length;
   const staleRegistration = !!fields.binding && fields.binding !== listing?.binding;
   const setup = <>
-    {recap && (editing || inlineSettingsVisible) && !catalog && <p role="status">Loading campaigns…</p>}
+    {recapSettingsVisible && !catalog && <p role="status">Loading campaigns…</p>}
     {recap && <fieldset disabled={registering} className="build-recap-settings"><legend>Recap details</legend>
       {!firstCampaign && <label>Campaign<select aria-label="Campaign" disabled={!listing} value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
         <option value="">Choose a campaign</option>

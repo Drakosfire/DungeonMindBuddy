@@ -58,6 +58,7 @@ export type BuildSurfaceContextProps = Pick<
   | "importSourceDocument"
   | "retryImportSource"
   | "retryCreatedDocument"
+  | "loadDocuments"
   | "refreshDocuments"
   | "hasMoreDocuments"
   | "loadMoreDocuments"
@@ -84,6 +85,7 @@ export function BuildSurfaceContext({
   importSourceDocument,
   retryImportSource,
   retryCreatedDocument,
+  loadDocuments,
   refreshDocuments,
   hasMoreDocuments,
   loadMoreDocuments,
@@ -202,6 +204,7 @@ export function BuildSurfaceContext({
               activeRecord={liveRecord}
               preferredCampaignId={campaignId ?? suggestedCreateCampaignId}
               switching={documentMutationBusy}
+              onOpenPages={loadDocuments}
               loadMorePages={hasMoreDocuments ? loadMoreDocuments : undefined}
               activePageTrashBlocked={!session || session.dirty || buildSaveStateFor(session) !== "saved"}
               onPageTrashed={id => {
@@ -371,6 +374,7 @@ export function BuildSurfaceContext({
       listStatus,
       hasMoreDocuments,
       loadMoreDocuments,
+      loadDocuments,
       liveRecord,
       metadataBusy,
       needsRecovery,
