@@ -49,7 +49,8 @@ def _pages(adapter, world, cancelled):
     def check(selected):
         if cancelled is not None and cancelled.is_set():
             raise PermissionError("Catalog turn cancelled")
-        return adapter.authorize_saved_context(selected)
+        if selected != world or _authorize(adapter) != selected:
+            raise PermissionError("Catalog World changed")
 
     try:
         titles = current_titles(adapter.root, world, adapter.native_principal, check)
