@@ -257,3 +257,74 @@ def test_external_light_needs_a_review_and_observation():
     roles.pop("observer_sense")
     with pytest.raises(ValueError):
         sample()
+
+
+def linked(pc="pc", who="recap", campaign="a"):
+    from dungeonmind.contracts.vnext.common import DomainMetadataEntry
+    from apps.live_control_server.services.player_inventory.projection import (
+        SAME_CHARACTER,
+        CONTEXT,
+    )
+
+    a = assertion("link", pc, "same_as", who, scope=campaign)
+    a.predicate = SAME_CHARACTER
+    data = a.model_dump(mode="json")
+    data["metadata"]["temporal_scope"] = {"kind": "timeless"}
+    data["metadata"]["domain_metadata"] = [
+        DomainMetadataEntry(
+            schema_term=CONTEXT,
+            payload=dict(
+                role="reviewed_player_identity",
+                player=pc,
+                character=who,
+                campaign=campaign,
+            ),
+        ).model_dump(mode="json")
+    ]
+    return Assertion.model_validate(data)
+
+
+def test_reviewed_player_link_preserves_campaign_evidence_and_ownership():
+    rows = world()[:3] + [
+        assertion(
+            "person", "recap", "classification", "character", scope="a"
+        ).model_copy(
+            update={
+                "value": world()[0].value.model_copy(
+                    update={"term": "dungeonbuddy:character"}
+                )
+            }
+        ),
+        assertion("report", "recap", "possesses", "i", 5, "a"),
+    ]
+    assert read(rows) == []
+    assert read(rows + [linked(campaign="b")]) == []
+    assert read(rows + [linked()], 4) == []
+    (item,) = read(rows + [linked()], 5)
+    assert item["state"] == "possessed" and item["quantity"] is None
+    (edge,) = item["history"]
+    assert edge["subject"] == "recap" and edge["refs"] == ["source:report"]
+    assert edge["identity_refs"] == ["link", "source:link"]
+    assert read(rows + [linked(), linked(pc="other")]) == []
+    assert read(rows + [linked(), linked(who="duplicate")]) == []
+    unreviewed = linked()
+    unreviewed.metadata.domain_metadata = []
+    assert read(rows + [unreviewed]) == []
+    sale = assertion("sale", "other", "holds", "i", 6, "a")
+    assert read(rows + [linked(), sale])[0]["state"] == "held elsewhere"
+
+
+def test_link_witness_changes_only_relevant_items_and_requires_unique_context():
+    role = assertion("role", "recap", "classification", "character", scope="a")
+    role.value.term = "dungeonbuddy:character"
+    rows = world() + [role]
+    (direct,) = read(rows)
+    assert read(rows + [linked()])[0]["basis"] == direct["basis"]
+    rows.append(assertion("get2", "recap", "possesses", "i", 6, "a"))
+    (before,) = read(rows)
+    (after,) = read(rows + [linked()])
+    assert after["basis"] != before["basis"]
+    assert after["state"] == "possessed" and before["state"] == "held elsewhere"
+    bad = linked()
+    bad.metadata.domain_metadata += linked(pc="other").metadata.domain_metadata
+    assert read(rows + [bad]) == [before]
