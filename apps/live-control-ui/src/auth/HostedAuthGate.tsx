@@ -1,5 +1,5 @@
 import { invalidateHostedGraphAccess } from "../api/liveApi";
-import { hostedWorldLookupPath } from "../api/liveTransport";
+import { fetchHostedWorldEntry } from "../api/liveTransport";
 import type { WorldContainerRecord } from "../api/types";
 import { AppNavigationLinks } from "../chrome/AppNavigationLinks";
 import { markRecoveryStartup } from "../agentInteraction/recoveryStartupTiming";
@@ -146,9 +146,7 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
       const target = pendingWorldEntry.current;
       pendingWorldEntry.current = undefined;
       if (target) {
-        const entry = await fetch(hostedWorldLookupPath(target.worldId), {
-          ...init, headers: { Accept: "application/json", "X-Buddy-World-Entry": "1" },
-        }).catch(() => null);
+        const entry = await fetchHostedWorldEntry(target.worldId, signal).catch(() => null);
         if (signal.aborted) return;
         if (entry?.status === 401) {
           accept("signed_out");
