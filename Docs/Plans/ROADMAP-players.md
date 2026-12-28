@@ -1,6 +1,6 @@
 # Players in Buddy
 
-**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Review specific sheet and World items, stock, readiness and structured custom properties at a known fictional time. Keep custody evidence and mechanical permission distinct.
+**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
 ## Inventory at an encounter
 
@@ -20,8 +20,8 @@ An earlier campaign contributes only on a GM-declared continuation and
 verified actor identity. Possession alone never turns on a light.
 
 **Implemented** · Combat resolves the exact pinned sheet and encounter
-revision on the server. Printed items remain reference material. Open
-Players to review an observation. The read-only encounter view keeps the
+revision on the server. Printed items need a review in Players to enable actions.
+The encounter view keeps the
 earlier source and the current position separate. A missing position
 leaves printed equipment visible and Sight ambient. A report on the
 fight’s own session may have happened later. Flag uncertain custody and

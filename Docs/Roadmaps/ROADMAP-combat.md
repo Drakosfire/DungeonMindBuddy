@@ -1,6 +1,6 @@
 # Combat Tracker
 
-**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Project the reviewed grants into the shared sheet. Target and resolve Attack, Drink and Administer through the worker with atomic stock, reload, retry and undo. Preserve passive Sight and descriptive holds.
+**H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 

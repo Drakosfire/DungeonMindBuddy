@@ -198,3 +198,92 @@ the saved encounter. The observer had no applicable inventory light.
 The five-foot ambient dim check displayed the expected sight penalty.
 The saved revision was unchanged. This verifies the signed-in read and
 the deployed mechanics separately. No campaign light ruling was written.
+
+## Using items in Combat
+
+1. In Players, open Inventory and select the exact sheet or World item.
+   Use **Update item → Link a rule → Use as**. For a GM item use **+ Item**.
+   Record the actual session, evidence, carried state and count. Mark active
+   equipment and its ammunition **Ready in Combat**. A printed name can
+   suggest a comparison. Only a reviewed binding grants an action.
+2. For a Light Crossbow, review ability and proficiency. Link a separate
+   stack to its Bolt ammunition. For a Potion of Healing, select its grade.
+   For a custom weapon, an extra on-hit die uses the weapon damage type.
+   Add light independently only when supported by evidence. An observed
+   glow alone supplies neither attack permission nor a Sight ruling.
+3. Open a saved, placed encounter on the reviewed sheet revision. On the
+   owner's turn, expand the item. **Attack**, **Throw** and **Administer**
+   target a tracker row. **Drink** targets the owner. Enter observed range,
+   available hands where needed and the requested die faces. A miss spends
+   a bolt. A thrown dagger spends one dagger. Drinking spends one dose.
+   Confirm zero HP is the only cause of unconsciousness before waking
+   a living target. Resolve other conditions and conflicting effects manually.
+4. Reopen the encounter to check the saved HP and stock. **Undo item**
+   reverses the latest unchanged result. A newer inventory entry blocks
+   refund. Retry the original operation after a lost response. The server
+   checks the operation receipt and recomputes eligibility from saved facts.
+
+### What transferred
+
+[H4 replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/items)
+keeps control and transfer evidence together. The [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+records 82 gear decisions alongside the previous 339 spell and 38 weapon
+decisions. Only Potion of Healing is complete among gear. Four sources
+have partial emission coverage. The other 77 are held. Paying ammunition
+during a weapon attack does not implement the entire ammunition rule.
+Weapon variants and potion grades were already in the control graph.
+The frozen graph changes added four emission definitions.
+
+For a combined control, use the Light Crossbow setup in
+`tests/test_item_actions.py` with Dexterity 18, proficiency +3 and a d4
+rider. Give the same synthetic item an exposed, nonmagical, dim 5 ft
+property. In darkness with ordinary sight, observe dim at 5 ft and dark
+at 6 ft. Against AC 14, enter 16, then 4 and 2. A target at 12 HP ends
+at 2 HP and the stack loses one bolt. Changing the display name does
+not select a different program. Caelynn's mushrooms have a reported
+radius and consumption description. Intensity, exposure, origin and
+quantity remain unresolved. Do not give them a dose, attack or light
+setting by analogy.
+
+### Verification and boundaries
+
+- Run `tests/test_item_actions.py` with BUDDY_ATTACK_WORKER set to the
+  pinned RulesEngine attacks binary. Run `tests/test_combat_inventory.py`
+  for time and custody. With the disposable App database, run
+  `tests/application_state/test_player_inventory_postgres.py::test_item_transaction`.
+  This last test isolates settlement with a controlled worker response.
+  A failure after stock append rolled back both writes. Retry, reload
+  and repeated undo preserved exactly one debit and one refund.
+- Check Inventory and AttackCast in the UI suite (77 tests) plus type
+  checking. The serving branch passed 33 focused server tests. Its CI
+  inventory still lacks three unrelated test classifications inherited
+  from the previous release.
+- A new count is an observation. An item use is a debit against a specific
+  observation. Keep both in the same inventory history. Apply an ordered
+  debit even at session start. Exclude an unordered same-session custody
+  change until placement establishes the sequence. A prior campaign
+  requires explicit continuation. Never debit a later or disputed stack.
+- The current host allows one item Action and one item Bonus Action per
+  owner per round within an encounter. This does not coordinate every
+  action cost with spells, Extra Attack or mastery. Fuel, directional
+  lighting in the UI and unsupported interactions still need a GM.
+
+### Production check · 2026-12-28
+
+[Release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52392896001)
+activated `e131571d29ba` after [Players](https://github.com/Drakosfire/DungeonMindBuddy/pull/9897)
+and [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/9900).
+Both public health checks returned 200. Replaying the exact synthetic
+worker input in the production image matched all 18 local replies. These
+were nine roll requests, six settlements, two sight observations and one
+out-of-range refusal. The worker replay has no access to a saved encounter.
+
+In signed-in Players, open the v2 sheet, then **↓ Inventory → Filters**
+and select the acquisition campaign. The crossbow editor showed Dexterity,
+proficiency, extra piercing damage and readiness. The potion offered four
+grades. Cancel without saving. In Combat, the Session 32 placement
+recovered five World items and 27 printed rows, including two separate
+daggers and the crossbow. The same mushrooms showed 5 ft of light and
+the tongue sensation. No action was granted from a printed name.
+The encounter stayed at revision 290. Test writes, rollback and undo
+were verified separately on disposable records.
