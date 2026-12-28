@@ -166,6 +166,7 @@ def hosted_inventory(bath, monkeypatch):
         binding=dict(managed_world_id=scope.world_id, native_world_id=scope.native_world_id, binding_version=3),
     )
     monkeypatch.setattr(display, "_last", None)
+    monkeypatch.setattr(display, "_loads", display.WeakValueDictionary())
     monkeypatch.setattr(graph_api, "_authorized_binding",
                         lambda *a, **kw: (state.binding, state.support))
     monkeypatch.setattr(graph_api.native, "read_repository", lambda: Row(record_database="records"))
@@ -238,8 +239,24 @@ def test_changed_policy_during_cold_read_cannot_seed_recovery(hosted_inventory, 
 
 def test_dropped_response_reconnect_shares_one_slow_listing(hosted_inventory, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
+    from threading import Event, Lock
+    from apps.live_control_server.services.player_inventory import display
 
+    waiting = Event()
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = Lock()
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                waiting.set()
+                self.lock.acquire()
+
+        def __exit__(self, *args):
+            self.lock.release()
+
+    monkeypatch.setattr(display, "Lock", ObservedLock)
     s = hosted_inventory
     load = port.service.admitted
     started, release = Event(), Event()
@@ -254,7 +271,10 @@ def test_dropped_response_reconnect_shares_one_slow_listing(hosted_inventory, mo
         first = executor.submit(s.read)
         assert started.wait(5)
         second = executor.submit(s.read)
-        release.set()
+        try:
+            assert waiting.wait(3), "the reconnect did not join the in-flight lookup"
+        finally:
+            release.set()
         assert first.result()[1] is second.result()[1]
     assert s.calls == 1
 
