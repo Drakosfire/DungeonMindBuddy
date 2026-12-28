@@ -65,8 +65,8 @@ is inferred from artwork or narrative effects.
 Reproduce from the [H4 equipment artifacts](https://github.com/Drakosfire/RulesIngestion/tree/6b23efb6431a15b42f60ec26d8aed9993bbc3c0f/evals/semantic_lifting/srd_effects/composition/equipment)
 using the environment and build in that README. Use the exact admitted
 transfer export, RulesEngine 347c01a and Buddy's allocation, subscription
-and life policies. The adapter is offline. It adds no live Combat action,
-compiler special case, source registration or catalog entry.
+and life policies. This earlier replay uses a spell scene. The live reader
+below calls the independent observer. Neither path registers items.
 
     packages=$(mktemp -d)
     ln -s "$BU/apps" "$packages/apps"
@@ -136,3 +136,55 @@ the controls build of RulesEngine 5897d617. Rebuild and verify the
 illumination.json pin with RulesIngestion scripts.verify_point_light.
 The five-foot dim, nonmagical, exposed mushroom is a hypothetical GM
 review. Possession and a card describing a glow leave those choices open.
+
+### Verification and lessons
+
+- [Engine extraction](https://github.com/Drakosfire/RulesEngine/pull/89) and
+  [observer](https://github.com/Drakosfire/RulesEngine/pull/90) passed
+  86 controls tests. The old eight-sample scene still passes. The new
+  [Gold verification](https://github.com/Drakosfire/RulesIngestion/pull/341)
+  passed 19 samples including two refusals. The same worker rejected a
+  modified policy. No item ID is a dispatch key.
+- [Server](https://github.com/Drakosfire/DungeonMindBuddy/pull/9752)
+  passed 105 focused tests with the worker enabled. Run the illumination,
+  player inventory, paid attack and roll cast suites. A missing worker
+  leaves coverage gaps. Check that the release tests actually ran.
+- [Tracker and Players](https://github.com/Drakosfire/DungeonMindBuddy/pull/9753)
+  passed type checking and 108 tests across CombatLight, EffectPanel,
+  CombatRosterModule and Inventory. The [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/9754)
+  repeated those UI checks and 18 inventory and illumination tests.
+  Both test registrations are present. Three unrelated tests were
+  unregistered on the serving baseline and remain so.
+- Check source authority even when the graph head is unchanged. A
+  withdrawal can leave the same graph revision in place. Include unlit
+  carriers in duplicate checks. Only the saved encounter roster participates.
+  A new review changes source identity so old cover choices cannot move
+  silently to another review.
+- The compact row marker reflects the last projection. Reopen Sight to
+  refresh. Each sample rechecks authorization, graph evidence, sheet,
+  review and encounter. No graph read runs on each HP edit. An active
+  inventory review can still incur the admitted graph read cost.
+- A session is required for carried lights. A saved campaign with no
+  session still supports ambient sight. The GM supplies any magical
+  darkness at the point. This check does not model walls, visual cover,
+  every cause of blindness, lamp fuel or every actor's innate senses.
+
+### Production receipt · 2026-12-28
+
+The image published successfully. The initial activation and a staged
+retry stopped when the old service failed readiness. The rollback ID
+was correct. Long Graph reads and session 503s coincided with the
+timeouts. Causality remains open. A graceful drain and restart of
+that exact container restored readiness. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52232204350)
+passed with the original image, rollback and document pins. Both
+public checks passed. Deployment gates remained enabled throughout.
+
+Five synthetic worker samples covered ordinary dim, an overlapping
+bright source, Darkvision at 150 and 151 feet, and no sources. Nine
+adapter samples covered the five-foot fixture, lowered lantern, open
+lantern boundaries and two sources together. All passed inside the
+deployed image. In signed-in Combat, a reload after the update opened
+the saved encounter. The observer had no applicable inventory light.
+The five-foot ambient dim check displayed the expected sight penalty.
+The saved revision was unchanged. This verifies the signed-in read and
+the deployed mechanics separately. No campaign light ruling was written.

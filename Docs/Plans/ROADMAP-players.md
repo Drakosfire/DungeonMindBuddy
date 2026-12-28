@@ -2,7 +2,14 @@
 
 ## Inventory from the World Graph
 
-**Carried illumination · in progress.** [Four-slice goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination). Reuse approved inventory properties, project them at the encounter session and resolve a GM-observed point for an ordinary or enhanced observer. Combat owns temporary cover. Players owns durable observations. Keep incomplete properties descriptive.
+**Carried illumination · deployed.** [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination) · [Combat results](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat).
+In Inventory, open the item and choose **Update item**. Review the
+campaign, session and carrying state. Under **Light source** enter the
+radius, intensity, exposure and origin. Bright sources can have a further
+dim radius. Record the evidence or GM ruling. A possession report alone
+does not establish carrying, visibility or brightness. Preserve unknowns
+until the table can decide. A stored or consumed item stops emitting on
+the next reading. Temporary cover in Combat leaves this record intact.
 
 **Verified live 2026-12-28.** [World vocabulary and custody](../Reports/REPORT-world-vocabulary.md#production-cutover) now use reviewed, campaign-scoped identity links. Select a campaign under Inventory to see dated recap claims. The signed-in control showed five possessions split two and three across campaigns. World only intentionally excludes campaign claims. Unknown quantities and unverified transfers stay unresolved.
 
@@ -23,7 +30,7 @@ graph identities and evidence. Combat consumes eligible observations only.
    narrow layout and graph failure without blocking the sheet.
 4. Pass only reviewed, applicable item properties to existing mechanics.
    Require a known light band, radius and exposure. Keep containment
-   separate from a creature grant. Verify the offline RulesEngine boundary.
+   separate from a creature grant. Verify both the offline and saved Combat paths.
 
 Use the campaign mushroom collection and the bottled creature as private
 controls. Test transfers, storage, ambiguous related items and unrelated
