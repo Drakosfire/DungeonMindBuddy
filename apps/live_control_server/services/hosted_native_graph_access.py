@@ -228,9 +228,9 @@ async def resolve_hosted_explorer_world(request: Request) -> str:
         if isinstance(body, (InspectionPin, InspectionScope)) and body.scope_mode != "world":
             raise _denied()
         managed_world_id = body.managed_world_id
-    world = _owned_world(subject, managed_world_id)
-    request.state.hosted_native_graph_world = world.world_id
-    return world.world_id
+    _require_world_owner(subject, managed_world_id)
+    request.state.hosted_native_graph_world = managed_world_id
+    return managed_world_id
 
 
 async def native_graph_explorer_dependency(request: Request) -> NativeGraphPrincipal:
@@ -249,7 +249,7 @@ async def native_graph_explorer_dependency(request: Request) -> NativeGraphPrinc
     world_id = getattr(request.state, "hosted_native_graph_world", None)
     if not isinstance(world_id, str) or not world_id:
         raise _denied()
-    _owned_world(subject, world_id)
+    _require_world_owner(subject, world_id)
     return HostedOwnerGraphPrincipal(
         subject=f"hosted_dms:{subject}",
         dms_subject=subject,
@@ -283,7 +283,7 @@ def require_explorer_access(
             or hosted_auth.auth_mode() != hosted_auth.HOSTED_MODE
         ):
             raise _denied()
-        _owned_world(principal.dms_subject, managed_world_id)
+        _require_world_owner(principal.dms_subject, managed_world_id)
     elif principal.auth_method in {"hosted_owner", "hosted_guest"}:
         # The global principal type alone carries no scoped ownership proof.
         raise _denied()
