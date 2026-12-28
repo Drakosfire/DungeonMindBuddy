@@ -637,22 +637,22 @@ def get_workspace_document_snapshot_route(
         from apps.live_control_server.services import conversation_warmup
 
         conversation_warmup.schedule(background_tasks)
-        response.headers.append("Vary", COMPACT_EDITOR_SNAPSHOT_HEADER)
-        if (
-            request.headers.get(COMPACT_EDITOR_SNAPSHOT_HEADER) == "1"
-            and isinstance(snapshot, WorkspaceDocumentSnapshot)
-            and snapshot.committed_markdown == snapshot.markdown
-            and snapshot.committed_content_sha256 == snapshot.content_sha256
-        ):
-            payload = snapshot.model_dump(mode="json", exclude={"committed_markdown"})
-            payload["committed_markdown_from_editor"] = True
-            return JSONResponse(payload, headers=dict(response.headers))
     if view == "passage":
         return SavedPagePassage(
             record=snapshot.record,
             committed_markdown=snapshot.committed_markdown,
             committed_content_sha256=snapshot.committed_content_sha256,
         )
+    response.headers.append("Vary", COMPACT_EDITOR_SNAPSHOT_HEADER)
+    if (
+        request.headers.get(COMPACT_EDITOR_SNAPSHOT_HEADER) == "1"
+        and isinstance(snapshot, WorkspaceDocumentSnapshot)
+        and snapshot.committed_markdown == snapshot.markdown
+        and snapshot.committed_content_sha256 == snapshot.content_sha256
+    ):
+        payload = snapshot.model_dump(mode="json", exclude={"committed_markdown"})
+        payload["committed_markdown_from_editor"] = True
+        return JSONResponse(payload, headers=dict(response.headers))
     return snapshot
 
 
