@@ -147,8 +147,10 @@ class NativeGraphExplorerStore:
             "WHERE principal_subject = %s AND managed_world_id = %s AND operation_id = %s",
             (self.principal_subject, self.managed_world_id, operation_id),
         ).fetchone()
-        if row is None:
-            return None
+        return self._decode_operation(row) if row is not None else None
+
+    @staticmethod
+    def _decode_operation(row: dict[str, Any]) -> dict[str, Any]:
         record = dict(row)
         request_json = str(record["request_json"])
         if sha256_text(request_json) != record["request_sha256"]:
@@ -185,14 +187,15 @@ class NativeGraphExplorerStore:
         expected_revision_id: str,
         request_json: str,
         updated_at: str,
-    ) -> None:
-        if self.operation_count() >= self.max_operations:
-            raise OverflowError("native graph operation journal is full")
-        self._execute(
+    ) -> dict[str, Any]:
+        """Insert and verify the reservation while the caller holds the journal lock."""
+        row = self._execute(
             "INSERT INTO application_state.native_graph_explorer_operations "
             "(principal_subject, managed_world_id, operation_id, native_world_id, binding_version, "
             "expected_revision_id, request_json, request_sha256, status, created_at, updated_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'reserved', %s, %s)",
+            "SELECT %s, %s, %s, %s, %s, %s, %s, %s, 'reserved', %s, %s "
+            "WHERE (SELECT count(*) FROM application_state.native_graph_explorer_operations "
+            "WHERE principal_subject = %s AND managed_world_id = %s) < %s RETURNING *",
             (
                 self.principal_subject,
                 self.managed_world_id,
@@ -204,8 +207,14 @@ class NativeGraphExplorerStore:
                 sha256_text(request_json),
                 updated_at,
                 updated_at,
+                self.principal_subject,
+                self.managed_world_id,
+                self.max_operations,
             ),
-        )
+        ).fetchone()
+        if row is None:
+            raise OverflowError("native graph operation journal is full")
+        return self._decode_operation(row)
 
     def bind_turn(self, dispatch):
         """The original request and its recovery pointer commit together."""

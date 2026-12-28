@@ -161,8 +161,8 @@ def _stale(store, operation):
     return graph._rejected(store.get_operation(operation))
 
 
-def prepare_record_change(request, principal, *, store, database, bound, dispatch=None):
-    """Handle a new request or an exact pre-review retry. Caller owns store.atomic().
+def prepare_record_change(request, principal, *, store, database, bound, record, dispatch=None):
+    """Handle a new request or an exact pre-review retry under store.atomic().
 
     Completed reviews and terminal operations go through operation lookup instead.
     Only source evidence can be published here. Confirmation is a separate step.
@@ -194,7 +194,6 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
         managed_world_id=request.managed_world_id, operation_id=operation
     )
     request_json = graph.canonical_json(payload)
-    record = store.get_operation(operation)
     resuming = record is not None
     if resuming:
         if record["request_json"] != request_json:
