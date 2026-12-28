@@ -111,6 +111,37 @@ def test_inspection_decodes_only_the_pinned_evidence_or_source(converted, monkey
     assert wrong.json()["detail"]["code"] == "native_source_inspection_selection_unavailable"
     assert parsed == []
 
+    document_request = {"scope": {"managed_world_id": world}, "source_revision_id": receipt.source_revision_id}
+    document = client.post(PATH + "/document", json=document_request)
+    assert document.status_code == 200, document.text
+    assert document.headers["cache-control"] == "no-store"
+    assert document.json()["source"]["body_text"] == body
+    assert document.json()["source"]["body_sha256"] == digest
+    assert document.json()["scope"]["revision_id"] == lane.repo.get_head(world).head_revision_id
+    assert document.json()["title"] == "Unnamed document"
+    assert sorted(parsed) == sorted(refs)
+
+    parsed.clear()
+    missing = client.post(PATH + "/document", json={**document_request, "source_revision_id": "missing"})
+    assert missing.status_code == 409 and parsed == []
+
+    from apps.live_control_server.services import native_source_inspection
+
+    display = native_source_inspection.source_display_metadata
+
+    def withdraw_before_release(items, world_id):
+        result = display(items, world_id)
+        lane.repo.withdraw_native_source(
+            space_id=world_id, source_artifact_id=receipt.source_artifact_id,
+            source_revision_id=receipt.source_revision_id,
+        )
+        return result
+
+    monkeypatch.setattr(native_source_inspection, "source_display_metadata", withdraw_before_release)
+    denied = client.post(PATH + "/document", json=document_request)
+    assert denied.status_code == 409 and "repaired the bridge" not in denied.text
+    assert client.post(PATH + "/document", json=document_request).status_code == 409
+
 
 @pytest.mark.parametrize("converted", ["saved", "native", "record-v2"], indirect=True)
 def test_inspection_and_play_keep_the_selected_source_across_edits(converted, monkeypatch):

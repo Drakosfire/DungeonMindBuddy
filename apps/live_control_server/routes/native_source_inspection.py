@@ -5,7 +5,9 @@ from fastapi.responses import JSONResponse
 from contextlib import nullcontext
 from dungeonmind.domain.errors import DungeonMindError
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
-from apps.live_control_server.models.native_source_inspection import NativeSourceRead, PublishedRecapObjectsRead, PublishedRecapRead
+from apps.live_control_server.models.native_source_inspection import (
+    NativeSourceDocumentRead, NativeSourceRead, PublishedRecapObjectsRead, PublishedRecapRead,
+)
 from apps.live_control_server.services import native_source_inspection as service
 from apps.live_control_server.services.native_graph_explorer import NativeGraphExplorerError, hosted_response_binding
 from apps.live_control_server.routes.strict_json import StrictJSONRoute
@@ -51,6 +53,15 @@ def inspect(body: NativeSourceRead, principal=Depends(native_graph_explorer_depe
             return _call(service.inspect, body, principal)
     except NativeGraphExplorerError as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code}) from None
+
+@router.post("/document")
+def document(body: NativeSourceDocumentRead, principal=Depends(native_graph_explorer_dependency)):
+    try:
+        with _guest_response_binding(principal, body.scope.managed_world_id):
+            return _call(service.document, body, principal)
+    except NativeGraphExplorerError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code}) from None
+
 
 @router.post("/published-recap")
 def published_recap(body: PublishedRecapRead, principal=Depends(native_graph_explorer_dependency)):
