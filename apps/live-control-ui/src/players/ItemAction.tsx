@@ -43,13 +43,13 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   if(d.ammo&&!ammo.length&&!count)return <small>Check {d.ammo.toLowerCase()} stock in Players.</small>;
   if(host.actor.id!==host.draft.active_turn_entity_id)return <>
     {!compact&&summary}
-    {d.kind==="attack"&&<button type="button" className="spell-cast" disabled>Attack</button>}
+    {d.kind==="attack"&&<button type="button" className="item-verb" disabled>Attack</button>}
     <small>{compact?"On their turn":"Available on "+host.actor.name+"’s turn"}</small>
   </>;
   return <>
     {!compact&&summary}
-    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="spell-cast" key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
-      ["Drink","Administer"].map(label=><button type="button" className="spell-cast" key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
+    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
+      ["Drink","Administer"].map(label=><button type="button" className="item-verb" key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
     {mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
   </>;
 }
@@ -86,6 +86,8 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
   const [busy,wait]=useState(false),[error,warn]=useState("");
   const lock=useRef(false);
   const dialog=useRef<HTMLDialogElement>(null);
+  const issue=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{if(error)issue.current?.focus()},[error]);
   const selected=draft.entities.find(row=>row.id===target);
   const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&(rule.kind!=="attack"||Number(e.hp)>0));
   useLayoutEffect(()=>{
@@ -126,7 +128,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
       <button type="button" aria-label="Cancel item action" disabled={busy} onClick={cancel}>×</button>
     </header>
     {ask&&rule.ammo&&<small>Spend 1 · {paid?.name??rule.ammo} · {paid?.quantity??request?.opening} before attack</small>}
-    {error&&<div role="alert">{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
+    {error&&<div role="alert" ref={issue} tabIndex={-1}>{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
     <fieldset disabled={busy} onChange={()=>warn("")}>
     {ask&&request?<form key={ask.request} onSubmit={e=>{
       e.preventDefault();
@@ -136,7 +138,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
       <b>{ask.decision.critical?"Critical hit · ":""}{ask.decision.kind} {ask.decision.flat?"+ "+ask.decision.flat:""}</b>
       <div>{ask.decision.pools.flatMap((pool,k)=>Array.from({length:pool.dice},(_,i)=>
         <label key={k+"-"+i}>d{pool.sides} <input autoFocus={!k&&!i} name="face" type="number" required min={1} max={pool.sides}/></label>))}</div>
-      <button type="submit" className="primary">Resolve →</button>
+      <button type="submit" className="item-step">Resolve →</button>
     </form>:<form onSubmit={e=>{
       e.preventDefault();if(!target)return;
       const f=new FormData(e.currentTarget);
@@ -166,7 +168,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
         </details>
       </>}
       {selected?.hp===0&&<label key={target}><input name="wake" type="checkbox" required/> Alive and unconscious only from zero HP</label>}
-      <button type="submit" className="primary" disabled={!target}>{mode==="administer"?"Administer":self?"Drink":"Attack"} →</button>
+      <button type="submit" className="item-step" disabled={!target}>{mode==="administer"?"Administer":self?"Drink":"Roll attack"} →</button>
     </form>}
     </fieldset>
   </>;
