@@ -817,3 +817,80 @@ def test_readiness_upgrade_preserves_legacy_work_and_does_not_replay_drafts(
         _save(world, legacy, "Automatic processing.\n")
         assert document_work.reconcile_document_work() == 0
         assert [w.source_id for w in pending_document_work()] == [ident, legacy.page.work_object_id]
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_search_checkpoint_follows_committed_page_independently(application_state_dsn, enrolled):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work as complete,
+        pending_document_search_work as pending,
+    )
+
+    world, page = _page(enrolled=enrolled)
+    assert pending() == []
+    saved, rev = _save(world, page, "The river flows north.")
+    first, = pending(world_id=world)
+    assert first.content_sha256 == rev.content_sha256
+    retirement, = pending_document_support_work()
+    assert complete_document_support_work(retirement, lambda *_: None)
+    assert pending() == [first]
+    assert complete(first) and not complete(first)
+    saved, _ = _save(world, saved, rev.markdown)
+    assert pending() == []
+
+    def update(state, **patch):
+        return pages.update_page(
+            str(first.source_id), world_id=world, expected_revision=state.page.object_revision, **patch,
+        )
+
+    renamed = update(saved, title="North river")
+    second, = pending()
+    assert second.revision_id == first.revision_id
+    assert not complete(first)
+    edited, _ = _save(world, renamed, "The river flows south.")
+    third, = pending()
+    assert not complete(second)
+    visible = update(edited, metadata=edited.metadata.model_copy(update={"visibility_state": "player_safe"}))
+    fourth, = pending()
+    assert fourth.visibility == "player_safe" and not complete(third)
+    archived = update(visible, status="discarded")
+    assert pending() == [] and not complete(fourth)
+    update(archived, status="active")
+    restored, = pending()
+    other = create_world(name="Other corpus", owner_subject="subject:document-owner").record.world_id
+    assert other != world
+    blank = pages.create_page(world_id=other, title="Other notes")
+    _save(other, blank, "Elsewhere")
+    assert pending(limit=1) == pending(world_id=world) == [restored]
+    assert pending(after_generation=restored.generation) == pending(world_id=other)
+    assert not complete(fourth) and complete(restored)
+    assert pending(world_id=world) == []
+    assert len(pending_document_support_work()) == 2
+
+
+def test_search_checkpoint_cannot_follow_rebinding_or_purge(application_state_dsn):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work as complete,
+        pending_document_search_work as pending,
+    )
+    from tests.application_state.test_purge_journal import _insert
+
+    world, page = _page()
+    _save(world, page, "A river runs through it.")
+    original, = pending()
+    assert complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                   initialization_revision_id = 'rev:test', binding_version = binding_version + 1
+               WHERE world_id = %s""",
+            (world,),
+        )
+    rebound, = pending()
+    assert rebound.binding_version > original.binding_version
+    assert not complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, rebound.native_world_id, target_kind="world")
+    assert not pending()
+    assert not complete(rebound)
