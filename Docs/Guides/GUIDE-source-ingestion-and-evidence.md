@@ -425,3 +425,25 @@ against the ordered receipt bindings. A hidden or mismatched span blocks
 the proposal before generation. Withdrawal also blocks later retrieval
 and replay. These checks establish source correspondence only and do
 not grant permission to publish a statement.
+
+## Inspect saved document coverage
+
+Use the read-only source inspection operation `POST /api/live/native-source-inspection/coverage`
+with the same World scope as the source catalog. Hosted World owners and local
+GM operators can inspect the result. Keep it private. The response contains
+identifiers and digests, excluding source prose. It does not start processing.
+
+`dmb_document_coverage_v1` compares active authored Pages from one App snapshot
+with a pinned Core catalog. Each document lists zero-based indices into
+`catalog.sources` for current and historical origins. For a published recap
+the recorded Build launch connects the Page revision to the source artifact
+and exact source revision through its digest, campaign, session and World
+binding. An unlinked source may be independent of the Page library. A missing
+verified link alone cannot establish that the source does not exist.
+Concurrent saves or publication can move the two snapshots apart.
+
+Passage counts describe proper ranges within the Core byte bound. Covered
+bytes count overlapping windows once. Uncovered bytes exclude an explicitly
+declared substantive prefix and may include whitespace. Publisher declarations,
+catalog completeness, and observed query results are separate measurements.
+Always verify query selection, authorization and citation reopening separately.
