@@ -246,7 +246,13 @@ def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_
         source_artifact=SimpleNamespace(source_artifact_id="core-doc"),
         source_revision=SimpleNamespace(source_revision_id="core-rev", content_sha256=digest),
     )
-    monkeypatch.setattr(core, "list_admitted_native_text_sources", lambda _: SimpleNamespace(sources=(item,)))
+    reads = []
+
+    def metadata(_):
+        reads.append("catalog")
+        return SimpleNamespace(sources=(item,))
+
+    monkeypatch.setattr(core, "list_admitted_native_text_sources", metadata)
 
     def prepare():
         return core.NativeCorpusContext(SimpleNamespace(native_world_id="native-a"), None,
@@ -259,5 +265,49 @@ def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_
         assert batch._eligible_source(prepare(), selection) is item
         save_page(tmp_path, record.document_id, "Replacement.\n")
         assert batch._eligible_source(prepare(), selection) is None
+        assert reads == ["catalog"]
         assert prepare().admitted_source_metadata == ()
         assert unavailable_pairs("native-a", [item], historical=True) == set()
+
+
+def test_recap_reopen_checks_each_origin_even_with_cached_passages(tmp_path, source, context, monkeypatch):
+    from types import SimpleNamespace as Row
+
+    from application_state.content import pages
+    from application_state.source.service import get_source_revision_metadata
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    first = Row(origin=Row(namespace="dungeonbuddy.app-recap-source.v1", object_id=key,
+                           revision_id=str(revision.source_revision_id)),
+                source_artifact=Row(source_artifact_id="core-doc"),
+                source_revision=Row(source_revision_id="core-rev", content_sha256=digest),
+                evidence_ref_ids=("old",))
+    other = Row(origin=None, source_artifact=Row(source_artifact_id="other"),
+                source_revision=Row(source_revision_id="other-rev"), evidence_ref_ids=("valid",))
+    authority = Row(managed_world_id="managed-a", native_world_id="native-a")
+    fresh = Row(authority=authority, binding=context, resolve_identity=lambda _: context, access=None)
+    monkeypatch.setattr(core, "_refresh_native_context", lambda *a, **kw: fresh)
+    monkeypatch.setattr(core, "_guest_access", lambda *a: None)
+    monkeypatch.setattr(core, "list_admitted_native_text_sources",
+                        lambda _, evidence_ref_ids: Row(sources=(first, other)))
+    monkeypatch.setattr(core, "open_admitted_native_span", lambda *_: Row(source_body_size=40, text="Original"))
+
+    def catalog(ref):
+        pin = Row(evidence_ref_id=ref)
+        return Row(authority=authority, source=pin, span_pin=pin, body_bytes=40)
+
+    old, valid = catalog("old"), catalog("valid")
+    save_page(tmp_path, record.document_id, "Replacement.\n")
+    assert core.reopen_published_recap_passages(
+        fresh, authority=authority, catalogs=(old, valid), principal=None,
+        captured_passages={"old": (old, "Original"), "valid": (valid, "Available")},
+    ) == (None, "Available")
+    assert core.reopen_published_recap_passage(fresh, authority=authority, catalog=old, principal=None) == "Original"
+    page = pages.get_page(record.document_id, world_id="managed-a")
+    pages.update_page(record.document_id, world_id="managed-a",
+                      expected_revision=page.page.object_revision, status="discarded")
+    assert core.reopen_published_recap_passage(fresh, authority=authority, catalog=old, principal=None) is None

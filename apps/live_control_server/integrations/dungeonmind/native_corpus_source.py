@@ -541,9 +541,10 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     pairs.pop((artifact, revision), None)
         # Drop stale Build recaps before ordinary fallback can open their bodies.
         if pairs and isinstance(prepared, NativeCorpusContext):
+            cached = "admitted_source_metadata" in vars(prepared)
             admitted = {(item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                         for item in prepared.admitted_source_metadata}
-            stale = unavailable_pairs(authority.native_world_id, prepared.admitted_source_metadata)
+            stale = unavailable_pairs(authority.native_world_id, prepared.admitted_source_metadata) if cached else set()
             for pair in pairs.keys() - (admitted - stale):
                 del pairs[pair]
                 unavailable += 1
@@ -1930,16 +1931,19 @@ class DirectNativeSourceBatch:
         original_index = self.prepared.direct_source_index
         if key not in original_index:
             raise ValueError("Direct source choice is absent from its original admitted catalogue")
-        # App edits precede Core publication, even when the Core epoch is unchanged.
-        if is_build_recap(getattr(original_index[key], "origin", None)):
-            return fresh.direct_source_index.get(key)
         epoch = fresh.access.source_view.epoch
         if epoch == self.prepared.access.source_view.epoch:
-            return original_index[key]
-        if epoch != self.fresh_epoch:
-            self.fresh_index = fresh.direct_source_index
-            self.fresh_epoch = epoch
-        return self.fresh_index.get(key)
+            selected = original_index[key]
+        else:
+            if epoch != self.fresh_epoch:
+                self.fresh_index = fresh.direct_source_index
+                self.fresh_epoch = epoch
+            selected = self.fresh_index.get(key)
+        # An App edit can precede Core publication. Recheck only this origin.
+        if selected and is_build_recap(getattr(selected, "origin", None)):
+            if unavailable_pairs(fresh.authority.native_world_id, [selected]):
+                return None
+        return selected
 
     def group_kind(self, key):
         source = self.prepared.direct_source_index.get(key)
@@ -2126,22 +2130,22 @@ def read_direct_native_source(prepared, *, authority, source_artifact_id, source
         )
 
 
-def _recap_accessible(fresh, catalogs, *, historical=False):
+def _accessible_recap_refs(fresh, catalogs, *, historical=False):
     refs = tuple(row.span_pin.evidence_ref_id for row in catalogs)
     if not refs:
-        return True
+        return set()
     items = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=refs).sources
-    covered = {ref for item in items for ref in item.evidence_ref_ids}
-    return set(refs) <= covered and not unavailable_pairs(
-        fresh.authority.native_world_id, items, historical=historical,
-    )
+    denied = unavailable_pairs(fresh.authority.native_world_id, items, historical=historical)
+    return {ref for item in items
+            if (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id) not in denied
+            for ref in item.evidence_ref_ids}
 
 
 def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
     """Read only the published bytes behind the saved citation."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
-        if not _recap_accessible(fresh, [catalog], historical=True):
+        if catalog.span_pin.evidence_ref_id not in _accessible_recap_refs(fresh, [catalog], historical=True):
             return None
         opened = open_admitted_native_span(fresh.access, catalog.span_pin)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
@@ -2160,12 +2164,13 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
     """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
-        if not _recap_accessible(fresh, catalogs):
-            return (None,) * len(catalogs)
+        allowed = _accessible_recap_refs(fresh, catalogs)
         texts = [None] * len(catalogs)
         misses = []
         budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
         for index, catalog in enumerate(catalogs):
+            if catalog.span_pin.evidence_ref_id not in allowed:
+                continue
             captured = (captured_passages or {}).get(catalog.source.evidence_ref_id)
             if (captured is not None and captured[0] == catalog and catalog.authority == fresh.authority
                     and (budget is None or budget.covers_pin(catalog.span_pin))):
