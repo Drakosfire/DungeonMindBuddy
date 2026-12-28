@@ -226,3 +226,38 @@ def test_build_recap_support_follows_page_access(tmp_path, source, context):
                       expected_revision=visible.page.object_revision, status="discarded")
     assert access() is False
     assert project().status == "retracted"
+
+
+def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_path, source, context, monkeypatch):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from application_state.source.service import get_source_revision_metadata
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.integrations.dungeonmind.build_recap_origin import unavailable_pairs
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    item = SimpleNamespace(
+        origin=SimpleNamespace(namespace="dungeonbuddy.app-recap-source.v1", object_id=key,
+                               revision_id=str(revision.source_revision_id)),
+        source_artifact=SimpleNamespace(source_artifact_id="core-doc"),
+        source_revision=SimpleNamespace(source_revision_id="core-rev", content_sha256=digest),
+    )
+    monkeypatch.setattr(core, "list_admitted_native_text_sources", lambda _: SimpleNamespace(sources=(item,)))
+
+    def prepare():
+        return core.NativeCorpusContext(SimpleNamespace(native_world_id="native-a"), None,
+            SimpleNamespace(source_view=SimpleNamespace(epoch=7)), None, None, None)
+
+    prepared = prepare()
+    selection = ("core-doc", "core-rev", digest)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(prepared, prepared.authority, scope)
+        assert batch._eligible_source(prepare(), selection) is item
+        save_page(tmp_path, record.document_id, "Replacement.\n")
+        assert batch._eligible_source(prepare(), selection) is None
+        assert prepare().admitted_source_metadata == ()
+        assert unavailable_pairs("native-a", [item], historical=True) == set()

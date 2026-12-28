@@ -528,9 +528,9 @@ def test_direct_batch_reuses_selection_indexes_and_builds_each_verified_result_o
         calls.append('refresh')
         return original_refresh(**fields)
 
-    def count_build(*args):
+    def count_build(*args, **kwargs):
         calls.append('build')
-        return original_build(*args)
+        return original_build(*args, **kwargs)
 
     def presentation(items, world_id):
         displayed.append(tuple((item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
