@@ -97,10 +97,10 @@ export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     </div>}
     <div>
-    {p.level!=null&&<details open>
+    {pending&&p.level!=null&&<details open>
     <summary>Attacks</summary><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </details>}
-    {!pending&&<Inventory toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
+    {!pending&&<Inventory showAttacks={p.level!=null} toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
     {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
     </div></div>

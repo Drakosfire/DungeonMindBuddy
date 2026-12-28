@@ -26,6 +26,7 @@ class Use(Closed):
     opening: int | None = Field(
         None, strict=True, gt=0, le=2147483647, exclude_if=lambda v: v is None
     )
+    record_ammo: Literal[True] | None = Field(None, exclude_if=lambda v: v is None)
     ammunition: str | None = Field(None, max_length=512)
     mode: Literal["melee", "thrown", "ranged", "drink", "administer"]
     feet: int = Field(strict=True, ge=0, le=100000)
@@ -138,6 +139,12 @@ def resolve(saved, sheet, x, items, rows):
     item, b, rule = get(x.item)
     attack = rule["kind"] == "attack"
     check(attack or rule["kind"] == "restore")
+    if x.record_ammo:
+        check(
+            x.opening and not x.ammunition and rule.get("ammo")
+            and item.get("recognition", {}).get("can_count_ammo"),
+            "Check existing ammunition before counting a new stack.",
+        )
     activation = "Action" if attack else "Bonus Action"
     check(
         stock.available(rows, saved.encounter_id, draft.round, activation),
@@ -246,7 +253,15 @@ def resolve(saved, sheet, x, items, rows):
         if b.rider:
             data["extra"] = dict(kind=rule["damage"], dice=1, sides=int(b.rider[1:]))
         if unit := rule.get("ammo"):
-            debit, _, ammo = get(x.ammunition, weapon=b.definition)
+            if x.record_ammo:
+                # Only a checked server offer can open stock. No write until settlement.
+                ammo = grants.options()["ammo/" + b.definition]
+                debit = dict(
+                    key="gm:" + str(x.cast), name=ammo["name"], quantity=x.opening,
+                    definition="ammo/" + b.definition, basis=digest([x.cast.hex, b.definition, x.opening]),
+                )
+            else:
+                debit, _, ammo = get(x.ammunition, weapon=b.definition)
             check(
                 ammo.get("weapon") == b.definition and ammo.get("unit") == unit,
                 "Select compatible ammunition.",
@@ -263,7 +278,7 @@ def resolve(saved, sheet, x, items, rows):
             and (x.actor != x.target or not x.feet)
         )
         data["grade"] = b.grade
-    if x.opening is not None:
+    if x.opening is not None and not x.record_ammo:
         check(
             attack
             and (rule.get("ammo") or x.mode == "thrown")
@@ -390,8 +405,13 @@ def handle(scope, version, principal, encounter_id, x, authorize):
     if isinstance(result, dict):
         return result
     draft, debit, units, activation = result
-    graph, _, _ = inventory.sheet_facts(scope, version, principal)
+    graph, facts, _ = inventory.sheet_facts(scope, version, principal)
     check(graph == view["graph_revision"], "World changed. Review inventory again.")
+    if x.record_ammo:
+        position = saved.placement
+        valid, witness, _ = inventory.facts(facts, pin.pc_id, position.campaign, position.session)
+        check(valid)
+        debit["basis"] = inventory.digest([pin.pc_id, witness, position.campaign, debit["key"], [], []])
     with checked_unit_of_work() as conn:
         check(
             _standard(conn, scope.world_id, encounter_id) == saved,
@@ -405,6 +425,8 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             stock.db.require_uncontested(
                 conn, scope, version, pin.pc_id, key, saved.placement
             )
+        if x.record_ammo:
+            rows = stock.record_count(conn, scope, version, saved, pin, debit, graph, rows)
         stock.pay(
             conn,
             scope,

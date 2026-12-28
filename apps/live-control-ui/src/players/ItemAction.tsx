@@ -2,13 +2,15 @@ import {createContext,useContext,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Casting} from '../combat/AttackCast';
 import type {CombatEntity,CombatEncounterDraft} from '../combat/combatTypes';
-import {TrackerTargets} from '../combat/TrackerTargets';
+import {ArmorValue} from '../combat/DerivedArmor';
+import {compareWeapon} from './equipment';
+import './itemAction.css';
 import type {View,Entry} from './Inventory';
 import type {Definition} from './ItemBinding';
 
 type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
-export type ItemAttempt={opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
+export type ItemAttempt={record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands:number;feet:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
 function binding(item:Entry){
@@ -18,9 +20,16 @@ function binding(item:Entry){
     if(last?.observation.binding?.ready)return last.observation.binding;
   }
 }
-export function ItemAction({item,view}:{item:Entry;view:View}){
+export function attackDefinition(item:Entry,view:View){
+  const b=binding(item);
+  const d=b&&view.definitions?.[b.definition];
+  return d?.kind==="attack"?d:undefined;
+}
+
+export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:boolean}){
   const host=useContext(ItemHost);
-  const [mode,useMode]=useState('');
+  const [mode,setMode]=useState("");
+  const origin=useRef<HTMLButtonElement>(null);
   const b=binding(item);
   const d=b&&view.definitions?.[b.definition];
   if(!d||!b||!['attack','restore'].includes(d.kind))return null;
@@ -29,23 +38,45 @@ export function ItemAction({item,view}:{item:Entry;view:View}){
   const summary=d.ammo&&ammo.length>0&&<small>{ammo.length===1
     ?ammo[0].name+(ammo[0].quantity==null?" · count needed":" · "+ammo[0].quantity+" left")
     :ammo.length+" compatible stacks"}</small>;
+  const count=!!d.ammo&&!ammo.length&&item.recognition?.can_count_ammo;
   if(!host?.casting||!view.stock_pin)return <>{summary}</>;
-  if(d.ammo&&!ammo.length)return <small>Check {d.ammo.toLowerCase()} stock in Players.</small>;
+  if(d.ammo&&!ammo.length&&!count)return <small>Check {d.ammo.toLowerCase()} stock in Players.</small>;
   if(host.actor.id!==host.draft.active_turn_entity_id)return <>
-    {summary}
-    {item.recognition&&<button type="button" className="spell-cast" disabled>Attack</button>}
-    <small>Available on {host.actor.name}’s turn</small>
+    {!compact&&summary}
+    {d.kind==="attack"&&<button type="button" className="spell-cast" disabled>Attack</button>}
+    <small>{compact?"On their turn":"Available on "+host.actor.name+"’s turn"}</small>
   </>;
   return <>
-    {summary}
-    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="spell-cast" key={m} onClick={()=>useMode(m)}>{m==='thrown'?'Throw':'Attack'}</button>):
-      ["Drink","Administer"].map(label=><button type="button" className="spell-cast" key={label} onClick={()=>useMode(label.toLowerCase())}>{label}</button>)}
-    {mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} cancel={()=>useMode('')}/>}
+    {!compact&&summary}
+    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="spell-cast" key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
+      ["Drink","Administer"].map(label=><button type="button" className="spell-cast" key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
+    {mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
   </>;
 }
 
-function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casting:Casting;mode:string;item:Entry;pin:string;rule:Definition;cancel:()=>void;ammo:Entry[]}){
-  const tracker=useContext(TrackerTargets);
+function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:CombatEntity;target:string;pick:(id:string)=>void;attack:boolean}){
+  const side=(e:CombatEntity)=>e.team==="neutral"?"Neutral":(e.team==="enemy")===(actor.team==="enemy")?"Allies":"Enemies";
+  const needsAC=(e:CombatEntity)=>attack&&!(typeof e.ac==="number"&&Number.isInteger(e.ac)&&e.ac>0);
+  const groups=attack?["Enemies","Allies","Neutral"]:["Allies","Enemies","Neutral"];
+  const primary=groups.find(g=>rows.some(e=>side(e)===g));
+  return <div className="item-targets">
+    {!primary&&<small>No eligible targets</small>}
+    {groups.map(g=>{
+      const choices=rows.filter(e=>side(e)===g);
+      return choices.length>0&&<details key={g} open={g===primary}>
+        <summary>{g} · {choices.length}</summary>
+        <div>{choices.map(e=><button key={e.id} type="button" disabled={needsAC(e)} aria-pressed={e.id===target} onClick={()=>pick(e.id)}>
+          <span>{e.id===target?"✓ ":""}{e.name}</span>
+          <span>{needsAC(e)?"Needs AC":<>AC <ArmorValue entity={e}/> · {e.hp??"?"} HP</>}</span>
+        </button>)}</div>
+      </details>;
+    })}
+  </div>;
+}
+
+function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host&{origin:HTMLButtonElement|null;casting:Casting;mode:string;item:Entry;pin:string;rule:Definition;cancel:()=>void;ammo:Entry[]}){
+  const weapon=rule.kind==="attack"?compareWeapon("sheet",rule.name):undefined;
+  const recordAmmo=!!rule.ammo&&!ammo.length&&!!item.recognition?.can_count_ammo;
   const self=mode==="drink";
   const [stack,selectStack]=useState("");
   const paid=mode==="thrown"?item:ammo.length===1?ammo[0]:ammo.find(a=>a.key===stack);
@@ -57,18 +88,22 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
   const dialog=useRef<HTMLDialogElement>(null);
   const selected=draft.entities.find(row=>row.id===target);
   const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&(rule.kind!=="attack"||Number(e.hp)>0));
-  const dock=!self&&!ask?tracker?.host.current:null;
-  const publish=tracker?.set;
   useLayoutEffect(()=>{
-    if(dock&&publish){
-      publish({eligible:eligible.map(e=>e.id),limit:1,targets:target?[target]:[],choose:(id,add)=>{if(!lock.current){warn("");pick(add?id:"")}},cancel,busy});
-      return ()=>publish(null);
-    }
     const node=dialog.current!;
-    if(tracker?.sheet.current&&!tracker.sheet.current.open)tracker.sheet.current.showModal();
     node.showModal();
-    return ()=>node.close();
-  },[dock,publish,target,busy]);
+    const anchor=origin?.closest(".combat-statblock-projection,.combat-mechanics-dialog,.combat-player");
+    function place(){
+      const rect=anchor?.getBoundingClientRect();
+      if(!rect?.width)return;
+      const width=Math.min(420,Math.max(300,rect.width-16),window.innerWidth-16);
+      node.style.width=width+"px";
+      node.style.marginInline="0";
+      node.style.left=Math.max(8,Math.min(window.innerWidth-width-8,rect.left+(rect.width-width)/2))+"px";
+    }
+    place();
+    window.addEventListener("resize",place);
+    return ()=>{window.removeEventListener("resize",place);node.close();origin?.focus({preventScroll:true})};
+  },[origin]);
   async function run(body:ItemAttempt){
     if(lock.current)return;
     lock.current=true;wait(true);warn("");remember(body);
@@ -81,9 +116,16 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
     finally{lock.current=false;wait(false)}
   }
   const content=<>
-    <header><strong>{item.name} · {selected?.name||"Choose a target"}</strong>
+    <header><div><strong>{item.name}</strong>
+      {rule.kind==="attack"&&<div className="item-profile">
+        {item.recognition?.attack??weapon?.damage??rule.damage}
+        {weapon&&weapon.properties!=="—"&&<small>{weapon.properties}</small>}
+      </div>}
+      {selected&&<div className="item-aim">→ {selected.name}</div>}
+    </div>
       <button type="button" aria-label="Cancel item action" disabled={busy} onClick={cancel}>×</button>
     </header>
+    {ask&&rule.ammo&&<small>Spend 1 · {paid?.name??rule.ammo} · {paid?.quantity??request?.opening} before attack</small>}
     {error&&<div role="alert">{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
     <fieldset disabled={busy} onChange={()=>warn("")}>
     {ask&&request?<form key={ask.request} onSubmit={e=>{
@@ -100,16 +142,21 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
       const f=new FormData(e.currentTarget);
       void run({wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
         opening:f.has("opening")?Number(f.get("opening")):undefined,
-        ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),hands:Number(f.get('hands')??0),feet:Number(f.get('feet')??0),
+        record_ammo:recordAmmo?true:undefined,ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),hands:Number(f.get('hands')??0),feet:Number(f.get('feet')??0),
         defense:String(f.get('defense')??'normal'),roll:String(f.get('roll')??'normal')});
     }}>
-      {!self&&!dock&&eligible.map(row=><button key={row.id} type="button" aria-pressed={row.id===target} onClick={()=>pick(row.id)}>{row.name}</button>)}
+      {!self&&<Targets rows={eligible} actor={actor} target={target} pick={id=>{warn("");pick(id)}} attack={rule.kind==="attack"}/>}
       {!self&&<label>Distance (ft) <input type="number" name="feet" min="0" required max={rule.feet}/></label>}
       {rule.kind==="attack"&&<>
+        {rule.grip===2?<label><input type="checkbox" name="hands" value="2" required/>Two hands free</label>:
         <label>Hands available <select name="hands" required defaultValue="">
-          <option value="">Choose…</option>{rule.grip===1&&!rule.ammo&&<option>1</option>}<option>2</option></select></label>
+          <option value="">Choose…</option>{rule.grip===1&&!rule.ammo&&<option>1</option>}<option>2</option></select></label>}
         {ammo.length>1&&<label>Ammunition<select name="ammo" required value={stack} onChange={e=>selectStack(e.target.value)}><option value="">Choose…</option>
           {ammo.map((v,i)=><option key={v.key} value={v.key}>{i+1} · {v.name}{v.quantity!=null?" × "+v.quantity:""}</option>)}</select></label>}
+        {recordAmmo&&<label className="count-stock">Record {rule.ammo?.toLowerCase()} count
+          <input type="number" name="opening" min="1" max={2147483647} required/>
+          <small>None listed. Enter stock before spending one.</small>
+        </label>}
         {paid&&(paid.quantity==null
           ?<label key={paid.key}>How many {paid.name} before this attack?<input type="number" name="opening" min="1" max={2147483647} required/></label>
           :<small>Spend 1 · {paid.name} · {paid.quantity} left before attack</small>)}
@@ -123,7 +170,6 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo}:Host&{casti
     </form>}
     </fieldset>
   </>;
-  if(dock)return createPortal(<section aria-label={"Target for "+item.name} className="combat-effects attack-wizard tracker-cast">{content}</section>,dock);
-  return createPortal(<dialog aria-label={"Use "+item.name} className="combat-effects attack-wizard" ref={dialog}
-    onCancel={e=>{e.preventDefault();if(!busy)cancel()}}>{content}</dialog>,document.body);
+  return createPortal(<dialog aria-label={"Use "+item.name} className="combat-effects attack-wizard item-wizard" ref={dialog}
+    onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)cancel()}}>{content}</dialog>,document.body);
 }

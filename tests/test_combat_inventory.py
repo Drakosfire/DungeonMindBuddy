@@ -328,3 +328,20 @@ def test_start_inventory_deducts_spent_stock(bath):
         stock_event=dict(origin=1,units=1))
     item=next(i for i in port.items_at(rows,"pc",start,([debit],[review]),sheet) if i["key"]==original["key"])
     assert item["quantity"]==0 and item["state"]=="consumed"
+
+
+def test_scan_once_per_distinct_campaign_and_cutoff(bath):
+    p, rows, sheet = bath
+
+    class Measured(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    observed = Measured(rows)
+    result, valid = port._placed(observed, "pc", p, ([], []), sheet, None)
+    assert valid and any(i["name"] == "glowing mushrooms" for i in result)
+    # One changes scan plus one each for current and continued campaign.
+    assert observed.reads == 3

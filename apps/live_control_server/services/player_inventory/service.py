@@ -7,7 +7,7 @@ from application_state import player_inventory as db, player_sheets as sheets
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
 from apps.live_control_server.services import native_graph_inspection as inspection
 from .capabilities import options
-from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project
+from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project_facts
 
 
 class Correction(sheets.Record):
@@ -87,8 +87,9 @@ def read(
     args = (scope, version, pc, campaign)
     reviews = db.history(*args)
     expected = reviews[-1]["version"] if reviews else 0
-    items = project(rows, pc, campaign, through, sheet, reviews)
-    valid, _, _ = facts(rows, pc, campaign, through)
+    evidence = facts(rows, pc, campaign, through)
+    valid, _, _ = evidence
+    items = project_facts(evidence, pc, campaign, through, sheet, reviews)
     if not correction and through is None:
         from .recognition import recognize
         recognize(items, sheet, reviews, scope=scope, valid=valid)
@@ -111,7 +112,7 @@ def read(
                 basis="",
                 observation=correction.observation.model_dump(),
             )
-            items = project(rows, pc, campaign, None, sheet, [*reviews, seed])
+            items = project_facts(evidence, pc, campaign, None, sheet, [*reviews, seed])
         elif correction.name is not None:
             raise HTTPException(422, "Existing items keep their source identity.")
         item = next((i for i in items if i["key"] == key and i["available"]), None)

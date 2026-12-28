@@ -240,7 +240,8 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-def test_recognized_attack(application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("printed", [True, False])
+def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
     from datetime import UTC, datetime
@@ -266,7 +267,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch):
         proficiency=3,
         abilities={"str": 8, "dex": 14},
         attacks="Crossbow, Light · +5 · 1d8+2 Piercing",
-        inventory="Crossbow, Light\nCrossbow Bolts (20)",
+        inventory="Crossbow, Light\nCrossbow Bolts (20)" if printed else "Crossbow, Light",
     )
     host = sheets.append(
         scope,
@@ -351,9 +352,24 @@ def test_recognized_attack(application_state_dsn, monkeypatch):
         )
 
     def remaining():
-        return next(i for i in view(other)["items"] if i["key"] == "sheet:1:2")[
-            "quantity"
-        ]
+        if printed:
+            return next(i for i in view(other)["items"] if i["key"] == "sheet:1:2")["quantity"]
+        current = repository_read()
+        entries = view(current)["items"]
+        if len(entries) == 1:
+            assert entries[0]["recognition"]["can_count_ammo"]
+            return None
+        stack = next(i for i in entries if i["source"] == "gm")
+        assert c.grants.prepared(stack, 1)
+        assert not next(i for i in entries if i["source"]=="sheet")["recognition"].get("can_count_ammo")
+        assert next(i for i in view(other)["items"] if i["source"] == "gm")["uncertain"]
+        return stack["quantity"]
+
+    def repository_read():
+        with checked_unit_of_work() as conn:
+            return combat_cast._standard(conn, scope.world_id, saved.encounter_id)
+
+    initial = 20 if printed else None
 
     op = c.Use(
         revision=3,
@@ -362,7 +378,9 @@ def test_recognized_attack(application_state_dsn, monkeypatch):
         actor="a",
         target="b",
         stock_pin=view(saved)["stock_pin"],
-        ammunition="sheet:1:2",
+        ammunition="sheet:1:2" if printed else None,
+        record_ammo=None if printed else True,
+        opening=None if printed else 20,
         mode="ranged",
         feet=20,
         hands=2,
@@ -375,7 +393,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch):
 
     if os.environ.get("BUDDY_ATTACK_WORKER"):
         prompt = run()
-        assert prompt["status"] == "ask" and remaining() == 20
+        assert prompt["status"] == "ask" and remaining() == initial
         op.answers.append(c.Answer(request=prompt["request"], value=[1]))
     else:
 
@@ -385,7 +403,16 @@ def test_recognized_attack(application_state_dsn, monkeypatch):
             return dict(status="settled", ledger=ledger, strike={})
 
         monkeypatch.setattr(c.attack_worker, "ask", miss)
-    assert remaining() == 20 and run() == run() and remaining() == 19
+    if not printed:
+        calls = []
+        def stop():
+            calls.append(True)
+            if len(calls) == 2:
+                raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError, match="late failure"):
+            c.handle(scope, 3, None, saved.encounter_id, op, stop)
+        assert not db.history(scope, 3, "pc", "a")
+    assert remaining() == initial and run() == run() and remaining() == 19
     undo = combat_cast.Undo(revision=4, undo=op.cast)
     for _ in range(2):
         combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
