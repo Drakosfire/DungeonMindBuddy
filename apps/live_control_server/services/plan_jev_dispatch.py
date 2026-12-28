@@ -482,7 +482,11 @@ class PlanJevDispatch:
             if self.parent.inventory_menu != "lineup_v1":
                 raise PiUnavailable("Missing saved lineup offer")
             return complete(self.adapter, None)
-        result = await lookup(self.adapter, dialogue, self.world_work, calls)
+        if event.inventory_query is not None:
+            from .world_inventory import typed_lookup
+            result = typed_lookup(self.adapter, self.world_work, event.inventory_query)
+        else:
+            result = await lookup(self.adapter, dialogue, self.world_work, calls)
         return complete(self.adapter, result)
 
     def domain_ballot(self):
@@ -611,7 +615,10 @@ class PlanJevDispatch:
 
     @staticmethod
     def _wire_view(prepared):
-        return {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
+        from .flash_transport import Prepared
+        from application_state.agent_conversation.hybrid_action import IDENTITY
+        provider, model, mode = IDENTITY if isinstance(prepared, Prepared) else (PROVIDER, MODEL, "decision")
+        return {"provider": provider, "model": model, "apiMode": mode,
                 "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
                 "payloadUtf8Bytes": prepared.body_size}
 
@@ -640,8 +647,14 @@ class PlanJevDispatch:
                     from application_state.agent_conversation.jev_retrieval_contract import (
                         validate_prepared_identity, validate_choice_wire,
                     )
-                    validate_prepared_identity(prepared)
-                    validate_choice_wire(self._world_request, prepared.body, descriptions=True, ordered_state=True)
+                    from .flash_transport import Prepared
+                    from application_state.agent_conversation.hybrid_action import eligible, body
+                    if isinstance(prepared, Prepared):
+                        if not eligible(self.parent,self.domain_step) or prepared.body != body(self._world_request):
+                            raise ValueError("Unbound Flash wire")
+                    else:
+                        validate_prepared_identity(prepared)
+                        validate_choice_wire(self._world_request, prepared.body, descriptions=True, ordered_state=True)
                 elif semantic:
                     validate_prepared_requested_work(self.parent,prepared)
                 else:
@@ -742,8 +755,9 @@ class PlanJevDispatch:
             auth = auth_type(kind=auth_kind, event_id=uuid4(),
                 sequence=len(execution.events), provider_attempt_id=UUID(prepared.attempt_id),
                 decision_request_id=self.parent.request_id, parent_request_sha256=self.parent.digest,
-                envelope_sha256=prepared.body_sha256, serializer_version="typesafe-sdk-json-v1",
-                provider=PROVIDER, model=MODEL, api_mode=view["apiMode"], tool_schema_sha256=sha256(b"[]").hexdigest(),
+                envelope_sha256=prepared.body_sha256,
+                serializer_version="canonical-json-utf8-v1" if view["provider"]=="openrouter" else "typesafe-sdk-json-v1",
+                provider=view["provider"], model=view["model"], api_mode=view["apiMode"], tool_schema_sha256=sha256(b"[]").hexdigest(),
                 input_accounting_kind="estimated_token_count" if native_build else "conservative_upper_bound",
                 input_estimator=execution.policy.controller_continuation_accounting.policy if native_build else a.budget["estimator"],
                 input_tokens=estimate, output_token_reserve=0 if native_build else a.budget["outputReserveTokens"],
@@ -805,7 +819,7 @@ class PlanJevDispatch:
                 if self._pending_prefix is not None and self.adapter.context_capture is not None:
                     self.adapter.context_capture.bind_provider_request(
                         f"generationengine:{self.prepared.attempt_id}", self.authorization.provider_attempt_id)
-                self.call = {"provider": PROVIDER, "requested_model": MODEL,
+                self.call = {"provider": self.authorization.provider, "requested_model": self.authorization.model,
                     "runtime_api_request_id": f"generationengine:{self.prepared.attempt_id}",
                     "status": "error", "usage": {"status": "unavailable"}}
             return acknowledged
@@ -940,6 +954,10 @@ class PlanJevDispatch:
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
+                    from application_state.agent_conversation.hybrid_action import FlashResult
+                    if isinstance(result, FlashResult):
+                        selected_fields["inventory_query"] = result.choice.query
+                        selected_fields["evidence_target"] = result.choice.target
                     if selected_fields["world_action"] in ("find", "list", "read_saved_lineup"):
                         selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
@@ -1041,7 +1059,7 @@ class PlanJevDispatch:
         self.call.update(status=status, response_model=raw.get("response_model") or raw.get("resolved_model"),
             duration_ms=elapsed, api_duration=elapsed / 1000, usage=usage, inference_observation=raw)
 
-    async def run(self, *, transport=None, api_key=None, client=None, opening=None):
+    async def run(self, *, transport=None, api_key=None, client=None, opening=None, live_action_transport=False):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -1070,7 +1088,13 @@ class PlanJevDispatch:
                             else prepare_decision(self.parent, controller_accounting=self._native_accounting()))
                 with self._sdk_preparation as preparation:
                     preparation.enter_context(measure("controller_sdk_preparation"))
-                    result = await client.decide(request)
+                    import os
+                    from application_state.agent_conversation.hybrid_action import eligible
+                    if os.environ.get("DMB_REMEMBER_FLASH") == "1" and eligible(self.parent,self.domain_step):
+                        from .flash_transport import decide
+                        result = await decide(self, request, live_transport=live_action_transport)
+                    else:
+                        result = await client.decide(request)
                     from .conversation_opening import selected
                     if selected(result):
                         self.selection_event = result

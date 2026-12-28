@@ -146,7 +146,7 @@ def _finish(call):
                 return
             if decoder.unused_data or (not decoder.eof and call["phase"] != "interrupted"):
                 raise ValueError()
-        if call.get("provider") != "fal" and chunks.lstrip(b"\r\n").startswith((b"event:", b"data:")):
+        if call.get("provider") not in ("fal","openrouter") and chunks.lstrip(b"\r\n").startswith((b"event:", b"data:")):
             if not chunks.endswith(_SEPARATORS):
                 call["phase"] = "interrupted"
             if call["phase"] == "interrupted":
@@ -167,6 +167,12 @@ def _finish(call):
                     {k: item[k] for k in ("width", "height") if type(item.get(k)) is int}
                     for item in body["images"] if isinstance(item, dict)
                 ]
+        elif call.get("provider") == "openrouter" and call.get("api_mode") == "chat_completions":
+            from application_state.agent_conversation.hybrid_action import MODEL, decode
+            if call["model"] != MODEL:
+                raise ValueError("Unknown OpenRouter stream")
+            decode(text)
+            call["response"] = text
         elif _safe_response(text):
             call["response"] = text
         else:

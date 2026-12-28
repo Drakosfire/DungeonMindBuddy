@@ -466,3 +466,38 @@ and records separate attempts. The first question contains only the
 seven help choices and the original compiled conversation. The second
 receives the primary label and its own authorized choices. A pending
 answer bound to an existing operation follows its established owner.
+
+### Typed Remember trial
+
+In eligible fresh World GM openings, the proposed second decision receives
+the admitted dialogue and the read-only subset of the Remember menu. Flash
+returns one action with its arguments. A named source that corrects an
+unanswered question supplies a title for reading. Searching names and counts
+is a separate goal. A saved lineup uses the existing encounter binding.
+
+The host owns authorization and document identity. A model title is a lookup
+hint only. An evidence question preserves the current constraints and prior
+referent. Neither field establishes a fact. Optional research for discussion
+does not gate an explicit read. Keep the original request and response
+for replay and distinguish provider calls from deterministic local selection.
+This contract alone leaves dispatch unchanged.
+
+### Remember dispatch
+
+The local candidate enables the typed contract with DMB_REMEMBER_FLASH=1.
+Jev retains Domain and the other domains. Only a fresh, catalog-enabled
+World Remember action can use the pinned DeepInfra Flash provider through
+OpenRouter. Preserve exact request and stream for replay. Credentials come
+from OPENROUTER_API_KEY or DUNGEONBUDDY_OPENROUTER. An injected Jev transport
+cannot authorize network traffic to a separate provider.
+
+The existing catalog and lineup owners perform their authorized reads.
+The original evidence pipeline receives the resolved target. A unique
+literal title on this Send narrows page navigation. Existing evidence
+selection, authorization, citations and writer validation still apply.
+Reverting the setting preserves readers for saved Flash decisions.
+
+Catalog scope follows the current request independently of the subject.
+Page titles include character sheet pages. An either-kind question searches
+both catalogs. A correction replaces prior scope. Distinct unresolved
+subjects require clarification before lookup, using Find with empty terms.

@@ -116,6 +116,8 @@ def completion_for(context, execution, opening, result):
             raise ValueError("Lineup differs from original encounter")
     elif not isinstance(result, InventoryResult):
         raise ValueError("Expected catalog results")
+    elif opening.inventory_query is not None and result.query != opening.inventory_query:
+        raise ValueError("Catalog result differs from the selected arguments")
     elif (opening.world_action == "find" and not result.query.terms) != (not result.results):
         raise ValueError("Missing or unrequested inventory results")
     return SurfaceNativeCompletionV1(
