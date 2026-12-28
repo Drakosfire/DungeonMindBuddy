@@ -53,3 +53,11 @@ it('rejects another scene’s preparation before offering Start',async()=>{
  await screen.findByText(/Preparation belongs to another session scene/);
  expect(screen.queryByRole('button',{name:'Start this encounter'})).toBeNull();
 });
+
+it('requires a time for a fresh start from an undated session',async()=>{
+ api.read.mockResolvedValue({state:'prepared',preview:{...preview,position:null}});
+ render(<RunSceneEncounter context={context}/>);
+ expect(await screen.findByRole('button',{name:'Start this encounter'})).toBeDisabled();
+ expect(screen.getByText('Place in time')).toBeEnabled();
+ expect(api.create).not.toHaveBeenCalled();
+});

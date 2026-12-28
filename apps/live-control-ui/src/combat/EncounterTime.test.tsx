@@ -44,3 +44,12 @@ it('does not reuse an occurrence across sessions',async()=>{
   expect(screen.queryByText('Revelation')).toBeNull();
   expect(screen.getByText('Set time')).toBeDisabled();
 });
+
+it('does not move a stale placement onto the last remaining timeline',async()=>{
+  vi.mocked(placementOptions).mockResolvedValue({...timeline,timelines:{second:'t2'}});
+  render(<EncounterTime world="world" onChange={vi.fn()} value={{...source,campaign:'first',
+    relation:'session',session:17,location:null,event:null,prior:null}}/>);
+  fireEvent.click(screen.getByText('first · S17'));
+  await screen.findByLabelText('Campaign');
+  expect(screen.getByText('Set time')).toBeDisabled();
+});

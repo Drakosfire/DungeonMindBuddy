@@ -50,7 +50,7 @@ function TimeDialog({world,value,disabled,close,onChange}:Props&{close:()=>void}
       if(!active)return;
       setData(d);
       const names=Object.keys(d.timelines);
-      if(names.length===1)select(names[0]);
+      if(!campaign&&names.length===1)select(names[0]);
     }).catch(e=>{if(active)warn(String(e));});
     return ()=>{active=false;};
   },[world,attempt]);

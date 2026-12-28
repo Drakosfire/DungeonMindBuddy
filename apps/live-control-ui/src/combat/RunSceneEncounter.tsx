@@ -50,7 +50,7 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
   }catch(error){if(epoch.current===generation)setMessage(`${String(error)} The creation intent remains retained.`);}
   finally{if(epoch.current===generation)setBusy(false);}
  }
- async function start(){if(!preview)return;const generation=epoch.current;try{
+ async function start(){if(!preview||!position)return;const generation=epoch.current;try{
   const common={...(position?{position}:{}),operation_id:crypto.randomUUID(),expected_preparation_digest:preview.preparation_digest,template:preview.template,preview_digest:preview.preview_digest};
   const request:MaterializeRequest=preview.initialization_policy==='dmb_preserve_manual_preparation_v2'
     ?{...common,schema_version:'dmb_scene_encounter_materialize_v2',initialization_policy:preview.initialization_policy}
@@ -70,6 +70,6 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
   {preview.saved_mechanics.map(snapshot => <CombatMechanicsInspection key={snapshot.snapshot_digest} snapshot={snapshot} presentation="dialog"/>)}
  </section>}
  <EncounterTime key={key} world={worldId} value={position} onChange={setPosition} disabled={busy||fatal||context.readOnly}/>
- <button disabled={busy||fatal||context.readOnly} onClick={start}>{position?'Start this encounter':'Start without a timeline'}</button>{context.readOnly&&<p>Reopen the session to start its encounter.</p>}</>}
+ <button disabled={!position||busy||fatal||context.readOnly} onClick={start}>Start this encounter</button>{context.readOnly&&<p>Reopen the session to start its encounter.</p>}</>}
  </section>;
 }
