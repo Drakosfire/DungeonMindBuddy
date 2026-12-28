@@ -8,7 +8,9 @@ import type {
   LocalObjectId,
   LocalRelationshipId,
   LocalWorldId,
+  LocalWorldObject,
   LocalWorldRecord,
+  LocalWorldRelationship,
   PublishedRevisionId,
   WriteLayoutResult,
 } from "../localWorld/localWorldRepository";
@@ -19,6 +21,8 @@ import {
   type NativeGraph,
   type NativeGraphCompleteness,
   type NativeGraphDemoApi,
+  type NativeGraphEdge,
+  type NativeGraphNode,
   type NativeObjectKind,
   type NativePrepareRequest,
   type OperationLookupResult,
@@ -245,37 +249,44 @@ function writeLayout(worldId: string, positions: Readonly<Record<string, { reado
   }
 }
 
-/**
- * The legacy canvas accepts a LocalWorldRecord shape. This is only a view model:
- * native IDs are copied verbatim, the published revision comes from the server,
- * and browser state is limited to presentation layout and recoverable form drafts.
- */
-function toCanvasSnapshot(graph: NativeGraph) {
-  const worldId = graph.world_id as LocalWorldId;
+/** Verified display appends retain the unchanged native rows. */
+function canvasRowMapper<Source extends object, Row>(convert: (source: Source) => Row) {
+  const converted = new WeakMap<Source, Row>();
+  return (sources: readonly Source[]) => sources.map(source => {
+    const prior = converted.get(source);
+    if (prior !== undefined) return prior;
+    const row = convert(source);
+    converted.set(source, row);
+    return row;
+  });
+}
+
+function toCanvasObject(node: NativeGraphNode) {
+  const presentation = nativeGraphPresentation(node);
   return {
-  worldId,
-  title: "DungeonMind native graph",
-  objects: graph.nodes.map((node) => {
-    const presentation = nativeGraphPresentation(node);
-    return {
-      id: node.id as LocalObjectId,
-      name: presentation.displayName,
-      kind: presentation.displayKind,
-      properties: {
-        recordedNames: [...presentation.recordedNames],
-        recordedClassifications: [...presentation.classificationTerms],
-      },
-    };
-  }),
-  relationships: graph.edges.map((edge) => ({
+    id: node.id as LocalObjectId,
+    name: presentation.displayName,
+    kind: presentation.displayKind,
+    properties: {
+      recordedNames: [...presentation.recordedNames],
+      recordedClassifications: [...presentation.classificationTerms],
+    },
+  } satisfies LocalWorldObject;
+}
+
+function toCanvasRelationship(edge: NativeGraphEdge): LocalWorldRelationship {
+  return {
     id: edge.id as LocalRelationshipId,
     fromObjectId: edge.source_id as LocalObjectId,
     toObjectId: edge.target_id as LocalObjectId,
     kind: edge.predicate,
     properties: {},
-  })),
-  } satisfies LocalWorldRecord["snapshot"];
+  };
 }
+
+type NativeCanvasSnapshot = LocalWorldRecord["snapshot"] & {
+  readonly objects: readonly ReturnType<typeof toCanvasObject>[];
+};
 
 function toCanvasRecord(
   graph: NativeGraph,
@@ -383,7 +394,7 @@ interface NativeGraphDemoContextProps {
   readonly onRefresh: () => void;
   readonly onExport: () => void;
   readonly canRefresh: boolean;
-  readonly canvasSnapshot: ReturnType<typeof toCanvasSnapshot> | null;
+  readonly canvasSnapshot: NativeCanvasSnapshot | null;
   readonly nodesById: ReadonlyMap<string, NativeGraph["nodes"][number]>;
   readonly searchMentions?: NativeGraphDemoApi["searchMentions"];
   readonly openBuildHref?: string;
@@ -1593,18 +1604,35 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     }
   }
 
-  const canvasSnapshot = useMemo(() => graph ? toCanvasSnapshot(graph) : null, [graph]);
-  const overviewSnapshot = useMemo(() => {
-    if (!embedded || mode !== "managed" || !canvasSnapshot) return canvasSnapshot;
-    const relationships = canvasSnapshot.relationships.filter(({ kind }) =>
+  const [canvasRows] = useState(() => ({
+    objects: canvasRowMapper(toCanvasObject),
+    relationships: canvasRowMapper(toCanvasRelationship),
+  }));
+  const graphWorldId = graph?.world_id;
+  const graphEdges = graph?.edges;
+  const canvasObjects = useMemo(() => graphNodes && canvasRows.objects(graphNodes), [canvasRows, graphNodes]);
+  const canvasRelationships = useMemo(() => graphEdges && canvasRows.relationships(graphEdges), [canvasRows, graphEdges]);
+  const canvasSnapshot = useMemo<NativeCanvasSnapshot | null>(
+    () => graphWorldId && canvasObjects && canvasRelationships ? {
+      worldId: graphWorldId as LocalWorldId,
+      title: "DungeonMind native graph",
+      objects: canvasObjects,
+      relationships: canvasRelationships,
+    } : null,
+    [graphWorldId, canvasObjects, canvasRelationships],
+  );
+  const overviewRelationships = useMemo(() => {
+    if (!embedded || mode !== "managed" || !canvasRelationships) return canvasRelationships;
+    const relationships = canvasRelationships.filter(({ kind }) =>
       kind !== "on_timeline" && kind !== "precedes"
       && kind !== "dungeonbuddy.custom:on_timeline" && kind !== "dungeonbuddy.custom:precedes",
     );
-    // The canvas indexes by snapshot identity. Keep that index through focus changes
-    // when overview and neighborhood use the same relationships.
-    return relationships.length === canvasSnapshot.relationships.length
-      ? canvasSnapshot : { ...canvasSnapshot, relationships };
-  }, [embedded, mode, canvasSnapshot]);
+    return relationships.length === canvasRelationships.length ? canvasRelationships : relationships;
+  }, [embedded, mode, canvasRelationships]);
+  const overviewSnapshot = useMemo(() =>
+    canvasSnapshot && overviewRelationships && canvasSnapshot.relationships !== overviewRelationships
+      ? { ...canvasSnapshot, relationships: overviewRelationships } : canvasSnapshot,
+  [canvasSnapshot, overviewRelationships]);
   const focusedEventIds = useMemo(() => {
     if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !viewFocusId
       || neighborhoodDepth !== 1) return null;
@@ -1882,7 +1910,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     ).join(", ")
     : "";
 
-  const graphEdges = graph?.edges;
   const selectedLabels = useMemo(() => {
     const labels = new Map<string, string>();
     return {

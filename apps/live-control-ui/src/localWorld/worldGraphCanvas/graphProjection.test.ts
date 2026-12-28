@@ -74,6 +74,29 @@ it("compares packing topology even when rewiring preserves every degree", async 
   expect(samePackingInputs(original, { ...original, pins: { absent: { x: 1, y: 2 } } })).toBe(true);
 });
 
+it("reuses exact relationship topology across object changes with the same endpoints", async () => {
+  const { snapshot } = await graphRecord();
+  const indexed = indexLocalWorldGraph(snapshot);
+  const isolated = { ...snapshot.objects[0], id: "isolated" as typeof snapshot.objects[0]["id"] };
+  const added = { ...snapshot, objects: [isolated, ...snapshot.objects] };
+  const extended = indexLocalWorldGraph(added, indexed);
+
+  expect(extended).toEqual(indexLocalWorldGraph(added));
+  expect(extended.validRelationships).toBe(indexed.validRelationships);
+  expect(extended.outgoingRelationshipOffsets).toBe(indexed.outgoingRelationshipOffsets);
+  expect(extended.relationshipCounts.get(isolated.id)).toBe(0);
+  expect(indexed.objects.has(isolated.id)).toBe(false);
+
+  const removed = { ...snapshot, objects: snapshot.objects.slice(1) };
+  const missing = indexLocalWorldGraph(removed, extended);
+  expect(missing).toEqual(indexLocalWorldGraph(removed));
+  expect(missing.invalidRelationships).toBeGreaterThan(0);
+  const restored = indexLocalWorldGraph(snapshot, missing);
+  expect(restored).toEqual(indexed);
+  expect(restored.invalidRelationships).toBe(0);
+  expect(restored.validRelationships).not.toBe(missing.validRelationships);
+});
+
 describe("projectLocalWorldGraph", () => {
   it("reserves a focused slot for a filtered sidebar preview", async () => {
     const record = await graphRecord();

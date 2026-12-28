@@ -1650,6 +1650,63 @@ describe("NativeGraphDemo", () => {
     } as const;
   }
 
+  it("reuses the unaffected canvas index after verified Add and Connect", async () => {
+    const user = userEvent.setup();
+    const indexGraph = vi.spyOn(projection, "indexLocalWorldGraph");
+    const present = vi.spyOn(presentation, "nativeGraphPresentation");
+    const added = { ...createdGraph, graph_sha256: null };
+    const edge = { id: "edge:new", source_id: "entity:mira", target_id: "entity:inn", predicate: "visits" };
+    const linked = { ...added, revision_id: "revision-003", edges: [...added.edges, edge] };
+    const replacement = {
+      ...graph,
+      revision_id: "revision-004",
+      graph_sha256: "sha256:graph-004",
+      nodes: linked.nodes.map(node => ({ ...node, name: node.id === "entity:mira" ? "Mira Vale" : node.name })),
+      edges: graph.edges.map(relationship => ({ ...relationship })),
+    };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(replacement),
+      confirmChange: vi.fn(async operation => operation.kind === "create_object"
+        ? { ...savedCreate(operation), display: { base: graph, next: added } }
+        : {
+          status: "verified_change", operation_id: operation.operation_id, display: { base: added, next: linked },
+          change: { kind: "connect", assertion_id: edge.id, expected_revision_id: added.revision_id,
+            committed_revision_id: linked.revision_id, verified_revision_id: linked.revision_id },
+        }),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    const before = indexGraph.mock.results.at(-1)?.value;
+    present.mockClear();
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    const afterAdd = indexGraph.mock.results.at(-1)?.value;
+    expect(afterAdd.validRelationships).toBe(before.validRelationships);
+    expect(afterAdd.neighbors).toBe(before.neighbors);
+    expect(afterAdd.objects.get("entity:mara")).toBe(before.objects.get("entity:mara"));
+    expect(present.mock.calls.map(([node]) => node.id)).toEqual(["entity:mira"]);
+
+    present.mockClear();
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mira");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "visits");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    const afterConnect = indexGraph.mock.results.at(-1)?.value;
+    expect(afterConnect.objects).toBe(afterAdd.objects);
+    expect(afterConnect.validRelationships.map((row: { id: string }) => row.id)).toContain(edge.id);
+    expect(afterConnect.relationshipCounts.get("entity:mira")).toBe(1);
+    expect(present).not.toHaveBeenCalled();
+    expect(api.readGraph).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Refresh", exact: true }));
+    await waitFor(() => expect(indexGraph.mock.results.at(-1)?.value.objects.get("entity:mira").name).toBe("Mira Vale"));
+    const afterRefresh = indexGraph.mock.results.at(-1)?.value;
+    expect(afterRefresh.validRelationships.map((row: { id: string }) => row.id)).not.toContain(edge.id);
+    expect(afterRefresh.relationshipCounts.get("entity:mira")).toBe(0);
+    expect(api.readGraph).toHaveBeenCalledTimes(2);
+  });
+
   it.each([true, false])("requires the exact base object before applying a display (match %s)", async match => {
     const user = userEvent.setup();
     const next = { ...createdGraph, graph_sha256: null };
