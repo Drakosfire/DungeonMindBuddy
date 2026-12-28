@@ -243,12 +243,24 @@ def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, mo
 
     bodies = [f'Drawbridge {name} was raised.\n\nThe following day brought heavy rain and the festival was postponed.\n'
               for name in ('north', 'south')]
+    from apps.live_control_server.integrations.dungeonmind import build_recap_origin as origins
+    calls = []
+    links = {}
+
+    def selected_links(world, sources):
+        calls.append([origin.object_id for origin, _ in sources])
+        return links
+
+    monkeypatch.setattr(origins, "accessible_links", selected_links)
     keys = []
     for index, body in enumerate(bodies):
         raw = body.encode()
         digest = sha256(raw).hexdigest()
+        artifact = f'artifact:recap:build:bridge-{index}'
+        links[artifact, '1', digest] = dict(object_revision=1, page_revision=1, current_sha256=digest,
+                                           recap_session=None)
         receipt = admit(lane, f'bridge-{index}', body=body, recap=True,
-            origin={'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': f'bridge-{index}', 'revision_id': '1'},
+            origin={'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': artifact, 'revision_id': '1'},
             spans=_recap_source_spans(body, raw, digest))
         keys.append((receipt.source_artifact_id, receipt.source_revision_id, digest))
     context = prepared(lane)
@@ -269,11 +281,13 @@ def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, mo
     assert budget.reserve(north.source_artifact, north.source_revision, prior, catalog.body_bytes)
     captured = {reference: (catalog, excerpt.text)}
 
+    calls.clear()
     requested.clear()
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope,
             reserve_transfer=budget.reserve, transfer_budget=budget, captured_passages=captured)
         group = batch.read_published_group(tuple(keys), user_text='Drawbridge raised?')
+        assert calls == [["artifact:recap:build:bridge-0", "artifact:recap:build:bridge-1"]]
         assert group.deferred_slots == frozenset()
         assert group.results[0] == (catalog, excerpt)
         assert group.results[1][1].text.startswith('Drawbridge south')

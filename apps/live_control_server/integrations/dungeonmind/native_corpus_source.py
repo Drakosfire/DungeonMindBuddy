@@ -78,18 +78,21 @@ class NativeCorpusContext:
     principal: Any
     repository: Any
     selective_query: Any = None
-    _selected_metadata: NativeTextSourceMetadata | None = None
+    _selected_metadata: tuple[NativeTextSourceMetadata, ...] | None = None
     record_catalog: bool = False
 
     @cached_property
     def _core_metadata(self):
         """Offer metadata pinned to this context's Graph revision and source epoch."""
         if self._selected_metadata is not None:
-            return (self._selected_metadata,)
+            return self._selected_metadata
         return list_admitted_native_text_sources(self.access).sources
 
     @cached_property
     def admitted_source_metadata(self):
+        # Only populated after _eligible_sources verifies this read's selected origins.
+        if self._selected_metadata is not None:
+            return self._selected_metadata
         omitted = unavailable_pairs(self.authority.native_world_id, self._core_metadata)
         return tuple(item for item in self._core_metadata
                      if (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
@@ -1990,7 +1993,7 @@ class DirectNativeSourceBatch:
                     if i in deferred:
                         results.append(None)
                         continue
-                    context = replace(fresh, _selected_metadata=source)
+                    context = replace(fresh, _selected_metadata=(source,))
                     evidence = fresh.access.parsed.get_evidence(ref)
                     member, body = _build_native_corpus_member(context, evidence, row, snapshot)
                     results.append(self._direct_body(fresh, key, member, body))
@@ -2036,10 +2039,10 @@ class DirectNativeSourceBatch:
                 if not published:
                     return None  # Preserve the single-source legacy nomination.
                 recaps.append((index, key, source, published, adjacent))
-            prefetched = _prefetch_direct_recap_matches(fresh, query, recaps, trace=trace)
+            selected_context = replace(fresh, _selected_metadata=tuple(row[2] for row in recaps))
+            prefetched = _prefetch_direct_recap_matches(selected_context, query, recaps, trace=trace)
             selected = []
             for index, _, source, published, adjacent in recaps:
-                selected_context = replace(fresh, _selected_metadata=source)
                 nomination = _nominate_direct_recap(selected_context, source, query, published,
                     budget=self.transfer_budget, captured_passages=self.captured_passages,
                     pending_section_handles=self.pending_section_handles, adjacent=adjacent,
@@ -2096,7 +2099,7 @@ class DirectNativeSourceBatch:
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
-        fresh = replace(fresh, _selected_metadata=eligible)
+        fresh = replace(fresh, _selected_metadata=(eligible,))
         if is_recap_artifact(eligible.source_artifact):
             result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
                                         captured_passages=self.captured_passages,
