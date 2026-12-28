@@ -136,10 +136,9 @@ def _verify_completed_adoption(root, state, intent):
     from apps.live_control_server.services.graph_object_authoring_prepare import (
         GraphObjectAuthoringCommitRequest, GraphObjectAuthoringCommitResponse, GraphObjectAuthoringPrepareResponse,
     )
-    from apps.live_control_server.services.graph_object_authoring_commit import commit_graph_object_authoring_write
-    # Historical files are input, not proof that Graph publication occurred.
-    # Reuse the old publication owner's exact seal/source/receipt checks, with
-    # fresh publication disabled before any publish call can be reached.
+    from apps.live_control_server.services.graph_object_authoring_commit import recover_classic_graph_review_receipt
+    # Verify the original seal, source, and retained publication receipt
+    # before admitting the historical operation.
     if state['schema'] == native_graph.SCHEMA or state['phase'] != 'complete':
         raise ConnectedPageError('Only completed historical operations can be adopted; retain this file for recovery review')
     try:
@@ -150,10 +149,9 @@ def _verify_completed_adoption(root, state, intent):
                 or selector.content_sha256 != _sha(state['initial_markdown'])
                 or state['graph_request'] != _legacy_graph_request(root, state, intent)):
             raise ValueError('Historical page/source/request differs')
-        recovered = commit_graph_object_authoring_write(
+        recovered = recover_classic_graph_review_receipt(
             GraphObjectAuthoringCommitRequest.model_validate({
                 **state['graph_request'], 'confirmToken': prepared.confirm_token}),
-            corpus_root=root, recovery_only=True,
         )
         ignored = {'result', 'idempotency_status'}
         if receipt.model_dump(exclude=ignored) != recovered.model_dump(exclude=ignored):

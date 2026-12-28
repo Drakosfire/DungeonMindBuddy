@@ -37,28 +37,16 @@ from apps.live_control_server.models.graph_authoring_overlay import (
 from apps.live_control_server.services.graph_authoring_ids import (
     authored_object_node_id,
 )
-from apps.live_control_server.services.graph_object_authoring_overlap import (
-    detect_prepare_overlap_warnings,
-)
 
 from apps.live_control_server.services.graph_document_source import GraphDocumentSource
 
 STABLE_ASSERTION_TIMESTAMP = "1970-01-01T00:00:00Z"
 
-NO_MUTATION_GUARANTEES_PREPARE = [
-    "Prepared a World Graph change; no graph assertions were published.",
-    "Exact source provenance may have been admitted to the source catalog.",
-    "Source markdown was not mutated.",
-    "Extracted live run artifacts were not mutated.",
-    "Candidate graph gold was not mutated.",
-    "DungeonMind graph head was not advanced.",
-    "Authored overlay and UnionSupergraph were not mutated.",
-]
-
 GRAPH_REVIEW_PREPARE_BINDING_SCHEMA = "dmb_graph_review_prepare_binding_v1"
 GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV = "DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY"
-PREPARE_TTL = timedelta(hours=1)
 EXPRESSIBLE_KINDS = frozenset({"object", "link_existing", "relationship"})
+
+PREPARE_TTL = timedelta(hours=1)
 
 NO_MUTATION_GUARANTEES_COMMIT_SHARED = [
     "Source markdown was not mutated.",
@@ -1683,172 +1671,3 @@ def validate_graph_review_predicates(assertions: list[AuthoredGraphAssertion]) -
                 code="authoring_predicate_unsupported",
                 status_code=409,
             )
-
-
-def prepare_graph_object_authoring_write(
-    request: GraphObjectAuthoringPrepareRequest,
-    *,
-    corpus_root: Path | None = None,
-    authenticated_actor: str | None = None,
-    authority: Any | None = None,
-    resolved_source: Any | None = None,
-    source_admission: Any | None = None,
-) -> GraphObjectAuthoringPrepareResponse:
-    validate_authoring_campaign_scope(request.campaign_id, request.campaign_rel)
-
-    if not request.proposals:
-        raise GraphObjectAuthoringError(
-            "At least one staged proposal is required to prepare a write preview.",
-            code="empty_proposals",
-        )
-
-    assertions, assertion_diagnostics = build_assertions_from_proposals(request)
-    blocking = _blocking_assertion_diagnostics(assertion_diagnostics)
-    if blocking:
-        raise GraphObjectAuthoringError(
-            blocking[0].message,
-            code=blocking[0].code,
-        )
-    if not assertions:
-        raise GraphObjectAuthoringError("No valid assertions could be built.", code="empty_proposals")
-
-    validate_graph_review_object_kinds(assertions)
-    validate_graph_review_predicates(assertions)
-
-    overlap_warnings = detect_prepare_overlap_warnings(request)
-    prepare_warnings = _non_blocking_assertion_diagnostics(assertion_diagnostics)
-    expressibility = classify_graph_review_expressibility(request.proposals)
-    world_id = authored_world_id(request)
-    actor = authenticated_actor or graph_review_actor(request.campaign_id)
-    expires_at = (datetime.now(UTC) + PREPARE_TTL).isoformat()
-    assertions_digest = proposed_assertions_digest(assertions)
-    preview = build_assertions_preview(assertions, request.proposals)
-    summary = build_overlay_summary(0, assertions)
-    diagnostics = [*prepare_warnings, *overlap_warnings]
-
-    source_artifact_id = None
-    source_revision_id = None
-    expected_parent = None
-    operation_id = None
-    contribution_digest = None
-    publication_binding = None
-    if expressibility == "INEXPRESSIBLE":
-        diagnostics.append(
-            _diag(
-                "governed_write_inexpressible",
-                "merge_objects and unknown Graph Review operations are not publishable through DungeonMind.",
-                severity="error",
-            )
-        )
-    else:
-        resolved = resolve_graph_review_source(
-            request,
-            authored_world=world_id,
-            resolved_source=resolved_source,
-            source_root=corpus_root,
-        )
-        buddy_artifact_id = str(getattr(resolved, "source_artifact_id"))
-        buddy_revision_id = str(getattr(resolved, "source_revision_id"))
-        from apps.live_control_server.config import repo_root
-
-        verified_spans = verify_graph_review_assertion_spans(
-            assertions=assertions,
-            resolved_source=resolved,
-            source_root=(corpus_root or repo_root()).resolve(),
-            world_id=world_id,
-            campaign_id=request.campaign_id,
-        )
-        from apps.live_control_server.ports.world_graph_authority_access import (
-            get_world_graph_authority,
-        )
-        from apps.live_control_server.ports.world_graph_authority import (
-            WorldGraphAuthorityError,
-        )
-
-        from apps.live_control_server.services.graph_object_authoring_binding import resolve_publication_context
-
-        context = resolve_publication_context(request, resolved, source_root=(corpus_root or repo_root()).resolve())
-        world_id = context.world_id
-        publication_binding = context.binding
-        mounted = authority or get_world_graph_authority()
-        try:
-            expected_parent = mounted.current_head(world_id).revision_id
-        except WorldGraphAuthorityError as exc:
-            code = "authority_unavailable" if exc.code == "authority_unavailable" else "authority_unavailable"
-            raise GraphObjectAuthoringError(str(exc), code=code, status_code=503) from exc
-        source_artifact_id, source_revision_id = prove_or_admit_graph_review_source(
-            world_id=world_id,
-            campaign_id=request.campaign_id,
-            resolved_source=resolved,
-            source_admission=source_admission,
-            publication_context=context,
-            expected_head_revision_id=expected_parent,
-        )
-        from apps.live_control_server.integrations.dungeonmind.world_graph_writes import (
-            graph_review_authority_operation_id,
-        )
-
-        operation_id = graph_review_authority_operation_id(
-            world_id=world_id,
-            campaign_id=request.campaign_id,
-            campaign_rel=request.campaign_rel,
-            source_artifact_id=source_artifact_id,
-            source_revision_id=source_revision_id,
-            sealed_proposal_digest=assertions_digest,
-            expected_parent_revision_id=expected_parent,
-        )
-        contribution = translate_assertions_to_contribution(
-            world_id=world_id,
-            campaign_id=context.campaign_scope,
-            actor=actor,
-            source_artifact_id=buddy_artifact_id,
-            source_revision_id=buddy_revision_id,
-            assertions=assertions,
-            verified_spans=verified_spans,
-        )
-        contribution_digest = contribution_binding_digest(contribution)
-
-    intent = publication_intent_payload(
-        world_id=world_id,
-        campaign_id=request.campaign_id,
-        campaign_rel=request.campaign_rel,
-        source_run_id=request.source_run_id,
-        recap_artifact_id=request.recap_artifact_id,
-        source_artifact_id=source_artifact_id,
-        source_revision_id=source_revision_id,
-        expected_parent_revision_id=expected_parent,
-        authority_operation_id=operation_id,
-        expressibility=expressibility,
-        actor=actor,
-        assertions_digest=assertions_digest,
-        contribution_digest=contribution_digest,
-        publication_binding=publication_binding,
-        document_source=request.document_source.model_dump(mode="json", by_alias=True) if request.document_source else None,
-        expires_at=expires_at,
-    )
-    confirm_token = sign_publication_intent(intent)
-    event_count = 0
-
-    return GraphObjectAuthoringPrepareResponse(
-        campaign_id=request.campaign_id,
-        overlay_path=None,
-        event_log_path=None,
-        current_overlay_token=None,
-        proposed_assertions_digest=assertions_digest,
-        confirm_token=confirm_token,
-        assertion_count=len(assertions),
-        event_count=event_count,
-        assertions_preview=preview,
-        overlay_summary=summary,
-        diagnostics=diagnostics,
-        no_mutation_guarantees=list(NO_MUTATION_GUARANTEES_PREPARE),
-        world_id=world_id,
-        expected_parent_revision_id=expected_parent,
-        source_artifact_id=source_artifact_id,
-        source_revision_id=source_revision_id,
-        authority_operation_id=operation_id,
-        contribution_digest=contribution_digest,
-        expressibility=expressibility,
-        expires_at=expires_at,
-        actor=actor,
-    )

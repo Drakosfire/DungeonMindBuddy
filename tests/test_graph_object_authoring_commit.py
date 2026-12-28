@@ -11,8 +11,9 @@ import pytest
 
 from apps.live_control_server.services.graph_authoring_overlay_store import GraphAuthoringOverlayStore
 from apps.live_control_server.services.graph_object_authoring_commit import (
-    commit_graph_object_authoring_write,
+    recover_classic_graph_review_receipt,
 )
+from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringCommitRequest,
     GraphObjectAuthoringError,
@@ -78,7 +79,7 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
         verified_unit_spans,
     )
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_commit.verify_graph_review_assertion_spans",
+        "tests.classic_graph_review_fixture.verify_graph_review_assertion_spans",
         verified_unit_spans,
     )
     return fake
@@ -188,7 +189,7 @@ def test_commit_publishes_object_through_dungeonmind(
         "apps.live_control_server.services.graph_authoring_overlay_store.GraphAuthoringOverlayStore.append_assertions",
         side_effect=AssertionError("overlay append invoked"),
     ):
-        response = commit_graph_object_authoring_write(
+        response = publish_classic_graph_review_fixture(
             _commit_request_from_prepare(prepare),
             corpus_root=corpus_root,
             authority=authority,
@@ -213,7 +214,7 @@ def test_commit_publishes_object_through_dungeonmind(
 
 
 def test_commit_binds_authenticated_actor_in_signed_intent(corpus_root: Path, monkeypatch) -> None:
-    from apps.live_control_server.services.graph_object_authoring_prepare import prepare_graph_object_authoring_write
+    from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 
     monkeypatch.setattr(
         "apps.live_control_server.services.source_artifact_registry.load_source_input_bytes",
@@ -223,10 +224,10 @@ def test_commit_binds_authenticated_actor_in_signed_intent(corpus_root: Path, mo
     source = fake_resolved_source()
     dependencies = dict(corpus_root=corpus_root, authority=authority, resolved_source=source)
     actor = "hosted_dms:owner"
-    preview = prepare_graph_object_authoring_write(prepare_request(), authenticated_actor=actor, **dependencies)
+    preview = prepare_classic_graph_review_fixture(prepare_request(), authenticated_actor=actor, **dependencies)
     command = _commit_request_from_prepare(preview)
     with pytest.raises(GraphObjectAuthoringError) as denied:
-        commit_graph_object_authoring_write(command, authenticated_actor="hosted_dms:other", **dependencies)
+        publish_classic_graph_review_fixture(command, authenticated_actor="hosted_dms:other", **dependencies)
     assert denied.value.code == "confirmation_invalid"
     from fastapi import HTTPException
 
@@ -234,12 +235,12 @@ def test_commit_binds_authenticated_actor_in_signed_intent(corpus_root: Path, mo
         raise HTTPException(status_code=403)
 
     with pytest.raises(HTTPException) as revoked:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             command, authenticated_actor=actor, authorize_world=transferred, **dependencies,
         )
     assert revoked.value.status_code == 403
     assert authority.publish_calls == 0
-    assert commit_graph_object_authoring_write(command, authenticated_actor=actor, **dependencies).committed
+    assert publish_classic_graph_review_fixture(command, authenticated_actor=actor, **dependencies).committed
 
 
 def test_commit_binds_recap_selector_and_rejects_selector_swap(corpus_root: Path) -> None:
@@ -253,7 +254,7 @@ def test_commit_binds_recap_selector_and_rejects_selector_swap(corpus_root: Path
         resolved_source=source,
     )
 
-    committed = commit_graph_object_authoring_write(
+    committed = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(
             prepare,
             source_run_id=None,
@@ -272,7 +273,7 @@ def test_commit_binds_recap_selector_and_rejects_selector_swap(corpus_root: Path
         recap_artifact_id="longmont-c1/session-3",
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             swapped,
             corpus_root=corpus_root,
             authority=authority,
@@ -291,13 +292,13 @@ def test_commit_exact_retry_recovers_same_child(corpus_root: Path) -> None:
         authority=authority,
         resolved_source=source,
     )
-    first = commit_graph_object_authoring_write(
+    first = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
         resolved_source=source,
     )
-    second = commit_graph_object_authoring_write(
+    second = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
@@ -317,7 +318,7 @@ def test_commit_recovers_lost_provider_response(corpus_root: Path) -> None:
         authority=authority,
         resolved_source=source,
     )
-    response = commit_graph_object_authoring_write(
+    response = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
@@ -338,7 +339,7 @@ def test_commit_link_existing_publishes_alias(corpus_root: Path) -> None:
         authority=authority,
         resolved_source=source,
     )
-    response = commit_graph_object_authoring_write(
+    response = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare, proposals=proposals),
         corpus_root=corpus_root,
         authority=authority,
@@ -361,7 +362,7 @@ def test_commit_relationship_publishes_edge(corpus_root: Path) -> None:
         authority=authority,
         resolved_source=source,
     )
-    response = commit_graph_object_authoring_write(
+    response = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare, proposals=proposals),
         corpus_root=corpus_root,
         authority=authority,
@@ -387,7 +388,7 @@ def test_commit_merge_objects_fails_closed_with_zero_side_effect(
     )
     assert prepare.expressibility == "INEXPRESSIBLE"
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             _commit_request_from_prepare(prepare, proposals=[merge_proposal()]),
             corpus_root=corpus_root,
             authority=authority,
@@ -410,7 +411,7 @@ def test_commit_legacy_merge_into_union_false_fails_closed(corpus_root: Path) ->
         resolved_source=source,
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             _commit_request_from_prepare(prepare, merge_into_union=False),
             corpus_root=corpus_root,
             authority=authority,
@@ -432,7 +433,7 @@ def test_commit_with_bad_token_fails(corpus_root: Path) -> None:
     request = _commit_request_from_prepare(prepare)
     request = request.model_copy(update={"confirm_token": "deadbeef" * 8})
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             request,
             corpus_root=corpus_root,
             authority=authority,
@@ -452,7 +453,7 @@ def test_commit_tampered_proposals_fail(corpus_root: Path) -> None:
         resolved_source=source,
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             _commit_request_from_prepare(
                 prepare,
                 proposals=[object_proposal(localProposalId="local-object-2")],
@@ -481,7 +482,7 @@ def test_commit_expired_token_fails(corpus_root: Path) -> None:
     request = _commit_request_from_prepare(prepare)
     request = request.model_copy(update={"confirm_token": sign_publication_intent(expired)})
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             request,
             corpus_root=corpus_root,
             authority=authority,
@@ -502,7 +503,7 @@ def test_commit_stale_parent_fails(corpus_root: Path) -> None:
     )
     authority.revision_id = "rev:external"
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             _commit_request_from_prepare(prepare),
             corpus_root=corpus_root,
             authority=authority,
@@ -521,7 +522,7 @@ def test_commit_source_inadmissible_fails(corpus_root: Path) -> None:
         resolved_source=fake_resolved_source(),
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             _commit_request_from_prepare(prepare),
             corpus_root=corpus_root,
             authority=authority,
@@ -556,7 +557,7 @@ def test_commit_rejects_invalid_object_ref(corpus_root: Path) -> None:
         }
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             request,
             corpus_root=corpus_root,
             authority=authority,
@@ -574,7 +575,7 @@ def test_commit_response_includes_no_mutation_guarantees(corpus_root: Path) -> N
         authority=authority,
         resolved_source=source,
     )
-    response = commit_graph_object_authoring_write(
+    response = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
@@ -602,7 +603,7 @@ def test_commit_does_not_touch_source_markdown_live_artifact_or_gold(
         authority=authority,
         resolved_source=source,
     )
-    commit_graph_object_authoring_write(
+    publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
@@ -623,7 +624,7 @@ def test_commit_with_empty_proposals_fails() -> None:
         }
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(request, corpus_root=Path("/tmp/unused"))
+        publish_classic_graph_review_fixture(request, corpus_root=Path("/tmp/unused"))
     assert exc.value.code == "empty_proposals"
 
 
@@ -640,7 +641,7 @@ def test_commit_rejects_unsafe_campaign_rel(corpus_root: Path) -> None:
         update={"campaign_rel": "../../../outside"},
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        commit_graph_object_authoring_write(
+        publish_classic_graph_review_fixture(
             request,
             corpus_root=corpus_root,
             authority=authority,
@@ -660,7 +661,7 @@ def test_commit_token_survives_stable_binding_key_reread(corpus_root: Path, monk
         resolved_source=source,
     )
     monkeypatch.setenv(GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, "stable-across-instances")
-    response = commit_graph_object_authoring_write(
+    response = publish_classic_graph_review_fixture(
         _commit_request_from_prepare(prepare),
         corpus_root=corpus_root,
         authority=authority,
@@ -1058,7 +1059,7 @@ def test_historical_manual_service_recovers_expired_packet_before_mutable_prefli
     request, fixture, calls = _signed_historical_manual_request(monkeypatch)
     for name in ("resolve_graph_review_source", "verify_graph_review_assertion_spans", "prove_graph_review_source"):
         monkeypatch.setattr(
-            f"apps.live_control_server.services.graph_object_authoring_commit.{name}",
+            f"apps.live_control_server.services.graph_object_authoring_prepare.{name}",
             lambda *a, **k: pytest.fail("recovery entered mutable source preflight"),
         )
     monkeypatch.setattr(
@@ -1066,8 +1067,8 @@ def test_historical_manual_service_recovers_expired_packet_before_mutable_prefli
         lambda: pytest.fail("recovery bootstrapped current graph services"),
     )
     authorization = []
-    response = commit_graph_object_authoring_write(
-        request, authenticated_actor="original-actor", recovery_only=True,
+    response = recover_classic_graph_review_receipt(
+        request, authenticated_actor="original-actor",
         authorize_world=lambda: authorization.append("owner"),
     )
     assert response.result == response.idempotency_status == "already_applied"
@@ -1094,7 +1095,7 @@ def test_historical_manual_service_preserves_terminal_failure_classes(monkeypatc
         raise PersistenceUnavailableError("offline terminal")
     monkeypatch.setattr("dungeonmind.application.compatibility.read_historical_finalized_publication", terminal)
     with pytest.raises(GraphObjectAuthoringError) as error:
-        commit_graph_object_authoring_write(request, authenticated_actor="original-actor", recovery_only=True)
+        recover_classic_graph_review_receipt(request, authenticated_actor="original-actor")
     assert (error.value.code, error.value.status_code) == (code, status)
     assert calls == []
 
@@ -1129,7 +1130,7 @@ def test_historical_manual_service_parent_read_failure_is_typed(monkeypatch, fai
         raise PersistenceUnavailableError("parent store offline")
     monkeypatch.setattr(recovery, "_bare_readers", lambda: (object(), SimpleNamespace(get_revision=parent)))
     with pytest.raises(GraphObjectAuthoringError) as error:
-        commit_graph_object_authoring_write(request, authenticated_actor="original-actor", recovery_only=True)
+        recover_classic_graph_review_receipt(request, authenticated_actor="original-actor")
     assert (error.value.code, error.value.status_code) == (code, status)
     assert [item[0] for item in calls] == ["terminal"]
 
@@ -1144,7 +1145,7 @@ def test_historical_manual_unsupported_real_review_generation_retains_original_p
     monkeypatch.setattr("dungeonmind.application.compatibility.read_historical_finalized_publication",
                         lambda *args, **kwargs: history)
     with pytest.raises(GraphObjectAuthoringError) as error:
-        commit_graph_object_authoring_write(request, authenticated_actor="original-actor", recovery_only=True)
+        recover_classic_graph_review_receipt(request, authenticated_actor="original-actor")
     assert (error.value.code, error.value.status_code) == ("publication_history_unsupported", 409)
     assert calls == []  # No parent lookup, mutable fallback, or fresh publication.
     assert request.confirm_token  # Retained packet remains available to the caller.

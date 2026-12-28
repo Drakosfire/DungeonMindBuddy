@@ -8,11 +8,14 @@ from unittest.mock import Mock
 import pytest
 
 from apps.live_control_server.services.graph_object_authoring_binding import resolve_publication_context
-from apps.live_control_server.services.graph_object_authoring_commit import commit_graph_object_authoring_write
+from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 from apps.live_control_server.services.graph_object_authoring_prepare import (
-    GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, GraphObjectAuthoringCommitRequest,
-    GraphObjectAuthoringError, prepare_graph_object_authoring_write,
+    GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV,
+    GraphObjectAuthoringCommitRequest,
+    GraphObjectAuthoringError,
 )
+from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
+from tests import classic_graph_review_fixture as classic_fixture
 from graph_memory.source_span import build_source_span_index_for_text, source_span_index_to_dict
 from tests.test_graph_object_authoring_prepare import (
     CAMPAIGN_ID, FakeSourceAdmission, FakeWorldGraphAuthority, fake_resolved_source,
@@ -71,14 +74,14 @@ def case(tmp_path, monkeypatch):
 
 
 def prepare(c):
-    return prepare_graph_object_authoring_write(c.request, corpus_root=c.root,
+    return prepare_classic_graph_review_fixture(c.request, corpus_root=c.root,
         authority=c.authority, source_admission=c.admission, resolved_source=c.resolved)
 
 
 def confirm(c, prepared):
     request = GraphObjectAuthoringCommitRequest.model_validate({
         **c.request.model_dump(mode='json', by_alias=True), 'confirmToken': prepared.confirm_token})
-    return commit_graph_object_authoring_write(request, corpus_root=c.root, authority=c.authority,
+    return publish_classic_graph_review_fixture(request, corpus_root=c.root, authority=c.authority,
         source_admission=c.admission, resolved_source=c.resolved)
 
 
@@ -213,11 +216,10 @@ def test_unsupported_kind_refuses_preview_before_source_admission(case, kind):
 
 
 def test_submitted_unsupported_kind_recovers_before_refusing_without_publish(case, monkeypatch):
-    from apps.live_control_server.services import graph_object_authoring_prepare as owner
     # Simulate the already signed request from before preflight was introduced.
     case.request.proposals[0].object_ref["kind"] = "object"
     with monkeypatch.context() as old:
-        old.setattr(owner, "validate_graph_review_object_kinds", lambda assertions: None)
+        old.setattr(classic_fixture, "validate_graph_review_object_kinds", lambda assertions: None)
         prepared = prepare(case)
     with pytest.raises(GraphObjectAuthoringError) as error:
         confirm(case, prepared)
@@ -227,12 +229,9 @@ def test_submitted_unsupported_kind_recovers_before_refusing_without_publish(cas
 
 
 def test_already_applied_receipt_wins_over_new_kind_refusal(case, monkeypatch):
-    from apps.live_control_server.services import graph_object_authoring_prepare as owner
-    from apps.live_control_server.services import graph_object_authoring_commit as commit_owner
     case.request.proposals[0].object_ref["kind"] = "object"
     with monkeypatch.context() as old:
-        old.setattr(owner, "validate_graph_review_object_kinds", lambda assertions: None)
-        old.setattr(commit_owner, "validate_graph_review_object_kinds", lambda assertions: None)
+        old.setattr(classic_fixture, "validate_graph_review_object_kinds", lambda assertions: None)
         prepared = prepare(case)
         assert confirm(case, prepared).committed
     assert confirm(case, prepared).idempotency_status == "already_applied"
@@ -271,10 +270,9 @@ def test_unmapped_relationship_refuses_before_source_admission(case):
 
 
 def test_prior_submitted_unmapped_relationship_recovers_then_refuses_without_publish(case, monkeypatch):
-    from apps.live_control_server.services import graph_object_authoring_prepare as owner
     relationship_case(case)
     with monkeypatch.context() as old:
-        old.setattr(owner, "validate_graph_review_predicates", lambda assertions: None)
+        old.setattr(classic_fixture, "validate_graph_review_predicates", lambda assertions: None)
         prepared = prepare(case)
     with pytest.raises(GraphObjectAuthoringError) as error:
         confirm(case, prepared)
@@ -284,12 +282,9 @@ def test_prior_submitted_unmapped_relationship_recovers_then_refuses_without_pub
 
 
 def test_existing_relationship_receipt_wins_over_predicate_preflight(case, monkeypatch):
-    from apps.live_control_server.services import graph_object_authoring_prepare as owner
-    from apps.live_control_server.services import graph_object_authoring_commit as commit_owner
     relationship_case(case)
     with monkeypatch.context() as old:
-        old.setattr(owner, "validate_graph_review_predicates", lambda assertions: None)
-        old.setattr(commit_owner, "validate_graph_review_predicates", lambda assertions: None)
+        old.setattr(classic_fixture, "validate_graph_review_predicates", lambda assertions: None)
         prepared = prepare(case)
         assert confirm(case, prepared).committed
     assert confirm(case, prepared).idempotency_status == "already_applied"
