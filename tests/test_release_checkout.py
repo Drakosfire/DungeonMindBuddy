@@ -16,7 +16,8 @@ def test_release_history_coverage(tmp_path):
     recent, decision, fallback = steps[index - 1:index + 2]
     assert recent["with"]["fetch-depth"] == 32
     assert fallback["with"] == {**recent["with"], "fetch-depth": 0}
-    assert fallback["if"] == "steps.history.outputs.full != 'false'"
+    assert decision.get("if") == "inputs.serving_pr == ''"
+    assert fallback["if"] == "inputs.serving_pr == '' && steps.history.outputs.full != 'false'"
 
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
@@ -28,13 +29,13 @@ def test_release_history_coverage(tmp_path):
     tip, candidate, boundary, old = git("-C", "source", "rev-list", "HEAD").splitlines()
     git("clone", "-q", "--depth=3", (tmp_path / "source").as_uri(), "recent")
 
-    def history(revision, parent="", pr=""):
+    def history(revision, parent=""):
         output = tmp_path / "outputs"
         output.write_text("")
         subprocess.run(
             [sys.executable, "-c", decision["run"]], cwd=tmp_path / "recent", check=True,
             env=dict(os.environ, GITHUB_OUTPUT=str(output), REVISION=revision,
-                     SERVING_PARENT=parent, SERVING_PR=pr),
+                     SERVING_PARENT=parent),
         )
         return output.read_text().strip()
 
@@ -43,4 +44,3 @@ def test_release_history_coverage(tmp_path):
     assert history(candidate, old) == "full=true"
     assert history(old) == "full=true"
     assert history(candidate, tip) == "full=true"
-    assert history(tip, candidate, "123") == "full=true"
