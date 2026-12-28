@@ -209,6 +209,8 @@ it('offers the document control for a PC and refuses another operation',async()=
   render(<CombatRosterWorkspace playerWorld="w" draft={value} renderRow={(entity,p)=>p.available?row(entity,p):null}/>);
   fireEvent.click(screen.getByText('Project Bridge brute'));
   expect(await screen.findByText(/Pinned sheet unavailable/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Close projected statblock'}));
+  expect(screen.queryByRole('complementary')).toBeNull();
 });
 
 function openPlayer(historical=false,unread=false){
@@ -291,4 +293,16 @@ it('does not stage, accept or offer actions when the Combat sheet has no saved r
   expect(offers).not.toHaveBeenCalled();
   expect(players.companion).not.toHaveBeenCalled();
   expect(screen.getByText('Inventory')).toBeVisible();
+});
+
+it('pins one copy of identity, sheet stats and window controls above the Combat reader',async()=>{
+  openPlayer();
+  await screen.findByText('Quick recovery');
+  const nav=within(screen.getByRole('navigation',{name:'Character sheet'}));
+  expect(nav.getByRole('heading',{name:'Scout'})).toBeVisible();
+  expect(screen.getAllByText('Scout')).toHaveLength(1);
+  expect(nav.getByRole('group',{name:'Sheet v2 statistics'})).toHaveTextContent('Max HP');
+  expect(nav.getByRole('button',{name:'Open as modal'}).querySelector('svg')).toBeTruthy();
+  expect(nav.getByRole('button',{name:'Close projected statblock'}).querySelector('svg')).toBeTruthy();
+  expect(screen.queryByText(/tracker edits stay separate/)).toBeNull();
 });
