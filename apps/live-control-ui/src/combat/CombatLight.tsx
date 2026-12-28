@@ -123,12 +123,12 @@ function Point({saved,initial,actor,close,update}:{
     <header><strong>Light &amp; sight</strong><button type="button" aria-label="Close sight" onClick={close}>×</button></header>
     <fieldset disabled={busy}>
       <div className="light-line">
-        {choose?<label>Campaign<select value={campaign} onChange={e=>{setCampaign(e.target.value);setAnswer(undefined);}}>
+        {choose?<label>Campaign<select value={campaign} onChange={e=>{setCampaign(e.target.value);if(!saved.session)setSession("");setAnswer(undefined);}}>
           <option value="">Ambient only</option>{view.campaigns.map(c=><option key={c}>{c}</option>)}
         </select></label>:<small>{campaign||'Ambient only'}{saved.session?' · Session '+saved.session:''}</small>}
         {campaign&&!saved.session&&<label>Session<input type="number" min="1" max="2147483647" value={session}
           onChange={e=>{setSession(e.target.value);setAnswer(undefined);}}/></label>}
-        <button type="button" disabled={!!campaign&&!saved.session&&(!/^\d+$/.test(session)||Number(session)<1||Number(session)>2147483647)}
+        <button type="button" disabled={!!campaign&&!!session&&!saved.session&&(!/^\d+$/.test(session)||Number(session)<1||Number(session)>2147483647)}
           onClick={()=>void query()}>{changed?'Load lights':'Refresh'}</button>
       </div>
       {error&&<div role="alert">{error}</div>}
@@ -143,7 +143,7 @@ function Point({saved,initial,actor,close,update}:{
           <label>Ambient<select name="ambient"><option>Darkness</option><option>Dim Light</option><option>Bright Light</option></select></label>
           <label className="light-toggle"><input name="dark" type="checkbox"/> Magical darkness</label>
         </div>
-        {!view.lights.length&&<small>{!scoped&&campaign?'Choose a session to include inventory.':
+        {!view.lights.length&&<small>{!scoped&&campaign?'Ambient only. Choose a session to include inventory.':
           'No inventory light included. Review carried, exposed lights in Players → Inventory.'}</small>}
         {view.lights.map(s=><div key={s.id} className="light-source">
           <label className="light-toggle"><input type="checkbox" checked={!covered.includes(s.id)}
@@ -156,7 +156,7 @@ function Point({saved,initial,actor,close,update}:{
           </div>
         </div>)}
         {!!view.lights.length&&<small>Uncheck to cover a source in this tracker until reload. Inventory stays unchanged.</small>}
-        <button className="light-check" disabled={!!campaign&&!scoped}>Check sight</button>
+        <button className="light-check">Check sight</button>
         {answer&&<output><strong>{answer.ambient} → {answer.perceived}{answer.gray?' · Grayscale':''}</strong>
           {answer.perception&&<span>{answer.perception.obscurement} · {answer.perception.penalty} on {answer.perception.check} relying on {answer.perception.relies_on}.</span>}
         </output>}

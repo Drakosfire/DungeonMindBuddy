@@ -63,3 +63,26 @@ it('allows ordinary sight and clears a stale response on revision change',async(
   page.rerender(<Tracker record={{...saved,revision:8}}/>);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('checks ordinary sight without inventing a missing campaign session',async()=>{
+  const unbound={...ambient,campaign:'c',campaigns:[]};
+  read.mockResolvedValueOnce(unbound as never).mockResolvedValueOnce({...unbound,result} as never);
+  render(<Tracker record={{...saved,campaign_id:'c'}}/>);
+  fireEvent.click(screen.getByText('Sight'));
+  change(await screen.findByLabelText('To point (ft)'),'3');
+  fireEvent.click(screen.getByText('Check sight'));
+  expect(await screen.findByText(/Disadvantage on Wisdom/)).toBeVisible();
+  expect(read.mock.calls[1][3]).toMatchObject({campaign:'c',session:null});
+});
+
+it('drops a hidden session when returning to ambient only',async()=>{
+  read.mockResolvedValueOnce(ambient as never).mockResolvedValueOnce(ambient as never);
+  render(<Tracker/>);
+  fireEvent.click(screen.getByText('Sight'));
+  change(await screen.findByLabelText('Campaign'),'c');
+  change(screen.getByLabelText('Session'),'-1');
+  change(screen.getByLabelText('Campaign'),'');
+  fireEvent.click(screen.getByText('Refresh'));
+  expect(read.mock.calls[1][3]).toMatchObject({campaign:null,session:null});
+  await screen.findByLabelText('To point (ft)');
+});
