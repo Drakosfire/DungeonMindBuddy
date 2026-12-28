@@ -425,7 +425,7 @@ def _selected_source(selection: SourceSelection, context, session):
 
 
 def admit(
-    root, *, context, selection: SourceSelection, session: int, actor, authority_basis, accept_record=False
+    root, *, context, selection: SourceSelection, session: int, actor, authority_basis, accept_record=False, authorize_write=None
 ):
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
@@ -455,7 +455,7 @@ def admit(
         created_authority_basis=authority_basis,
         created_at=source.created_at,
     )
-    authority = NativeRecapAuthority(managed_root, accept_record=accept_record)
+    authority = NativeRecapAuthority(managed_root, accept_record=accept_record, authorize_write=authorize_write)
     try:
         with _admission_lock(root, candidate.admission_id):
             existing = ingest.get_extraction_run_optional(candidate.run_id)

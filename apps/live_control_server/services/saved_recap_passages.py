@@ -55,7 +55,7 @@ def publish_pending_recap(
         )
         delivery = dict(actor="buddy:page-search", authority_basis="committed_page", accept_record=True)
         check()
-        status = admission.admit(root, context=scope, selection=selection, session=session, **delivery)
+        status = admission.admit(root, context=scope, selection=selection, session=session, authorize_write=check, **delivery)
         if status.state != "admitted":
             return False
         _, saved, _ = admission._load(status.run_id, world, campaign, session)

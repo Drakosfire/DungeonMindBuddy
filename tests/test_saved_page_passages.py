@@ -263,3 +263,66 @@ def test_recap_first_save_without_graph(tmp_path, monkeypatch, application_state
     match, = matches
     passage = open_admitted_native_span(context.access, match.pin)
     assert "Iris" in passage.text and "sunrise" not in passage.text
+
+
+@pytest.mark.parametrize("boundary", ["incomplete", "manual", "revoked"])
+def test_recap_save_requires_complete_authorized_delivery(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, boundary,
+):
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services import saved_recap_passages as publisher
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "x" if boundary == "incomplete" else "A bridge over the river.\n\nWe crossed at sunset."
+    ))
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    work, = pending_document_search_work(world_id=world.world_id)
+    revoked = False
+    deliveries = []
+    statuses = []
+    authority = publisher.admission.NativeRecapAuthority
+    prepare = authority.prepare
+    dispatch = authority.dispatch
+    admit = publisher.admission.admit
+
+    def freeze(self, record, markdown):
+        nonlocal revoked
+        command = prepare(self, record, markdown)
+        revoked = boundary == "revoked"
+        return command
+
+    def send(self, record, markdown):
+        deliveries.append(record.created_authority_basis)
+        if boundary == "manual":
+            raise RuntimeError("unresolved manual admission")
+        return dispatch(self, record, markdown)
+
+    def observe(*args, **kwargs):
+        if boundary == "manual" and not statuses:
+            kwargs.update(actor="local_operator", authority_basis="local_gm")
+        status = admit(*args, **kwargs)
+        statuses.append(status)
+        return status
+
+    def authorize(selected):
+        if revoked:
+            raise PermissionError("access revoked")
+
+    monkeypatch.setattr(authority, "prepare", freeze)
+    monkeypatch.setattr(authority, "dispatch", send)
+    monkeypatch.setattr(publisher.admission, "admit", observe)
+    assert not publisher.publish_pending_recap(tmp_path, work, authorize_world=authorize)
+    if boundary == "manual":
+        assert not publisher.publish_pending_recap(tmp_path, work, authorize_world=authorize)
+        assert deliveries == ["local_gm"]
+    elif boundary == "revoked":
+        assert revoked
+        assert not native._repository().get_native_source_admission_receipt(
+            work.native_world_id, statuses[0].admission_id,
+        )
+    else:
+        assert statuses[0].state == "admitted"
+    assert pending_document_search_work(world_id=world.world_id) == [work]
