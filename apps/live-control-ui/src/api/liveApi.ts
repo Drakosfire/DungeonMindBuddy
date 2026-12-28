@@ -1,6 +1,6 @@
 import type { PdfLocator } from "./retainedPdfRegions";
 import {verifyNativeThreatReply,type NativeThreatReply,type PreparedNativeThreat,type PublishedNativeThreat} from './nativeThreatCreation';
-import type {NativeSourceCatalog,NativeSourceBody,NativeSourceSelection,PublishedNativeRecap} from './nativeSourceInspection';
+import type {NativeSourceCatalog,NativeSourceBody,NativeSourceDocument,NativeSourceSelection,PublishedNativeRecap} from './nativeSourceInspection';
 import type {InspectionScope,InspectionPin,InspectionSelection,NativeGraphObjectIndex,NativeGraphCatalog,NativeGraphEntity,NativeGraphSource,NativeGraphPdfRegion} from "./nativeGraphInspection";
 import type {
   ArtifactReadResponse,
@@ -1915,6 +1915,18 @@ export function getNativeSourceCatalog(scope:InspectionScope,signal?:AbortSignal
 }
 export function readNativeSource(scope:InspectionPin,selection:NativeSourceSelection,signal?:AbortSignal):Promise<NativeSourceBody> {
  return apiFetch('/api/live/native-source-inspection/read',{method:'POST',cache:'no-store',signal,body:JSON.stringify({scope,...selection})});
+}
+
+export function readNativeSourceDocument(
+  worldId: string, revisionId: string, signal?: AbortSignal,
+): Promise<NativeSourceDocument> {
+  return apiFetch("/api/live/native-source-inspection/document", {
+    method: "POST", cache: "no-store", signal,
+    body: JSON.stringify({
+      scope: { managed_world_id: worldId, scope_mode: "world", campaign_id: null },
+      source_revision_id: revisionId,
+    }),
+  });
 }
 
 export async function prepareNativeThreat(draft:string,world:string,version:number,pdfRegions?:readonly PdfLocator[], mechanics?:import("../statblocks/revision/savedMechanicsRevisionTypes").SavedMechanicsLocator):Promise<NativeThreatReply> {
