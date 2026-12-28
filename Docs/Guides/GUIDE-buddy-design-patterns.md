@@ -33,6 +33,13 @@ describe one sheet and serve as a baseline for comparing designs.
 
 ### Inventory on character sheets
 
+Keep the shared sheet’s Inventory directly after Attacks, before asynchronous
+spell and action lists. Leave Inventory closed until requested. When open,
+show World items above Sheet gear with independent disclosures and row counts.
+Use the same keyboard-operable summary for each sheet section at both widths.
+Keep already visible rules expanded by default. A failed World read must
+identify missing coverage while the printed rows remain usable.
+
 Use one item card in Players and Combat. Keep the collapsed row to name,
 quantity if known and a short status. Reuse spellbook paper and typography.
 Expand in place for the item, then disclose rules and history separately.

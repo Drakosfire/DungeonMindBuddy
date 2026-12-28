@@ -113,3 +113,6 @@
   .combat-player .pc-paper strong{font-size:18px}
   .combat-player .pc-abilities{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+.pc .pc-paper summary:focus-visible{outline:2px solid #812f27;outline-offset:2px}
+.pc .pc-paper summary{overflow-wrap:anywhere}
+.pc .pc-paper details[open]>summary{margin-bottom:5px}

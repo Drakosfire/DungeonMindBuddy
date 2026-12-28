@@ -51,9 +51,9 @@ export function SheetActions({world,record}:{world:string;record:Snapshot}){
   if(failed)return <p>Actions unavailable. <button onClick={()=>{fail(false);retry(attempt+1);}}>Retry actions</button></p>;
   if(!result)return <p>Reading actions…</p>;
   return <>
-    {!result.sections.length&&<><h3>Actions</h3><p>No action fields found. Check View source.</p></>}
-    {result.sections.map(({title,text},i)=><section key={i}><h3>{title}</h3>
-      {text.split(/\n+/).map((line,j)=><p key={j}>{line}</p>)}</section>)}
+    {!result.sections.length&&<p>No action fields found. Check View source.</p>}
+    {result.sections.map(({title,text},i)=><details key={i} open><summary>{title}</summary>
+      {text.split(/\n+/).map((line,j)=><p key={j}>{line}</p>)}</details>)}
     {result.features&&<details><summary>Features &amp; traits</summary><div className="pc-lines">{result.features}</div></details>}
   </>;
 }
