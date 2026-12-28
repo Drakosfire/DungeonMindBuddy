@@ -213,6 +213,13 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
     reads, unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert reads == () and unavailable == (result.matches[0].statement_id,)
 
+    shared = NativeRecapTransferBudget(lambda: access)
+    assert selected(lane, ctx, reserve_transfer=shared) == ((read,), ())
+    charged = dict(shared._charged)
+    shared.remember_captured_passages(())
+    assert selected(lane, ctx, reserve_transfer=shared) == ((read,), ())
+    assert charged and shared._charged == charged
+
     support = read.support
     reference = access.parsed.get_evidence(support.payload['proof']['evidence_ref_id'])
     key = support.source_artifact_id, support.source_revision_id, reference.source_span_ref_id

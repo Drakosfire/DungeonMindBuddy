@@ -909,20 +909,17 @@ class NativeRecapTransferBudget:
 
     def remember_captured_passages(self, passages):
         """Keep verified, charged lexical passages for this retrieval attempt."""
-        captured = defaultdict(list)
         for catalog, excerpt in passages:
-            pin = catalog.span_pin
-            if self.covers_pin(pin):
-                key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
-                captured[key].append((pin.start_byte, pin.end_byte, catalog.body_bytes, excerpt.text.encode("utf-8")))
-        self._captured_ranges = captured
+            self._remember_passage(catalog.span_pin, catalog.body_bytes, excerpt.text)
 
     def remember_graph_passage(self, passage):
-        """Keep only already charged bytes for another independently granted Graph read."""
-        pin = passage.pin
+        self._remember_passage(passage.pin, passage.source_body_size, passage.text)
+
+    def _remember_passage(self, pin, size, text):
+        """Later lexical observations must not discard charged Graph support."""
         if self.covers_pin(pin):
             key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
-            entry = pin.start_byte, pin.end_byte, passage.source_body_size, passage.text.encode("utf-8")
+            entry = pin.start_byte, pin.end_byte, size, text.encode("utf-8")
             with self._lock:
                 rows = self._captured_ranges.setdefault(key, [])
                 if entry not in rows:
