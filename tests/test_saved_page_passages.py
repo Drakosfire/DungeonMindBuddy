@@ -87,6 +87,11 @@ def test_current_passages_without_graph(tmp_path, monkeypatch, application_state
     retained = TypeAdapter(records.NativeBodyCatalog).validate_json(catalog.model_dump_json())
     assert retained == catalog and retained.span_pin == pin
     assert retained.planning == "unknown" and excerpt.planning_ranges is None
+    from types import SimpleNamespace
+    frame = records.model_body_frame_rows(context.authority, [(SimpleNamespace(excerpt=excerpt), retained)],
+                                          lambda _: "page")
+    row, = frame["excerpts"]
+    assert row["text"] == passage.text and "recap_planning_status" not in row
     assert owner.reopen_published_recap_passage(context, authority=context.authority,
         catalog=retained, principal=principal) == excerpt.text == passage.text
     with pytest.raises(ValueError, match="Published recap coverage"):

@@ -1446,7 +1446,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
             line_start=section.line_start, line_end=section.line_end,
             campaign_scope=catalog.source.campaign_scope, session_scope=catalog.source.session_scope,
             text=passage)
-        if isinstance(catalog, NativePublishedPassage):
+        if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
