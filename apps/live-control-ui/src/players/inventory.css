@@ -9,8 +9,6 @@
 .pc .pc-inventory details[open]>summary{margin-bottom:5px}
 .pc-inventory .inv-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
 .pc-inventory .inv-tools span{margin-right:auto}
-.pc .pc-inventory .inv-tools select{width:auto;flex:1 1 8rem}
-.pc .pc-inventory .inv-tools input{width:6.2rem}
 .pc-inventory .inv-proof{padding:4px 9px;margin:7px 0;border-left:2px solid var(--rule);background:#fff8e980}
 .pc-inventory .inv-proof small{display:block}
 .pc-inventory :is(fieldset,.inv-grid){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px;min-width:0}

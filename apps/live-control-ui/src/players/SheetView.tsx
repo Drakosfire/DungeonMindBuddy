@@ -1,3 +1,4 @@
+import {useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
@@ -37,13 +38,19 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 }
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
-export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:boolean}){
+export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {pending?:boolean;commands?:ReactNode}){
+  const [inventoryBar,setInventoryBar]=useState<HTMLDivElement|null>(null);
   const {world,catalog,record}=props;
   const p=record.sheet;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
-  return <section key={identity} className="pc-paper">
+  return <>
+    <nav className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
+      <div ref={setInventoryBar} className="pc-inventory-actions"/>
+      {commands&&<div className="pc-sheet-commands">{commands}</div>}
+    </nav>
+    <section key={identity} className="pc-paper">
     <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
     <div className={p.level!=null?"pc-columns":undefined}>
@@ -66,9 +73,9 @@ export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:
     {p.level!=null&&<details open>
     <summary>Attacks</summary><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </details>}
-    {!pending&&<Inventory world={world} catalog={catalog} record={record} historical={!latest}/>}
+    {!pending&&<Inventory toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
     {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
     </div></div>
-  </section>;
+  </section></>;
 }
