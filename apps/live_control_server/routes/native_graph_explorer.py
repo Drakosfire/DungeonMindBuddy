@@ -55,7 +55,8 @@ def search_mentions(
 def _call(operation, body, principal, *, service_guards_read=False):
     try:
         if service_guards_read:
-            return operation(body, principal)
+            with reuse_world_read_connection():
+                return operation(body, principal)
         with service.hosted_response_binding(principal, body.managed_world_id):
             return operation(body, principal)
     except HTTPException:
