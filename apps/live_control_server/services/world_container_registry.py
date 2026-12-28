@@ -139,10 +139,13 @@ def get_world_container(world_id: str) -> WorldContainerRecord:
     return _stored_world(world_id).record
 
 
-def get_world_binding(world_id: str) -> StoredWorldBinding:
+def get_world_binding(world_id: str, *, include_graph_support: bool = False) -> StoredWorldBinding:
     cleaned = _validate_world_id(world_id)
     try:
-        stored = catalog.get_world_binding(cleaned)
+        stored = (
+            catalog.get_world_binding(cleaned, include_graph_support=True)
+            if include_graph_support else catalog.get_world_binding(cleaned)
+        )
     except ApplicationStateError as exc:
         raise _catalog_error(exc) from exc
     if stored is None:

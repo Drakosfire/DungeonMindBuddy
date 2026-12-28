@@ -2017,7 +2017,7 @@ def test_display_survives_worker_restart_and_falls_back_on_replay(reviewed, monk
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
-    token = display.finish(base)
+    token = display.finish(base, support)
     reload(display)
     monkeypatch.setattr(display, "_support", current_support)
     with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
@@ -2046,10 +2046,10 @@ def test_display_survives_worker_restart_and_falls_back_on_replay(reviewed, monk
             {"world": "other"}, {"native": "other"}, {"version": 8},
             {"revision": "different"}, {"domain": None}, {"profile": None},
         ):
-            assert call(display.finish(replace(base, **changes))) == saved
+            assert call(display.finish(replace(base, **changes), support)) == saved
         # The source can commit between opening the graph head and its
         # source view. A subsequent withdrawal then also looks like +1.
-        overlap = display.finish(replace(base, epoch=epoch))
+        overlap = display.finish(replace(base, epoch=epoch), support)
         epoch += 1
         assert call(token) == saved
         assert call(overlap) == saved
