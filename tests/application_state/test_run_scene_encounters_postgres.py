@@ -110,7 +110,7 @@ def test_receipt_failure_rolls_back_run_and_manifest(scene_case,monkeypatch):
         assert conn.execute('SELECT count(*) FROM play.session_preparation').fetchone()[0]==0
 
 
-def materialization_case(p):
+def materialization_case(p, position=None):
     from application_state.play.session_encounter_types import MaterializeSceneEncounterRequest
     pin=template_for(p)
     source=scene_templates.read_version(world_id='elderwyld',document_id=p.obj.work_object_id,scene_id='scene:gate',revision=1)
@@ -123,6 +123,7 @@ def materialization_case(p):
     view=scene_templates.read(world_id='elderwyld',document_id=p.obj.work_object_id,scene_id='scene:gate')
     pin.update(revision=saved.revision,digest=view.versions[0].digest)
     run_id=uuid4();creation=request_for(p,pin)
+    if position is not None: creation=creation.model_copy(update={"position":position})
     service.create_session(world_id='elderwyld',run_id=run_id,request=creation)
     preview=service.preview_encounter(world_id='elderwyld',run_id=run_id,scene_id='scene:gate')
     request=MaterializeSceneEncounterRequest(schema_version='dmb_scene_encounter_materialize_v1',operation_id=uuid4(),
@@ -560,3 +561,21 @@ def test_encounter_without_preparation_receipt_still_prevents_rebase(scene_case)
             target_playable_content_sha256=scene_case.rev.content_sha256,
         )
     assert fetch_play_runtime_state(scene_case.dsn, str(run_id)) == before
+
+
+def test_session_time_inherits_without_changing_template(scene_case):
+    from tests.test_combat_placement import BASE, WHEN, graph
+    from application_state.combat_encounters.placement import Position
+    from apps.live_control_server.services import combat_placement as port
+
+    position = Position(**{**WHEN, "event": None, "relation":"session", "session":32})
+    run_id, request, template = materialization_case(scene_case, position)
+    assert template.placement is None and template.session is None
+    params = dict(world_id="elderwyld", run_id=run_id, scene_id="scene:gate")
+    preview = service.preview_encounter(**params)
+    assert preview["position"] == position.model_dump(mode="json")
+    result = service.materialize_encounter(**params, request=request,
+        resolve_position=lambda p: port.resolve(p, {**BASE, **port.catalog(graph())}))
+    assert result["encounter"].placement.session == 32
+    assert result["encounter"].campaign_id == "second"
+    assert service.materialize_encounter(**params, request=request) == result

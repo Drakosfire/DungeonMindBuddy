@@ -4,6 +4,7 @@
   "lanes": {
     "fast": [
       "apps/live-control-ui/src/combat/AttackCast.test.tsx",
+      "apps/live-control-ui/src/combat/EncounterTime.test.tsx",
       "tests/test_dev_app_database.py",
       "tests/test_dev_fixture_web.py",
       "tests/test_dev_offline_fixture.py",

@@ -559,3 +559,13 @@ In Step through, keep adjacent retrieval rounds together. Show the included
 source annotations per batch and their inclusion probabilities immediately.
 Keep other options and model details expandable. A vote is neither a read
 nor a citation. Preserve the individual calls in Models and Full flow.
+
+### Encounter time
+
+Use the same **Place in time** dialog beside the encounter name in Combat
+and in Play preparation. Open the timeline list only on demand. Show the
+campaign and session in one compact control after placement. Start with
+**During session** when the exact position is unknown. Reveal the event
+picker only for relative placement, and the prior inventory cutoff only
+when the GM opts in. Keep the dialog inside the viewport on narrow sheets.
+Preparing a reusable scene does not claim a point in time.

@@ -527,7 +527,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/threat-drafts"): resolve_hosted_statblock_inventory,
     ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): resolve_hosted_combat_encounter,
     ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/preview"): resolve_hosted_combat_encounter,
-    ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): resolve_hosted_combat_encounter,
+    ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): resolve_hosted_combat_cast,
     ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/cancel"): resolve_hosted_combat_encounter,
     ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/inspect"): resolve_hosted_combat_encounter,
     ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}"): resolve_hosted_combat_encounter,

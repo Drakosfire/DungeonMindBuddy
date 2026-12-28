@@ -787,9 +787,10 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     if (!query.get("world_id") || query.size !== new Set(query.keys()).size
       || [...query.keys()].some(key => !allowed.includes(key))) return false;
     if (!suffix || suffix === "/cancel" || suffix === "/inspect" || suffix === "/preview") {
+      const schema = requestBodyRecord(init?.body)?.schema_version;
       return (method === "GET" && (!suffix || suffix === "/preview") && init?.body == null)
         || (method === "POST" && suffix !== "/preview"
-          && requestBodyRecord(init?.body)?.schema_version === "dmb_scene_encounter_materialize_v1");
+          && (schema === "dmb_scene_encounter_materialize_v1" || schema === "dmb_scene_encounter_materialize_v2"));
     }
     const encounter = /^\/encounters\/[0-9a-f-]+$/.test(suffix);
     return (method === "GET" && !suffix.endsWith(":cancel") && init?.body == null)
@@ -1159,14 +1160,14 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const corpusSheet = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/participants\/[^/?#]+\/corpus-sheet\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
   if (corpusSheet) return method === "GET" && init?.body == null;
-  const cast = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/cast\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
+  const cast = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(?:cast|placement)\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
   if (cast) return method === "POST" && !!requestBodyRecord(init?.body);
-  const combatEncounter = /^\/api\/live\/combat\/encounters(\/picker|\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/effect-history)?)?\?/.exec(path);
+  const combatEncounter = /^\/api\/live\/combat\/encounters(\/placements|\/picker|\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/effect-history)?)?\?/.exec(path);
   if (combatEncounter) {
     const worldId = new URLSearchParams(path.slice(combatEncounter[0].length)).get("world_id");
     if (!worldId || path !== combatEncounter[0] + new URLSearchParams({ world_id: worldId })) return false;
     if (method === "GET") return init?.body == null;
-    if (combatEncounter[1] === "/picker" || combatEncounter[1]?.endsWith("/effect-history")) return false;
+    if (combatEncounter[1] === "/placements" || combatEncounter[1] === "/picker" || combatEncounter[1]?.endsWith("/effect-history")) return false;
     return method === (combatEncounter[1] ? "PUT" : "POST") && !!requestBodyRecord(init?.body);
   }
   const recapUsage = /^\/api\/live\/graph-preview\/extraction-runs\/[^/?#]+\/usage\?([^#]+)$/.exec(path);

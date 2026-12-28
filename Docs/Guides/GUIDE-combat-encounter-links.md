@@ -66,3 +66,17 @@ The section strip must remain below the turn controls. Select Legendary,
 open Rules Lawyer, and dismiss it. Check the same roster position, actor and
 section. At 390 px wide the sheet stacks above the roster and scrolls
 independently while in view.
+
+## Place a played encounter
+
+Choose **Place in time** beside the encounter. Pick a campaign, a session
+and optionally a location. If a recap describes the visit but the battle
+happens in the next session, create a fresh occurrence during the latter
+session. Use **During an event** or **After an event** only for an
+admitted occurrence in that session. Changing a location never selects a
+different event. A practice record can be placed later using the same control.
+
+In Play, set encounter time during session preparation or at scene start.
+The prepared time is a default. Review it when the World changes. A saved
+start intent retains its selection for retry and the source template stays
+undated. Do not publish combat as campaign lore through this control.

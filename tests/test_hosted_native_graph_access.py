@@ -540,7 +540,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/combat/scene-templates/{document_id}/scenes/{scene_id}/versions/{revision}"): access.resolve_hosted_play_read,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/preview"): access.resolve_hosted_combat_encounter,
-            ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): access.resolve_hosted_combat_encounter,
+            ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/cancel"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/inspect"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}"): access.resolve_hosted_combat_encounter,
