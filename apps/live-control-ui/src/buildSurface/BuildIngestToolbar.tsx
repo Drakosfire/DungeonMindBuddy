@@ -26,6 +26,7 @@ export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
   const selected = useSelectedWorld();
   const worldId = selected.kind === "managed" ? selected.worldId : null;
   const canvas = useMarkdownCanvasSession();
+  const [openProcessingFor, setOpenProcessingFor] = useState<string | null>(null);
   if (canvas.snapshot?.record?.require_processing_intent || canvas.record?.require_processing_intent) {
     if (!worldId || canvas.record?.world_id !== worldId || canvas.record.document_id !== props.documentId) return null;
     if (compactBuild() && canvas.snapshot) {
@@ -34,9 +35,12 @@ export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
         revision={canvas.snapshot.loaded_revision} digest={canvas.snapshot.content_sha256} />;
       return props.target === undefined ? controls : props.target && createPortal(controls,props.target);
     }
-    const content = <BuildProcessing key={JSON.stringify([props.documentId,worldId])} worldId={worldId} documentId={props.documentId}/>;
+    const key = JSON.stringify([props.documentId, worldId]);
+    const content = <BuildProcessing key={key} worldId={worldId} documentId={props.documentId}
+      inlineSettingsVisible={props.target === undefined || openProcessingFor === key} />;
     return props.target === undefined ? content : props.target ? createPortal(
-      <div className="build-extraction-entry"><details className="build-extraction-menu">
+      <div className="build-extraction-entry"><details key={key} className="build-extraction-menu"
+        onToggle={event => setOpenProcessingFor(event.currentTarget.open ? key : null)}>
         <summary>Processing</summary>{content}
       </details></div>, props.target) : null;
   }
