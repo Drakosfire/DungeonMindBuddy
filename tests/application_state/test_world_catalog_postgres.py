@@ -1326,69 +1326,59 @@ def test_saved_work_fence_rejects_stale_snapshot(saved_work):
             conn.execute("UPDATE content.work_object SET title='late' WHERE world_id='w'")
 
 
-def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
-    from importlib import import_module
+def test_saved_work_fence_runtime_save_with_restricted_defaults(application_state_database):
+    from alembic import command
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
     from sqlalchemy import create_engine
 
-    dsn, _ = saved_work
-    migration = import_module("application_state.migrations.versions.20261219_0262_world_saved_work_fence")
-    ingest = import_module("application_state.migrations.versions.20261219_0265_world_ingest")
-    statements = import_module("application_state.migrations.versions.20261219_0267_world_statements")
-    sessions = import_module("application_state.migrations.versions.20261219_0268_world_sessions")
-    conversations = import_module("application_state.migrations.versions.20261219_0270_world_conversations")
-    players = import_module("application_state.migrations.versions.20261219_0274_world_players")
-    mechanics = import_module("application_state.migrations.versions.20261219_0275_world_mechanics")
-    reservations = import_module("application_state.migrations.versions.20261219_0284_world_statblock_claim")
-    acknowledgements = import_module("application_state.migrations.versions.20261219_0285_world_statblock_ack")
-    retirement = import_module("application_state.migrations.versions.20261219_0286_world_statblock_retirement")
-    passages = import_module("application_state.migrations.versions.20261220_0292_passage_receipt")
-    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
-    try:
-        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
-            # The passage receipt trigger also depends on agent.fence_turn_id
-            # from 0270. Exercise the empty-table downgrade before its owner.
-            passages.downgrade()
-            retirement.downgrade()
-            acknowledgements.downgrade()
-            reservations.downgrade()
-            mechanics.downgrade()
-            players.downgrade()
-            conversations.downgrade()
-            sessions.downgrade()
-            statements.downgrade()
-            ingest.downgrade()
-            migration.downgrade()
-            if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
-                db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
-            db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
-            db.exec_driver_sql("GRANT USAGE ON SCHEMA workspace, content TO dmb_app_runtime")
-            db.exec_driver_sql("GRANT SELECT ON workspace.purge_operation, content.work_object TO dmb_app_runtime")
-            db.exec_driver_sql("GRANT UPDATE (title) ON content.work_object TO dmb_app_runtime")
-            migration.upgrade()
-            ingest.upgrade()
-            statements.upgrade()
-            sessions.upgrade()
-            conversations.upgrade()
-            players.upgrade()
-            mechanics.upgrade()
-            db.exec_driver_sql("GRANT USAGE ON SCHEMA mechanics_revision TO dmb_app_runtime")
-            db.exec_driver_sql("GRANT INSERT ON mechanics_revision.purge TO dmb_app_runtime")
-            reservations.upgrade()
-            acknowledgements.upgrade()
-            retirement.upgrade()
-            passages.upgrade()
-            db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
-            assert db.exec_driver_sql("""SELECT NOT has_column_privilege(
-                current_user, 'mechanics_revision.purge', 'world_operation_id', 'INSERT')""").scalar_one()
-            db.exec_driver_sql("""INSERT INTO mechanics_revision.purge
-                (statblock_id,world_id,draft_id,draft_version,expected_revision_id)
-                VALUES ('sb_one','elderwyld',gen_random_uuid(),1,'rev_one')""")
-            assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
-            db.rollback()
-    finally:
-        engine.dispose()
+    from application_state.cli import alembic_config
+    from tests.application_state.conftest import empty_app_state
+
+    before_fence = "20261219_0261"
+    before_statblock_claim = "20261219_0283"
+    passage_receipts = "20261220_0292"
+    config = alembic_config()
+    history = ScriptDirectory.from_config(config)
+    with empty_app_state(application_state_database) as dsn:
+        command.upgrade(config, before_fence)
+        engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
+        try:
+            # Function defaults, role changes, and the forward rehearsal all
+            # roll back together when this connection closes.
+            with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+                db.exec_driver_sql("""
+                    INSERT INTO content.work_object
+                        (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                    VALUES (gen_random_uuid(), 'plan', 'w', 'Test', 'active', 1, now(), now())
+                """)
+                if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
+                    db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
+                db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
+                db.exec_driver_sql("GRANT USAGE ON SCHEMA workspace, content TO dmb_app_runtime")
+                db.exec_driver_sql("GRANT SELECT ON workspace.purge_operation, content.work_object TO dmb_app_runtime")
+                db.exec_driver_sql("GRANT UPDATE (title) ON content.work_object TO dmb_app_runtime")
+
+                for step in reversed(list(history.iterate_revisions(before_statblock_claim, before_fence))):
+                    step.module.upgrade()
+
+                # Install the legacy INSERT grant before the claim migration
+                # narrows it to columns that the runtime may set.
+                db.exec_driver_sql("GRANT USAGE ON SCHEMA mechanics_revision TO dmb_app_runtime")
+                db.exec_driver_sql("GRANT INSERT ON mechanics_revision.purge TO dmb_app_runtime")
+                for step in reversed(list(history.iterate_revisions(passage_receipts, before_statblock_claim))):
+                    step.module.upgrade()
+
+                db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+                assert db.exec_driver_sql("""SELECT NOT has_column_privilege(
+                    current_user, 'mechanics_revision.purge', 'world_operation_id', 'INSERT')""").scalar_one()
+                db.exec_driver_sql("""INSERT INTO mechanics_revision.purge
+                    (statblock_id,world_id,draft_id,draft_version,expected_revision_id)
+                    VALUES ('sb_one','elderwyld',gen_random_uuid(),1,'rev_one')""")
+                assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
+        finally:
+            engine.dispose()
 
 
 def test_world_content_stamp_extraction_ownership(stamp_dsn):
