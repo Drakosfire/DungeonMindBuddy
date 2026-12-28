@@ -13,6 +13,7 @@ from time import monotonic
 from urllib.parse import urlencode
 
 import httpx
+from anyio import CapacityLimiter, to_thread
 from fastapi import FastAPI, HTTPException, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from fastapi.responses import (
@@ -979,17 +980,14 @@ def create_app(*, local_frontend: Path | None = None) -> FastAPI:
             await response.aclose()
 
     @application.get("/health")
-    def health() -> dict[str, str]:
+    async def health() -> dict[str, str]:
         return {"status": "ok"}
 
     @application.get("/health/live")
-    def health_live() -> dict[str, str]:
+    async def health_live() -> dict[str, str]:
         return {"status": "live"}
 
-    @application.get("/health/ready", response_model=None)
-    def health_ready() -> dict[str, str] | Response:
-        if deployment_environment() != PRODUCTION_ENVIRONMENT:
-            return {"status": "ready"}
+    def hosted_readiness() -> dict[str, str] | Response:
         config_errors = validate_hosted_auth_configuration(
             world_scope_resolvers=HOSTED_WORLD_SCOPE_RESOLVERS
         )
@@ -1011,6 +1009,16 @@ def create_app(*, local_frontend: Path | None = None) -> FastAPI:
                 content={"status": "not_ready", "code": "runtime_preflight_failed"},
             )
         return {"status": "ready"}
+
+    # Reserve a slot outside the ordinary sync request limiter so busy
+    # handlers cannot starve the probe or run overlapping readiness checks.
+    readiness_worker = CapacityLimiter(1)
+
+    @application.get("/health/ready", response_model=None)
+    async def health_ready() -> dict[str, str] | Response:
+        if deployment_environment() != PRODUCTION_ENVIRONMENT:
+            return {"status": "ready"}
+        return await to_thread.run_sync(hosted_readiness, limiter=readiness_worker)
 
     hosted_frontend = Path(__file__).resolve().parents[1] / "live-control-ui" / "dist"
     static_root = (local_frontend if local_frontend is not None else hosted_frontend).resolve()
