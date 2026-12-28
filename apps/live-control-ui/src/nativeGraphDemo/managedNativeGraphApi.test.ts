@@ -92,6 +92,53 @@ describe("managed native graph API", () => {
     }
   });
 
+  it("does not revisit graph rows when the same snapshot is revalidated", async () => {
+    const readNodeId = vi.fn(() => "entity:lina");
+    const readEdgeId = vi.fn(() => "assertion:connection");
+    const graph = {
+      ...nativeGraph,
+      nodes: [
+        { get id() { return readNodeId(); }, name: "Lina", kind: "person" },
+        { id: "entity:place", name: "Place", kind: "location" },
+      ],
+      edges: [{ get id() { return readEdgeId(); }, source_id: "entity:lina", target_id: "entity:place", predicate: "visits" }],
+      completeness: { ...nativeGraph.completeness, listed_entities: 2, listed_assertions: 1 },
+    };
+    const projection = "a".repeat(64);
+    const firstDisplay = "b".repeat(64);
+    const renewedDisplay = "c".repeat(64);
+    const full = Response.json(envelope(), { headers: {
+      "X-Buddy-Graph-Projection": projection, "X-Buddy-Graph-Display": firstDisplay,
+    } });
+    vi.spyOn(full, "json").mockResolvedValue(envelope({ graph }));
+    const reused = new Response(null, { status: 204, headers: {
+      "X-Buddy-Graph-Projection": projection, "X-Buddy-Graph-Display": renewedDisplay,
+    } });
+    const operationId = "4a4a77ef-4182-4050-86cf-e9c7e06935f8";
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(full)
+      .mockResolvedValueOnce(reused)
+      .mockResolvedValueOnce(response(envelope({
+        graph: undefined, operation_id: operationId, status: "unknown", message: "Check the saved outcome.",
+      })));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse: {} });
+
+    const original = await api.readGraph();
+    expect(readNodeId).toHaveBeenCalled();
+    expect(readEdgeId).toHaveBeenCalled();
+    readNodeId.mockClear();
+    readEdgeId.mockClear();
+
+    expect(await api.readGraph()).toBe(original);
+    expect(readNodeId).not.toHaveBeenCalled();
+    expect(readEdgeId).not.toHaveBeenCalled();
+    await api.confirmChange!({
+      kind: "create_object", operation_id: operationId, expected_revision_id: "revision-1",
+      name: "New object", object_kind: "person",
+    });
+    expect(new Headers(fetcher.mock.calls[2][1].headers).get("X-Buddy-Graph-Display")).toBe(renewedDisplay);
+  });
+
   it("retains the frozen snapshot when an equivalent full reply supplies the validator", async () => {
     const headers = { "X-Buddy-Graph-Projection": "d".repeat(64) };
     const fetcher = vi.fn()
