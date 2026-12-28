@@ -79,6 +79,28 @@ def test_optional_support_read_failure_retains_the_binding(catalog, monkeypatch,
     assert stored.graph_support is None
 
 
+def test_optional_support_failure_preserves_required_owner(catalog, monkeypatch):
+    from application_state.errors import ApplicationStateError
+
+    owner = service.get_world_owner("harbor")
+    assert owner is not None
+    read_binding = service._read_world_binding
+
+    def unavailable(conn, world_id, *, include_graph_support, required_owner_subject=None):
+        if include_graph_support:
+            raise psycopg.errors.InsufficientPrivilege("synthetic support read rejection")
+        return read_binding(
+            conn, world_id, include_graph_support=False, required_owner_subject=required_owner_subject,
+        )
+
+    monkeypatch.setattr(service, "_read_world_binding", unavailable)
+    stored = service.get_world_binding("harbor", required_owner_subject=owner, include_graph_support=True)
+    assert stored.native_graph_binding.status == "active" and stored.graph_support is None
+    with pytest.raises(ApplicationStateError) as denied:
+        service.get_world_binding("harbor", required_owner_subject="different-owner", include_graph_support=True)
+    assert denied.value.status_code == 403
+
+
 def test_page_support_is_transactional_and_world_scoped(catalog):
     other = _read("hill")
     before = _read()

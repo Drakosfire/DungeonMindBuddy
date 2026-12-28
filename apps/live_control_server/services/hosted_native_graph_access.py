@@ -273,20 +273,33 @@ def require_explorer_access(
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(principal.request, managed_world_id)
     elif isinstance(principal, HostedOwnerGraphPrincipal):
-        if (
-            principal.auth_method != "hosted_owner"
-            or principal.subject != f"hosted_dms:{principal.dms_subject}"
-            or principal.role != "gm"
-            or principal.managed_world_id != managed_world_id
-            or hosted_auth.deployment_environment()
-            != hosted_auth.PRODUCTION_ENVIRONMENT
-            or hosted_auth.auth_mode() != hosted_auth.HOSTED_MODE
-        ):
-            raise _denied()
-        _require_world_owner(principal.dms_subject, managed_world_id)
+        _require_world_owner(_checked_graph_owner_subject(principal, managed_world_id), managed_world_id)
     elif principal.auth_method in {"hosted_owner", "hosted_guest"}:
         # The global principal type alone carries no scoped ownership proof.
         raise _denied()
+
+
+def _checked_graph_owner_subject(principal: HostedOwnerGraphPrincipal, world_id: str) -> str:
+    if (
+        principal.auth_method != "hosted_owner"
+        or principal.subject != f"hosted_dms:{principal.dms_subject}"
+        or principal.role != "gm"
+        or principal.managed_world_id != world_id
+        or hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT
+        or hosted_auth.auth_mode() != hosted_auth.HOSTED_MODE
+    ):
+        raise _denied()
+    return principal.dms_subject
+
+
+def static_graph_owner_subject(principal: NativeGraphPrincipal, world_id: str) -> str | None:
+    """Return the subject whose current ownership the Graph binding read must verify."""
+    if not isinstance(principal, HostedOwnerGraphPrincipal):
+        return None
+    subject = _checked_graph_owner_subject(principal, world_id)
+    if subject in hosted_auth.hosted_world_access().get(world_id, ()):
+        return subject
+    return None
 
 
 async def resolve_hosted_first_world(request: Request) -> str:
