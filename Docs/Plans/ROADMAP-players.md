@@ -1,5 +1,35 @@
 # Players in Buddy
 
+## Inventory from the World Graph
+
+**Delivery goal.** Open a PC in Players and see the items the selected
+World supports, what was last recorded, when and why. Preserve uncertainty.
+Players owns the read and GM review. DungeonMind remains the source of
+graph identities and evidence. Combat consumes eligible observations only.
+
+1. Bind item and PC identities to exact World assertions, independently
+   cited sheet occurrences and GM observations. Keep namesakes separate.
+2. Project custody, carrying, storage, quantity and history as of a
+   fictional point. Separate an offer from a transfer and an unknown
+   amount from zero. Never count a later mention as another acquisition.
+3. Expand Inventory on the current sheet for details and scoped GM
+   corrections. Verify reload, later evidence, stale rejection, keyboard,
+   narrow layout and graph failure without blocking the sheet.
+4. Pass only reviewed, applicable item properties to existing mechanics.
+   Require a known light band, radius and exposure. Keep containment
+   separate from a creature grant. Verify the offline RulesEngine boundary.
+
+Use the campaign mushroom collection and the bottled creature as private
+controls. Test transfers, storage, ambiguous related items and unrelated
+companions with synthetic public fixtures. Preserve recap scope and avoid
+writing campaign records during verification.
+
+Future producers can supply a versioned definition, optional depiction
+and properties with provenance. Adoption of a generator, automatic
+interpretation of lore, trading, crafting and encumbrance stay outside
+this goal. No additional catalog or parallel inventory authority.
+
+
 [H4 equipment](https://github.com/Drakosfire/RulesIngestion/blob/b58baec/evals/semantic_lifting/srd_effects/composition/equipment/README.md) verified nine weapon rows and two damaging unarmed strikes
 from two private fixed-layout exports. Pin printed totals, proficiency
 and selected mastery separately. Combat supplies hands, ammunition,
