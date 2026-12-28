@@ -328,3 +328,20 @@ def test_link_witness_changes_only_relevant_items_and_requires_unique_context():
     bad = linked()
     bad.metadata.domain_metadata += linked(pc="other").metadata.domain_metadata
     assert read(rows + [bad]) == [before]
+
+
+def test_timeless_reviewed_identity_does_not_move_custody_to_first_role_date():
+    role = assertion("role", "recap", "classification", "character", 6, "a")
+    role.value.term = "dungeonbuddy:character"
+    rows = world()[:3] + [
+        role, linked(), assertion("get", "recap", "possesses", "i", 3, "a"),
+        assertion("later", "recap", "name", "Private future name", 6, "a"),
+        assertion("sale", "other", "holds", "i", 5, "a"),
+    ]
+    assert not read(rows, 2)
+    (item,) = read(rows, 3)
+    assert item["state"] == "possessed"
+    assert item["history"][0]["from_name"] == "recap"
+    assert read(rows, 5)[0]["state"] == "held elsewhere"
+    assert not read(rows + [assertion("wrong", "recap", "classification", "item", 7, "a")], 3)
+    assert not read(rows[1:], 3)
