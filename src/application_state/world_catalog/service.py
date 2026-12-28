@@ -123,6 +123,13 @@ def _binding_payload(row):
     return binding
 
 
+_WORLD_RECORD_FIELDS = """w.*, b.native_world_id, b.status, b.binding_version, b.validated_at,
+    b.validated_head_revision_id, b.provisioning_id, b.initialization_revision_id,
+    g.subject, g.granted_by_subject, g.can_read, g.can_write, g.can_manage, g.can_share"""
+_WORLD_RECORD_JOINS = """LEFT JOIN workspace.world_native_binding b USING (world_id)
+    LEFT JOIN workspace.world_access_grant g USING (world_id)"""
+
+
 def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[str]] | None = None) -> list[StoredWorld]:
     where = '' if world_id is None else ' WHERE w.world_id = %s'
     params = () if world_id is None else (world_id,)
@@ -130,15 +137,18 @@ def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[
         where = ' WHERE w.owner_subject = %s AND w.world_id = ANY(%s)'
         params = owner_scope
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("""
-            SELECT w.*, b.native_world_id, b.status, b.binding_version, b.validated_at,
-                   b.validated_head_revision_id, b.provisioning_id, b.initialization_revision_id,
-                   g.subject, g.granted_by_subject, g.can_read, g.can_write, g.can_manage, g.can_share
-            FROM workspace.managed_world w
-            LEFT JOIN workspace.world_native_binding b USING (world_id)
-            LEFT JOIN workspace.world_access_grant g USING (world_id)
-        """ + where + ' ORDER BY w.world_id, g.ordinal', params)
+        cur.execute(
+            f"""SELECT {_WORLD_RECORD_FIELDS}
+                FROM workspace.managed_world w
+                {_WORLD_RECORD_JOINS}{where}
+                ORDER BY w.world_id, g.ordinal""",
+            params,
+        )
         rows = cur.fetchall()
+    return _decode_world_records(rows)
+
+
+def _decode_world_records(rows) -> list[StoredWorld]:
     result = []
     try:
         for _, group in groupby(rows, itemgetter('world_id')):
@@ -227,20 +237,38 @@ def world_read_statement():
 
 
 def get_world(world_id: str) -> StoredWorld | None:
+    """Read the complete World and live schema stamp in one statement snapshot."""
     open_connection = _world_read_connection.get()
-    if open_connection is None:
-        with world_read_transaction() as conn:
+    try:
+        if open_connection is None:
+            with world_read_statement() as conn:
+                return _read_world(conn, world_id)
+        conn = open_connection()
+        with conn.transaction():
             return _read_world(conn, world_id)
-    conn = open_connection()
-    with conn.transaction():
-        return _read_world(conn, world_id)
+    except psycopg.Error as exc:
+        if isinstance(exc, (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn)):
+            assert_observed_schema_at_head([])
+        raise ApplicationStateUnavailableError("World storage is unavailable.") from exc
 
 
 def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
-    conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-    assert_connection_at_head(conn)
-    rows = _records(conn, world_id=world_id)
-    return rows[0] if rows else None
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2) AS schema_revisions,
+                       {_WORLD_RECORD_FIELDS}
+                FROM (VALUES (%s::text)) AS requested(id)
+                LEFT JOIN workspace.managed_world w ON w.world_id = requested.id
+                {_WORLD_RECORD_JOINS}
+                ORDER BY g.ordinal""",
+            (world_id,),
+        )
+        rows = cur.fetchall()
+    assert_observed_schema_at_head(rows[0]["schema_revisions"])
+    if rows[0]["world_id"] is None:
+        return None
+    world, = _decode_world_records(rows)
+    return world
 
 
 def _read_world_binding(
