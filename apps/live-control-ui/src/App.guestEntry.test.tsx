@@ -151,6 +151,13 @@ function managedWorldRecord(worldId: string, name: string) {
   };
 }
 
+function hostedWorldEntry(worldId: string, name: string, subject = "owner-a") {
+  return Response.json({
+    schema_version: "dmb_hosted_world_entry_v1", status: "authenticated", subject,
+    world: { ...managedWorldRecord(worldId, name), native_graph_binding: { status: "active", binding_version: 1 } },
+  });
+}
+
 function managedGraphEnvelope(worldId: string, name: string) {
   const nativeWorldId = `native-${worldId}`;
   return {
@@ -744,6 +751,155 @@ describe("canonical local guest entry", () => {
     expect(screen.queryByRole("heading", { name: "Buddy graph playground" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lina, person" })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("secure cold hosted World entry", () => {
+    const dom = (globalThis as unknown as { jsdom: { reconfigure: (options: { url: string }) => void } }).jsdom;
+    let originalUrl: string;
+    beforeEach(() => {
+      originalUrl = window.location.href;
+      dom.reconfigure({ url: "https://buddy.example/graph" });
+    });
+    afterEach(() => dom.reconfigure({ url: originalUrl }));
+
+    it.each(["exact", "foreign", "unavailable"])("opens a cold Graph through the %s entry response", async entry => {
+      const lookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
+      const graphPath = "/api/live/native-graph-explorer/graph";
+      const fallback = managedServerFetch({ authStatus: "authenticated" });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== lookup || new Headers(init?.headers).get("X-Buddy-World-Entry") !== "1") {
+          return fallback(input, init);
+        }
+        if (entry === "unavailable") return Promise.resolve(response(503, {}));
+        return Promise.resolve(entry === "exact" ? hostedWorldEntry("world-a", "World A")
+          : hostedWorldEntry("world-b", "Foreign World"));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", "/graph?world=world-a");
+
+      render(<App />);
+
+      expect(await screen.findByRole("button", { name: "Aster, person" })).toBeVisible();
+      expect(screen.getByText("World · World A")).toBeVisible();
+      expect(screen.queryByText("World · Foreign World")).not.toBeInTheDocument();
+      const entryPaths = fetchMock.mock.calls.map(([path]) => String(path))
+        .filter(path => [lookup, graphPath, "/api/auth/session"].includes(path));
+      expect(entryPaths).toEqual(entry === "exact" ? [lookup, graphPath] : [lookup, "/api/auth/session", lookup, graphPath]);
+    });
+
+    it("admits cold Build entry with the same protected World response", async () => {
+      const lookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
+      const fallback = managedServerFetch({ authStatus: "authenticated" });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === lookup && new Headers(init?.headers).get("X-Buddy-World-Entry") === "1"
+          ? Promise.resolve(hostedWorldEntry("world-a", "World A"))
+          : fallback(input, init));
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", "/build?world=world-a");
+
+      render(<App />);
+
+      await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain("/build?world=world-a"));
+      expect(fetchMock.mock.calls.map(([path]) => String(path))
+        .filter(path => path === lookup || path === "/api/auth/session")).toEqual([lookup]);
+    });
+
+    it("admits a cold Adventure link and reads the exact Plan separately", async () => {
+      const lookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
+      const planId = "11111111-1111-4111-8111-111111111111";
+      const snapshotPath = `/api/live/workspace-documents/${planId}/snapshot`;
+      const fallback = managedServerFetch({ authStatus: "authenticated" });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === lookup && new Headers(init?.headers).get("X-Buddy-World-Entry") === "1") {
+          return Promise.resolve(hostedWorldEntry("world-a", "World A"));
+        }
+        if (String(input) === snapshotPath) {
+          return Promise.resolve(Response.json({
+            schema_version: "dmb_workspace_document_snapshot_v2",
+            record: {
+              schema_version: "dmb_world_owned_plan_record_v2",
+              scope_mode: "world",
+              document_id: planId,
+              title: "Arrival",
+              world_id: "world-a",
+              campaign_id: null,
+              target_session: null,
+              kind: "plan",
+              target_relpath: null,
+              status: "active",
+              content_status: "committed",
+              revision: 2,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+            markdown: "# Arrival",
+            content_sha256: "a".repeat(64),
+            file_fingerprint: "fixture",
+            file_exists: true,
+            loaded_revision: 2,
+          }));
+        }
+        return fallback(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", `/adventure?world=world-a&documentId=${planId}`);
+
+      render(<App />);
+
+      await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain(planId));
+      expect(fetchMock.mock.calls.map(([path]) => String(path))
+        .filter(path => [lookup, snapshotPath, "/api/auth/session"].includes(path))).toEqual([lookup, snapshotPath]);
+    });
+
+    it("discards a World entry offer when the selected route changes before it arrives", async () => {
+      let resolveEntry!: (response: Response) => void;
+      const entry = new Promise<Response>(resolve => { resolveEntry = resolve; });
+      const fallback = managedServerFetch({ authStatus: "authenticated" });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (new Headers(init?.headers).get("X-Buddy-World-Entry") === "1") return entry;
+        return fallback(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", "/graph?world=world-a");
+      render(<App />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      window.history.replaceState({}, "", "/graph?world=world-b");
+      fireEvent.popState(window);
+      await act(async () => resolveEntry(hostedWorldEntry("world-a", "Old World")));
+
+      expect(await screen.findByText("World · World B")).toBeVisible();
+      expect(screen.queryByText("World · Old World")).not.toBeInTheDocument();
+      expect(fetchMock.mock.calls.filter(([path]) => String(path).endsWith("managed_world_id=world-a"))).toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([path]) => String(path).endsWith("managed_world_id=world-b"))).toHaveLength(1);
+      const graphCalls = () => fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/native-graph-explorer/graph");
+      await waitFor(() => expect(graphCalls()).toHaveLength(1));
+      expect(JSON.parse(String(graphCalls()[0][1]?.body))).toMatchObject({ managed_world_id: "world-b" });
+    });
+
+    it("keeps the signed-out screen on an explicit World deep link", async () => {
+      const fetchMock = vi.fn(async (_path: RequestInfo | URL) => response(401, {}));
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", "/graph?world=world-a");
+
+      render(<App />);
+
+      expect(await screen.findByRole("heading", { name: "Sign in to DungeonMind" })).toBeVisible();
+      expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual([
+        "/api/live/world-containers/lookup?managed_world_id=world-a",
+      ]);
+    });
+
+    it("uses the ordinary session check on an insecure non-loopback origin", async () => {
+      dom.reconfigure({ url: "http://buddy.example/graph?world=world-a" });
+      const fetchMock = vi.fn(async (_path: RequestInfo | URL) => response(401, {}));
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(<App />);
+
+      expect(await screen.findByRole("heading", { name: "Sign in to DungeonMind" })).toBeVisible();
+      expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual(["/api/auth/session"]);
+    });
   });
 
   it.each(["authenticated", "local_operator"] as const)(
@@ -1582,6 +1738,10 @@ describe("canonical local guest entry", () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (path === "/api/auth/session") return Response.json({ status: "authenticated", subject });
+      if (path === "/api/live/world-containers/lookup?managed_world_id=world-a"
+        && new Headers(init?.headers).get("X-Buddy-World-Entry") === "1") {
+        return hostedWorldEntry("world-a", "World A", subject);
+      }
       if (path === "/api/live/native-graph-explorer/graph") {
         return Response.json(managedGraphEnvelope("world-a", subject === "owner-a" ? "Aster" : "Bramble"));
       }

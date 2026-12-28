@@ -1485,6 +1485,17 @@ function apiRequestTarget(
   return { url, localGraphRequest, hostedGraphRequest: false };
 }
 
+export async function fetchHostedWorldEntry(worldId: string, signal: AbortSignal): Promise<Response | null> {
+  const path = hostedWorldLookupPath(worldId);
+  const target = apiRequestTarget(path, { method: "GET" });
+  if (!target.hostedGraphRequest) return null;
+  return fetch(target.url, {
+    method: "GET", signal, credentials: "same-origin", redirect: "error",
+    cache: "no-store", mode: "same-origin",
+    headers: { Accept: "application/json", "X-Buddy-World-Entry": "1" },
+  });
+}
+
 function hostedGraphHeaders(path: string, headers: Record<string, string>): Record<string, string> {
   const exact = (name: string, value: string) => {
     const matches = Object.entries(headers).filter(([key]) => key.toLowerCase() === name);

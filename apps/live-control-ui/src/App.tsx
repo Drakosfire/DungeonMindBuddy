@@ -1,7 +1,7 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { HostedAuthGate, useHostedAuthStatus, type HostedWorldEntryTarget } from "./auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
-import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
+import { requestedWorldSelection, SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
 import { isWorkspaceStartRoute, workspaceStartHref } from "./ui/WorkspaceStart";
@@ -79,7 +79,10 @@ function signedOutWorkspaceStart(locationSnapshot: string) {
   return isBareEntry && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
 }
 
-function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
+function HomeOrWorld({ locationSnapshot, worldEntryTarget }: {
+  locationSnapshot: string;
+  worldEntryTarget?: HostedWorldEntryTarget;
+}) {
   const auth = useHostedAuthStatus();
   const publicId = guestHomeId();
   const interactiveGuest = import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1";
@@ -91,7 +94,8 @@ function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
   }
   const route = appRouteFromLocationSnapshot(locationSnapshot);
   const isGuestBuild = auth.status === "signed_out" && isGuestWorkspaceRoute(route);
-  return <SelectedWorldProvider locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}>
+  const initialHostedWorld = auth.worldEntry?.target === worldEntryTarget ? auth.worldEntry?.world : undefined;
+  return <SelectedWorldProvider locationSnapshot={locationSnapshot} guestBuild={isGuestBuild} initialHostedWorld={initialHostedWorld}>
     <SharedBuddyApp locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}
       signedOutStart={auth.status === "signed_out" ? signedOutWorkspaceStart(locationSnapshot) : undefined} />
   </SelectedWorldProvider>;
@@ -103,6 +107,13 @@ export function App() {
     getAppLocationSnapshot,
     getAppLocationSnapshot,
   );
+  // The offer belongs to this route occurrence, including across A → B → A visits.
+  const worldEntryTarget = useMemo(() => {
+    const route = appRouteFromLocationSnapshot(locationSnapshot);
+    if (route !== "graph" && route !== "build" && route !== "plan") return undefined;
+    const { worldId } = requestedWorldSelection(locationSnapshot);
+    return worldId ? { worldId } : undefined;
+  }, [locationSnapshot]);
   const guestId = guestReleaseId(locationSnapshot);
   const publicVisit = guestId && import.meta.env.VITE_GUEST_RELEASE_PAGE === "1";
   const allowSignedOutChildren = import.meta.env.PROD && !publicVisit &&
@@ -117,8 +128,9 @@ export function App() {
     <HostedAuthGate
       enabled={import.meta.env.PROD}
       allowSignedOutChildren={allowSignedOutChildren}
+      worldEntryTarget={worldEntryTarget}
     >
-      <HomeOrWorld locationSnapshot={locationSnapshot} />
+      <HomeOrWorld locationSnapshot={locationSnapshot} worldEntryTarget={worldEntryTarget} />
     </HostedAuthGate>
   );
 }
