@@ -131,6 +131,7 @@ function renderBuildContext(
         selectDocument={onSelect}
         createDocument={onCreate}
         retryCreatedDocument={vi.fn()}
+        loadDocuments={vi.fn()}
         refreshDocuments={onRetryList}
         destinationOptions={[
           {
@@ -377,6 +378,7 @@ it("consumes each Restore inventory event once despite a fresh callback and reta
         selectDocument={select} createDocument={vi.fn()} importSourceDocument={vi.fn()} retryImportSource={vi.fn()}
         retryCreatedDocument={vi.fn()} destinationOptions={[]} suggestedDestinationValue="world:elderwyld"
         suggestedCreateCampaignId="elderwyld"
+        loadDocuments={vi.fn()}
         refreshDocuments={() => {refresh(); if (refresh.mock.calls.length < 4) setEpoch(value => value+1);}} />
       <SurfaceContextHost /></SurfaceContextProvider>;
   }

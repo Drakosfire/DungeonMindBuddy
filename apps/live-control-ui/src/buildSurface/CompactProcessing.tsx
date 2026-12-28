@@ -7,7 +7,7 @@ import {BuildProcessing} from "./BuildProcessing";
 
 type Basis = {worldId:string; documentId:string; revision:number; digest:string};
 
-export function CompactProcessing(props:Basis & {documents?: WorkspaceDocumentRecord[] | null}) {
+export function CompactProcessing(props:Basis & {documents?: WorkspaceDocumentRecord[] | null; loadPageInventory?: () => void}) {
   const {worldId,documentId,revision,digest} = props;
   const result = useDocumentReceipts(worldId,documentId,revision,digest);
   return <BuildProcessing {...props} result={result}/>;
