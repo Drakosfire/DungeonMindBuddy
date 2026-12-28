@@ -82,3 +82,30 @@ def test_reject_invalid(invalid):
         flash.decode(stream(invalid)).validate_menu(
             request("read_source", "find", "list", "discuss")
         )
+
+
+def test_one_terminal_and_consistent_usage():
+    wire = stream(dict(action="discuss"))
+    with pytest.raises(ValueError):
+        flash.decode("data: [DONE]\n" + wire)
+    for bad in [-1, True, "2"]:
+        with pytest.raises(ValueError):
+            flash.decode(
+                wire.replace(
+                    '"prompt_tokens": 20', '"prompt_tokens": ' + json.dumps(bad)
+                )
+            )
+    first = json.loads(wire.splitlines()[0][6:])
+    trailer = dict(first, choices=[])
+    separate = lambda: (
+        "data: "
+        + json.dumps(first)
+        + "\n\ndata: "
+        + json.dumps(trailer)
+        + "\n\ndata: [DONE]\n"
+    )
+    first["usage"] = dict(prompt_tokens=1, completion_tokens=4)
+    with pytest.raises(ValueError):
+        flash.decode(separate())
+    first.pop("usage")
+    assert flash.decode(separate()).input_tokens == 20

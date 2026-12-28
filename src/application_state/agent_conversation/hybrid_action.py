@@ -169,8 +169,8 @@ class FlashResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     raw: str
     response_model: str
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int = Field(strict=True, ge=0)
+    output_tokens: int = Field(strict=True, ge=0)
     transport: str
 
     @property
@@ -201,7 +201,10 @@ def decode(wire):
     pieces = []
     usage = None
     stopped = False
-    if not wire.rstrip().endswith("data: [DONE]"):
+    if (
+        not wire.rstrip().endswith("data: [DONE]")
+        or wire.splitlines().count("data: [DONE]") != 1
+    ):
         raise ValueError("Incomplete Flash stream")
     for line in wire.splitlines():
         if not line.startswith("data: ") or line == "data: [DONE]":
@@ -229,6 +232,8 @@ def decode(wire):
                 raise ValueError("Invalid Flash completion")
             pieces.append(choice["delta"].get("content") or "")
             stopped = choice.get("finish_reason") == "stop"
+        if usage is not None and chunk.get("usage") and usage != chunk["usage"]:
+            raise ValueError("Conflicting Flash usage")
         usage = chunk.get("usage") or usage
     if not stopped or not usage:
         raise ValueError("Incomplete Flash result")
