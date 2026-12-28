@@ -19,24 +19,16 @@ from dungeonmind_dnd.application.world_object_vocabulary import (
     load_builtin_world_object_v7_vocabulary,
 )
 
-_BUDDY_TO_DM_KIND: dict[str, str] = {
-    "threat": "dnd5e:threat",
-    "npc": "dnd5e:npc",
-    "pc": "dnd5e:player_character",
-    "creature": "dnd5e:creature",
-    "location": "dnd5e:location",
-    "faction": "dnd5e:faction",
-    "encounter": "dnd5e:encounter",
-    "item": "dnd5e:item",
-    "mystery": "dnd5e:mystery",
-    "group": "dnd5e:group",
-    "party": "dnd5e:party",
-    "event": "dnd5e:event",
-}
+from graph_memory.vnext.world_vocabulary import classification, relationship
 
-_BUDDY_TO_DM_KIND_V5: dict[str, str] = {
-    **_BUDDY_TO_DM_KIND,
-    "thread": "dnd5e:thread",
+# The older sealed format uses the short PC label. Its accepted input
+# labels are a protocol boundary, not an independent term dictionary.
+_BUDDY_TO_DM_KIND_V5 = {
+    label: classification(label)
+    for label in (
+        "threat", "npc", "pc", "creature", "location", "faction", "encounter",
+        "item", "mystery", "group", "party", "event", "thread",
+    )
 }
 
 # Direct Buddy predicate → dnd5e:<same> (no generic f"dnd5e:{pred}" fallback).
@@ -79,19 +71,15 @@ _DIRECT_PREDICATE_MAP: frozenset[str] = frozenset(
     }
 )
 
-_RENAME_PREDICATE_MAP: dict[str, str] = {
-    "appeared_in": "dnd5e:present_at",
-    "linked_to": "dnd5e:associated_with",
-    "occurred_at": "dnd5e:occurs_at",
-    "participated_in": "dnd5e:participates_in",
-    "path_to": "dnd5e:leads_to",
-    "results_in": "dnd5e:causes",
-    "routes_to": "dnd5e:leads_to",
-    "sublocation_of": "dnd5e:part_of",
-    "within": "dnd5e:located_in",
+_RENAME_PREDICATE_MAP = {
+    label: relationship(label).term for label in (
+        "appeared_in", "linked_to", "occurred_at", "participated_in", "path_to",
+        "results_in", "routes_to", "sublocation_of", "within",
+    )
 }
 
-# Buddy pred → (dm_term, reverse_endpoints). Only belongs_to uses reverse.
+# Retained receipt reconstruction only. Fresh reviews and both dispatch
+# boundaries reject ownership inference even for previously prepared input.
 _REVERSE_ENDPOINT_PREDICATE_MAP: dict[str, tuple[str, bool]] = {
     "belongs_to": ("dnd5e:owns", True),
 }
@@ -225,7 +213,7 @@ def resolve_buddy_predicate_mapping_v4(
     if buddy_predicate in _RENAME_PREDICATE_MAP:
         return _RENAME_PREDICATE_MAP[buddy_predicate], False
     if buddy_predicate in _DIRECT_PREDICATE_MAP:
-        return f"dnd5e:{buddy_predicate}", False
+        return relationship(buddy_predicate).term, False
     return None
 
 

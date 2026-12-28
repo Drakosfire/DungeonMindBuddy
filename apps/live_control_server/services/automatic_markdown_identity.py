@@ -17,6 +17,7 @@ class PublicationIdentity:
     summaries: tuple[str, ...] = ()
     observed_sessions: frozenset[int] = frozenset()
     occurrence_supports: tuple[tuple[str, ...], ...] = ()
+    endpoint_kind: str | None = None
 
 
 @dataclass(frozen=True)

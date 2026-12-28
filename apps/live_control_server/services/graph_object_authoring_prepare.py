@@ -1676,7 +1676,7 @@ def validate_graph_review_predicates(assertions: list[AuthoredGraphAssertion]) -
         if assertion.assertion_kind != "relationship":
             continue
         mapping = resolve_buddy_predicate_mapping_v4(assertion.relationship_type, target=CONNECTED_PLACE_OPERATION_V7_TARGET)
-        if mapping is None or not mapping[0]:
+        if assertion.relationship_type == "belongs_to" or mapping is None or not mapping[0]:
             raise GraphObjectAuthoringError(
                 f"Relationship type '{assertion.relationship_type}' is not supported for World publication. "
                 "Edit the review and explicitly choose a supported relationship type.",
