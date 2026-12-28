@@ -246,7 +246,7 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
 
 @pytest.mark.parametrize('whole_clause,unavailable_read', [(False, False), (True, False), (False, True)])
 @pytest.mark.parametrize('shared_sdk_receipt', [False, True], ids=['historical-native', 'shared-native-sdk'])
-def test_historical_native_http_retry_preserves_reader_support_and_citations(lane, application_state_dsn, monkeypatch, tmp_path, whole_clause, unavailable_read, native_read_admission_probes, shared_sdk_receipt):
+def test_historical_native_http_retry_preserves_reader_support_and_citations(application_state_dsn, monkeypatch, tmp_path, whole_clause, unavailable_read, native_read_admission_probes, shared_sdk_receipt):
     import json
     import httpx2
     from hashlib import sha256
@@ -258,13 +258,18 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
     from tests.test_agent_turn_service import _pinned_plan_request, _pinned_plan_work
     from tests.test_plan_jev_writer import WriterWire
+    from tests.test_source_statements import make_lane
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    lane = make_lane(tmp_path, monkeypatch, multiple=not whole_clause, workspace_origin=True)
     if whole_clause:
         lane.selection = lane.selection.model_copy(update={'end_byte': len(BODY.encode()),
             'clause_sha256': sha256(BODY.encode()).hexdigest()})
     commit(lane)
-    # A published statement has its own exact selected-read grant, including
-    # when its admitted clause spans the body. It is not a body-section action.
-    expected_quote = BODY if whole_clause else BODY.splitlines(keepends=True)[0]
+    install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), [])
+    # Resuming a grant still needs a proper passage for a new writer request.
+    expected_gap = unavailable_read or whole_clause
+    expected_quote = BODY.splitlines(keepends=True)[0]
     world = lane.world.world_id
     binding = SimpleNamespace(managed_world_id=world, native_world_id=world, binding_version=1,
         provisioning_id=None)
@@ -301,6 +306,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     monkeypatch.setattr('apps.live_control_server.integrations.dungeonmind.world_graph_reads.direct_services_from_config',
         lambda *_: pytest.fail('Historical native retry changed its reader'))
     examined_inputs = []
+    navigation = []
     selected_object_labels = []
     if unavailable_read:
         monkeypatch.setattr(native_query, 'read_selected', lambda context, authorization, principal, **_timing:
@@ -309,6 +315,8 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
         async def handle_async_request(self, req):
             body = json.loads(req.content)
             candidates = body.get('state', {}).get('candidates', [])
+            if 'operation' in body['questions']:
+                navigation.append(body['state'])
             native = {i for i, c in enumerate(candidates) if str(c.get('kind', '')).startswith(
                 'Native Graph object' if shared_sdk_receipt else 'Qualified native')
                 and (not shared_sdk_receipt or c['label'] in expected_native_labels)}
@@ -339,7 +347,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
                 assert shared_sdk_receipt
                 assert len(messages) == 1
                 assert body['text']['format']['type'] == 'json_schema'
-                if unavailable_read:
+                if expected_gap:
                     assert '## Recorded statements' not in prose
                     statements = []
                 else:
@@ -364,7 +372,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
                 else:
                     frame = frames[0]
                     answer_policy = frame['answer_policy']
-            if unavailable_read:
+            if expected_gap:
                 assert not frame['native_statements']['statements']
                 self.text = json.dumps({'schema': answer_policy, 'answer_segments': [],
                     'limitations': ['missing_requested_details', 'partial_retrieval'],
@@ -472,13 +480,22 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     assert native_read_admission_probes
     if shared_sdk_receipt:
         assert set(selected_object_labels) == expected_native_labels
-        # Shared support can mark another object examined without selecting it.
-        assert expected_native_labels <= {row['label'] for row in examined_inputs}
+        if not expected_gap:
+            # A complete passage can finish after a single selection. Verify
+            # the settled record instead of requiring a second model call.
+            assert len(navigation) == 1 and not examined_inputs
+            from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+            observed = PlanJevDriver(wire.adapter)._native_object_examined()
+            assert expected_native_labels <= {row.label for row in observed}
+            assert any(': opened;' in row.kind for row in observed)
+        else:
+            assert expected_native_labels <= {row['label'] for row in examined_inputs}
     else:
         assert len(examined_inputs) == 1
         assert examined_inputs[0]['label'].startswith('About B ·')
-    assert any((': unavailable;' if unavailable_read else ': opened;') in row['kind'] for row in examined_inputs)
-    if unavailable_read:
+    if expected_gap or not shared_sdk_receipt:
+        assert any((': unavailable;' if expected_gap else ': opened;') in row['kind'] for row in examined_inputs)
+    if expected_gap:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert not response.json()['plan_context']['completion']['native_clause_citations']
         replay = client.post('/api/live/agent/turn', json=submitted)
@@ -780,3 +797,22 @@ def test_reopened_context_rejects_mismatched_read_authority(lane, monkeypatch, m
         ctx.pinned[0], access, *ctx.pinned[2:]))
     with pytest.raises(ValueError, match='pinned revision|authority changed'):
         native.reopen_context(saved, GM)
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_fresh_statement_never_substitutes_full_text(lane, monkeypatch, bounded):
+    from apps.live_control_server.services import source_statements as statements
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    commit(lane)
+    ctx, result = query(lane)
+    assert result.matches
+    if bounded:
+        install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), [])
+    with monkeypatch.context() as patch:
+        patch.setattr(statements, "open_admitted_native_text",
+                      lambda *_: pytest.fail("An unavailable passage reopened the document"))
+        reads, unavailable = selected(lane, ctx, reserve_transfer=lambda *_: False)
+        assert not reads and unavailable == tuple(m.statement_id for m in result.matches)
+    # Explicit historical support remains reopenable.
+    assert selected(lane, ctx)[0]

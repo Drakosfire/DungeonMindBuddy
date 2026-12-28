@@ -16,7 +16,7 @@ import re
 from threading import Lock
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext import (
-    SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
+    SearchReadService, EntityReadService, EvidenceReadService,
     open_admitted_native_evidence_spans, open_admitted_native_text,
 )
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
@@ -1074,26 +1074,9 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
                     span_sha256=pin.slice_sha256, text=passage.text,
                 )
     if not historical_view and (opened is not None or reserve_transfer is not None):
-        # Keep skipped recap bytes unexplored, including on views that lack
-        # the bounded reader. A non-recap support may cover a complete source.
-        if opened is not None and identity not in opened:
-            return None
-        with measure_detail("native_graph_source_open"):
-            metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(identity,))
-        if not metadata.complete or len(metadata.sources) != 1:
-            return None
-        source, = metadata.sources
-        if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
-            return None
-        if opened is not None:
-            # The bounded reader's full-source exception requires a whole proof.
-            if not ref.source_revision_id or not ref.source_span_ref_id:
-                return None
-            key = (ref.source_artifact_id, ref.source_revision_id, ref.source_span_ref_id)
-            with measure_detail("native_graph_source_open"):
-                record, = access.source_view.get_native_span_metadata((key,))
-            if record is None or (record.proof.start_byte, record.proof.end_byte) != (0, record.body_size):
-                return None
+        # A missing or refused span is unavailable. Never retry it as a body
+        # outside the conversation's shared passage reservation.
+        return None
 
     with measure_detail("native_graph_source_open"):
         original = open_admitted_native_text(access, identity)

@@ -54,7 +54,7 @@ def admit_unrelated(lane, identity, *, evidence_role="context", passage="An unre
     )
 
 
-def select_extension_support(lane):
+def select_extension_support(lane, *, passage=BODY):
     root = lane.repo.get_native_source_admission_receipt(
         lane.world.world_id, lane.selection.source_admission_id)
     raw = BODY.encode()
@@ -69,7 +69,7 @@ def select_extension_support(lane):
             expected_parent_revision_id=lane.repo.get_head(lane.world.world_id).head_revision_id,
             expected_source_authority_epoch=lane.repo.open_native_source_view(lane.world.world_id).epoch,
             created_at=NOW, spans=[dict(client_ref="full-clause", evidence_role="support",
-                start_byte=0, end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
+                start_byte=0, end_byte=len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())],
         ),
     )
     lane.meta = replace(lane.meta, evidence_ref_ids=(result.bindings[0].evidence_ref_id,))
@@ -483,7 +483,8 @@ def test_exact_batch_failure_refuses_without_reopening_individual_supports(lane,
 
 
 @pytest.mark.parametrize('recap', [False, True])
-def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap):
+@pytest.mark.parametrize('bounded', [False, True])
+def test_refused_whole_support_only_reopens_for_history(lane, monkeypatch, recap, bounded):
     from apps.live_control_server.services import native_graph_reads as native
 
     if recap:
@@ -494,7 +495,8 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
     publish(lane)
     context, result = query(lane)
     account, = [m for m in result.assertion_matches if m.label.endswith('dnd5e:summary')]
-    install_passage_reader(monkeypatch, type(context.pinned[1].source_view), [])
+    if bounded:
+        install_passage_reader(monkeypatch, type(context.pinned[1].source_view), [])
     original = native.open_admitted_native_text
     fallback = []
 
@@ -503,25 +505,24 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
         return original(access, identity)
 
     monkeypatch.setattr(native, 'open_admitted_native_text', record_full)
-    reads, unavailable = read_selected(context, grant(context, ids=(account.assertion_id,)), GM)
-    if recap:
-        assert not reads and unavailable == (account.assertion_id,)
-        assert not fallback
-        from apps.live_control_server.services.native_statement_clause_reads import _reopen_record
-        historical = _reopen_record(
-            context, grant(context, ids=(account.assertion_id,)), account.assertion_id, GM,
-            assertion=True,
-        )
-        assert historical.spans[0].text
-        assert fallback == list(lane.meta.evidence_ref_ids)
-    else:
-        assert reads[0].spans[0].text == BODY and not unavailable
-        assert fallback == list(lane.meta.evidence_ref_ids)
+    reads, unavailable = read_selected(
+        context, grant(context, ids=(account.assertion_id,)), GM,
+        reserve_transfer=None if bounded else lambda *_: False,
+    )
+    assert not reads and unavailable == (account.assertion_id,)
+    assert not fallback
+    from apps.live_control_server.services.native_statement_clause_reads import _reopen_record
+    historical = _reopen_record(
+        context, grant(context, ids=(account.assertion_id,)), account.assertion_id, GM,
+        assertion=True,
+    )
+    assert historical.spans[0].text
+    assert fallback == list(lane.meta.evidence_ref_ids)
 
 
 def test_omitted_proper_nonrecap_support_cannot_reopen_a_body(lane, monkeypatch):
     from apps.live_control_server.services import native_graph_reads as native
-    from dungeonmind.application.vnext import NativeTextPassageBatch
+    from dungeonmind.application.vnext import NativeTextPassageBatch, list_admitted_native_text_sources
 
     publish(lane, qualified=True)
     context, _ = query(lane)
@@ -530,7 +531,7 @@ def test_omitted_proper_nonrecap_support_cannot_reopen_a_body(lane, monkeypatch)
     accepted, unavailable = read_selected(context, authorization, GM)
     assert accepted and not unavailable
     ids = tuple(dict.fromkeys(span.evidence_ref_id for row in accepted for span in row.spans))
-    catalog = native.list_admitted_native_text_sources(context.pinned[1], evidence_ref_ids=ids)
+    catalog = list_admitted_native_text_sources(context.pinned[1], evidence_ref_ids=ids)
     assert catalog.complete and catalog.sources
     assert all(source.source_artifact.source_classification != 'dungeonbuddy.source:session_recap'
                for source in catalog.sources)
@@ -697,8 +698,12 @@ def _ordinary_native_case(
                 opening_entry_checked.append(type(expected))
             return original_outcome(service, world_id, conversation_id, turn_id, **kwargs)
         monkeypatch.setattr(AgentConversationService, 'record_provider_outcome', guarded_entry)
+    view = type(lane.repo.open_native_source_view(lane.world.world_id))
+    if not hasattr(view, "read_native_evidence_spans"):
+        from tests.test_native_direct_source_selection import install_recap_passage_reader
+        install_recap_passage_reader(monkeypatch, view, [])
     if advancement == 'extension':
-        select_extension_support(lane)
+        select_extension_support(lane, passage=BODY.splitlines()[0])
     publish(lane, qualified=qualified, extra_name=extra_name)
     if advancement:
         admit_unrelated(lane, 'before-query')
@@ -846,7 +851,9 @@ def _ordinary_native_case(
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources', unexpected_preparation)
         monkeypatch.setattr(plan_graph_need_dispatch.PlanGraphNeedDispatch, 'run', unexpected_preparation)
     if unavailable:
-        monkeypatch.setattr(native_reads,'open_admitted_native_text',lambda *_:SimpleNamespace(status='unavailable'))
+        from dungeonmind.application.vnext import NativeTextPassageBatch
+        monkeypatch.setattr(native_reads, 'open_admitted_native_evidence_spans',
+                            lambda _, ids, **kwargs: NativeTextPassageBatch((None,) * len(ids), False))
     seen_name_requests=[]
     decision_requests=[]
     class Decisions(httpx2.AsyncBaseTransport):
@@ -1803,7 +1810,7 @@ def _ordinary_native_case(
         opened=client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0')
         assert opened.status_code==200,opened.text
         if pdf_region is None:
-            assert opened.json()['content']==(BODY if advancement=='extension' else BODY.splitlines(keepends=True)[0])
+            assert opened.json()['content']==(BODY.splitlines()[0] if advancement=='extension' else BODY.splitlines(keepends=True)[0])
         else:
             assert opened.json()['schema'] == 'dmb_native_assertion_pdf_source_read_v1'
             assert opened.json()['citation']['region'] == pdf_region.model_dump(mode='json')

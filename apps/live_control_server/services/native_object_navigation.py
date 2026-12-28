@@ -109,7 +109,7 @@ def observe_graph_read(adapter, query, record_kind, grant):
         event_id = uuid4()
     reads, unavailable = read_selected(context, grant, context.principal,
         measure_work=getattr(trace, "phase", None), measure_detail=getattr(trace, "measure_host_work", nullcontext),
-        reserve_transfer=getattr(adapter, 'reserve_recap_transfer', None))
+        reserve_transfer=adapter.reserve_recap_transfer)
     with phase("native_selected_graph_observation_preparation"):
         fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
         pending_build = uses_build_source_observation(adapter.fence.turn.graph_context_execution)
