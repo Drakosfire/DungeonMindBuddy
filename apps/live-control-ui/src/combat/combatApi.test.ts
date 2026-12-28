@@ -64,3 +64,14 @@ it('reads a placed event before tick one and rejects mismatched parents',async()
   await expect(savedEffectProjection(saved)).rejects.toThrow(/changed/);
   await expect(savedEffectProjection({...saved,placement:undefined})).rejects.toThrow(/changed/);
 });
+
+it('requests inventory only for the exact sheet and saved scene with no client clock',async()=>{
+  const {readEncounterInventory}=await import('./combatApi');
+  setNativeGraphAccessToken('synthetic-combat-test-credential');
+  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({}));
+  const saved={world_id:'elderwyld',encounter_id:'fight',revision:289} as Parameters<typeof readEncounterInventory>[0];
+  const sheet={revision:2,pc_id:'pc',operation_id:'sheet'};
+  await readEncounterInventory(saved,sheet,{runId:'run',sceneId:'scene:a'});
+  expect(fetch.mock.calls[0][0]).toContain('/fight/inventory?world_id=elderwyld');
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({...sheet,expected_revision:289,run:{run_id:'run',scene_id:'scene:a'}});
+});

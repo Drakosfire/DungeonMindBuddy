@@ -26,13 +26,12 @@ beforeEach(()=>{
 afterEach(cleanup);
 
 it('loads reviewed lights at a session and sends separate point distances and transient cover',async()=>{
-  read.mockResolvedValueOnce(ambient as never).mockResolvedValueOnce(view as never)
+  read.mockResolvedValueOnce(view as never)
     .mockResolvedValueOnce({...view,result} as never).mockResolvedValueOnce(view as never);
-  const page=render(<Tracker/>);
+  const page=render(<Tracker record={{...saved,campaign_id:'c',session:4}}/>);
   fireEvent.click(screen.getByText('Sight'));
-  change(await screen.findByLabelText('Campaign'),'c');
-  change(screen.getByLabelText('Session'),'4');
-  fireEvent.click(screen.getByText('Load lights'));
+  expect(await screen.findByText('c · Session 4')).toBeVisible();
+  expect(screen.queryByLabelText('Session')).toBeNull();
   fireEvent.click(await screen.findByRole("checkbox",{name:/Hooded Lantern/}));
   expect(screen.getByText('Covered')).toBeVisible();
   const [observer,light]=screen.getAllByLabelText('To point (ft)');
@@ -75,13 +74,13 @@ it('checks ordinary sight without inventing a missing campaign session',async()=
   expect(read.mock.calls[1][3]).toMatchObject({campaign:'c',session:null});
 });
 
-it('drops a hidden session when returning to ambient only',async()=>{
+it('keeps unplaced observations ambient even when a campaign is available',async()=>{
   read.mockResolvedValueOnce(ambient as never).mockResolvedValueOnce(ambient as never);
   render(<Tracker/>);
   fireEvent.click(screen.getByText('Sight'));
-  change(await screen.findByLabelText('Campaign'),'c');
-  change(screen.getByLabelText('Session'),'-1');
-  change(screen.getByLabelText('Campaign'),'');
+  await screen.findByLabelText('To point (ft)');
+  expect(screen.queryByLabelText('Campaign')).toBeNull();
+  expect(screen.queryByLabelText('Session')).toBeNull();
   fireEvent.click(screen.getByText('Refresh'));
   expect(read.mock.calls[1][3]).toMatchObject({campaign:null,session:null});
   await screen.findByLabelText('To point (ft)');

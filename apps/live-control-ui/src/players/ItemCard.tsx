@@ -105,7 +105,7 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
   const name=item.name;
   const last=item.stale?undefined:item.reviews.at(-1);
   const previous=last?item.reviews.slice(0,-1):item.reviews;
-  const state=item.stale?"Needs review":item.state==="unknown"&&item.source==="sheet"?"Sheet":item.state;
+  const state=item.uncertain?"Timing unclear":item.stale?"Needs review":item.state==="unknown"&&item.source==="sheet"?"Sheet":item.state;
   return <div className={open?"inv-item spell-entry spell-open":"inv-item spell-entry"}>
     <div className="spell-heading">
       <button type="button" className="spell-name" aria-expanded={open} onClick={()=>toggle(!open)}>
@@ -131,6 +131,8 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
       </>}
       <div className="inv-footer">
         {open&&single&&<History key={wave} rows={item.history} scope={scope} footnote showReport={!!last}/>}
+        {item.uncertain&&<small>Check when custody changed. Excluded from Sight.</small>}
+        {item.continued_from&&<small>Earlier inventory · {item.continued_from}</small>}
         {children}
       </div>
     </div>

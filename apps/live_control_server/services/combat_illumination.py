@@ -5,6 +5,7 @@ from hashlib import sha256
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from application_state.combat_encounters.placement import RunEncounterScope
 from application_state.errors import ApplicationStateConflictError as Conflict
 from . import attack_worker, combat_inventory
 from .player_inventory import service, lighting
@@ -26,6 +27,7 @@ class Sample(BaseModel):
 
 
 class LightQuery(BaseModel):
+    run: RunEncounterScope | None = None
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(gt=0)
     illumination: Literal[True]

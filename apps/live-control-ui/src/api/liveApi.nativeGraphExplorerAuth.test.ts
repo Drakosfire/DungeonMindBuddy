@@ -2492,3 +2492,15 @@ it("watches a background historical scan with one bodyless command and retryable
   }, { headers }));
   await expect(advanceHistoryScan("lantern-harbor", scanId, signal)).rejects.toThrow("Scope changed.");
 });
+
+it("admits only scoped POST for encounter inventory",async()=>{
+  const api=await setup();
+  hostedOrigin();
+  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json({}));
+  const path="/api/live/combat/encounters/11111111-1111-4111-8111-111111111111/inventory?world_id=managed";
+  const request={method:"POST",body:JSON.stringify({expected_revision:289})};
+  await api.authenticatedApiFetch(path,request);
+  await expect(api.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path+"&session=4",request)).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
