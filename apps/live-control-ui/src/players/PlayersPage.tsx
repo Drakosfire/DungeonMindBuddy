@@ -10,6 +10,7 @@ import type {ProfilePlan} from "../api/nativeManualKnowledgeTypes";
 import {message,roster,type Catalog,type Snapshot} from "./api";
 import {SheetReview,type Mode} from "./SheetReview";
 import {Changes,Emblem,SheetView,title} from "./SheetView";
+import {Inventory} from "./Inventory";
 import "./players.css";
 
 export function PlayersPage(){
@@ -154,7 +155,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       {selected&&active?<article className="pc-panel pc-center">
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
         {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
-        <SheetView key={selected.operation_id} sheet={selected.sheet}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
+        <SheetView key={selected.operation_id} sheet={selected.sheet} inventory={!index&&!pending&&data?<Inventory world={world} catalog={data} record={selected}/>:undefined}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
           <><button className="pc-push" disabled={loading} onClick={e=>void edit("correct",e.currentTarget)}>Edit sheet</button>

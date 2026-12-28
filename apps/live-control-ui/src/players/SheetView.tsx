@@ -33,7 +33,7 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
   return <div className="pc-changes"><strong>{before.level==null||after.level==null?"Sheet comparison":"Level "+before.level+" → "+after.level} · {changes.length} changes</strong>
     {changes.map(k=><div key={k}><b>{k}</b> {a.get(k)??"—"} → {b.get(k)??"—"}</div>)}</div>;
 }
-export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactNode}){
+export function SheetView({sheet:p,children,inventory}:{sheet:Sheet;children?:React.ReactNode;inventory?:React.ReactNode}){
   return <section className="pc-paper">
     <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
@@ -58,8 +58,8 @@ export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactN
     </>}
     {children}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
-    {p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
-      <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>}
+    {inventory??(p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
+      <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>)}
     </div></div>
   </section>;
 }
