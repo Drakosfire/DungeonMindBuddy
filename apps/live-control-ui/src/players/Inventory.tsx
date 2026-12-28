@@ -1,5 +1,6 @@
 import {useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
+import {ItemCard} from "./ItemCard";
 import "./inventory.css";
 
 type Props={historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
@@ -7,10 +8,10 @@ interface Finding {
   session:number; note:string; quantity:number|null; place:string; state:string;
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
-interface Entry {
+export interface Entry {
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
   stale:boolean;available:boolean;
-  history:{session:number|null;relation:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
+  history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
 type View={items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
@@ -21,6 +22,7 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
   const old=row?.stale?undefined:previous;
   const last=Math.max(previous?.session??0,...(row?.history.map(h=>h.session??0)??[]));
   const light=old?.light;
+  const [emits,enable]=useState(!!light);
   const [band,setBand]=useState(light?.band??"unknown");
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
@@ -35,15 +37,21 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={old?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
-    <details className="full" open={!!light}><summary>Light source</summary>
+    {!emits?<details className="full">
+      <summary>+ Add property</summary>
+      <button type="button" onClick={()=>enable(true)}>Emits light</button>
+    </details>:<div className="full">
+      <div className="inv-tools"><span>Light source</span>
+        <button type="button" onClick={()=>{enable(false);setBand("unknown");}}>Remove light</button>
+      </div>
       <div className="inv-grid">
-      <label>Radius in feet<input type="number" name="feet" min="1" max="100000" defaultValue={light?.feet} placeholder="None"/></label>
+      <label>Radius in feet<input type="number" name="feet" required min="1" max="100000" defaultValue={light?.feet}/></label>
       <label>Intensity<select name="band" value={band} onChange={e=>setBand(e.target.value)}><option>unknown</option><option>bright</option><option>dim</option></select></label>
       {band==="bright"&&<label>Extra dim light (ft)<input type="number" name="additional_dim" min="0" max="100000" defaultValue={light?.additional_dim} placeholder="None"/></label>}
       <label>Exposure<select name="exposure" defaultValue={light?.exposure}><option>unknown</option><option>covered</option><option>exposed</option></select></label>
       <label>Origin<select name="magic" defaultValue={light?.magical==null?"unknown":light.magical?"magical":"ordinary"}><option>unknown</option><option>magical</option><option>ordinary</option></select></label>
-      </div><small>Leave radius blank to remove light. Unknown properties stay descriptive.</small>
-    </details>
+      </div><small>Only a carried, exposed source with known intensity and origin affects Sight.</small>
+    </div>}
     <div className="full inv-tools"><button type="button" onClick={cancel}>Cancel</button><button className="inv-save">Save observation</button></div>
   </fieldset></form>;
 }
@@ -78,7 +86,17 @@ function BoundInventory({world,record,catalog}:Props){
       if(campaign!==undefined)q.set("campaign",campaign);
       if(time)q.set("through",time);
       const response=await api(world,"/inventory?"+q);
-      const result:View=await response.json();show(result);select(result.campaign);
+      const result:View=await response.json();
+      // A location can contain several joined Graph labels. An unresolved
+      // endpoint is neither a place to print nor a GM default to persist.
+      const items=result.items.map(item=>{
+        const unknown=item.history.some(h=>
+          (h.subject&&h.from_name===h.subject&&item.place?.includes(h.subject))||
+          (h.target&&h.to_name===h.target&&item.place?.includes(h.target)));
+        return {...item,place:unknown?"":item.place,
+          name:item.key==="graph:"+item.name?"Unnamed item":item.name};
+      });
+      show({...result,items});select(result.campaign);
     }catch(err){warn(message(err));}
     finally{wait(false);}
   }
@@ -94,6 +112,11 @@ function BoundInventory({world,record,catalog}:Props){
       observation:{session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
         light:value("feet")?{feet:Number(value("feet")),band:value("band"),...(value("additional_dim")?{additional_dim:Number(value("additional_dim"))}:{}),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
   }
+  // Keep printed equipment readable during the World lookup, including on a failed read.
+  // Match the saved sheet occurrence keys without inventing any custody.
+  const printed:Entry[]=through||(!busy&&!error)?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
+    line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
+      place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   return <details className="pc-inventory" onToggle={e=>{
     if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load(scope,through);
@@ -120,19 +143,12 @@ function BoundInventory({world,record,catalog}:Props){
       {!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
-      {view.items.map(item=><details key={item.key}>
-        <summary>{item.quantity!=null&&<b>{item.quantity} × </b>}{item.name} <small> · {item.stale?"Needs review":item.state==="unknown"&&item.source==="sheet"?"Sheet":item.state}{item.place&&" · "+item.place}</small></summary>
-        <details><summary>Source references</summary><small>{item.key}</small>{item.history.map(h=><div key={h.assertion}><small>{[h.campaign,h.assertion,...h.refs,...(h.identity_refs??[])].filter(Boolean).join(" · ")}</small></div>)}</details>
-        {item.history.map(h=><div key={h.assertion} className="inv-proof">
-          {h.session?"S"+h.session:"Undated"} · {h.from_name} {h.relation} {h.to_name}{!h.confirmed&&" (unconfirmed)"}
-          </div>)}
-        {item.reviews.map(({version,observation:o})=><div className="inv-proof" key={version}>
-          GM · S{o.session} · {o.state} {o.quantity??""} {o.place} — {o.note}
-          {o.light&&<small>{o.light.feet} ft · {o.light.band}{o.light.additional_dim?" + "+o.light.additional_dim+" ft dim":""} · {o.light.exposure} · {o.light.magical==null?"origin unknown":o.light.magical?"magical":"ordinary"}</small>}</div>)}
-        {item.stale&&<p>Evidence changed. Earlier rulings remain in history.</p>}
-        {item.available&&view.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
-      </details>)}
     </>}
-    {!view&&(record.sheet.level!==null||error)&&<div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>}
+    {(view?.items??printed).map(item=><ItemCard key={item.key} item={item} revision={record.revision}
+        scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
+          revision_id:view?.graph_revision??"",scope_mode:view?.campaign?"campaign":"world",campaign_id:view?.campaign||null}}>
+        {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
+      </ItemCard>)}
+    {error&&!view&&!busy&&!through&&!printed.length&&<small>No sheet items recorded</small>}
   </details>;
 }

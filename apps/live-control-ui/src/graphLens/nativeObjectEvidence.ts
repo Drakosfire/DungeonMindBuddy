@@ -1,4 +1,4 @@
-import {sameInspectionPin,type NativeAssertion,type NativeGraphEntity} from '../api/nativeGraphInspection';
+import {sameInspectionPin,type InspectionPin,type NativeAssertion,type NativeGraphEntity} from '../api/nativeGraphInspection';
 import {inspectNativeGraph} from '../api/liveApi';
 import type {CitationChoice} from '../planSurface/components/SourceCitationEvidence';
 
@@ -26,18 +26,22 @@ function evidenceForRecords(detail: NativeGraphEntity, supporting: ReadonlySet<s
     load:async()=>({title:'Map evidence',content:'',mapRegionHref:`/graph?${query}`})});
    continue;
   }
-  choices.push({key:id,number:choices.length+1,title:'Supporting source · exact excerpt',label:'Read supporting source',kind:'passage',load:async()=>{
-   const packet=await inspectNativeGraph(detail.scope,{kind:'source',assertion_id:assertion.assertion_id,evidence_ref_id:id});
-   if(!sameInspectionPin(packet.scope,detail.scope)) throw new Error('Source unavailable');
+  choices.push({key:id,number:choices.length+1,title:'Supporting source · exact excerpt',label:'Read supporting source',kind:'passage',load:()=>readGraphEvidence(detail.scope,assertion.assertion_id,id)});
+ }
+ return choices;
+}
+
+/** Resolve exactly one supporting passage with the Graph reader's current access checks. */
+export async function readGraphEvidence(scope:InspectionPin,assertion:string,id:string){
+   const packet=await inspectNativeGraph(scope,{kind:'source',assertion_id:assertion,evidence_ref_id:id});
+   if(!sameInspectionPin(packet.scope,scope)) throw new Error('Source unavailable');
    if(packet.schema==='dmb_native_graph_pdf_region_v1' && packet.evidence_ref_id===id &&
       Number.isInteger(packet.region.page) && packet.region.page>0 && /^[A-Za-z0-9+/]+={0,2}$/.test(packet.png_base64)) {
     return {title:`PDF evidence · Page ${packet.region.page}`,pngBase64:packet.png_base64};
    }
    if(packet.schema!=='dmb_native_graph_source_v1') throw new Error('Source unavailable');
-   return {content:packet.source.text, title:'Supporting source · exact excerpt', pagePin:{
-     world:detail.scope.managed_world_id,source:packet.source.source_revision_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
+   return {evidenceStatus:packet.source.status,evidenceRef:"evidence_ref_id" in packet.source?packet.source.evidence_ref_id:undefined,
+     content:packet.source.text, title:'Supporting source · exact excerpt', pagePin:{
+     world:scope.managed_world_id,source:packet.source.source_revision_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
    }};
-  }});
- }
- return choices;
 }
