@@ -288,6 +288,21 @@ describe("managed native graph API", () => {
     await expect(client.api.readGraph()).rejects.toMatchObject({ code: "invalid_managed_world_response" });
   });
 
+  it.each([
+    { nodes: [["", "Lina", "person", null, []]], edges: [] },
+    { nodes: [["entity:lina", "Lina", "person", [42], []]], edges: [] },
+    { nodes: [["entity:lina", "Lina", "person", null, [42]]], edges: [] },
+    { nodes: [["entity:lina", "Lina", "person", null, []]], edges: [["", 0, 0, "visits"]] },
+    { nodes: [["entity:lina", "Lina", "person", null, []]], edges: [["assertion:one", 0, 0, null]] },
+  ])("rejects invalid values in compact Graph rows", async ({ nodes, edges }) => {
+    const fetcher = vi.fn(async () => response(envelope({
+      schema: "dmb_native_graph_explorer_compact_v1",
+      graph: { ...nativeGraph, nodes, edges },
+    })));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    await expect(client.api.readGraph()).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
   it("inspects the pinned displayed revision even after the current native head advances", async () => {
     let graphReads = 0;
     const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {

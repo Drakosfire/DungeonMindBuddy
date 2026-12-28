@@ -227,19 +227,28 @@ function isPresentation(value: unknown): boolean {
     && value.classification_terms.every((term) => typeof term === "string");
 }
 
-function isNativeGraph(value: unknown): value is NativeGraph {
-  if (!record(value) || typeof value.world_id !== "string" || !value.world_id
+function isNativeGraphNode(value: unknown): value is NativeGraphNode {
+  return record(value) && typeof value.id === "string" && Boolean(value.id)
+    && typeof value.name === "string" && typeof value.kind === "string"
+    && (value.name_sort_key === undefined || typeof value.name_sort_key === "string")
+    && (value.presentation === undefined || isPresentation(value.presentation));
+}
+
+function isNativeGraphEdge(value: unknown): value is NativeGraphEdge {
+  return record(value) && typeof value.id === "string" && Boolean(value.id)
+    && typeof value.source_id === "string" && typeof value.target_id === "string"
+    && typeof value.predicate === "string";
+}
+
+function isNativeGraphMetadata(
+  value: Record<string, unknown>,
+): value is Omit<NativeGraph, "nodes" | "edges"> & Record<string, unknown> {
+  if (typeof value.world_id !== "string" || !value.world_id
     || typeof value.revision_id !== "string" || !value.revision_id
     || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
-    || !Array.isArray(value.nodes) || !Array.isArray(value.edges) || !Array.isArray(value.limitations)
-    || !value.limitations.every((item) => typeof item === "string") || !record(value.capabilities)
+    || !Array.isArray(value.limitations) || !value.limitations.every((item) => typeof item === "string")
+    || !record(value.capabilities)
     || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
-  if (!value.nodes.every((node) => record(node) && typeof node.id === "string" && Boolean(node.id)
-    && typeof node.name === "string" && typeof node.kind === "string"
-    && (node.name_sort_key === undefined || typeof node.name_sort_key === "string")
-    && (node.presentation === undefined || isPresentation(node.presentation)))) return false;
-  if (!value.edges.every((edge) => record(edge) && typeof edge.id === "string" && Boolean(edge.id)
-    && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.predicate === "string")) return false;
   const capabilities = value.capabilities;
   if (typeof capabilities.create !== "boolean" || typeof capabilities.connect !== "boolean"
     || typeof capabilities.rename !== "boolean" || typeof capabilities.delete !== "boolean"
@@ -269,6 +278,12 @@ function isNativeGraph(value: unknown): value is NativeGraph {
   return true;
 }
 
+function isNativeGraph(value: unknown): value is NativeGraph {
+  return record(value) && isNativeGraphMetadata(value)
+    && Array.isArray(value.nodes) && value.nodes.every(isNativeGraphNode)
+    && Array.isArray(value.edges) && value.edges.every(isNativeGraphEdge);
+}
+
 function invalidResponse(): NativeGraphDemoApiError {
   return new NativeGraphDemoApiError("The native graph service returned an incomplete or unsupported response.", "invalid_response", 200);
 }
@@ -276,6 +291,36 @@ function invalidResponse(): NativeGraphDemoApiError {
 export function readNativeGraph(value: unknown): NativeGraph {
   if (!isNativeGraph(value)) throw invalidResponse();
   return value;
+}
+
+export function readCompactNativeGraph(value: unknown): NativeGraph | null {
+  if (!record(value) || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) return null;
+  const nodes: NativeGraphNode[] = [];
+  for (const row of value.nodes) {
+    if (!Array.isArray(row) || row.length !== 5) return null;
+    const [id, name, kind, names, terms] = row;
+    if (typeof id !== "string" || typeof name !== "string" || typeof kind !== "string"
+      || (names !== null && !Array.isArray(names)) || !Array.isArray(terms)) return null;
+    const node = { id, name, kind, presentation: {
+      recorded_names: names === null ? [name] : names, classification_terms: terms,
+    } };
+    if (!isNativeGraphNode(node)) throw invalidResponse();
+    nodes.push(node);
+  }
+  const edges: NativeGraphEdge[] = [];
+  for (const row of value.edges) {
+    if (!Array.isArray(row) || row.length !== 4) return null;
+    const [id, source, target, predicate] = row;
+    if (!Number.isSafeInteger(source) || !Number.isSafeInteger(target)) return null;
+    const sourceNode = nodes[source];
+    const targetNode = nodes[target];
+    if (!sourceNode || !targetNode) return null;
+    const edge = { id, source_id: sourceNode.id, target_id: targetNode.id, predicate };
+    if (!isNativeGraphEdge(edge)) throw invalidResponse();
+    edges.push(edge);
+  }
+  if (!isNativeGraphMetadata(value)) throw invalidResponse();
+  return { ...value, nodes, edges };
 }
 
 function readCapabilityFromDocument(): string {
