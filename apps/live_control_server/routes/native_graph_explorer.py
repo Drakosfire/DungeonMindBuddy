@@ -54,11 +54,11 @@ def search_mentions(
 
 def _call(operation, body, principal, *, service_guards_read=False):
     try:
-        if service_guards_read:
-            with reuse_world_read_connection():
+        with reuse_world_read_connection():
+            if service_guards_read:
                 return operation(body, principal)
-        with service.hosted_response_binding(principal, body.managed_world_id):
-            return operation(body, principal)
+            with service.hosted_response_binding(principal, body.managed_world_id):
+                return operation(body, principal)
     except HTTPException:
         raise
     except service.NativeGraphExplorerError as exc:
@@ -231,10 +231,9 @@ def _operation_response(operation, body, principal, representation, display_toke
             receipt["display"] = update
         return receipt
 
-    with reuse_world_read_connection():
-        if representation == "change-v1":
-            return _call(change, body, principal)
-        return _call(operation, body, principal)
+    if representation == "change-v1":
+        return _call(change, body, principal)
+    return _call(operation, body, principal)
 
 
 def _change_receipt(result):

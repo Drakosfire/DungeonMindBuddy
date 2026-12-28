@@ -500,6 +500,9 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     review = explorer.client.post(route + "prepare", json=body)
     assert review.status_code == 200 and review.json()["status"] == "prepared", review.text
     review_reads = app_reads.copy()
+    assert len({id(conn) for conn in catalog_connections}) == 1
+    review_connection = catalog_connections[0]
+    assert review_connection.autocommit and review_connection.closed
     review_journal_statements = journal_statements.copy()
     confirmation = {"managed_world_id": world, "operation_id": body["operation_id"]}
     compact = {"X-Buddy-Graph-Response": "change-v1"}
@@ -507,6 +510,23 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     def set_owner(subject):
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s", (subject, world))
+
+    prepare = service.prepare
+
+    def revoke_after_prepare(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        set_owner("subject:replacement")
+        return result
+
+    catalog_connections.clear()
+    with monkeypatch.context() as late_preparation_revocation:
+        late_preparation_revocation.setattr(service, "prepare", revoke_after_prepare)
+        denied = explorer.client.post(route + "prepare", json=body)
+        assert denied.status_code == 403, denied.text
+        assert "review" not in denied.json()
+        assert len({id(conn) for conn in catalog_connections}) == 1
+        assert catalog_connections[0] is not review_connection and catalog_connections[0].closed
+    set_owner(owner)
 
     authorize_binding = service.native.binding_for_owner
     owner_binding_reads = 0
