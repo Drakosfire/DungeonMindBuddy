@@ -665,6 +665,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
 }) {
   const contextRailId = useId();
   const admission = useSelectedWorldAdmission();
+  const auth = useHostedAuthStatus();
   const [historyOwner] = useState(() => createWorldPlanLocalDraftId(worldId));
   const historyPosition = useRef(0);
   const historyRollback = useRef<number | null>(null);
@@ -708,6 +709,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const [initialDocumentId] = useState(() =>
     new URLSearchParams(window.location.search).get("documentId")?.trim() || localDraft?.document_id || null,
   );
+  // A signed-in saved Plan's snapshot independently checks World ownership.
+  const needsWorldContext = !initialDocumentId || auth.status !== "authenticated" || !auth.subject;
   const admittedSnapshot = useAdmittedPlanSnapshot();
   const [initialSnapshot] = useState(() => admittedSnapshot?.record.document_id === initialDocumentId
     && admittedSnapshot.record.world_id === worldId ? admittedSnapshot : null);
@@ -1390,19 +1393,21 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     const assertDestinationCurrent=()=>{if(destination&&!destination.isCurrent())throw new Error("Guided navigation canceled. Choose a Plan explicitly or retry to open it normally.");};
     void (async () => {
       try {
-        const contextRead = getManagedWorldPlanContext(worldId, controller.signal);
+        const contextRead = needsWorldContext ? getManagedWorldPlanContext(worldId, controller.signal) : null;
         const snapshotRead = initialDocumentId
           ? initialLoadAttempt === 0 && initialSnapshot
             ? Promise.resolve(initialSnapshot)
             : getWorldOwnedPlanSnapshot(initialDocumentId, controller.signal)
           : null;
-        // Preserve context error precedence if the parallel snapshot fails first.
-        void snapshotRead?.catch(() => undefined);
-        const context = await contextRead;
-        if (context.schema_version !== "dmb_managed_world_plan_context_v2"
-          || context.scope_mode !== "world" || context.world_id !== worldId
-          || context.campaign_id !== null || context.session !== null) {
-          throw new Error("Managed Plan context does not match the selected World.");
+        if (contextRead) {
+          // Preserve context error precedence if the parallel snapshot fails first.
+          void snapshotRead?.catch(() => undefined);
+          const context = await contextRead;
+          if (context.schema_version !== "dmb_managed_world_plan_context_v2"
+            || context.scope_mode !== "world" || context.world_id !== worldId
+            || context.campaign_id !== null || context.session !== null) {
+            throw new Error("Managed Plan context does not match the selected World.");
+          }
         }
         if (cancelled) return;
         if (initialDocumentId && snapshotRead) {
@@ -1455,7 +1460,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       }
     })();
     return () => { cancelled = true; controller.abort(); };
-  }, [initialDocumentId, initialLoadAttempt, initialSnapshot, localDraft, worldId]);
+  }, [initialDocumentId, initialLoadAttempt, initialSnapshot, localDraft, needsWorldContext, worldId]);
 
   useEffect(() => {
     if (status !== "ready" || !documentId || recoveryConflict || createUncertain) return;
