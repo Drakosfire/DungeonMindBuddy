@@ -1652,7 +1652,7 @@ def _target_id(assertion: Any) -> str:
 def _require_unambiguous_edges(contribution: Any) -> None:
     # Check the original label, including prequalified sealed requests.
     for assertion in _accepted_assertions(contribution):
-        if assertion.assertion_kind == "edge" and assertion.predicate == "belongs_to":
+        if assertion.assertion_kind == "edge" and str(assertion.predicate or "").strip() == "belongs_to":
             raise WorldGraphWriteError(
                 "Choose explicit ownership or membership before publishing.",
                 code="governed_write_inexpressible",

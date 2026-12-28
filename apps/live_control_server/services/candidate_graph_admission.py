@@ -626,7 +626,7 @@ def project_candidate_graph_for_confirmation(
         candidate_graph
     )
     if dispositions != binding.dispositions and any(
-        isinstance(edge, Mapping) and edge.get("relationship_type") == "belongs_to"
+        isinstance(edge, Mapping) and str(edge.get("relationship_type") or "").strip() == "belongs_to"
         for edge in candidate_graph.get("edges", ())
     ):
         # Reconstruct only the exact previously sealed eligibility. Both
