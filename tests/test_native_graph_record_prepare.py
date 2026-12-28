@@ -54,6 +54,7 @@ def flow(request, monkeypatch):
                 store=store,
                 bound=bound,
                 database="database",
+                record=store.get_operation(value.operation_id),
                 dispatch="turn",
             )
 

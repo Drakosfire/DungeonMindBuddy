@@ -85,8 +85,10 @@ class InMemoryExplorerStore:
 
     def get_operation(self, operation_id):
         row = self.rows.get(self._key(operation_id))
-        if row is None:
-            return None
+        return self._decode_operation(row) if row is not None else None
+
+    @staticmethod
+    def _decode_operation(row):
         result = copy.deepcopy(row)
         request_json = result["request_json"]
         if (
@@ -121,7 +123,7 @@ class InMemoryExplorerStore:
         if self.operation_count() >= self.max_operations:
             raise OverflowError("operation journal full")
         digest = hashlib.sha256(request_json.encode()).hexdigest()
-        self.rows[self._key(operation_id)] = {
+        row = {
             "principal_subject": self.principal_subject,
             "managed_world_id": self.managed_world_id,
             "operation_id": operation_id,
@@ -144,6 +146,8 @@ class InMemoryExplorerStore:
             "created_at": updated_at,
             "updated_at": updated_at,
         }
+        self.rows[self._key(operation_id)] = row
+        return self._decode_operation(row)
 
     def mark_unknown(self, operation_id, *, updated_at):
         self.rows[self._key(operation_id)]["status"] = "unknown"
@@ -421,6 +425,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
 
     import psycopg
 
+    from application_state.native_graph_explorer import NativeGraphExplorerStore
     from application_state.world_catalog import service as catalog
     from application_state.world_catalog.types import NativeGraphBindingRecord
     from apps.live_control_server.services.hosted_auth import (
@@ -446,11 +451,23 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     principal = HostedOwnerGraphPrincipal(f"hosted_dms:{owner}", "gm", "hosted_owner", world, owner)
     explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: principal
     monkeypatch.setattr(service.native, "binding", lambda world: asdict(resolve_managed_world_binding(world)))
+    def scoped_store(subject, world_id):
+        return NativeGraphExplorerStore(subject, world_id, max_operations=1)
+
+    monkeypatch.setattr(service, "NativeGraphExplorerStore", scoped_store)
     execute = psycopg.Cursor.execute
     app_reads = []
+    journal_statements = []
 
     def capture(cursor, query, *args, **kwargs):
         if isinstance(query, str):
+            if "application_state.native_graph_explorer_operations" in query:
+                if query.startswith("INSERT "):
+                    journal_statements.append("insert returning" if "RETURNING" in query else "insert")
+                elif query.startswith("SELECT count("):
+                    journal_statements.append("count")
+                elif query.startswith("SELECT "):
+                    journal_statements.append("read")
             if "SELECT owner_subject FROM workspace.managed_world" in query:
                 app_reads.append("owner")
             elif "workspace.world_native_binding" in query:
@@ -472,6 +489,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     review = explorer.client.post(route + "prepare", json=body)
     assert review.status_code == 200 and review.json()["status"] == "prepared", review.text
     review_reads = app_reads.copy()
+    review_journal_statements = journal_statements.copy()
     app_reads.clear()
     saved = explorer.client.post(
         route + "confirm",
@@ -492,6 +510,17 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert repeated.status_code == 200
     assert repeated.json()["change"] == saved.json()["change"]
     assert repo.get_head(space).head_revision_id == head
+
+    blocked = explorer.client.post(route + "prepare", json={
+        **body,
+        "name": "Second Fixture Witness",
+        "expected_revision_id": head,
+        "operation_id": str(uuid4()),
+    })
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "operation_limit_reached"
+    assert repo.get_head(space).head_revision_id == head
+    assert review_journal_statements == ["read", "insert returning", "read"]
 
 
 def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(
