@@ -46,19 +46,19 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
     return ()=>controller.abort();
   },[world,catalog,record,request,combat]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
-  if(!data)return <section>
+  if(!data)return <>
     {(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
     {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
-    <details open><summary>Actions &amp; features</summary>
+    <details key="actions" open><summary>Actions &amp; features</summary>
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
       data===null?<SheetActions world={world} record={record}/>:
       <p role="status">Loading actions…</p>}
     {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
     </details>
-  </section>;
+  </>;
   return <>
     {combatSpells?combatSpells(data.reading):<Spells raw={record.sheet.spellcasting} reading={data.reading}/>}
-    <details open><summary>Actions &amp; features</summary>
+    <details key="actions" open><summary>Actions &amp; features</summary>
     <Availability key={data.reading.interpretation.version} world={world} catalog={catalog} record={record} reading={data.reading}/>
     {data.reading.view&&<ReadingView foldGroups inlineNotes={false} {...data}/>}
     </details>

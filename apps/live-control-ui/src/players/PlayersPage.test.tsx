@@ -847,3 +847,18 @@ it("folds the shared character sections independently and keeps Inventory ahead 
   expect(screen.getByText("Shortbow")).not.toBeVisible();
   expect(inventory).toBeVisible();
 });
+
+it("respects folding actions before the saved reading arrives",async()=>{
+  const {CharacterSheet}=await import("./SheetView");
+  const service=await import("./api");
+  const saved={base:"auto",reading:comparison(2,"Signals"),exceptions:[]};
+  let finish!:(result:typeof saved)=>void;
+  const read=vi.spyOn(service,"readCharacter").mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  render(<CharacterSheet world="test" record={records[0]} catalog={data} combatSpells={()=>null}/>);
+  await waitFor(()=>expect(read).toHaveBeenCalled());
+  fireEvent.click(screen.getByText("Actions & features"));
+  finish(saved);
+  await waitFor(()=>expect(screen.queryByText("Loading actions…")).toBeNull());
+  expect(screen.getByText("Actions & features").parentElement).not.toHaveAttribute("open");
+  read.mockRestore();
+});
