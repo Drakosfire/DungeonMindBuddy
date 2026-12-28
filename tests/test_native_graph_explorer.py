@@ -337,7 +337,7 @@ def test_read_is_exact_native_projection_without_any_writes(explorer):
     )
     assert graph["nodes"] == [] and graph["edges"] == []
     assert graph["capabilities"]["object_kinds"] == ["person", "location"]
-    assert graph["capabilities"]["allowed_predicates"] == ["allied_with", "located_in"]
+    assert graph["capabilities"]["allowed_predicates"] == ["located_in"]
     assert graph["capabilities"]["allows_custom_predicates"] is True
     assert graph["completeness"] == {
         "status": "complete",
@@ -1001,7 +1001,7 @@ def test_v2_and_v3_predicate_capabilities_follow_immutable_profiles():
     standard_caps = service._profile_capabilities(standard)
     opted_in_caps = service._profile_capabilities(opted_in)
     assert standard_caps["object_kinds"] == ["person", "location"]
-    assert standard_caps["allowed_predicates"] == ["allied_with", "located_in"]
+    assert standard_caps["allowed_predicates"] == ["located_in"]
     assert standard_caps["allows_custom_predicates"] is False
     assert service._native_predicate("located_in", standard) == "dnd5e:located_in"
     with pytest.raises(service.NativeGraphExplorerError) as error:

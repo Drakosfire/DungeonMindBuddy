@@ -126,7 +126,7 @@ def intent(review, *, audience_schema):
         wk.CreateObject("creature", (
             wk.CreateFact("creature.name", "dnd5e:name", wk.LiteralFactValue(review.label), metadata),
             wk.CreateFact("creature.kind", "dnd5e:classification",
-                          wk.TermRefFactValue("dungeonbuddy:creature"), metadata),)),))
+                          wk.TermRefFactValue("dnd5e:creature"), metadata),)),))
 
 
 def review_payload(review):

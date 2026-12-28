@@ -18,6 +18,7 @@ import unicodedata
 from typing import Any, Iterator
 
 from pydantic_core import to_json
+from graph_memory.vnext.world_vocabulary import ReviewRequired, authored_relationship
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
@@ -56,7 +57,6 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
-    PlayerCharacterDraft,
     canonical_operation_id,
     saved_create_model,
 )
@@ -301,7 +301,7 @@ def _profile_capabilities(profile: Any) -> dict[str, Any]:
     predicate_labels = [
         predicate.split(":", 1)[1]
         for predicate, value_kinds in predicates.items()
-        if "entity_ref" in value_kinds and ":" in predicate
+        if "entity_ref" in value_kinds and ":" in predicate and predicate != "dungeonbuddy:allied_with"
     ]
     label_counts = Counter(predicate_labels)
     allowed_predicates = sorted(
@@ -325,6 +325,7 @@ def _native_predicate(label: str, profile: Any) -> str:
         predicate.term
         for predicate in getattr(profile, "predicates", ())
         if "entity_ref" in set(getattr(predicate, "allowed_value_kinds", ()))
+        and predicate.term != "dungeonbuddy:allied_with"
         and predicate.term.split(":", 1)[-1] == label
     ]
     if len(matches) == 1:
@@ -341,7 +342,20 @@ def _native_predicate(label: str, profile: Any) -> str:
         for item in getattr(profile, "open_predicate_namespaces", ())
     )
     if allows_custom:
-        return f"dungeonbuddy.custom:{label}"
+        try:
+            rule = authored_relationship(label)
+        except ReviewRequired:
+            rule = None
+        if rule and not rule.reverse and rule.term.startswith("dungeonbuddy.custom:"):
+            return rule.term
+        if rule and rule.term in {
+            p.term for p in profile.predicates if "entity_ref" in p.allowed_value_kinds
+        }:
+            if not rule.reverse:
+                return rule.term
+            raise NativeGraphExplorerError(
+                "inverse_predicate", "Swap the endpoints and select the canonical relationship.", 409,
+            )
     raise NativeGraphExplorerError(
         "unsupported_predicate",
         "The selected World descriptor does not permit that relationship label.",

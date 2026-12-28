@@ -407,7 +407,8 @@ def test_all_current_kinds_and_explicit_action_fact(manual_lane):
         response = lane.post()
         assert response.status_code == 200, response.text
         prepared = service.restore_document_review(response.json()["prepared"])
-        assert prepared.prepared_operations[0].facts[1].value.term.endswith(":" + kind)
+        from graph_memory.vnext.world_vocabulary import classification
+        assert prepared.prepared_operations[0].facts[1].value.term == classification(kind)
     lane.payload["nodes"][0]["node_type"] = "invented_kind"
     lane.refresh()
     assert "unsupported_candidate_kind" in lane.post().text
@@ -2292,7 +2293,7 @@ def test_cohort_prepare_keeps_relationship_to_new_event(manual_seed):
     assert placement["metadata"]["temporal_scope"]["payload"] == {"start": {"session": 8}}
     assert any(
         assertion["subject_entity_id"] == relationship["subject_entity_id"]
-        and assertion["value"].get("term") == "dungeonbuddy:event"
+        and assertion["value"].get("term") == "dnd5e:event"
         for assertion in assertions
     )
 

@@ -5,6 +5,7 @@ A spelling match alone never admits an assertion or establishes identity.
 """
 
 from dataclasses import dataclass
+import re
 from types import MappingProxyType
 
 from dungeonmind_dnd.application.world_object_vocabulary import (
@@ -37,6 +38,7 @@ BUDDY_KINDS = frozenset(
         "character",
         "clue",
         "debt",
+        "job",
         "promise",
         "quest",
         "rumor",
@@ -153,3 +155,27 @@ def qualify(label: str, source: str, target: str) -> Relationship:
         if kind not in allowed:
             raise ReviewRequired("endpoint_kind")
     return decision
+
+
+_LOCAL = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", re.ASCII)
+
+
+def authored_relationship(label: str) -> Relationship:
+    """Resolve source labels once. Reserve every known spelling before extension."""
+    if label.startswith("dnd5e:") and label.removeprefix("dnd5e:") in RELATIONS:
+        return Relationship(label)
+    if not _LOCAL.fullmatch(label):
+        raise ReviewRequired("invalid_relationship_type")
+    try:
+        return relationship(label)
+    except ReviewRequired as exc:
+        if str(exc) != "unknown_relationship":
+            raise
+        return Relationship("dungeonbuddy.custom:" + label)
+
+
+def directed(label: str, source, target):
+    rule = authored_relationship(label)
+    if rule.reverse:
+        source, target = target, source
+    return source, rule.term, target

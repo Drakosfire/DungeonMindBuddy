@@ -148,9 +148,10 @@ def _intent(intent, packet, *, audience_schema):
     place = endpoint(intent.place, 'place')
     if intent.person:
         person = endpoint(intent.person, 'person')
+        from graph_memory.vnext.world_vocabulary import directed
         for index, predicate in enumerate(intent.relationships):
-            operations.append(wk.CreateRelationship(predicate, person, 'dungeonbuddy.custom:'+predicate,
-                                                     place, metadata(index)))
+            operations.append(wk.CreateRelationship(predicate, *directed(predicate, person, place),
+                                                     metadata(index)))
     return wk.WorldChangeIntent(packet['binding']['native_world_id'], PRODUCER, tuple(operations))
 
 

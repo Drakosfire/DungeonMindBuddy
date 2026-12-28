@@ -56,7 +56,7 @@ def test_mounted_saga_publishes_current_native_edges_with_exact_authored_support
     read,access,*_=native.read_context(case.repo,case.binding.native_world_id,receipt['published_revision_id'],None,'gm',scope_mode='world')
     entity=EntityReadService().get_complete_entity(read,person)
     edges=[a for a in entity.assertions if a.value.kind=='entity_ref' and a.value.entity_id==place]
-    assert {a.predicate for a in edges}=={'dungeonbuddy.custom:owns','dungeonbuddy.custom:operates'}
+    assert {a.predicate for a in edges}=={'dnd5e:owns','dnd5e:operates'}
     assert len({a.assertion_id for a in edges})==2
     for edge in edges:
         assert edge.metadata.scope==()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -30,16 +29,10 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringObjectRefPayload,
     GraphObjectAuthoringProposalPayload,
 )
+from graph_memory.vnext.world_vocabulary import ReviewRequired, classification, directed
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS, GM_LABEL
 
-_LOCAL_TERM = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$", re.ASCII)
-_FIXED_PREDICATES = frozenset({"dnd5e:located_in", "dungeonbuddy:allied_with"})
-_KINDS = {
-    "npc": "dnd5e:npc",
-    "location": "dnd5e:location",
-    "faction": "dungeonbuddy:faction",
-    "organization": "dungeonbuddy:organization",
-}
+_KINDS = {kind: classification(kind) for kind in ("npc", "location", "faction", "organization")}
 _DEFAULT_SCOPES = frozenset({"recap_graph", "campaign_memory_graph"})
 
 
@@ -165,15 +158,6 @@ def _endpoint(
     raise PlayAuthoringMappingError("unsupported_endpoint_kind")
 
 
-def _predicate(value: str | None) -> str:
-    term = _required(value, "blank_relationship_type")
-    if term in _FIXED_PREDICATES:
-        return term
-    if _LOCAL_TERM.fullmatch(term):
-        return f"dungeonbuddy.custom:{term}"
-    raise PlayAuthoringMappingError("invalid_relationship_type")
-
-
 def _relationship(
     proposal: GraphObjectAuthoringProposalPayload,
     object_ids: set[str],
@@ -185,15 +169,19 @@ def _relationship(
         raise PlayAuthoringMappingError("unsupported_relationship_direction")
     if (proposal.relationship_label or "").strip() or (proposal.summary or "").strip():
         raise PlayAuthoringMappingError("unsupported_relationship_detail")
+    label = _required(proposal.relationship_type, "blank_relationship_type")
+    try:
+        source, predicate, target = directed(
+            label, _endpoint(proposal.source_object_ref, object_ids, field="source_endpoint"),
+            _endpoint(proposal.target_object_ref, object_ids, field="target_endpoint"),
+        )
+    except ReviewRequired as exc:
+        raise PlayAuthoringMappingError("invalid_relationship_type") from exc
     return CreateRelationship(
         client_op_id=proposal.local_proposal_id,
-        source=_endpoint(
-            proposal.source_object_ref, object_ids, field="source_endpoint"
-        ),
-        predicate=_predicate(proposal.relationship_type),
-        target=_endpoint(
-            proposal.target_object_ref, object_ids, field="target_endpoint"
-        ),
+        source=source,
+        predicate=predicate,
+        target=target,
         metadata=metadata,
     )
 

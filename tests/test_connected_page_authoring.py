@@ -50,6 +50,9 @@ def draft_case(request, monkeypatch):
     c.principal = NativeGraphPrincipal('local-operator', 'gm', 'local_operator')
     c.native_binding = ManagedWorldSourceIdentity(c.record.world_id, c.binding.native_world_id, 1, '')
     c.bound = asdict(c.native_binding); c.bound.pop('provisioning_id')
+    from graph_memory.vnext.domain_runtime import (
+        DUNGEONBUDDY_MANUAL_PROFILE_DIGEST, DUNGEONBUDDY_MANUAL_PROFILE_REVISION,
+    )
     seed = _repository(evidence=False)
     original = seed.get_revision(SPACE_ID, seed.get_head(SPACE_ID).head_revision_id)
     c.repo = InMemoryNativeSourceEvidenceRepository()
@@ -57,7 +60,10 @@ def draft_case(request, monkeypatch):
         space_id=c.binding.native_world_id, operation_ids=['fixture-genesis'],
         graph_schema=original.revision.graph_schema, graph_payload=original.graph_payload,
         domain_contract_ref=original.revision.domain_contract_ref,
-        semantic_profile_ref=original.revision.semantic_profile_ref, created_at=datetime.now(UTC)))
+        semantic_profile_ref=original.revision.semantic_profile_ref.model_copy(update={
+            "profile_revision": DUNGEONBUDDY_MANUAL_PROFILE_REVISION,
+            "descriptor_sha256": DUNGEONBUDDY_MANUAL_PROFILE_DIGEST,
+        }), created_at=datetime.now(UTC)))
     monkeypatch.setattr(native, 'binding', lambda world: deepcopy(c.bound) if world == c.record.world_id else (_ for _ in ()).throw(ValueError('Foreign World')))
     monkeypatch.setattr(native, 'repository', lambda: c.repo)
     monkeypatch.setattr(native, 'read_repository', lambda: c.repo)
