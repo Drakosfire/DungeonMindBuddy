@@ -228,7 +228,7 @@ async def resolve_hosted_explorer_world(request: Request) -> str:
         if isinstance(body, (InspectionPin, InspectionScope)) and body.scope_mode != "world":
             raise _denied()
         managed_world_id = body.managed_world_id
-    _require_world_owner(subject, managed_world_id)
+    await run_in_threadpool(_require_world_owner, subject, managed_world_id)
     request.state.hosted_native_graph_world = managed_world_id
     return managed_world_id
 
@@ -249,7 +249,7 @@ async def native_graph_explorer_dependency(request: Request) -> NativeGraphPrinc
     world_id = getattr(request.state, "hosted_native_graph_world", None)
     if not isinstance(world_id, str) or not world_id:
         raise _denied()
-    _require_world_owner(subject, world_id)
+    await run_in_threadpool(_require_world_owner, subject, world_id)
     return HostedOwnerGraphPrincipal(
         subject=f"hosted_dms:{subject}",
         dms_subject=subject,
