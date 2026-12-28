@@ -780,3 +780,22 @@ def test_reopened_context_rejects_mismatched_read_authority(lane, monkeypatch, m
         ctx.pinned[0], access, *ctx.pinned[2:]))
     with pytest.raises(ValueError, match='pinned revision|authority changed'):
         native.reopen_context(saved, GM)
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_fresh_statement_never_substitutes_full_text(lane, monkeypatch, bounded):
+    from apps.live_control_server.services import source_statements as statements
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    commit(lane)
+    ctx, result = query(lane)
+    assert result.matches
+    if bounded:
+        install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), [])
+    with monkeypatch.context() as patch:
+        patch.setattr(statements, "open_admitted_native_text",
+                      lambda *_: pytest.fail("An unavailable passage reopened the document"))
+        reads, unavailable = selected(lane, ctx, reserve_transfer=lambda *_: False)
+        assert not reads and unavailable == tuple(m.statement_id for m in result.matches)
+    # Explicit historical support remains reopenable.
+    assert selected(lane, ctx)[0]

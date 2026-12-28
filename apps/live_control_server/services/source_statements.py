@@ -6,7 +6,6 @@ import json
 
 from dungeonmind.application.vnext import (
     EntityReadService,
-    list_admitted_native_text_sources,
     open_admitted_native_evidence_spans,
     open_admitted_native_text,
     publish_native_source_evidence_extension,
@@ -99,21 +98,14 @@ _context = native.read_context
 
 def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
     if reserve_transfer is not None:
-        if callable(getattr(access.source_view, "read_native_evidence_spans", None)):
-            passage, = open_admitted_native_evidence_spans(
-                access, (evidence_id,), reserve_transfer=reserve_transfer,
-            ).passages
-            if passage is not None:
-                return passage
-        # The whole-source fallback is still available for other source kinds.
-        from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
-
-        metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(evidence_id,))
-        if not metadata.complete or len(metadata.sources) != 1 or is_recap_artifact(
-            metadata.sources[0].source_artifact,
-        ):
+        if not callable(getattr(access.source_view, "read_native_evidence_spans", None)):
             return None
+        passage, = open_admitted_native_evidence_spans(
+            access, (evidence_id,), reserve_transfer=reserve_transfer,
+        ).passages
+        return passage
 
+    # Publication and saved citation readback use the original exact proof.
     opened = open_admitted_native_text(access, evidence_id)
     if opened.status != "available":
         return None

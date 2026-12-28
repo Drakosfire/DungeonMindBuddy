@@ -483,7 +483,7 @@ def test_exact_batch_failure_refuses_without_reopening_individual_supports(lane,
 
 
 @pytest.mark.parametrize('recap', [False, True])
-def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap):
+def test_refused_whole_support_only_reopens_for_history(lane, monkeypatch, recap):
     from apps.live_control_server.services import native_graph_reads as native
 
     if recap:
@@ -504,19 +504,15 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
 
     monkeypatch.setattr(native, 'open_admitted_native_text', record_full)
     reads, unavailable = read_selected(context, grant(context, ids=(account.assertion_id,)), GM)
-    if recap:
-        assert not reads and unavailable == (account.assertion_id,)
-        assert not fallback
-        from apps.live_control_server.services.native_statement_clause_reads import _reopen_record
-        historical = _reopen_record(
-            context, grant(context, ids=(account.assertion_id,)), account.assertion_id, GM,
-            assertion=True,
-        )
-        assert historical.spans[0].text
-        assert fallback == list(lane.meta.evidence_ref_ids)
-    else:
-        assert reads[0].spans[0].text == BODY and not unavailable
-        assert fallback == list(lane.meta.evidence_ref_ids)
+    assert not reads and unavailable == (account.assertion_id,)
+    assert not fallback
+    from apps.live_control_server.services.native_statement_clause_reads import _reopen_record
+    historical = _reopen_record(
+        context, grant(context, ids=(account.assertion_id,)), account.assertion_id, GM,
+        assertion=True,
+    )
+    assert historical.spans[0].text
+    assert fallback == list(lane.meta.evidence_ref_ids)
 
 
 def test_omitted_proper_nonrecap_support_cannot_reopen_a_body(lane, monkeypatch):
