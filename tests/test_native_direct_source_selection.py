@@ -176,10 +176,11 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
                      source_revision_id=receipt.source_revision_id, content_sha256=sha256(raw).hexdigest())
     result = core.read_direct_native_source(context, authority=context.authority,
         user_text='Who repaired the bridge?' if match else 'Where is the observatory?', **selection)
-    assert requested
     if not match:
         assert result is None
+        assert not requested
         return
+    assert len(requested) == 1 and len(requested[0]) == 1
     catalog, excerpt = result
     assert excerpt.text.encode('utf-8') == fragment
     assert (catalog.span_pin.start_byte, catalog.span_pin.end_byte, catalog.span_pin.slice_sha256) == (
@@ -230,6 +231,62 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     # Citation reopening is a separate user action with its original proof.
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
+
+
+def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, monkeypatch):
+    from datetime import timedelta
+    from hashlib import sha256
+    from itertools import batched
+
+    from dungeonmind.application.vnext import publish_native_source_evidence_extension
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_SPANS, NativeSourceEvidenceExtensionV1
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from tests.test_native_corpus_source_access import NOW
+
+    lines = [f"Landmark{i:03d} lies here.\n" for i in range(core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES + 1)]
+    body = "".join(lines) + "Unrelated closing notes."
+    raw = body.encode()
+    digest = sha256(raw).hexdigest()
+    spans = [_recap_source_spans(body, raw, digest)[0]]
+    offset = 0
+    for i, line in enumerate(lines):
+        data = line.encode()
+        spans.append(dict(client_ref=f"entry-{i}", evidence_role="support",
+                          start_byte=offset, end_byte=offset + len(data),
+                          expected_slice_sha256=sha256(data).hexdigest()))
+        offset += len(data)
+
+    batches = batched(spans, MAX_NATIVE_TEXT_SPANS)
+    receipt = admit(lane, "legacy-recap", body=body, recap=True, spans=list(next(batches)))
+    bindings = list(receipt.bindings[1:])
+    previous = receipt
+    for i, chunk in enumerate(batches, 1):
+        previous = publish_native_source_evidence_extension(repository=lane.repo, domain_contract=lane.domain,
+            semantic_profile=lane.profile, audience_labels=[GM_LABEL],
+            request=NativeSourceEvidenceExtensionV1(space_id='world:test', extension_id=f'additional-{i}',
+                original_admission_id=receipt.admission_id, source_artifact_id=receipt.source_artifact_id,
+                source_revision_id=receipt.source_revision_id, expected_body_sha256=digest,
+                expected_parent_revision_id=lane.repo.get_head("world:test").head_revision_id,
+                expected_source_authority_epoch=previous.source_authority_epoch, created_at=NOW + timedelta(seconds=i),
+                spans=list(chunk)))
+        bindings.extend(previous.bindings)
+    by_entry = {f"entry-{i}": line for i, line in enumerate(lines)}
+    by_ref = {b.evidence_ref_id: by_entry[b.client_ref] for b in bindings}
+    last = max(by_ref)
+    assert len(by_ref) == len(lines)
+    expected = by_ref[last]
+    context = prepared(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    result = core.read_direct_native_source(context, authority=context.authority,
+        source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
+        content_sha256=digest, user_text=expected.split()[0])
+    assert result is not None
+    catalog, excerpt = result
+    assert catalog.span_pin.evidence_ref_id == last and excerpt.text == expected
+    assert len(requested) == 1 and len(requested[0]) == 1
+    assert requested[0][0][2] == catalog.span_pin.span_id
 
 
 def prepared(lane):
@@ -1047,7 +1104,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
     else:
-        assert not nominations
+        (evidence_ids, result), = nominations
+        assert evidence_ids == (published[0].bindings[0].evidence_ref_id,)
+        assert result.complete and result.scanned_spans == len(result.matches) == 1
     if lexical_then_direct:
         search, = (e for e in execution.events if e.kind == 'native_body_search_observed_v1')
         grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))

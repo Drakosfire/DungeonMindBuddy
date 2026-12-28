@@ -1607,9 +1607,13 @@ def _recap_passage_planning(access, pin):
 
 def _direct_recap_refs(fresh, source):
     published, legacy, adjacent = [], [], []
+    has_extent = False
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
-        if kinds & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE}:
+        if SUBSTANTIVE_EXTENT in kinds:
+            has_extent = True
+            continue
+        if SECTION_TAIL_RECAP_PASSAGE in kinds:
             continue
         if ADJACENT_RECAP_PASSAGE in kinds:
             adjacent.append(ref)
@@ -1617,7 +1621,8 @@ def _direct_recap_refs(fresh, source):
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
-    return published, legacy, adjacent
+    # No support can be charged safely without a declared substantive extent.
+    return published, legacy if has_extent else [], adjacent
 
 
 def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
@@ -1734,8 +1739,10 @@ def _prefetch_direct_recap_matches(fresh, query, recaps, *, trace=None):
     by_terms = {}
     for index, key, _source, published, _adjacent in recaps:
         term_batches = _direct_recap_term_batches(fresh, key, query)
-        if term_batches:
-            by_terms.setdefault(term_batches, []).append((index, published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]))
+        # A partial prefetch would mask later matches. Larger sources
+        # use the same paged nomination as an individual read.
+        if term_batches and len(published) <= MAX_NATIVE_SPAN_SEARCH_CANDIDATES:
+            by_terms.setdefault(term_batches, []).append((index, published))
     prefetched = {}
     for term_batches, slots in by_terms.items():
         wave, size = [], 0
@@ -1758,10 +1765,10 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
     if not term_batches:
         return None
     if prefetched_matches is None:
-        candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
         prefetched_matches = chain.from_iterable(search_admitted_native_spans(
             fresh.access, candidates, token_batch, max_matches=len(candidates),
-        ).matches for token_batch in term_batches)
+        ).matches for candidates in batched(published, MAX_NATIVE_SPAN_SEARCH_CANDIDATES)
+            for token_batch in term_batches)
     pins = {}
     matched_terms = {}
     for match in prefetched_matches:
@@ -1852,50 +1859,28 @@ def _captured_direct_recap_passage(fresh, pin, captured_passages):
 
 def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
                         pending_section_handles=frozenset()):
-    from collections import Counter
-    import re
     from application_state.agent_conversation.corpus_source_search import terms
-    from application_state.agent_conversation.native_reads import score_source_match
 
     query = set(terms(user_text))
     if not query:
         return None
     published, legacy, adjacent = _direct_recap_refs(fresh, source)
-    if published:
-        budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
-        nomination = _nominate_direct_recap(fresh, source, query, published, budget=budget,
-            captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
-        if nomination is None:
-            return None
-        passage = nomination.reusable_passage()
-        if passage is None:
-            passage, = _open_direct_recap_nominations(fresh.access, (nomination,),
-                reserve_transfer=reserve_transfer, budget=budget)
-        if passage is None:
-            return None
-        return _registered_recap_passage(fresh, source, passage)
-
-    batch = open_admitted_native_evidence_spans(
-        fresh.access, tuple(legacy[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
-        reserve_transfer=reserve_transfer,
-    )
-    hits = []
-    frequency = Counter()
-    eligible_count = 0
-    for passage in batch.passages:
-        if passage is None:
-            continue
-        eligible_count += 1
-        words = Counter(re.findall(r'\w+', passage.text.casefold()))
-        matches = sorted(query & words.keys())
-        if matches:
-            hits.append((passage, words, matches))
-            frequency.update(matches)
-    if not hits:
+    # Older recaps may only have support refs. Search those through Core
+    # before transferring prose. A miss on published ranges remains a miss.
+    candidates = published or legacy
+    if not candidates:
         return None
-    passage, _, _ = max(hits, key=lambda hit: (
-        score_source_match(hit[1], hit[2], frequency, eligible_count), -hit[0].pin.start_byte,
-    ))
+    budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
+    nomination = _nominate_direct_recap(fresh, source, query, candidates, budget=budget,
+        captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
+    if nomination is None:
+        return None
+    passage = nomination.reusable_passage()
+    if passage is None:
+        passage, = _open_direct_recap_nominations(fresh.access, (nomination,),
+            reserve_transfer=reserve_transfer, budget=budget)
+    if passage is None:
+        return None
     return _registered_recap_passage(fresh, source, passage)
 
 
