@@ -171,8 +171,8 @@ def test_named_classes_match_admitted_catalog_without_full_records(inspection, m
 def test_named_classes_refuse_unadmitted_assertions(inspection, monkeypatch):
     original = service.presentation_records
 
-    def inconsistent(*args):
-        bound, pin, listing, assertions, profile = original(*args)
+    def inconsistent(*args, **kwargs):
+        bound, pin, listing, assertions, profile = original(*args, **kwargs)
         return bound, pin, SimpleNamespace(admitted_assertion_ids=()), assertions, profile
 
     monkeypatch.setattr(service, "presentation_records", inconsistent)
@@ -2276,8 +2276,8 @@ def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch, c
         wk.WorldChangeIntent(x.lane.bound["native_world_id"], "fixture", tuple(operations)),
     ), confirmed_by="local_operator")
     ids = {row.client_op_id: row.durable_assertion_id for row in result.assertion_results}
-    listing = Mock(wraps=service.EntityReadService().list_entities_with_assertions)
-    monkeypatch.setattr(service.EntityReadService, "list_entities_with_assertions", listing)
+    listing = Mock(wraps=service.EntityReadService().list_entity_rows)
+    monkeypatch.setattr(service.EntityReadService, "list_entity_rows", listing)
     scope = {"scope_mode": "campaign", "campaign_id": x.lane.run.campaign_id} if campaign else {}
     pin = catalog(x, view="objects", **scope)["scope"]
     converted = []

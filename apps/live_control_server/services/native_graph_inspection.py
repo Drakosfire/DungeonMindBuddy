@@ -135,7 +135,9 @@ def _response(bound, pin, **payload):
 
 
 def catalog(scope, principal):
-    bound, pin, listing, assertions, _ = presentation_records(scope, principal)
+    bound, pin, listing, assertions, _ = presentation_records(
+        scope, principal, catalogue_receipt=not isinstance(scope, ObjectIndexRequest),
+    )
     if isinstance(scope, ObjectIndexRequest) and scope.view == "named-classes":
         admitted = set(listing.admitted_assertion_ids)
         names, classes = {}, {}
@@ -191,7 +193,7 @@ _last_overview = None
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None, conditional=None,
-    admitted_binding=None,
+    admitted_binding=None, catalogue_receipt: bool = False,
 ):
     global _last_overview
     # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
@@ -208,7 +210,7 @@ def presentation_records(
         conditional.display_base = begin(
             principal, pin, access, conditional.admitted_support,
         )
-    share = reuse_graph_proof and principal.auth_method != "hosted_guest"
+    share = reuse_graph_proof and not catalogue_receipt and principal.auth_method != "hosted_guest"
     if share or conditional is not None:
         basis = (
             pin.model_dump(mode="json"), read.parsed.graph_payload_sha256,
@@ -234,7 +236,12 @@ def presentation_records(
                 mark("verified_listing_reuse")
             return bound, pin, listing, assertions, profile
 
-    listing, assertions = EntityReadService().list_entities_with_assertions(read)
+    service = EntityReadService()
+    if catalogue_receipt:
+        listing, assertions = service.list_entities_with_assertions(read)
+    else:
+        listing = service.list_entity_rows(read)
+        assertions = listing.assertions
     if share and read.source_reader.proof is not None:
         with _overview_lock:
             _last_overview = (key, read.source_reader.proof, listing, assertions)
