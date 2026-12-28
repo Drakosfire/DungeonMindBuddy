@@ -50,7 +50,7 @@ export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:
     {p.level!=null&&<div>
     <div className="pc-stats">{[["Armor class",p.ac],["Max HP",p.max_hp],["Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
       <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>
-    <h3>Ability scores</h3>
+    <details open><summary>Ability scores</summary>
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
       return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
@@ -58,16 +58,17 @@ export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:
     <div className="pc-line">Proficiency bonus <b>{signed(p.proficiency)}</b></div>
     <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
+    </details>
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     </div>}
     <div>
-    {p.level!=null&&<>
-    <h3>Attacks</h3><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
-    </>}
+    {p.level!=null&&<details open>
+    <summary>Attacks</summary><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
+    </details>}
+    {!pending&&<Inventory world={world} catalog={catalog} record={record} historical={!latest}/>}
     {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
-    {!pending&&<Inventory world={world} catalog={catalog} record={record} historical={!latest}/>}
     </div></div>
   </section>;
 }

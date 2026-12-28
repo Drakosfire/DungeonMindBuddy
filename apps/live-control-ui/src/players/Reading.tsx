@@ -67,7 +67,7 @@ function LazyDetails({title,children}:{title:string;children:()=>React.ReactNode
   </details>;
 }
 
-export function ReadingView({reading,exceptions,decisions,inlineNotes=true}:Omit<Preview,"reading">&{reading:ReferenceView|Reading;inlineNotes?:boolean}){
+export function ReadingView({reading,exceptions,decisions,inlineNotes=true,foldGroups=false}:Omit<Preview,"reading">&{reading:ReferenceView|Reading;inlineNotes?:boolean;foldGroups?:boolean}){
   const {entries,source,related,occurrences,primary,secondary}=useMemo(()=>indexReading(reading),[reading]);
   const {unresolved}=reading.interpretation;
   function citation(ref:Ref){
@@ -179,10 +179,17 @@ export function ReadingView({reading,exceptions,decisions,inlineNotes=true}:Omit
     if(g.layout==="list"){
       const parent=related.get(items[0]?.id)?.find(l=>l.kind==="contains"&&l.to===items[0].id);
       const label=parent?entries.get(parent.from)!.label:g.label;
+      const linkedParent=parent&&linked(parent.from);
+      const list=<ul>{items.map(item=><li key={item.id}>{linked(item.id)?row(item):item.label}</li>)}</ul>;
+      const sourceLink=parent&&<LazyDetails title="List source">{()=>sources(entries.get(parent.from)!.refs)}</LazyDetails>;
       return <section key={g.id}>
-        {parent&&linked(parent.from)?row(entries.get(parent.from)!):<b>{label}</b>}
-        <ul>{items.map(item=><li key={item.id}>{linked(item.id)?row(item):item.label}</li>)}</ul>
-        {parent&&<LazyDetails title="List source">{()=>sources(entries.get(parent.from)!.refs)}</LazyDetails>}
+        {foldGroups?<details open><summary><b>{label}</b></summary>
+          {linkedParent&&row(entries.get(parent.from)!,"Details")}
+          {list}{sourceLink}
+        </details>:<>
+          {linkedParent?row(entries.get(parent.from)!):<b>{label}</b>}
+          {list}{sourceLink}
+        </>}
       </section>;
     }
     // A single PDF widget can supply several independently headed passages.
@@ -193,9 +200,11 @@ export function ReadingView({reading,exceptions,decisions,inlineNotes=true}:Omit
       const heading=/^[A-Z]{5,}$/.test(g.label)?g.label[0]+g.label.slice(1).toLowerCase():g.label;
       return <section key={g.id}>{row(only,heading)}</section>;
     }
+    const rows=items.map(item=>row(item));
     return <section key={g.id}>
-      {(!items.some(item=>item.label===g.label))&&<h3>{g.label}</h3>}
-      {items.map(item=>row(item))}
+      {items.some(item=>item.label===g.label)?rows:foldGroups?
+        <details open><summary><b>{g.label}</b></summary>{rows}</details>:
+        <><h3>{g.label}</h3>{rows}</>}
     </section>;
   }
   const issues=exceptions.length+unresolved.length;

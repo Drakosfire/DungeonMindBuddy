@@ -826,3 +826,24 @@ it('waits for the reading before offering a manual fallback spell',async()=>{
     expect(await screen.findByRole('button',{name:'Quiet Mist'})).toBeTruthy();
   }finally{mock.mockRestore();}
 });
+
+it("folds the shared character sections independently and keeps Inventory ahead of long spells",async()=>{
+  const {CharacterSheet}=await import("./SheetView");
+  const record={...records[0],sheet:{...records[0].sheet,attacks:"Shortbow",spellcasting:"Fire Bolt"}};
+  render(<CharacterSheet world="test" record={record} catalog={data}/>);
+  const spell=await screen.findByText("Fire Bolt");
+  const inventory=screen.getByText("Inventory");
+  expect(inventory.compareDocumentPosition(spell)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  for(const name of ["Ability scores","Attacks","Spells","Actions & features"]){
+    const summary=screen.getByText(name,{selector:"summary"});
+    expect(summary.parentElement).toHaveAttribute("open");
+    fireEvent.click(summary);
+    expect(summary.parentElement).not.toHaveAttribute("open");
+  }
+  expect(screen.getByText("Shortbow")).not.toBeVisible();
+  expect(spell).not.toBeVisible();
+  fireEvent.click(screen.getByText("Spells",{selector:"summary"}));
+  expect(spell).toBeVisible();
+  expect(screen.getByText("Shortbow")).not.toBeVisible();
+  expect(inventory).toBeVisible();
+});
