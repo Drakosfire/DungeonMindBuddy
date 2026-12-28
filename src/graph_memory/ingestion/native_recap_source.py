@@ -64,7 +64,7 @@ class SourceScope(Closed):
 
 class Delivery(Closed):
     actor: str = Field(min_length=1)
-    authority_basis: Literal["local_gm", "world_manage"]
+    authority_basis: Literal["local_gm", "world_manage", "committed_page"]
     entered_at: datetime
     state: Literal["entered", "unknown", "stale", "committed"] = "entered"
     failure_code: str | None = None
@@ -118,7 +118,7 @@ class Record(Closed):
     app_source_revision_id: UUID
     app_body_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     created_by: str = Field(min_length=1)
-    created_authority_basis: Literal["local_gm", "world_manage"]
+    created_authority_basis: Literal["local_gm", "world_manage", "committed_page"]
     created_at: datetime
     commands: list[Command] = Field(default_factory=list)
     receipt: NativeSourceAdmissionReceiptV1 | NativeSourceAdmissionReceiptV2 | None = None

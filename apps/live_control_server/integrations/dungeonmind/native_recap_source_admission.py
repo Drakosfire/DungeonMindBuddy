@@ -207,7 +207,8 @@ class NativeRecapError(RuntimeError):
 
 
 class NativeRecapAuthority:
-    def __init__(self, managed_root, repository=None, *, accept_record=False):
+    def __init__(self, managed_root, repository=None, *, accept_record=False, authorize_write=None):
+        self.authorize_write = authorize_write
         self.accept_record = accept_record
         self.managed_root = managed_root
         self.repository = repository or PostgresNativeSourceEvidenceRepository(
@@ -215,6 +216,8 @@ class NativeRecapAuthority:
         )
 
     def check_binding(self, record):
+        if self.authorize_write is not None:
+            self.authorize_write()
         binding = resolve_managed_source_identity(
             record.managed_world_id, root=self.managed_root
         )
