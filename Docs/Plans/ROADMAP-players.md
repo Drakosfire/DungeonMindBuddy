@@ -1,5 +1,31 @@
 # Players in Buddy
 
+## Shared inventory inspection
+
+**Goal** · Give Players and the pinned Combat sheet one compact item reader.
+Keep one line per occurrence. Expand in place for the item summary, then
+open the relevant rules or the session passage. Put GM changes behind
+Update item. On narrow screens, keep evidence and controls inside the card.
+Use the same paper treatment as the spellbook and the shared Graph citation
+reader. Keep technical keys internal.
+
+- Follow the [H4 equipment projection](https://github.com/Drakosfire/RulesIngestion/tree/9be7d58/evals/semantic_lifting/srd_effects/composition/equipment).
+  Rebuild the read-only [reference](../../apps/live-control-ui/src/players/equipment.json)
+  with `python3 scripts/export_equipment_reference.py "$EQ/transfer17.gold"`.
+  Compare the output with the checked-in file. The 38 weapon rows share 19
+  rule passages. The table and source pages come from the pinned SRD graph.
+  A unique sheet name permits a labeled comparison only. Keep both dagger
+  occurrences, show full property and mastery rules and grant no mastery.
+- Open a campaign possession citation against its exact assertion and
+  revision. A failed read must never substitute a newer passage. Keep the
+  inventory summary, source quotation and GM observation distinct.
+- Show illumination for a current reviewed source. Offer custom properties
+  by explicit GM choice. A weapon's Light property has no brightness.
+  A mushroom possession report establishes neither radius nor exposure.
+  An unlinked item card can inform a GM ruling without changing the graph.
+- Verify both examples in Players and Combat. Exercise saves with disposable
+  data only. Preserve historical reads, edited observations and Sight checks.
+
 ## Inventory from the World Graph
 
 **Carried illumination · deployed.** [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination) · [Combat results](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat).

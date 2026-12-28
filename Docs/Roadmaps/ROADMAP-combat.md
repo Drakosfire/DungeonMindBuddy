@@ -20,6 +20,12 @@ See the [standing goal and latest verification](#standing-h4h5-goal--determinist
 
 ## Rules graph and Combat
 
+**Shared inventory inspection** · [Goal and verification](../Plans/ROADMAP-players.md#shared-inventory-inspection).
+Use the same sheet and item reader in both surfaces. Check the campaign
+mushrooms against their original passage and both daggers against the
+Gold weapon table. A table comparison never equips a weapon, unlocks
+a mastery or emits light. Sight consumes eligible reviewed sources only.
+
 **Carried illumination · deployed.** [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination) · [Inventory](../Plans/ROADMAP-players.md#inventory-from-the-world-graph) · [Reproduction and limits](../../apps/live_control_server/services/player_inventory/README.md#saved-combat-sight) · [Image build](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52230951342).
 
 Open **Sight** in a saved standard encounter. Use the saved campaign
