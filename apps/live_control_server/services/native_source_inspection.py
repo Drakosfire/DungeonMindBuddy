@@ -64,7 +64,7 @@ def catalog(scope, principal):
     context, pin = _pinned(scope, principal)
     # The Core catalogue owns eligibility/visibility; no APP labels grant access.
     result = list_admitted_native_text_sources(context.access)
-    navigation = source_display_metadata(result.sources, pin.managed_world_id)
+    navigation = source_display_metadata(result.sources, pin)
     catalogue = jsonable_encoder(result)
     for item, display in zip(catalogue["sources"], navigation):
         item["navigation"] = display
@@ -168,7 +168,7 @@ def _published_recap_at_pin(request, principal, expected_pin=None):
     catalogue = list_admitted_native_text_sources(context.access)
     if not catalogue.complete:
         raise SourceInspectionUnavailable("native_published_recap_catalog_incomplete")
-    navigation = source_display_metadata(catalogue.sources, pin.managed_world_id)
+    navigation = source_display_metadata(catalogue.sources, pin)
     matches = [
         item for item, display in zip(catalogue.sources, navigation, strict=True)
         if display["kind"] == "recap"
