@@ -556,8 +556,11 @@ def test_ui_cache_inputs_and_restore(tmp_path):
 
     path = SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml"
     workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    steps = {s.get("id"): s for s in workflow["jobs"]["publish"]["steps"]}
-    assert steps["ui"]["if"] == "inputs.serving_pr == ''"
+    publish_steps = workflow["jobs"]["publish"]["steps"]
+    steps = {step.get("id"): step for step in publish_steps}
+    checkout = next(step for step in publish_steps if step.get("name") == "Select the exact release source")
+    assert publish_steps.index(checkout) < publish_steps.index(steps["ui"]) < publish_steps.index(steps["restored"])
+    assert "if" not in steps["ui"]
     assert "restore-keys" not in steps["restored"]["with"]
     flags = {name: False for name in workflow["on"]["workflow_dispatch"]["inputs"]
              if name.startswith("hosted_guest_")}
@@ -572,7 +575,9 @@ def test_ui_cache_inputs_and_restore(tmp_path):
 
     baseline = key()
     assert baseline.startswith("key=buddy-ui-amd64-v1-")
-    assert key(revision="new", activate=True) == baseline
+    assert key(
+        hosted_guest_graph=True, revision="new", serving_pr="42", serving_parent="parent", activate=True,
+    ) == key(hosted_guest_graph=True)
     assert flags and all(key(**{name: True}) != baseline for name in flags)
     for source in ("apps/live-control-ui", "Dockerfile.production", ".dockerignore"):
         assert f"HEAD:{source}" in steps["ui"]["run"]
