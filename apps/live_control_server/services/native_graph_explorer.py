@@ -1758,9 +1758,8 @@ def confirm(
     *, receipt_only: bool = False, record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
-    _require_access(principal, request.managed_world_id)
+    bound, _ = _authorized_binding(request.managed_world_id, principal)
     operation_id = _parse_operation_id(request.operation_id)
-    bound = _resolve_binding(request.managed_world_id)
     with _open_store(principal, request.managed_world_id) as store:
         with store.atomic():
             record = store.get_operation(operation_id)
