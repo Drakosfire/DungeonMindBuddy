@@ -1,3 +1,4 @@
+import {usePublishLineup} from "./savedLineup";
 import {watchDocumentReceipts} from "./documentReceipt";
 import userEvent from "@testing-library/user-event";
 import {webcrypto} from "node:crypto";
@@ -2601,10 +2602,11 @@ it("uses the visible saved card after autosave retires a selection without chang
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false,displayedSavedScene?:string) {
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false,displayedSavedScene?:string,link?:React.ReactNode) {
   const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
     revisionN:4,contentSha256:"b".repeat(64)};
   return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    {link}
     {route==="build" ? <SavedBuild revision={revision}/> : route==="play" ? <SavedRun/> :
       <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
         documentId="crossing" revision={revision} snapshotPin={pin} surfaceInstanceId="private-plan"
@@ -3061,7 +3063,8 @@ it.each(["occupied","damaged storage","closed dock","cleared while switching","r
   const host=(route:"build"|"plan")=><SelectedWorldProvider locationSnapshot={route==="plan"?adventure:build}>
     <WorldConversationHost route={route} pageAdmitted>
       <ConversationComposerDraftProvider>
-        {route==="build" ? <SavedBuild revision={2}/> : <>
+        {link}
+    {route==="build" ? <SavedBuild revision={2}/> : <>
           <Document surface="plan" editable={false}/>
           <PlanConnectedPageContinuation operation={operation} worldId="world" ownerDocumentId="crossing" originalRequest={original}/>
         </>}
@@ -4033,4 +4036,55 @@ it("refreshes only a matching open draft and ignores a late result after transfe
   await act(async()=>{finish();await pending;});
   expect(screen.getAllByRole("textbox",{name:"Draft 2 Markdown"})).toHaveLength(1);
   expect(screen.getByDisplayValue("Latest")).toBeTruthy();
+});
+
+it("pins the saved lineup from the focused card only while settled",async()=>{
+  const card={worldId:scope.world,documentId:"crossing",sceneId:"scene:bell",sceneTitle:"Bell",
+    canCreate:false,objectRevision:null,contentSha256:null};
+  const read=vi.spyOn(templates,"getSceneTemplate").mockImplementation(async context=>({
+    scene_present:true,
+    binding:{schema_version:"dmb_scene_template_binding_v1",world_id:scope.world,encounter_id:choiceKey,
+      origin:{document_id:"crossing",scene_id:context.sceneId}},
+    encounter:{world_id:scope.world,encounter_id:choiceKey,revision:8,draft:{entities:[{}]}},
+  } as templates.SceneTemplateView));
+  const host=(clean:boolean,sceneId="scene:bell")=>savedView("plan",3,false,clean,undefined,
+    <CardCombatLink context={{...card,sceneId}}/>);
+  try {
+    const view=render(host(true));
+    await screen.findByRole("link",{name:"Open combat (1)"});
+    send("Who's on this card's roster?");
+    await screen.findByText("Reply 1");
+    expect(requests[0].saved_lineup).toEqual({encounter_id:choiceKey,revision:8});
+    view.rerender(host(false));
+    send("And now?");
+    await screen.findByText("Reply 2");
+    expect(requests[1]).not.toHaveProperty("saved_lineup");
+    view.rerender(host(true,"scene:other"));
+    await screen.findByRole("link",{name:"Open combat (1)"});
+    send("And here?");
+    await screen.findByText("Reply 3");
+    expect(requests[2]).not.toHaveProperty("saved_lineup");
+  } finally { read.mockRestore(); }
+});
+
+it("releases the saved lineup when Tracker is no longer settled or belongs to another World",async()=>{
+  function Tracker({world,dirty}:{world:string;dirty:boolean}){
+    usePublishLineup(world,dirty?null:{encounter_id:choiceKey,revision:3});
+    return null;
+  }
+  const host=(world:string,dirty=false)=><WorldWorkspaceLayout route="combat" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <Tracker world={world} dirty={dirty}/>
+  </WorldWorkspaceLayout>;
+  const view=render(host(scope.world));
+  send("Who's in this encounter?");
+  await screen.findByText("Reply 1");
+  expect(requests[0].saved_lineup).toEqual({encounter_id:choiceKey,revision:3});
+  view.rerender(host(scope.world,true));
+  send("And now?");
+  await screen.findByText("Reply 2");
+  expect(requests[1]).not.toHaveProperty("saved_lineup");
+  view.rerender(host("other"));
+  send("And here?");
+  await screen.findByText("Reply 3");
+  expect(requests[2]).not.toHaveProperty("saved_lineup");
 });
