@@ -123,3 +123,12 @@ materialization. The compiler qualifies each reviewed type and checks directed
 endpoints before binding. Source-only preparation requests the additive World
 profile for additional domain relationships. Neither an ambiguous label nor
 an incompatible endpoint is permission to create a custom relationship.
+
+The legacy review protocol still needs its exact original label set and
+ordered endpoint matrix to authenticate sealed receipts. Derive the terms
+from the same catalog, preserving that ordering. New graph reviews, candidate
+admission and both fresh dispatch paths must refuse ambiguous ownership,
+including prequalified old requests without receipts. Automatic Markdown
+checks the actual classification against both role permissions for a generic
+character. Event chronology can inspect the earlier descriptors' retained
+events. Profile 5 takes only the canonical Event term.

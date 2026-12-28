@@ -909,3 +909,24 @@ def test_confirmation_requires_source_local_identity_basis_before_write(tmp_path
             governed_confirm=lambda: writes.append(True),
         )
     assert writes == []
+
+
+@pytest.mark.parametrize("label", ["belongs_to", " belongs_to "])
+def test_sealed_ownership_guess_can_reach_receipt_recovery_only(tmp_path, monkeypatch, label):
+    from apps.live_control_server.services import candidate_graph_admission as admission
+    candidate = _candidate()
+    candidate["nodes"].append(_node("candidate:sword", "item"))
+    candidate["edges"] = [dict(
+        edge_id="candidate:edge:sword", from_node_id="candidate:sword", to_node_id="candidate:brin",
+        relationship_type=label, label="belongs to", semantic_state=_semantic(),
+        evidence_refs=[_evidence("sword")], proposed_action="create", confidence="medium", warnings=[],
+    )]
+    project = admission.project_candidate_graph_for_admission
+    with monkeypatch.context() as old:
+        old.setattr(admission, "project_candidate_graph_for_admission",
+                    lambda raw: project(raw, _sealed_legacy=True))
+        sealed = _prepare(tmp_path, candidate)
+    assert not project(candidate)[0]["edges"]
+    assert admission.project_candidate_graph_for_confirmation(
+        review_package=sealed.review_package, candidate_graph=candidate,
+    )["edges"] == candidate["edges"]
