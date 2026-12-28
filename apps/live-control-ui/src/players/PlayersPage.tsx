@@ -153,11 +153,11 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       {selected&&active?<article className="pc-panel pc-center">
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
         {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
-        {data&&<CharacterSheet world={world} catalog={data} record={selected} pending={!!pending}/>}
-        <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
-          {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
-          <><button className="pc-push" disabled={loading} onClick={e=>void edit("correct",e.currentTarget)}>Edit sheet</button>
-          <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
+        {data&&<CharacterSheet world={world} catalog={data} record={selected} pending={!!pending}
+          commands={pending?null:index?<button disabled={loading} onClick={()=>pick(0)}>Back to current</button>:
+          <><button disabled={loading} onClick={e=>void edit("correct",e.currentTarget)}>Edit sheet</button>
+          <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}/>}
+        <div className="pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small></div>
       </article>:<section className="pc-panel">
         {loading?<p role="status">Opening the roster…</p>:!error&&data?.can_create&&<><h2>Bring your party together</h2>
           <p>Choose Add player to review a character PDF or link it to an existing World character.</p></>}

@@ -9,8 +9,6 @@
 .pc .pc-inventory details[open]>summary{margin-bottom:5px}
 .pc-inventory .inv-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
 .pc-inventory .inv-tools span{margin-right:auto}
-.pc .pc-inventory .inv-tools select{width:auto;flex:1 1 8rem}
-.pc .pc-inventory .inv-tools input{width:6.2rem}
 .pc-inventory .inv-proof{padding:4px 9px;margin:7px 0;border-left:2px solid var(--rule);background:#fff8e980}
 .pc-inventory .inv-proof small{display:block}
 .pc-inventory :is(fieldset,.inv-grid){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px;min-width:0}
@@ -55,3 +53,7 @@
 .pc .pc-inventory .inv-origin{display:block;margin:.3rem 0}
 .pc .pc-inventory .inv-item .spell-inspection[hidden]{display:none}
 .pc .inv-footnote>div>small{display:block;margin:.2rem 0}
+
+.pc .pc-inventory .inv-context{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pc .pc-inventory .inv-context details{flex:1;min-width:8rem;margin:0}
+.pc .pc-inventory .inv-context summary{font:normal 13px/1.45 var(--ui-font-body);color:#624732}

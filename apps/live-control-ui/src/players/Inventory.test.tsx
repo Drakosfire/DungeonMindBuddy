@@ -1,7 +1,8 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
-import {EncounterInventory, Inventory} from "./Inventory";
+import {useState,type ComponentProps} from "react";
+import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
 import {api} from "./api";
 import type {Snapshot} from "./api";
 vi.mock("./api",()=>({api:vi.fn(),message:(e:Error)=>e.message}));
@@ -9,6 +10,10 @@ const props={world:"test",catalog:{native_world_id:"space",binding_version:1},re
 const item={key:"graph:a",name:"Gem",state:"possessed",available:true,history:[{session:7,from_name:"Scout",relation:"possesses",to_name:"Gem",assertion:"a",refs:["s"]}],reviews:[]};
 const view={can_review:true,campaign:"a",campaigns:["a"],graph_revision:"r",expected:0,items:[item]};
 const json=(body:unknown)=>new Response(JSON.stringify(body));
+function Inventory(props:Omit<ComponentProps<typeof SheetInventory>,"toolbar">){
+  const [bar,setBar]=useState<HTMLDivElement|null>(null);
+  return <><nav aria-label="Character sheet"><div ref={setBar}/></nav><SheetInventory toolbar={bar} {...props}/></>;
+}
 function open(){
   fireEvent.click(screen.getByText("Inventory"));
 }
@@ -32,7 +37,8 @@ it("retains the sheet on failure and makes historical reads non-editable",async(
   render(<Inventory {...props}/>);open();
   await screen.findByText("Offline");
   expect(screen.getByText("Rope")).toBeVisible();
-  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
+  fireEvent.click(await screen.findByText("Filters"));
   fireEvent.change(await screen.findByLabelText("Through session"),{target:{value:"3"}});
   fireEvent.click(screen.getByText("Show"));
   await waitFor(()=>expect(screen.getByText(/Through session 3/)).toBeVisible());
@@ -45,12 +51,16 @@ it("preserves campaign and historical scope across failure and retry",async()=>{
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(scoped)).mockResolvedValueOnce(json({...scoped,can_review:false}))
     .mockRejectedValueOnce(Error("Unavailable")).mockResolvedValueOnce(json({...scoped,campaign:"b",can_review:false}));
   render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Filters"));
   fireEvent.change(await screen.findByLabelText("Through session"),{target:{value:"8"}});
   fireEvent.click(screen.getByText("Show"));
   await screen.findByText(/Through session 8/);
+  fireEvent.click(screen.getByText("Filters"));
+  screen.getByLabelText("Campaign").focus();
   fireEvent.change(screen.getByLabelText("Campaign"),{target:{value:"b"}});
   await screen.findByText("Unavailable");
-  fireEvent.click(screen.getByText("Load World"));
+  expect(screen.getByText("Inventory")).toHaveFocus();
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   await screen.findByText(/Through session 8/);
   expect(get.mock.calls[3][1]).toContain("campaign=b&through=8");
   expect(screen.queryByText("+ Item")).toBeNull();
@@ -73,7 +83,7 @@ it("can explicitly leave a removed campaign without silently switching on retry"
     .mockResolvedValueOnce(json({...view,campaign:"",campaigns:[]}));
   render(<Inventory {...props}/>);open();
   await screen.findByText("Gem");
-  fireEvent.click(screen.getByText("Refresh"));
+  fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
   fireEvent.click(await screen.findByText("Show World only"));
   await screen.findByText("Gem");
   expect(get.mock.calls[2][1]).toMatch(/campaign=$/);
@@ -155,7 +165,7 @@ it("removes the current custom property only on an explicit edit",async()=>{
     .mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
   render(<Inventory {...props}/>);open();
   fireEvent.click(await screen.findByText("Gem"));
-  expect(screen.getByText(/5 ft · dim/)).toBeVisible();
+  expect(screen.getByText("5 ft of light").parentElement).toHaveTextContent("5 ft of light · dim");
   fireEvent.click(screen.getByText("Update item"));
   fireEvent.click(screen.getByText("Remove light"));
   expect(screen.queryByLabelText("Radius in feet")).toBeNull();
@@ -218,7 +228,8 @@ it("leads with a GM observation and reopens its original custody claim only on d
   render(<Inventory {...props}/>);open();
   fireEvent.click(await screen.findByText("Gem"));
   expect(screen.getByText("A faint blue glow")).toBeVisible();
-  expect(screen.getByText(/5 ft · unknown/)).toBeVisible();
+  expect(screen.getByText("5 ft of light")).toBeVisible();
+  expect(screen.queryByText(/origin unknown/)).toBeNull();
   expect(screen.queryByText("Scout possesses Gem")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:/Read source 1 .*Session 7/}));
@@ -239,9 +250,13 @@ it("reads the played position, retains the prior citation and clears the view on
   const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} historical/></EncounterInventory.Provider>);
   open();
   fireEvent.click(await screen.findByText("glowing mushrooms"));
+  expect(screen.getByText(/Earlier inventory from a through S17/)).not.toBeVisible();
+  fireEvent.click(screen.getByText("Inventory sources"));
   expect(screen.getByText(/Earlier inventory from a through S17/)).toBeVisible();
   expect(screen.getByText(/Session 5/)).toBeVisible();
   expect(screen.queryByLabelText("Campaign")).toBeNull();
+  expect(screen.queryByText("Filters")).toBeNull();
+  expect(screen.getByRole("navigation")).toContainElement(screen.getByRole("button",{name:"Refresh inventory"}));
   expect(screen.queryByText("Update item")).toBeNull();
   expect(read).toHaveBeenCalledWith(saved,props.record,undefined);
   page.rerender(<EncounterInventory.Provider value={{saved:{...saved,placement:undefined}}}>
@@ -279,7 +294,7 @@ it("stops after one reconnect, labels incomplete inventory and leaves manual rec
   expect(await screen.findByRole("alert")).toHaveTextContent("World items unavailable");
   expect(screen.getByText("Rope")).toBeVisible();
   expect(get).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByText("Load World"));
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   expect(await screen.findByText("Gem")).toBeVisible();
 });
 
@@ -322,4 +337,21 @@ it("does not reconnect after the character closes Inventory",async()=>{
   drop(new TypeError("Failed to fetch"));
   await screen.findByText(/World items unavailable/);
   expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps possession when recording descriptive light without claiming exposure or active use",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
+    .mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  expect(screen.getByLabelText("State")).toHaveValue("possessed");
+  fireEvent.click(screen.getByText("+ Add property"));
+  fireEvent.click(screen.getByText("Emits light"));
+  fireEvent.change(screen.getByLabelText("Radius in feet"),{target:{value:"5"}});
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Numbing when eaten."}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("Observation saved.");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation).toMatchObject({
+    session:7,state:"possessed",quantity:null,light:{feet:5,band:"unknown",exposure:"unknown",magical:null}});
 });

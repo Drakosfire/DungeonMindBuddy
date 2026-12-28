@@ -862,3 +862,33 @@ it("respects folding actions before the saved reading arrives",async()=>{
   expect(screen.getByText("Actions & features").parentElement).not.toHaveAttribute("open");
   read.mockRestore();
 });
+
+it("keeps inventory recovery and sheet commands together above the paper",async()=>{
+  const api=await import("./api");
+  vi.mocked(roster).mockResolvedValueOnce(data);
+  const inventory=vi.spyOn(api,"api").mockRejectedValueOnce(Error("Offline"))
+    .mockResolvedValueOnce(Response.json({campaign:"a",campaigns:["a"],can_review:true,items:[]}));
+  render(<Players world="test" name="Demo"/>);
+  const nav=within(await screen.findByRole("navigation",{name:"Character sheet"}));
+  expect(nav.getByText("Edit sheet")).toBeVisible();
+  expect(nav.getByText("Add to combat")).toBeVisible();
+  expect(inventory).not.toHaveBeenCalled();
+  fireEvent.click(nav.getByText("↓ Inventory"));
+  expect(await screen.findByText("Offline")).toBeVisible();
+  expect(screen.getByText("Inventory")).toHaveFocus();
+  expect(screen.queryByText("Load World")).toBeNull();
+  fireEvent.click(nav.getByRole("button",{name:"Retry inventory"}));
+  const filters=await nav.findByText("Filters");
+  expect(screen.queryByLabelText("Campaign")).toBeNull();
+  fireEvent.click(filters);
+  fireEvent.keyDown(nav.getByLabelText("Through session"),{key:"Escape"});
+  expect(filters).toHaveFocus();
+  expect(screen.queryByLabelText("Through session")).toBeNull();
+  fireEvent.click(nav.getByText("+ Item"));
+  expect(screen.getByLabelText("Item name")).toBeVisible();
+  expect(nav.getByRole("button",{name:"Refresh inventory"})).toBeDisabled();
+  fireEvent.click(screen.getByText("Inventory"));
+  await waitFor(()=>expect(nav.queryByText("+ Item")).toBeNull());
+  expect(inventory).toHaveBeenCalledTimes(2);
+  inventory.mockRestore();
+});

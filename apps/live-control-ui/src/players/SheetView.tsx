@@ -1,3 +1,4 @@
+import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
@@ -37,19 +38,52 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 }
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
-export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:boolean}){
+export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {pending?:boolean;commands?:ReactNode}){
+  const [inventoryBar,setInventoryBar]=useState<HTMLDivElement|null>(null);
   const {world,catalog,record}=props;
+  const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
+  const navbar=useRef<HTMLElement>(null);
+  const paper=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    const bar=navbar.current;
+    if(!bar||typeof ResizeObserver==="undefined")return;
+    function measure(){
+      const page=paper.current;
+      if(!page||!bar)return;
+      const {height,bottom}=bar.getBoundingClientRect();
+      page.style.setProperty("--sheet-nav-height",height+"px");
+      // Opening inventory may wrap the commands onto another line.
+      const target=page.querySelector<HTMLElement>(".pc-inventory[open] > summary:focus");
+      if(target){
+        const box=target.getBoundingClientRect();
+        if(box.top<bottom&&box.bottom>bar.getBoundingClientRect().top)target.scrollIntoView?.({block:"start"});
+      }
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    return ()=>observer.disconnect();
+  },[identity]);
   const p=record.sheet;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
-  const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
-  return <section key={identity} className="pc-paper">
-    <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
-      {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
+  const combat=!!props.combatSpells;
+  const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
+      {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>;
+  const stats=<div className="pc-stats" role="group" aria-label={"Sheet v"+record.revision+" statistics"}>{[[combat?"AC":"Armor class",p.ac],["Max HP",p.max_hp],[combat?"Init":"Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
+      <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>;
+  return <>
+    <nav ref={navbar} className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
+      {combat&&heading}
+      <div ref={setInventoryBar} className="pc-inventory-actions"/>
+      {commands&&<div className="pc-sheet-commands">{commands}</div>}
+      {combat&&p.level!=null&&stats}
+    </nav>
+    <section ref={paper} key={identity} className="pc-paper">
+    {!combat&&heading}
     <div className={p.level!=null?"pc-columns":undefined}>
     {p.level!=null&&<div>
-    <div className="pc-stats">{[["Armor class",p.ac],["Max HP",p.max_hp],["Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
-      <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>
+    {!combat&&stats}
     <details open><summary>Ability scores</summary>
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
@@ -66,9 +100,9 @@ export function CharacterSheet({pending=false,...props}:ReaderProps & {pending?:
     {p.level!=null&&<details open>
     <summary>Attacks</summary><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </details>}
-    {!pending&&<Inventory world={world} catalog={catalog} record={record} historical={!latest}/>}
+    {!pending&&<Inventory toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
     {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
     </div></div>
-  </section>;
+  </section></>;
 }

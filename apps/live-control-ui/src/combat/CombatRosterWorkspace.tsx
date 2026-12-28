@@ -96,23 +96,34 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
     else workspace.current?.focus({preventScroll: true});
   }
 
+  const sizeLabel=modal ? 'Dock statblock' : 'Open as modal';
   const controls = <>
-    <button type="button" aria-label={modal ? 'Dock statblock' : 'Open as modal'} onClick={() => {
+    <button type="button" className="combat-window-control" aria-label={sizeLabel} onClick={() => {
       dialog.current?.close();
       setModal(!modal);
-    }}>{modal ? 'Dock' : 'Expand'}</button>
-    <button type="button" onClick={close} aria-label="Close projected statblock">Close</button>
+    }}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <path d={modal?"M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5":"M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"}/>
+      </svg>
+      <span>{modal?'Dock beside roster':'Open in a larger window'}</span>
+    </button>
+    <button className="combat-window-control" type="button" onClick={close} aria-label="Close projected statblock">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6 6 18"/>
+      </svg>
+      <span>Close</span>
+    </button>
   </>;
   const readingKey = JSON.stringify([selected?.id, snapshot?.resource.definition_digest]);
   const sheet = hasSource && selected && <>
-    {snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
+    {!pin && snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
       {controls}
     </CombatSheetNavigation>}
-    <header>
-      <div><strong>{selected.name}</strong><p>{card ? card.kind+' · '+card.source : pin ? 'Player sheet v'+pin.revision : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
+    {!pin && <header>
+      <div><strong>{selected.name}</strong><p>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
       {!snapshot && controls}
-    </header>
-    {pin && playerWorld ? <CombatPlayerSheet casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    </header>}
+    {pin && playerWorld ? <CombatPlayerSheet commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>

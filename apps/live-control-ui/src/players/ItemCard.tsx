@@ -41,7 +41,7 @@ function reportText(h:Report){
   return [from,h.relation,to].join(" ");
 }
 
-function History({rows,scope,footnote,showReport}:{rows:Report[];scope:InspectionPin;footnote:boolean;showReport?:boolean}){
+function History({rows,scope,footnote,showReport,gmSession}:{rows:Report[];scope:InspectionPin;footnote:boolean;showReport?:boolean;gmSession?:number}){
   const [selected,select]=useState<Citation>();
   const panel=useId();
   let number=0;
@@ -49,7 +49,7 @@ function History({rows,scope,footnote,showReport}:{rows:Report[];scope:Inspectio
     {rows.map(h=>{
       const title=[h.campaign||"World",h.session?"Session "+h.session:"Undated"].join(" · ");
       return <div className={footnote?"inv-footnote":"inv-report"} key={h.assertion}>
-        <small className="inv-source-label">{footnote?(h.session?"Session "+h.session:"Undated"):title}{!h.confirmed&&" · Unconfirmed"}</small>
+        <small className="inv-source-label">{footnote?(h.session?"Session "+h.session:"Undated"):title}{!h.confirmed&&" · Unconfirmed"}{gmSession===h.session&&" · GM note"}</small>
         {!footnote&&reportText(h)}
         {h.refs.map(id=>{
           const active=selected?.id===id&&selected.assertion===h.assertion;
@@ -59,7 +59,7 @@ function History({rows,scope,footnote,showReport}:{rows:Report[];scope:Inspectio
             onOpen={()=>select(active?undefined:{scope,assertion:h.assertion,id,title})}/>;
         })}
         {selected?.assertion===h.assertion&&<div id={panel}>
-          {footnote&&<small>{title}</small>}
+          {footnote&&h.campaign&&<small>{h.campaign}</small>}
           {showReport&&<div>{reportText(h)}</div>}
           <Passage key={selected.id} citation={selected}/>
           <button type="button" onClick={()=>select(undefined)}>Close passage</button>
@@ -87,13 +87,19 @@ function WeaponRules({weapon}:{weapon:Weapon}){
   </>;
 }
 
-function Ruling({review}:{review:Entry["reviews"][number]}){
+function Ruling({review,current=false}:{review:Entry["reviews"][number];current?:boolean}){
   const o=review.observation;
   const light=o.light;
-  return <div className="inv-proof">
-    <small>GM · Session {o.session} · {o.state} {o.quantity??""} {o.place}</small>
+  const facts=light&&[
+    light.band==="unknown"?"":light.band,
+    light.exposure==="unknown"?"":light.exposure,
+    light.magical==null?"":light.magical?"magical":"ordinary"
+  ].filter(Boolean);
+  return <div className={current?"spell-prose":"inv-proof"}>
+    {!current&&<small>GM · Session {o.session} · {o.state} {o.quantity??""} {o.place}</small>}
+    {light&&<div><b>{light.feet} ft of light</b>{light.additional_dim?" + "+light.additional_dim+" ft dim":""}
+      {!!facts?.length&&" · "+facts.join(" · ")}</div>}
     {o.note}
-    {light&&<small>Light · {light.feet} ft · {light.band}{light.additional_dim?" + "+light.additional_dim+" ft dim":""} · {light.exposure} · {light.magical==null?"origin unknown":light.magical?"magical":"ordinary"}</small>}
   </div>;
 }
 
@@ -121,7 +127,7 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
       {single&&!last&&<div className="spell-prose">{reportText(single)}</div>}
       {weapon&&<WeaponRules weapon={weapon}/>}
       {item.source==="sheet"&&<small className="inv-origin">Character sheet · v{revision}</small>}
-      {last&&<Ruling review={last}/>}
+      {last&&<Ruling review={last} current/>}
       {item.stale&&<p>Evidence changed. Earlier rulings remain in history.</p>}
       {(item.history.length>1||previous.length>0)&&<details className="inv-history">
         <summary>History</summary>
@@ -130,9 +136,10 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
       </details>}
       </>}
       <div className="inv-footer">
-        {open&&single&&<History key={wave} rows={item.history} scope={scope} footnote showReport={!!last}/>}
+        {open&&single&&<History key={wave} rows={item.history} scope={scope} footnote showReport={!!last} gmSession={last?.observation.session}/>}
         {item.uncertain&&<small>Check when custody changed. Excluded from Sight.</small>}
-        {item.continued_from&&<small>Earlier inventory · {item.continued_from}</small>}
+        {last&&last.observation.session!==single?.session&&<small>GM · Session {last.observation.session}</small>}
+        {item.continued_from&&!item.history.length&&<small>{item.continued_from}</small>}
         {children}
       </div>
     </div>
