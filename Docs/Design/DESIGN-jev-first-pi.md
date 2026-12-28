@@ -563,3 +563,12 @@ Catalog scope follows the current request independently of the subject.
 Page titles include character sheet pages. An either-kind question searches
 both catalogs. A correction replaces prior scope. Distinct unresolved
 subjects require clarification before lookup, using Find with empty terms.
+
+### Hosted Remember enrollment
+
+On production startup a configured DUNGEONBUDDY_OPENROUTER credential
+enables Flash for eligible Remember turns across Worlds. This sends the
+current request and admitted dialogue through OpenRouter to DeepInfra.
+An unconfigured installation keeps Jev. Set DMB_REMEMBER_FLASH=0 before
+startup to disable new Flash decisions. Retain this release's decision and
+lineup readers for recovery after writes. Guest switches are unchanged.
