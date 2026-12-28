@@ -967,24 +967,43 @@ def evaluate(saved, attempt, binding):
     return result
 
 
+def _standard(conn, world, encounter_id):
+    access.guard(conn, world_id=world, encounter_id=encounter_id)
+    saved = repo.get_encounter(conn, world_id=world, encounter_id=encounter_id)
+    if (
+        not isinstance(saved, CombatEncounterRecord)
+        or conn.execute(
+            "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s",
+            (encounter_id,),
+        ).fetchone()
+    ):
+        raise Conflict("Open a saved standard encounter.")
+    from application_state.combat_encounters.service import _require_integrity
+
+    _require_integrity(saved)
+    return saved
+
+
+def saved_light(scope, version, principal, encounter_id, request, authorize):
+    from .combat_illumination import observe
+
+    def load():
+        with checked_unit_of_work() as conn:
+            return _standard(conn, scope.world_id, encounter_id)
+
+    saved = load()
+    result = observe(scope, version, principal, saved, request)
+    authorize()
+    if load() != saved:
+        raise Conflict("Encounter changed. Refresh lights.")
+    return result
+
+
 def handle(scope, owner, encounter_id, attempt, authorize):
     world = scope.world_id
     with checked_unit_of_work() as conn:
-        access.guard(conn, world_id=world, encounter_id=encounter_id)
-        saved = repo.get_encounter(conn, world_id=world, encounter_id=encounter_id)
-        if (
-            not isinstance(saved, CombatEncounterRecord)
-            or conn.execute(
-                "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s",
-                (encounter_id,),
-            ).fetchone()
-        ):
-            raise Conflict("Open a saved standard encounter.")
-        from application_state.combat_encounters.service import _require_integrity
-
+        saved = _standard(conn, world, encounter_id)
         from . import cast_commit
-
-        _require_integrity(saved)
         if isinstance(attempt, Armor):
             from .roll_cast import project_armor
             if attempt.revision != saved.revision:

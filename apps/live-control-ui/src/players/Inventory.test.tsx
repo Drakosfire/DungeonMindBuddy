@@ -77,3 +77,18 @@ it("can explicitly leave a removed campaign without silently switching on retry"
   await screen.findByText("Gem");
   expect(get.mock.calls[2][1]).toMatch(/campaign=$/);
 });
+
+it('retains the dim fringe when updating a bright source',async()=>{
+  const light={feet:30,band:'bright',additional_dim:30,magical:false,exposure:'exposed'};
+  const lamp={...item,name:'Lamp',reviews:[{version:1,observation:{state:'carried',session:7,light}}]};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[lamp]}))
+    .mockResolvedValueOnce(json({})).mockResolvedValueOnce(json(view));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Lamp"));
+  fireEvent.click(screen.getByText("Update item"));
+  expect(screen.getByLabelText("Extra dim light (ft)")).toHaveValue(30);
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Checked"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("Gem");
+  expect(JSON.parse(String(get.mock.calls[1][2]?.body)).observation.light).toEqual(light);
+});
