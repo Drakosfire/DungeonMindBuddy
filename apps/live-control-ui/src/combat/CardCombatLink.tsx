@@ -19,7 +19,7 @@ export function CardCombatLink({context}: {context: PlanEncounterContext}) {
 }
 
 function BoundLink({card: {worldId, documentId, sceneId}}: {card: Card}) {
-  const [link, setLink] = useState<{href: string; count: number; saved:SavedLineup} | null>(null);
+  const [link, setLink] = useState<{href: string; count: number; saved?:SavedLineup} | null>(null);
   usePublishLineup(worldId,link?.saved,{documentId,sceneId});
   useEffect(() => {
     const card = {worldId, documentId, sceneId};
@@ -27,6 +27,8 @@ function BoundLink({card: {worldId, documentId, sceneId}}: {card: Card}) {
     let generation = 0;
     async function load() {
       const reading = ++generation;
+      // Keep navigation stable, but retire the old revision before a new Send.
+      setLink(current=>current?.saved ? {href:current.href,count:current.count} : current);
       try {
         const view = await getSceneTemplate(card);
         if (generation !== reading) return;

@@ -12,7 +12,7 @@ import {capturePlanPlacementCatalog} from "../planSurface/agentEdit/planPlacemen
 import {captureWorldPlanAuthoringTarget,freezeComposedPlanAuthoring,type WorldPlanEditBridge} from "../planSurface/agentEdit/planAgentEditProposal";
 import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
 import {authoredFixture} from "../test/adventureSuggestionFixture";
-import {CardCombatLink} from "../combat/CardCombatLink";
+import {CardCombatLink,refreshCardEncounter} from "../combat/CardCombatLink";
 import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
@@ -3063,8 +3063,7 @@ it.each(["occupied","damaged storage","closed dock","cleared while switching","r
   const host=(route:"build"|"plan")=><SelectedWorldProvider locationSnapshot={route==="plan"?adventure:build}>
     <WorldConversationHost route={route} pageAdmitted>
       <ConversationComposerDraftProvider>
-        {link}
-    {route==="build" ? <SavedBuild revision={2}/> : <>
+        {route==="build" ? <SavedBuild revision={2}/> : <>
           <Document surface="plan" editable={false}/>
           <PlanConnectedPageContinuation operation={operation} worldId="world" ownerDocumentId="crossing" originalRequest={original}/>
         </>}
@@ -4055,15 +4054,29 @@ it("pins the saved lineup from the focused card only while settled",async()=>{
     send("Who's on this card's roster?");
     await screen.findByText("Reply 1");
     expect(requests[0].saved_lineup).toEqual({encounter_id:choiceKey,revision:8});
-    view.rerender(host(false));
-    send("And now?");
+    let release!:()=>void;
+    const original=await read.mock.results[0].value;
+    read.mockImplementationOnce(async()=>{
+      await new Promise<void>(resolve=>{release=resolve;});
+      return {...original,encounter:{...original.encounter,revision:9}};
+    });
+    act(()=>refreshCardEncounter(card));
+    send("Is it refreshed?");
     await screen.findByText("Reply 2");
     expect(requests[1]).not.toHaveProperty("saved_lineup");
+    await act(async()=>release());
+    send("And after refresh?");
+    await screen.findByText("Reply 3");
+    expect(requests[2].saved_lineup?.revision).toBe(9);
+    view.rerender(host(false));
+    send("And now?");
+    await screen.findByText("Reply 4");
+    expect(requests[3]).not.toHaveProperty("saved_lineup");
     view.rerender(host(true,"scene:other"));
     await screen.findByRole("link",{name:"Open combat (1)"});
     send("And here?");
-    await screen.findByText("Reply 3");
-    expect(requests[2]).not.toHaveProperty("saved_lineup");
+    await screen.findByText("Reply 5");
+    expect(requests[4]).not.toHaveProperty("saved_lineup");
   } finally { read.mockRestore(); }
 });
 
