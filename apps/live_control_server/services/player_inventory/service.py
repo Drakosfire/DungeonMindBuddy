@@ -43,7 +43,7 @@ def admitted(scope, version, principal):
             inspection.native.assertion_contract(r)
             for r in records
             if r.predicate in LINKS
-            or r.predicate in (SAME_CHARACTER, "dnd5e:name", "dnd5e:classification")
+            or r.predicate in (SAME_CHARACTER, "dnd5e:name", "dnd5e:classification", "dungeonbuddy.custom:on_timeline")
         ]
         campaigns = sorted(
             {campaign_of(a) for a in rows if active(a) and campaign_of(a)}

@@ -1,5 +1,14 @@
 # Players in Buddy
 
+## Inventory at an encounter
+
+[Combat placement](../Roadmaps/ROADMAP-combat.md#encounter-placement-in-fictional-time)
+owns the reading position. Reuse the shared sheet. In Combat, hide the
+independent campaign and history form, show unresolved context explicitly
+and keep source footnotes. Players retains independent historical inspection.
+An earlier campaign contributes only on a GM-declared continuation and
+verified actor identity. Possession alone never turns on a light.
+
 ## Shared inventory inspection
 
 **Goal** · Give Players and the pinned Combat sheet one compact item reader.

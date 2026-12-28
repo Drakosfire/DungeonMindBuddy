@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 from uuid import UUID
+from application_state.combat_encounters import service as encounter_state
+from application_state.combat_encounters.placement import Assign
+from apps.live_control_server.services import combat_placement
 from apps.live_control_server.services.combat_illumination import LightQuery
 from apps.live_control_server.services.combat_cast import Armor, Attempt, Offers, Settlement, Sight, Undo
 
@@ -80,6 +83,31 @@ def list_encounter_picker(
         _raise_state_error(exc)
 
 
+@router.get("/placements")
+def placement_options(request: Request, response: Response, world_id: str):
+    from .players import authorized
+    require_combat_encounter_access(request, world_id)
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, _verified_world(world_id)) as (principal, scope, version):
+        return combat_placement.options(scope, version, principal)
+
+
+@router.post("/{encounter_id}/placement", response_model=AnyCombatRecord)
+def assign_position(encounter_id: UUID, body: Assign, request: Request, world_id: str):
+    from .players import authorized, check
+    require_combat_encounter_access(request, world_id)
+    owner = _verified_world(world_id)
+    with authorized(request, owner) as (principal, scope, version):
+        current = combat_placement.options(scope, version, principal)
+        placement = combat_placement.resolve(body.position, current)
+        def verify():
+            require_combat_encounter_access(request, owner)
+            check(request, scope, version)
+        return _adoption_call(lambda: encounter_state.assign_placement(
+            world_id=owner, encounter_id=encounter_id, expected=body.expected_revision,
+            placement=placement, authorize=verify, scope=body.run))
+
+
 @router.post("", response_model=AnyCombatRecord)
 def create_encounter_route(
     world_id: Annotated[str, Query(min_length=1, max_length=63)],
@@ -89,6 +117,16 @@ def create_encounter_route(
     require_combat_encounter_access(request, world_id)
     owner = _verified_world(world_id)
     try:
+        if body.position:
+            from .players import authorized, check
+            with authorized(request, owner) as (principal, scope, version):
+                placement = combat_placement.resolve(body.position, combat_placement.options(scope, version, principal))
+                def verify():
+                    require_combat_encounter_access(request, owner)
+                    check(request, scope, version)
+                return encounter_state.create_encounter(
+                    world_id=owner, request=body, placement=placement, authorize=verify,
+                ).model_dump(mode="json")
         return combat_encounters.create_world_combat_encounter(
             world_id=owner, request=body
         ).model_dump(mode="json")

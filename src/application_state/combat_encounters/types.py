@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .placement import Placement, Position
+
 import json
 import hashlib
 import re
@@ -471,6 +473,7 @@ class CombatEncounterPickerRecord(BaseModel):
 
 
 class CombatEncounterRecord(BaseModel):
+    placement: Placement | None = Field(default=None, exclude_if=lambda x: x is None)
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     encounter_id: UUID
@@ -506,6 +509,7 @@ class CombatEncounterRecord(BaseModel):
 
 
 class CreateCombatEncounterRequest(BaseModel):
+    position: Position | None = Field(default=None, exclude_if=lambda x: x is None)
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(default="New encounter", min_length=1, max_length=160)
