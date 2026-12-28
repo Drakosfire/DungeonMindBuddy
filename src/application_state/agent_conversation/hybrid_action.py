@@ -110,8 +110,23 @@ def body(request):
         (
             CATALOG,
             dict(
-                records=dict(type="string", enum=["pages", "statblocks", "both"]),
-                terms=dict(type="array", items=dict(type="string")),
+                records=dict(
+                    type="string",
+                    enum=["pages", "statblocks", "both"],
+                    description=(
+                        "Which catalogs did the user request? pages = document titles "
+                        "(including character sheet pages). statblocks = saved statblock "
+                        "names only. both = either kind, both kinds or unspecified kind."
+                    ),
+                ),
+                terms=dict(
+                    type="array",
+                    items=dict(type="string"),
+                    description=(
+                        "Literal alternative names or substrings. For a choice between "
+                        "distinct unresolved subjects use find with [] to ask which one."
+                    ),
+                ),
             ),
         ),
         (ALLOWED - READS - CATALOG, {}),
@@ -135,7 +150,17 @@ def body(request):
         messages=[
             dict(
                 role="system",
-                content=instructions + json.dumps(criteria, ensure_ascii=False),
+                content=(
+                    instructions + json.dumps(criteria, ensure_ascii=False)
+                    + " For find and list, take records from the current user_utterance. "
+                    "Use earlier requests only to fill gaps. A correction overrides prior scope. "
+                    "A page, document, sheet page or title means pages even for a creature. "
+                    "An explicit statblock request alone means statblocks. If both kinds "
+                    "are mentioned (including OR) or no kind is specified, choose both. "
+                    "Resolve the record kind independently of the search terms. "
+                    "If the speaker has left two possible identities open, ask by returning "
+                    "find with empty terms. Never search for a shared fragment as a guess."
+                ),
             ),
             dict(role="user", content=json.dumps(request.state, ensure_ascii=False)),
         ],

@@ -169,3 +169,19 @@ def test_disconnect_captures_first_chunk(monkeypatch):
         asyncio.run(exercise())
     assert [e.body for e in events if e.phase == "chunk"] == [b"data: {"]
     assert events[-1].phase in ("interrupted", "outcome_unknown")
+
+
+def test_catalog_scope_is_explicit_in_typed_action():
+    req = request("read_source", "find", "list")
+    req.state.update(
+        completed_exchanges=[dict(earlier_request="List statblocks", earlier_reply="None")],
+        user_utterance="Actually list every page title.",
+    )
+    wire = json.loads(flash.body(req))
+    choices = wire["response_format"]["json_schema"]["schema"]["properties"]["selection"]["anyOf"]
+    catalog, = [x["properties"] for x in choices if "records" in x["properties"]]
+    assert catalog["records"]["enum"] == ["pages", "statblocks", "both"]
+    assert "character sheet pages" in catalog["records"]["description"]
+    assert "unresolved" in catalog["terms"]["description"]
+    assert json.loads(wire["messages"][-1]["content"]) == req.state
+    assert "correction overrides prior scope" in wire["messages"][0]["content"]

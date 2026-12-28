@@ -558,3 +558,8 @@ The original evidence pipeline receives the resolved target. A unique
 literal title on this Send narrows page navigation. Existing evidence
 selection, authorization, citations and writer validation still apply.
 Reverting the setting preserves readers for saved Flash decisions.
+
+Catalog scope follows the current request independently of the subject.
+Page titles include character sheet pages. An either-kind question searches
+both catalogs. A correction replaces prior scope. Distinct unresolved
+subjects require clarification before lookup, using Find with empty terms.
