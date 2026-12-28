@@ -581,7 +581,7 @@ it.each(["Load", "New"])("reopens the autosaved title from the server after %s",
   expect(read).toHaveBeenLastCalledWith(draft.document_id);
 });
 
-it("opens an exact hosted Plan with one snapshot read", async () => {
+it("opens an exact hosted Plan with one snapshot and no context request", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
@@ -592,6 +592,43 @@ it("opens an exact hosted Plan with one snapshot read", async () => {
 
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(savedAgentPlanId);
+  expect(liveApi.getManagedWorldPlanContext).not.toHaveBeenCalled();
+});
+
+it("keeps a remembered hosted Plan locked on snapshot denial and retries the exact Plan", async () => {
+  const record = mockSavedPlanForAgent();
+  const { records: [world] } = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "plan-admission-test", displayName: null,
+  });
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  read.mockRejectedValueOnce(new Error("Saved Plan denied"));
+  const location = `/adventure?world=${worldId}`;
+  window.history.replaceState({}, "", location);
+  const draftKey = worldPlanLocalDraftKey(worldId, "account:plan-admission-test");
+  const journal = JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2",
+    scope_mode: "world",
+    world_id: worldId,
+    document_id: record.document_id,
+    title: record.title,
+    markdown: savedAgentPlanText,
+    revision: record.revision,
+  });
+  localStorage.setItem(draftKey, journal);
+  render(<SelectedWorldProvider locationSnapshot={location}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+
+  expect(await screen.findByText("Saved Plan denied")).toBeVisible();
+  expect(localStorage.getItem(draftKey)).toBe(journal);
+  expect(screen.queryByRole("button", { name: "Save Adventure" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled();
+    expect(screen.getByText("The keeper waits beneath the black arch.")).toBeVisible();
+  });
+  expect(read.mock.calls.map(([id]) => id)).toEqual([record.document_id, record.document_id]);
+  expect(liveApi.getManagedWorldPlanContext).not.toHaveBeenCalled();
 });
 
 it.each([true, false])("starts a remembered Plan snapshot before context completes (valid World: %s)", async (validWorld) => {
@@ -785,6 +822,7 @@ it("protects a literal Plan title from replacement on an otherwise empty Adventu
   render(<SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const title = await screen.findByLabelText("Adventure title");
   await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.state).toBe("empty"));
+  expect(liveApi.getManagedWorldPlanContext).toHaveBeenCalledExactlyOnceWith(world.world_id, expect.any(AbortSignal));
   const apply = planImageHostCapture.props.readWorkingTarget.prepare("title");
   expect(apply).toBeTypeOf("function");
   fireEvent.change(title, {target: {value: "Plan"}});
