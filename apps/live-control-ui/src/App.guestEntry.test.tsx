@@ -1164,7 +1164,7 @@ describe("canonical local guest entry", () => {
     const reads = () => backend.mock.calls.filter(([path]) => path === "/api/live/native-graph-explorer/graph");
     render(<App />);
     await screen.findByTestId("build-starter-editor", {}, { timeout: 4000 });
-    expect(reads()).toHaveLength(status === "active" ? 1 : 0);
+    expect(reads()).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("link", { name: "Graph" }));
     if (status === "provisioning") {
       expect(await screen.findByText("Preparing your World graph…")).toBeInTheDocument();
@@ -1176,7 +1176,7 @@ describe("canonical local guest entry", () => {
     expect(reads()).toHaveLength(1);
   });
 
-  it("warms the World graph from Build and reuses it across Graph visits", async () => {
+  it("loads the World graph on first open and reuses it across Graph visits", async () => {
     window.history.replaceState({}, "", "/build?world=world-a");
     const fetchMock = managedServerFetch({
       graphRead: (world, count) => {
@@ -1201,9 +1201,11 @@ describe("canonical local guest entry", () => {
     });
 
     render(<App />);
-    await waitFor(() => expect(reads()).toHaveLength(1));
+    await screen.findByTestId("build-starter-editor", {}, { timeout: 4000 });
+    expect(reads()).toHaveLength(0);
     navigate(`/build?world=world-a&documentId=${documentId}`);
     expect(await screen.findByText("Opening page…")).toBeInTheDocument();
+    expect(reads()).toHaveLength(0);
     navigate("/graph?world=world-a");
     await act(async () => finishDocumentRead(Response.json({}, { status: 404 })));
     expect((await screen.findAllByText("Aster")).length).toBeGreaterThan(0);
