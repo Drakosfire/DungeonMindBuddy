@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
+from .hybrid_action import is_flash, FlashResult, InventoryQuery, EvidenceTarget
 from .domain_link import DomainLinkV1
 from .jev_retrieval_contract import WorldEvidenceReview, parse_native_retrieval_input
 
@@ -68,6 +69,8 @@ class WorldInventory(BaseModel):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    evidence_target: EvidenceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_query: InventoryQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -85,7 +88,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     @classmethod
     def registered_world_action(cls, value):
         from .surface_action_catalog import ACCENT_PREVIEWS, WORLD_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
-        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT, "find", "list") and value not in CAPABILITIES
+        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT, "find", "list", "read_saved_lineup") and value not in CAPABILITIES
                 and value not in WORLD_SUGGESTIONS and value not in ACCENT_PREVIEWS):
             raise ValueError("Unknown World action")
         return value
@@ -94,7 +97,9 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     def separate_suggestion(self):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
-        catalog = self.world_action in ("find", "list")
+        catalog = self.world_action in ("find", "list", "read_saved_lineup")
+        if self.world_action == "read_saved_lineup" and self.inventory != "local_v1":
+            raise ValueError("Saved lineup requires a local read")
         if catalog != (self.inventory is not None):
             raise ValueError("Inventory snapshot requires a matching choice")
         if (catalog or self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
@@ -384,7 +389,7 @@ def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False, domain_t
 
         check_domain_history((*execution.events, auth), execution.policy.action.surface_id)
         if linked:
-            verify_domain_capture(turn, domain_trace, parent, auth.domain_step, original)
+            verify_domain_capture(turn, domain_trace, parent, auth.domain_step, original, flash=is_flash(auth))
         else:
             validate_choice_wire(domain_question(parent), proof["request_json"].encode(),
                                  descriptions=True, ordered_state=True)
@@ -537,8 +542,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
             getattr(parent, key) != value for key, value in pins.items()
         )
         or sha256(proof["request_json"].encode()).hexdigest() != auth.envelope_sha256
-        or (auth.provider, auth.model, auth.api_mode) != role.identity()
-        or auth.serializer_version != "typesafe-sdk-json-v1"
+        or (not is_flash(auth) and ((auth.provider, auth.model, auth.api_mode) != role.identity()
+            or auth.serializer_version != "typesafe-sdk-json-v1"))
         or auth.tool_schema_sha256 != sha256(b"[]").hexdigest()
         or auth.included_assertion_ids
         or auth.included_relationship_ids
@@ -634,7 +639,11 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
                if uses_build_source_observation(execution)
                else f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}")
     verify_response_capture(turn, trace, item_id, raw)
-    result = DecisionResult.model_validate(strict_json(raw))
+    result = (FlashResult if is_flash(auth) else DecisionResult).model_validate(strict_json(raw))
+    if getattr(event, "inventory_query", None) != (result.choice.query if is_flash(auth) else None):
+        raise ValueError("Changed inventory arguments")
+    if getattr(event, "evidence_target", None) != (result.choice.target if is_flash(auth) else None):
+        raise ValueError("Changed evidence target")
     from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
     from .native_play_opening import decode_play_opening
 
@@ -644,7 +653,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
             result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     from .domain_menu import check_segment
-    check_segment(parent, auth.domain_step, result)
+    check_segment(parent, auth.domain_step, result, captured=proof["request_json"].encode() if is_flash(auth) else None)
     selected = decode_selection(parent, result)
     from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability
@@ -887,7 +896,7 @@ def validate_decision_phases(execution):
                 raise ValueError(
                     "Plan controller must settle its decision before another provider"
                 )
-            if identity == execution.policy.provider_roles.controller.identity():
+            if identity == execution.policy.provider_roles.controller.identity() or is_flash(event):
                 from .native_execution import NativePlanActionV3, NativePlanOpeningSelectedV2, NativePlanOpeningSelectedV3
                 if (type(native_action) is NativePlanActionV3 and type(intent) in (NativePlanOpeningSelectedV2, NativePlanOpeningSelectedV3)
                         and intent.requested_work == 'clarify'):

@@ -1,3 +1,5 @@
+import type {SavedLineup} from "../api/buildConstructionStream";
+import {usePublishLineup} from "../agentInteraction/savedLineup";
 import {useEffect, useState} from 'react';
 import {interceptPrimaryNavigationClick} from '../chrome/appNavigation';
 import {combatEncounterHref, readCombatEncounterTarget} from './combatEncounterLocation';
@@ -17,13 +19,16 @@ export function CardCombatLink({context}: {context: PlanEncounterContext}) {
 }
 
 function BoundLink({card: {worldId, documentId, sceneId}}: {card: Card}) {
-  const [link, setLink] = useState<{href: string; count: number} | null>(null);
+  const [link, setLink] = useState<{href: string; count: number; saved?:SavedLineup} | null>(null);
+  usePublishLineup(worldId,link?.saved,{documentId,sceneId});
   useEffect(() => {
     const card = {worldId, documentId, sceneId};
     const key = cardKey(card);
     let generation = 0;
     async function load() {
       const reading = ++generation;
+      // Keep navigation stable, but retire the old revision before a new Send.
+      setLink(current=>current?.saved ? {href:current.href,count:current.count} : current);
       try {
         const view = await getSceneTemplate(card);
         if (generation !== reading) return;
@@ -33,7 +38,8 @@ function BoundLink({card: {worldId, documentId, sceneId}}: {card: Card}) {
         if (!Array.isArray(encounter.draft.entities) || readCombatEncounterTarget(href) === 'invalid') {
           return setLink(null);
         }
-        setLink({href, count: encounter.draft.entities.length});
+        setLink({href, count: encounter.draft.entities.length,
+          saved:{encounter_id:encounter.encounter_id,revision:encounter.revision}});
       } catch {
         if (generation === reading) setLink(null);
       }

@@ -1,3 +1,4 @@
+import {usePublishLineup} from "../../agentInteraction/savedLineup";
 import {ArmorProvider,ArmorValue} from '../../combat/DerivedArmor';
 import {useCombatOpening,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
@@ -785,6 +786,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   useTourNavigationGuard(worldId?{worldId,reason:()=>preparedBlocked?'Save or recover the encounter work before leaving these controls.':null}:null);
   const preparedListener=scope?.onPreparedState;
   const preparedRecord=visibleRecord??(manualRecord?.world_id===worldId?manualRecord:null);
+  const showSample = Boolean(worldId && sampleWorld === worldId);
+  usePublishLineup(worldId,showSample || preparedBlocked || error || scope?.runScope || preparedListener
+    || (scope && preparedRecord?.encounter_id!==scope.encounterId) ? null : preparedRecord);
   useEffect(()=>{preparedListener?.({record:preparedRecord,blocked:preparedBlocked,error,acknowledged:preparedAcknowledged});},[preparedListener,preparedRecord,preparedBlocked,error,preparedAcknowledged]);
   useEffect(()=>()=>preparedListener?.(null),[preparedListener]);
 
@@ -798,7 +802,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         ? "Choose a verified World before creating or opening a Combat encounter."
         : null;
 
-  const showSample = Boolean(worldId && sampleWorld === worldId);
   const showSetup = !scope && !worldListLoading && (showSample || (!visibleRecord && !manualRecord && !error));
   const dndSetup = <>
     <label>

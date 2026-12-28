@@ -1298,7 +1298,9 @@ class SurfaceNativeExecutionV1(Strict):
                     if event.native_read_event_ids != reads:
                         raise ValueError("Native writer changed its exact settled read inclusion set")
                 if type(event) in (NativeRetrievalAuthorizedV1, RevisionBallot):
-                    if not isinstance(roles,t.GraphControllerWriterRolesV1) or identity!=roles.controller.identity():
+                    from .hybrid_action import is_flash
+                    if not isinstance(roles,t.GraphControllerWriterRolesV1) or (identity!=roles.controller.identity()
+                            and not (isinstance(self.policy.action, NativeWorldActionV1) and is_flash(event))):
                         raise ValueError("Native retrieval belongs only to its actual controller role")
                     if (isinstance(self.policy.action,NativeBuildActionV1)) != (event.build_context is not None):
                         raise ValueError("Native dispatch context differs from its concrete surface")

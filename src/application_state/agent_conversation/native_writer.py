@@ -372,6 +372,9 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        from .hybrid_action import resolved_target
+        if target := resolved_target(execution.events):
+            frame["resolved_request"] = target.model_dump()
         if inventory := _inventory(execution):
             if inventory.inventory == "local_v1":
                 raise ValueError("Local inventory cannot authorize a writer")
@@ -588,6 +591,11 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            from .hybrid_action import resolved_target
+            if target := resolved_target(execution.events):
+                keys.add("resolved_request")
+                if not isinstance(work, dict) or work.get("resolved_request") != target.model_dump():
+                    raise ValueError("Changed Remember target")
             if _inventory(execution):
                 keys.add("inventory")
             if _review_question(execution):
