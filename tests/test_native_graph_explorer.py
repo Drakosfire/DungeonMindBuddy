@@ -1389,6 +1389,9 @@ def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
         pytest.fail("Explorer serialized the inspection catalog")
 
     monkeypatch.setattr(service.native_graph_inspection, "jsonable_encoder", forbidden)
+    monkeypatch.setattr(
+        "dungeonmind.application.vnext.entity_reads.canonical_sha256", forbidden,
+    )
     response = _read(explorer)
     assert response.status_code == 200, response.text
 
@@ -1619,8 +1622,8 @@ def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer
     monkeypatch.setattr(repo, "get_head_revision_for_native_read", combined, raising=False)
     monkeypatch.setattr(repo, "get_head", lambda *_: pytest.fail("read head separately"))
     monkeypatch.setattr(repo, "get_revision", lambda *_: pytest.fail("read revision separately"))
-    list_entities = Mock(wraps=inspection.EntityReadService().list_entities_with_assertions)
-    monkeypatch.setattr(inspection.EntityReadService, "list_entities_with_assertions", list_entities)
+    list_entities = Mock(wraps=inspection.EntityReadService().list_entity_rows)
+    monkeypatch.setattr(inspection.EntityReadService, "list_entity_rows", list_entities)
     parsed = []
     original = service.native.read_context
 
