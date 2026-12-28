@@ -2591,6 +2591,13 @@ def test_exact_world_lookup_rejects_unowned_or_ambiguous_selection(hosted, query
     assert response.status_code == 403, response.text
 
 
+def test_exact_world_lookup_denies_invalid_allowlisted_id_without_catalog_read(hosted, monkeypatch):
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"Invalid.World": [OWNER]}))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=Invalid.World")
+    assert response.status_code == 403, response.text
+    assert hosted.catalog_reads == []
+
+
 def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch):
     original = access.hosted_auth._resolve_authoritative_world_id
     warmed = []

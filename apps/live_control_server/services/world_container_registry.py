@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.errors import ApplicationStateError
 from application_state.world_catalog import service as catalog
-from application_state.world_catalog.service import StoredWorldBinding
+from application_state.world_catalog.service import StoredWorld, StoredWorldBinding
 from application_state.world_catalog.types import (
     REGISTRY_SCHEMA as REGISTRY_SCHEMA, RECORD_SCHEMA as RECORD_SCHEMA,
     PUBLIC_REGISTRY_SCHEMA, PUBLIC_RECORD_SCHEMA,
@@ -116,7 +116,7 @@ def _catalog_error(exc: ApplicationStateError) -> WorldContainerRegistryError:
     return WorldContainerRegistryError(message, status_code=exc.status_code)
 
 
-def get_world_container(world_id: str, *, required_owner_subject: str | None = None) -> WorldContainerRecord:
+def _stored_world(world_id: str, *, required_owner_subject: str | None = None) -> StoredWorld:
     cleaned = _validate_world_id(world_id)
     try:
         stored = (
@@ -127,7 +127,7 @@ def get_world_container(world_id: str, *, required_owner_subject: str | None = N
         raise _catalog_error(exc) from exc
     if stored is None:
         raise WorldContainerRegistryError(f"world container not found: {cleaned}", status_code=404)
-    return stored.record
+    return stored
 
 
 def list_world_containers() -> list[WorldContainerRecord]:
@@ -136,6 +136,10 @@ def list_world_containers() -> list[WorldContainerRecord]:
     except ApplicationStateError as exc:
         raise _catalog_error(exc) from exc
     return sorted(records, key=lambda record: (record.name.casefold(), record.world_id))
+
+
+def get_world_container(world_id: str, *, required_owner_subject: str | None = None) -> WorldContainerRecord:
+    return _stored_world(world_id, required_owner_subject=required_owner_subject).record
 
 
 def get_world_binding(

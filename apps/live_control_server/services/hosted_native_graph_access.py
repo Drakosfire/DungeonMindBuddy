@@ -186,7 +186,7 @@ def _owned_world(subject: str, managed_world_id: str, *, filter_owner: bool = Fa
             if filter_owner else get_world_container(managed_world_id)
         )
     except WorldContainerRegistryError as exc:
-        if exc.status_code == 404:
+        if exc.status_code == 404 or (filter_owner and exc.status_code == 422):
             raise _denied() from None
         raise _unavailable() from None
     except Exception:
