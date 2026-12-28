@@ -19,6 +19,7 @@ from tests.test_agent_turn_route import FakeRuntime, _payload
 
 TURN_URL = "/api/live/agent/turn"
 PREFER_SAVED = {"Prefer": "return=saved-turn"}
+PREFER_COMPACT = {**PREFER_SAVED, "X-Buddy-Saved-Discussion": "compact-v1"}
 
 
 def _conversation_url(world_id):
@@ -531,9 +532,35 @@ def test_saved_turn_outcome_is_registered_as_a_hosted_world_read():
     assert HOSTED_WORLD_SCOPE_RESOLVERS[("GET", url)] is resolve_hosted_conversation_world
 
 
+def test_compact_saved_discussion_mismatch_recovers_by_original_key(world_chat, monkeypatch):
+    from application_state.agent_conversation import library
+
+    chat = world_chat
+    read = library.read_saved_outcome
+
+    def changed_projection(*args, **kwargs):
+        saved = read(*args, **kwargs)
+        return {**saved, "assistant_text": "A different saved answer."}
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(library, "read_saved_outcome", changed_projection)
+        denied = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_COMPACT)
+
+    assert denied.status_code == 409
+    assert denied.json() == {"detail": {
+        "code": "saved_discussion_mismatch",
+        "message": "The response differs from the saved answer. Check the original turn.",
+    }}
+    recovered = _outcome(chat.client, chat.world, chat.payload["turn_id"])
+    assert recovered.status_code == 200
+    assert recovered.json()["saved_turn"]["assistant_text"] == "A simple answer."
+    assert len(chat.runtime.invocations) == 1
+
+
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
+@pytest.mark.parametrize("compact", [False, True])
 def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
-    world_chat, monkeypatch, surface,
+    world_chat, monkeypatch, surface, compact,
 ):
     from apps.live_control_server.services import world_container_registry
     from tests.test_agent_conversation_world_retry import _new_conversation
@@ -572,9 +599,20 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
             }
             payload["client_work_state"] = "saved_clean"
 
-    terminal = chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+    terminal = chat.client.post(TURN_URL, json=payload, headers=PREFER_COMPACT if compact else PREFER_SAVED)
     assert terminal.status_code == 200, terminal.text
-    saved = terminal.json()["saved_turn"]
+    response = terminal.json()
+    saved = response["saved_turn"]
+    if compact:
+        assert response["schema"] == "dmb_saved_discussion_terminal_v1"
+        assert set(response) == {
+            "schema", "turn_id", "client_thread_id", "surface", "owner_scope", "conversation", "saved_turn",
+        }
+        assert response["turn_id"] == payload["turn_id"]
+        assert response["client_thread_id"] == payload["client_thread_id"]
+        assert response["conversation"] == {"conversation_id": str(conversation.conversation_id)}
+    else:
+        assert response["answer"]["text"] == saved["assistant_text"]
     assert saved["provenance"]["surface_id"] == surface
     assert saved["conversation_id"] == str(conversation.conversation_id)
     assert _saved_history(chat.client, chat.world, saved["conversation_id"]) == [saved]

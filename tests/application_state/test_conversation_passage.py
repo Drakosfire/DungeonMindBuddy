@@ -2394,6 +2394,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                 return
             row = json.loads(data[6:])
             if row["kind"] == "result":
+                assert row["response"]["schema"] == "dmb_saved_discussion_terminal_v1"
+                assert "answer" not in row["response"]
                 outcomes.append(row["response"]["saved_turn"])
             events.append(row if row["kind"] == "error" else row["kind"])
             if row.pop("kind") != "draft_requested":
@@ -2424,7 +2426,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                                      headers=headers) as client:
             response = await client.post("/api/live/agent/turn", json=payload, headers={"Prefer":"return=saved-turn",
                 "Accept":"text/event-stream", "X-Buddy-Draft-Stream":"1", "X-Buddy-Reply-Stream":"1",
-                "X-Buddy-Retrieval-Stream":"1"})
+                "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Saved-Discussion":"compact-v1"})
             assert response.status_code == 200, response.text[:300]
     asyncio.run(run())
     if mode in ("caret_competing", "caret_mismatch"):

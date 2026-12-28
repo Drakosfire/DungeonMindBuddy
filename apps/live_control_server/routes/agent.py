@@ -2830,8 +2830,10 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
             require_conversation_access(request, body.owner_scope.world_id, authorize_local=enforce_native_graph_gm)
         _finalize_unlogged_agent_trace(trace, status="ok")
-        with timing.phase("route_response_dump") if timing is not None else nullcontext():
-            payload = result.model_dump(mode="json", by_alias=True)
+        compact_saved_turn = prefer_saved_turn and request.headers.getlist(
+            "x-buddy-saved-discussion"
+        ) == ["compact-v1"]
+        saved = None
         if prefer_saved_turn:
             from application_state.agent_conversation import library
             from application_state.agent_conversation.types import world_turn_key
@@ -2855,12 +2857,33 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
                 raise HTTPException(503, detail="Saved outcome unavailable; check the original turn")
             # A withdrawal during the second read also invalidates the first
             # projection, including its native receipt and answer text.
-            if "native_statement_context" in payload and saved["turn_id"] not in verified:
+            if getattr(result, "native_statement_context", None) is not None and saved["turn_id"] not in verified:
                 raise HTTPException(409, detail={
                     "code": "native_statement_context_unavailable",
                     "message": "Saved answer sources are unavailable.",
                 })
-            payload["saved_turn"] = saved
+            # Compact clients get only the saved text. Verify delivery parity here.
+            if compact_saved_turn and (
+                saved["status"] != "completed" or saved["assistant_text"] != result.answer.text
+            ):
+                raise HTTPException(409, detail={
+                    "code": "saved_discussion_mismatch",
+                    "message": "The response differs from the saved answer. Check the original turn.",
+                })
+        with timing.phase("route_response_dump") if timing is not None else nullcontext():
+            if compact_saved_turn:
+                payload = result.model_dump(mode="json", by_alias=True, include={
+                    "turn_id": True,
+                    "client_thread_id": True,
+                    "surface": {"surface_id", "instance_id"},
+                    "owner_scope": {"owner_id"},
+                    "conversation": {"conversation_id"},
+                })
+                payload["schema"] = "dmb_saved_discussion_terminal_v1"
+            else:
+                payload = result.model_dump(mode="json", by_alias=True)
+            if saved is not None:
+                payload["saved_turn"] = saved
         returned = True
         return payload
     except AgentTurnServiceError as exc:
