@@ -168,10 +168,12 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
 
 def prepare_native_source_context(*, managed_world_id, principal, revision_id=None,
                                   repository=None, resolve_identity=None, parsed_cache=None,
-                                  open_access=None, retained_catalog=None):
+                                  open_access=None, retained_catalog=None,
+                                  record_evidence_ref_ids=None, record_source_revision=None):
     """Freeze membership in R and one coherent acquisition epoch, never latest IDs.
 
     Native source reads use Core's retained evidence catalog by default.
+    Exact inspection can restrict that record membership by evidence or source revision.
     Explicit host openers keep their own path unless they opt into the
     catalog. Snapshot fallback and alternate repositories use the opener.
     Dependencies are trusted host/test seams. No request supplies a repository,
@@ -223,6 +225,7 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
             access = open_record_source_catalog_if_active(
                 repo, space_id=space, revision_id=revision_id, authorize=authorize,
                 domain_contract=resolve_domain, audience_labels=(GM_LABEL, PLAYER_LABEL),
+                evidence_ref_ids=record_evidence_ref_ids, source_revision=record_source_revision,
             )
         record_catalog = access is not None
         if access is None:
