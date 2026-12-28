@@ -431,3 +431,13 @@ never the PDF. Use the same World, native World, PC and pool key across
 encounters. Only the current receipt may be refunded. See the
 [Combat qualification](../Roadmaps/ROADMAP-combat.md) and
 [goal](https://github.com/Drakosfire/DungeonOverMind/pull/263).
+
+### Reviewed item actions
+
+Players → Inventory → Update item → Link a rule. Choose the applicable
+definition, confirm the ability and training or grade, record a carried
+count and mark the item ready. Review ammunition separately. A printed
+sheet occurrence remains bound to its version. World custody and an
+unconfirmed custom light remain independent. Unknown facts never pay.
+The installed projection is the H4 items transfer bundle from RulesIngestion
+72bc160. Test with tests/test_inventory_binding.py and Inventory.test.tsx.
