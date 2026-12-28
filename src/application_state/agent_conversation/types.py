@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator,
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
-from .inventory_answer import InventoryResult
+from .inventory_answer import InventoryResult, LineupResult
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
@@ -4206,7 +4206,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
-    inventory_result: InventoryResult | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_result: InventoryResult | LineupResult | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_no_change: NoChange | Literal["echoed_offer"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)

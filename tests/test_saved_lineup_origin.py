@@ -31,7 +31,7 @@ def payload(surface):
 
 
 def submitted(body):
-    return _submitted_turn_intent(AgentTurnRequest.model_validate(body), world_id="test")
+    return _submitted_turn_intent(AgentTurnRequest.model_validate(body), world_id=body["owner_scope"]["world_id"])
 
 
 @pytest.mark.parametrize("surface", ["workspace", "plan"])

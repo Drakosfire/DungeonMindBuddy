@@ -906,3 +906,25 @@ def test_saved_lineup_rejects_session_owned_encounter(scene_case):
     with unit_of_work(scene_case.dsn) as conn:
         with pytest.raises(ApplicationStateConflictError, match="owning session"):
             read_saved_lineup(conn, world_id=WORLD, target=pin, authorize=lambda world: None)
+
+
+def test_saved_lineup_answer_pins_original_adventure_revision(selected):
+    from application_state.agent_conversation.inventory_answer import read_lineup
+    from tests.test_saved_lineup_origin import payload, submitted
+
+    first = prepare(selected.selection)
+    body = payload("plan")
+    body["owner_scope"]["world_id"] = body["graph_request"]["world_id"] = WORLD
+    body["saved_lineup"] = followup(selected.selection, first).expected.model_dump(mode="json")
+    body["origin_work"] = dict(_origin(selected).model_dump(mode="json", by_alias=True), scene_saved=True)
+    intent = submitted(body)
+
+    def lookup():
+        with unit_of_work(selected.dsn) as conn:
+            return read_lineup(conn, intent, lambda world: world == WORLD)
+
+    assert lookup().names == ("Stronger keeper 1", "Stronger keeper 2")
+    commit_plan(str(selected.obj.work_object_id), selected.rev.markdown + "New plans.\n",
+                expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    with pytest.raises(ApplicationStateConflictError):
+        lookup()
