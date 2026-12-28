@@ -12,8 +12,36 @@ Undo. Use the [Players projection](../Plans/ROADMAP-players.md#automatic-equipme
 and existing H4 worker. Prove base attacks across all 38 weapons, separate
 printed evidence from synthetic coverage and preserve the mastery holds.
 
-**Acceptance** · Check Caelynn’s sheet in Players and Old Bath House,
-verify writes in isolation and record the deployed outcome here.
+**Delivered** · [Serving changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/9909)
+use the existing [Players reader](../Plans/ROADMAP-players.md#automatic-equipment-recognition).
+On the owner's turn, open Inventory → Sheet gear → weapon → Attack.
+Choose a target directly, supply distance and hands and roll. If the stack
+is unique, the wizard selects it. Enter the count once when absent.
+At 310 and 440 px the ammunition and action fit inside the card. Setup
+changes after an error cannot retry a previous target or stack.
+
+**Scope** · All 38 synthetic weapon rows resolved base attacks with the
+frozen Gold and RulesEngine worker. The [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+keeps its prior decisions, including seven partial weapon masteries.
+No extra spell or gear completion is claimed. Unsupported effects,
+disputed custody and unplaced encounters retain their holds.
+A selected non-consuming weapon occurrence establishes presence for that
+action only. Spending a bolt or throwing an item requires positive stock.
+Repeat the disposable App database check
+`tests/application_state/test_player_inventory_postgres.py::test_recognized_attack`.
+A miss took the same stack from 20 to 19 in a second encounter. An exact
+retry left it at 19. Undo twice left 20. A synthetic test is separate from
+the read-only signed-in check below.
+
+**Verified in production** · [Run 52399433054](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52399433054)
+activated `0736d67c1202`. Live and ready probes returned 200.
+The deployed worker reproduced all 75 roll prompts and 38 results from
+the synthetic cases. Signed-in Players and Old Bath House both showed
+Caelynn’s v2 Crossbow, Light at +5 with 1d8+2 Piercing and 20 bolts.
+The tab open before release needed a refresh to show the new controls.
+Combat showed Attack with “Available on Caelynn Amakiir’s turn.”
+The encounter stayed saved at revision 290. We made no live attack,
+turn change, item link or inventory write.
 
 
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.

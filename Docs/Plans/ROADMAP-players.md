@@ -12,9 +12,41 @@ Check the reversed Light Crossbow label, contradictory totals and equal
 ability modifiers. [Combat](../Roadmaps/ROADMAP-combat.md#automatic-equipment-recognition)
 owns use and payment.
 
-**Acceptance** · Check Caelynn’s sheet in Players and Old Bath House,
-verify writes in isolation and record the deployed outcome here.
+**Delivered** · [Sheet recognition](https://github.com/Drakosfire/DungeonMindBuddy/pull/9907)
+and the [shared card](https://github.com/Drakosfire/DungeonMindBuddy/pull/9908)
+use the Gold weapon table already installed for H5. The sheet prints
+Crossbow, Light. The table says Light Crossbow. Normalize complete labels,
+then reconcile the signed attack and typed damage with the allowed ability
+modifiers and sheet proficiency. Only one calculation may match. This
+reconstructs the base attack on this sheet. It grants no general training,
+mastery or custom effect. Two identical Dagger profiles can support two
+separate inventory occurrences. A disagreement or equal ability choices
+requires review. An explicit observation always wins.
 
+**Where the quantity went** · The existing inventory string retains names
+but can lose the separate count column. Read numeric cells from aligned
+NAME, QTY and WEIGHT columns on the pinned source. A duplicated name or
+unreadable quantity cannot authorize a count. A printed quantity is a
+starting point. Earlier payments and GM decisions matter. A unique
+compatible stack is selected automatically. Bare bullets need a qualifier.
+Use Update item to override, including a changed count. Select the combat
+campaign and record the actual session. The default World-only view does
+not include campaign debits. Do not infer a new supply after a sheet
+revision changes the name of a previously tracked stack.
+
+**Reproduction** · Run tests/test_equipment_recognition.py with
+BUDDY_ATTACK_WORKER set to the pinned attacks binary. Check the Inventory,
+equipment and AttackCast UI suites and typecheck. The independent weapon
+reference generated 38 synthetic attack profiles. A separate private PDF
+check used the actual crossbow attack line, ability facts and source counts
+with an isolated target. A roll of 16 and a damage face of 4 took HP from
+12 to 6 and bolts from 20 to 19. No personal PDF belongs in test data.
+
+**Live check** · Players initially reported World items unavailable.
+Retry inventory loaded the verified attack and 20 bolts. The cause of
+that first failure is unknown. If only the plain item names appear,
+check inventory status before changing any rule link.
+[Combat verification](../Roadmaps/ROADMAP-combat.md#automatic-equipment-recognition).
 
 ## Inventory at an encounter
 
@@ -34,9 +66,8 @@ An earlier campaign contributes only on a GM-declared continuation and
 verified actor identity. Possession alone never turns on a light.
 
 **Implemented** · Combat resolves the exact pinned sheet and encounter
-revision on the server. Printed items need a review in Players to enable actions.
-The encounter view keeps the
-earlier source and the current position separate. A missing position
+revision on the server. [Verified printed attacks](#automatic-equipment-recognition)
+can be used directly. Players owns overrides. Combat keeps the earlier source and the current position separate. A missing position
 leaves printed equipment visible and Sight ambient. A report on the
 fight’s own session may have happened later. Flag uncertain custody and
 exclude it from Sight until its order is known.
@@ -55,7 +86,7 @@ reader. Keep technical keys internal.
   with `python3 scripts/export_equipment_reference.py "$EQ/transfer17.gold"`.
   Compare the output with the checked-in file. The 38 weapon rows share 19
   rule passages. The table and source pages come from the pinned SRD graph.
-  A unique sheet name permits a labeled comparison only. Keep both dagger
+  A name alone permits a labeled comparison only. Keep both dagger
   occurrences, show full property and mastery rules and grant no mastery.
 - Open a campaign possession citation against its exact assertion and
   revision. A failed read must never substitute a newer passage. Keep the
@@ -135,7 +166,7 @@ Cross-campaign identity repair and generator adoption remain deferred.
 from two private fixed-layout exports. Pin printed totals, proficiency
 and selected mastery separately. Combat supplies hands, ammunition,
 target observations and turn clocks. Acceptance was replayed in memory.
-Live sheet acceptance and [Combat](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat) remain unchanged.
+[H5 recognition](#automatic-equipment-recognition) now connects those checks to pinned sheets.
 
 Players owns accepted sheet revisions and grant choices. Combat owns encounter actions. [Combat integration and open gaps](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat)
 
