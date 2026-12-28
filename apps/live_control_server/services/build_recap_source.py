@@ -1,21 +1,16 @@
 """Exact Build-document adapter into the existing Recap source/run authority."""
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 from typing import Any, Callable
 from uuid import UUID
 
 from application_state.ingest.document_work import requires_processing_intent
+from ..integrations.dungeonmind.build_recap_origin import binding_digest as _sha
 from apps.live_control_server.services.source_artifact_registry import (
     SourceArtifactRegistryError, create_recap_source_artifact_from_workspace_document,
     get_source_artifact,
 )
-
-
-def _sha(payload: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
 def register_build_recap_source(root: Path, *, document_id: str, expected_revision: int,

@@ -12,6 +12,7 @@ from application_state.ingest.document_support_work import current_document_supp
 from application_state.map_publication import MAP_SOURCE_NAMESPACE, readable_map_origins
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
+from .build_recap_origin import accessible_links, is_build_recap
 from .native_world_source_admission import ORIGIN_NAMESPACE
 
 
@@ -39,8 +40,18 @@ def document_support_restrictions(
     maps = readable_map_origins(native_world_id, {
         origin.object_id for origin, _ in sources if origin.namespace == MAP_SOURCE_NAMESPACE
     })
+    recaps = accessible_links(native_world_id, sources)
     restrictions = []
     for (origin, digest), document_id in zip(sources, document_ids, strict=True):
+        if is_build_recap(origin):
+            link = recaps.get((origin.object_id, origin.revision_id, digest))
+            if link is None:
+                restrictions.append(False)
+            elif link["visibility_state"] == "internal":
+                restrictions.append(LabelsAllVisibility(labels=[GM_LABEL]))
+            else:
+                restrictions.append(None)
+            continue
         if origin.namespace == MAP_SOURCE_NAMESPACE:
             restrictions.append(
                 LabelsAllVisibility(labels=[GM_LABEL])

@@ -5,23 +5,8 @@ from application_state.ingest.document_coverage import saved_coordinates
 from ..integrations.dungeonmind.native_source_coverage import inventory
 from ..integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE, SOURCE_CLASSIFICATION
 from ..integrations.dungeonmind.native_recap_source_admission import CLASSIFICATION
-from .build_recap_source import _sha
+from ..integrations.dungeonmind.build_recap_origin import verified_links as _verified_links
 from .native_source_inspection import _pinned, _response
-
-
-def _verified_links(world, native_world, links):
-    # Recreate the immutable producer identity from the saved source revision.
-    # A Build launch, completion, or subsequent semantic publication is unnecessary.
-    for link in links:
-        doc, rev = link["document_id"], link["page_revision"]
-        if type(rev) is not int or rev < 1:
-            continue
-        binding = dict(schema="dmb_build_recap_source_v1", mode="recap",
-                       document_id=doc, document_revision=rev, content_sha256=link["sha256"],
-                       managed_world_id=world, native_world_id=native_world,
-                       campaign_id=link["campaign"], session_id=link["session"])
-        if link["artifact"] == f"artifact:recap:build:{doc}:r{rev}:{_sha(binding)}":
-            yield link
 
 
 def reconcile(pages, links, catalog):

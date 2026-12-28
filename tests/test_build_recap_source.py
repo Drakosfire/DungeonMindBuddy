@@ -179,3 +179,31 @@ def test_build_sources_freeze_document_names_across_later_renames(tmp_path, sour
     assert new_recap.source_artifact_id != recap.source_artifact_id
     assert new_worldbuilding.source_artifact_id != worldbuilding.source_artifact_id
     assert page_text(tmp_path, record.document_id) == text
+
+
+def test_build_recap_support_follows_page_access(tmp_path, source, context):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from application_state.content import pages
+    from application_state.source.service import get_source_revision_metadata
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import document_support_restrictions
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    origin = NativeTextSourceOriginV1(namespace="dungeonbuddy.app-recap-source.v1",
+                                      object_id=key, revision_id=str(revision.source_revision_id))
+
+    def access():
+        restriction, = document_support_restrictions("native-a", [(origin, digest)])
+        return restriction
+
+    assert access().labels == [GM_LABEL]
+    assert document_support_restrictions("native-a", [(origin, "0" * 64)]) == (False,)
+    assert document_support_restrictions("another", [(origin, digest)]) == (False,)
+    save_page(tmp_path, record.document_id, "Replacement.\n")
+    assert access().labels == [GM_LABEL]  # Historical access to the immutable revision.
+    current = get_workspace_document(tmp_path, record.document_id)
+    pages.update_page(record.document_id, world_id="managed-a", expected_revision=current.revision, status="discarded")
+    assert access() is False
