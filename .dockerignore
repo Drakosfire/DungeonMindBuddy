@@ -58,5 +58,4 @@ apps/live_control_server/services/hermes_graph_agent.py
 apps/live_control_server/services/hermes_graph_agent_contract.py
 apps/live_control_server/services/hermes_graph_agent_host.py
 apps/live_control_server/services/hermes_graph_dispatch_adapter.py
-apps/live_control_server/services/hermes_graph_query.py
 src/graph_memory/hermes_graph_plugin.py

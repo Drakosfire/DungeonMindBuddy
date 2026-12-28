@@ -17,7 +17,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-WITNESS_SCRIPT = r'''
+WITNESS_BOOTSTRAP = r'''
 import os
 import sys
 from pathlib import Path
@@ -52,6 +52,9 @@ os.environ.setdefault(
 )
 
 
+'''
+
+WITNESS_SCRIPT = WITNESS_BOOTSTRAP + r'''
 # Import witness body only after the blocker is armed.
 from tests._cutover_d3a_excision_witness_body import run_witness
 
@@ -84,6 +87,35 @@ def test_fresh_interpreter_mounted_graph_engine_excision() -> None:
                 f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
             )
         assert "WITNESS_OK" in proc.stdout
+
+
+def test_retired_live_query_is_refused_under_import_blocker(tmp_path: Path) -> None:
+    script = WITNESS_BOOTSTRAP + r'''
+from fastapi.testclient import TestClient
+from apps.live_control_server.main import create_app
+
+with TestClient(create_app(), client=("127.0.0.1", 50000)) as client:
+    response = client.post("/api/live/query", json={
+        "campaign_id": "longmont-c2", "session": 22,
+        "text": "Retired query", "query_backend": "hermes",
+    })
+    assert response.status_code == 410, response.text
+'''
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO_ROOT,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "DMB_D3A_WITNESS_ROOT": str(tmp_path),
+            "DMB_DEPLOYMENT_ENVIRONMENT": "local",
+            "DMB_AUTH_MODE": "local_operator",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_mounted_projection_retrieval_source_has_no_kernel_escape() -> None:

@@ -714,13 +714,10 @@ def test_retrieval_freshness_builder_states_are_lightweight() -> None:
 def test_session_lookup_has_no_graph_runtime_or_session_reuse():
     from inspect import signature
     from apps.live_control_server.services.live_agent_loop import process_live_query
-    from apps.live_control_server.services.hermes_graph_query import run_hermes_graph_query
 
     assert set(signature(process_live_query).parameters) == {
         "text", "base", "root", "request_manifest_path", "agent_thread_id",
     }
-    runtime = signature(run_hermes_graph_query).parameters["agent_runtime"]
-    assert runtime.default is runtime.empty
 
 
 # Retired Graph requests are refused at the HTTP boundary.
