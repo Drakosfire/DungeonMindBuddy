@@ -17,6 +17,7 @@ from apps.live_control_server.integrations.worldkeeper.record_graph_review impor
     decode_record_review,
     encode_record_review,
 )
+from apps.live_control_server.models.native_graph_explorer import PlayerCharacterDraft
 
 from . import native_graph_explorer as graph
 from . import native_graph_record_admission as admission
@@ -167,7 +168,7 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
     Only source evidence can be published here. Confirmation is a separate step.
     """
     graph._require_gm(principal)
-    if type(request) in (graph.NativeGraphExplorerCreateRequest, graph.PlayerCharacterDraft):
+    if type(request) in (graph.NativeGraphExplorerCreateRequest, PlayerCharacterDraft):
         inspect = admission.inspect_record_create
     elif type(request) is graph.NativeGraphExplorerConnectRequest:
         inspect = admission.inspect_record_link
