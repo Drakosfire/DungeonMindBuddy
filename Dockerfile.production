@@ -53,8 +53,7 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
 FROM python-base AS dependency-tools
 WORKDIR /app
 COPY --from=uv-tool /uv /uvx /bin/
-ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
+ENV UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/app/.venv
 RUN apt-get -o Acquire::Check-Valid-Until=false update \
     && apt-get install --yes --no-install-recommends ca-certificates git \
@@ -63,16 +62,22 @@ RUN apt-get -o Acquire::Check-Valid-Until=false update \
 COPY pyproject.toml uv.lock ./
 
 FROM dependency-tools AS locked-python
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable --no-install-project
+# Normalize source times before compiling so the timestamp-based caches stay valid.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable --no-install-project \
+    && find /app/.venv -exec touch -hm -d @0 {} + \
+    && PYTHONHASHSEED=0 /app/.venv/bin/python -m compileall -q -j 2 \
+        --invalidation-mode timestamp /app/.venv/lib/python3.13/site-packages \
+    && find /app/.venv -exec touch -hm -d @0 {} +
 
 FROM scratch AS locked-python-export
 COPY --from=locked-python /app/.venv /app/.venv
 
-FROM dependency-tools AS dependencies
-COPY --from=locked-python /app/.venv /app/.venv
+FROM dependency-tools AS buddy-package
 COPY README.md ./
 COPY src/ ./src/
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --no-deps --compile-bytecode --target /app/.venv/lib/python3.13/site-packages .
 
 FROM python-base AS api
 # Hosted PDF-region extraction uses both render and embedded-text tools.
@@ -94,8 +99,14 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 WORKDIR /app
 RUN groupadd --gid 10001 buddy \
     && useradd --uid 10001 --gid buddy --home-dir /nonexistent --shell /usr/sbin/nologin buddy
-# The installed environment contains Buddy's packaged migration assets.
-COPY --from=dependencies --chown=10001:10001 /app/.venv /app/.venv
+# Keep the parent directory timestamp stable in the locked dependency layer.
+RUN --mount=type=bind,from=locked-python,source=/app/.venv,target=/mnt/locked-python \
+    cp -a /mnt/locked-python /app/.venv \
+    && chown -hR 10001:10001 /app/.venv \
+    && touch -mr /mnt/locked-python /app
+# Install Buddy's packaged modules and migration assets in the same site-packages.
+COPY --from=buddy-package --chown=10001:10001 \
+    /app/.venv/lib/python3.13/site-packages/ /app/.venv/lib/python3.13/site-packages/
 COPY --chown=10001:10001 apps/live_control_server/ ./apps/live_control_server/
 COPY --chown=10001:10001 apps/live-control-ui/src/spells/index.json ./apps/live-control-ui/src/spells/index.json
 RUN python -m compileall -q -j 2 --invalidation-mode timestamp /app/apps/live_control_server
@@ -113,7 +124,12 @@ RUN --mount=type=bind,from=node-base,source=/usr/local/bin/node,target=/mnt/node
     && touch -mr /mnt/node /usr/local/bin
 COPY --from=pi-build /build/apps/pi-worker/dist/worker.mjs ./apps/pi-worker/dist/worker.mjs
 USER 10001:10001
-RUN python -c "from apps.live_control_server.routes import players"
+RUN python - <<'PYTHON'
+from application_state.cli import _alembic_head
+from apps.live_control_server.routes import players
+
+_alembic_head()
+PYTHON
 RUN node --permission --allow-fs-read=/app/apps/pi-worker/dist/worker.mjs /app/apps/pi-worker/dist/worker.mjs < /dev/null
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
