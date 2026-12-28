@@ -8646,16 +8646,17 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
             catalog_threads.append(get_ident())
             return SimpleNamespace(world_id=world_id)
 
-        def get_request(path, query=b""):
+        def get_request(path, query=b"", *, method="GET", body=b""):
             async def receive():
-                return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.request", "body": body, "more_body": False}
 
             return Request(
-                {"type": "http", "path": path, "method": "GET", "query_string": query, "headers": []},
+                {"type": "http", "path": path, "method": method, "query_string": query, "headers": []},
                 receive,
             )
 
         monkeypatch.setattr(access, "_hosted_subject", lambda _request: "test-subject")
+        monkeypatch.setattr(access.hosted_auth, "require_hosted_write_origin", lambda _request: None)
         monkeypatch.setattr(access, "revalidate_hosted_owner_collection", owner_collection)
         monkeypatch.setattr(access, "_owned_world", owned_world)
 
@@ -8668,7 +8669,14 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
         assert inventory.state.hosted_document_inventory_world == "elderwyld"
         assert collection == {"owner_listing": True}
-        assert len(catalog_threads) == 2
+        graph = get_request(
+            f"{EXPLORER}/graph", method="POST", body=b'{"managed_world_id":"elderwyld"}',
+        )
+        assert await access.resolve_hosted_explorer_world(graph) == "elderwyld"
+        principal = await access.native_graph_explorer_dependency(graph)
+        assert principal.managed_world_id == "elderwyld"
+        assert principal.dms_subject == "test-subject"
+        assert len(catalog_threads) == 4
         assert all(thread != event_loop_thread for thread in catalog_threads)
 
     asyncio.run(run())
