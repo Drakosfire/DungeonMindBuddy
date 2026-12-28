@@ -1,0 +1,121 @@
+"""A saved Page can supply exact Core evidence without semantic processing."""
+from hashlib import sha256
+
+import pytest
+from dungeonmind.application.vnext.native_source_access import (
+    open_admitted_native_span, search_admitted_native_spans,
+)
+
+from apps.live_control_server import config
+from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+from apps.live_control_server.services.saved_page_passages import publish_page_passages, support_spans
+from tests.test_demo_j1_native_world_source_admission import _committed_source, native
+from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
+
+
+@pytest.mark.parametrize("text", ["", "a", "🌍", "ab", "á🌍", "north\r\n\r\nsouth", "絵" * 100000])
+def test_proper_utf8_support(text):
+    raw = text.encode()
+    spans = list(support_spans(raw))
+    if len(text) < 2:
+        assert not spans
+        return
+    chunks = []
+    for span in spans:
+        chunk = raw[span.start_byte:span.end_byte]
+        assert chunk and chunk != raw
+        assert sha256(chunk).hexdigest() == span.expected_slice_sha256
+        chunks.append(chunk.decode())
+    assert "".join(chunks) == text
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_current_passages_without_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, existing):
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "# Night crossing\n\nThe ferryman answers to Indigo.\n\nRain falls on the path.\n\nThe morning is bright.\n"
+    ))
+    saved = native.get_committed_page_snapshot(tmp_path, page.document_id)
+    pins = dict(expected_revision=saved.loaded_revision, expected_body_sha256=saved.content_sha256,
+                expected_campaign_id=world.world_id)
+    if existing:
+        original = native.admit_native_world_source(tmp_path, page.document_id, **pins)
+
+    def authorize(selected):
+        assert selected == world.world_id
+
+    def publish(revision=saved.loaded_revision, check=authorize):
+        return publish_page_passages(
+            tmp_path, page.document_id, world_id=world.world_id, revision=revision,
+            digest=saved.content_sha256, campaign=world.world_id, authorize_world=check,
+        )
+
+    def deny(_):
+        raise PermissionError()
+
+    with pytest.raises(PermissionError):
+        publish(check=deny)
+    with pytest.raises(native.NativeWorldSourceAdmissionError, match="changed"):
+        publish(revision=saved.loaded_revision + 1)
+    result = publish()
+    assert result.complete and result.evidence
+    if existing:
+        assert result.admission == original
+    assert publish() == result
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    assert len(context.admitted_source_metadata) == 1
+    # Core currently applies its whole-body transfer guard to term batches too.
+    # Prove index availability independently from the order of the opaque refs.
+    searches = [search_admitted_native_spans(context.access, [ref], ("indigo",))
+                for ref in result.evidence]
+    assert all(search.complete and search.scanned_spans == 1 for search in searches)
+    match, = [match for search in searches for match in search.matches]
+    passage = open_admitted_native_span(context.access, match.pin)
+    assert "Indigo" in passage.text and passage.text != saved.markdown
+    assert passage.text.encode() == saved.markdown.encode()[match.pin.start_byte:match.pin.end_byte]
+
+
+@pytest.mark.parametrize("classification,session", [("recap", None), ("lore", 31)])
+def test_recap_cannot_enter_ordinary_publication(monkeypatch, tmp_path, classification, session):
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(world_id="world", document_class=classification, recap_session=session)
+    snapshot = SimpleNamespace(record=record)
+    monkeypatch.setattr(native, "_load_exact_snapshot", lambda *a, **kw: (snapshot, b"text", "", "", None))
+    monkeypatch.setattr(native, "admit_native_world_source", lambda *a, **kw: pytest.fail("ordinary write"))
+    with pytest.raises(ValueError, match="ordinary Page"):
+        publish_page_passages(tmp_path, "page", world_id="world", revision=1, digest="digest",
+                              campaign="campaign", authorize_world=lambda _: None)
+
+
+def test_resume_after_first_extension(application_state_dsn, record_core_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services import saved_page_passages as publisher
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_SPANS
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True,
+                                    markdown=("night " * 150 + "\n\n") * (MAX_NATIVE_TEXT_SPANS + 2))
+    saved = native.get_committed_page_snapshot(tmp_path, page.document_id)
+    original = publisher.register_intervals
+    first = set()
+
+    def interrupted(*args, **kwargs):
+        _, refs = original(*args, **kwargs)
+        first.update(refs)
+        raise TimeoutError("lost extension acknowledgement")
+
+    def publish():
+        return publish_page_passages(tmp_path, page.document_id, world_id=world.world_id,
+                                     revision=saved.loaded_revision, digest=saved.content_sha256,
+                                     campaign=world.world_id, authorize_world=lambda _: None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(publisher, "register_intervals", interrupted)
+        with pytest.raises(TimeoutError):
+            publish()
+    assert len(first) == MAX_NATIVE_TEXT_SPANS
+    result = publish()
+    assert result.complete and first < result.evidence
+    assert publish() == result

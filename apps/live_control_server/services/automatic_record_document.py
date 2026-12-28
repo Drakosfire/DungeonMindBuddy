@@ -74,13 +74,13 @@ def _selection(admission, head):
     )
 
 
-def _resolve(repo, binding, pin, spans):
+def _resolve(repo, allowed, pin, spans):
     from .automatic_markdown_evidence import AutomaticSupportRoleConflict
 
     pairs = tuple((s.start_byte, s.end_byte) for s in spans)
     existing = read_record_intervals_if_active(
         repo.record_database, selection=pin, intervals=pairs,
-        authorize=lambda _, chosen, ranges: chosen == pin and ranges == pairs and _allowed(binding),
+        authorize=lambda _, chosen, ranges: chosen == pin and ranges == pairs and allowed(),
         project=projection, source_projection=native.project_current_document_sources,
     )
     if existing is None:
@@ -103,10 +103,16 @@ def _resolve(repo, binding, pin, spans):
 
 def register(repo, admission, spans, binding, head):
     """Called under the exact saved page fence. A lost reply reopens the same intervals."""
+    return register_intervals(repo, admission, spans, head,
+                              allowed=lambda: _allowed(binding), refresh=lambda: current(repo, binding))
+
+
+def register_intervals(repo, admission, spans, head, *, allowed, refresh):
+    """Reuse authorized intervals without requiring an active Graph for source-only saves."""
     from .automatic_markdown_commit import AutomaticPublicationPinChanged
 
     pin = _selection(admission, head)
-    used, missing = _resolve(repo, binding, pin, spans)
+    used, missing = _resolve(repo, allowed, pin, spans)
     if missing:
         packet = [admission.admission_id, [span.model_dump(mode="json") for span in missing]]
         operation = "automatic-markdown-support:" + sha256(transport.canonical(packet)).hexdigest()
@@ -118,7 +124,7 @@ def register(repo, admission, spans, binding, head):
         )
         db = repo.record_database
         command = resolve_record_extension_if_active(
-            db, request=request, authorize=lambda _, req: req == request and _allowed(binding),
+            db, request=request, authorize=lambda _, req: req == request and allowed(),
             project=projection, source_projection=native.project_current_document_sources,
         )
         if not isinstance(command, RecordExtensionCommand) or command.request != request:
@@ -126,14 +132,14 @@ def register(repo, admission, spans, binding, head):
         intent = command.prepare(db)
         command.dispatch(db, intent)
         receipt = command.read(db, intent)
-        head = current(repo, binding)
+        head = refresh()
         if (receipt is None or head is None or receipt.extension_id != operation
                 or head.revision_id != receipt.publication_receipt.published_revision_id
                 or head.source_epoch != receipt.source_authority_epoch):
             raise AutomaticPublicationPinChanged("Document changed during passage registration")
         pin = _selection(admission, head)
         expected = used | {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
-        used, missing = _resolve(repo, binding, pin, spans)
+        used, missing = _resolve(repo, allowed, pin, spans)
         if missing or used != expected:
             raise ValueError("Document support readback differs")
     if len(used) != len(spans) or len(set(used.values())) != len(spans):

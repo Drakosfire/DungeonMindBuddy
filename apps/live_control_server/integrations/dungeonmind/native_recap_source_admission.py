@@ -48,52 +48,12 @@ from graph_memory.ingestion.native_recap_source import (
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
+from .document_passages import passage_ranges
+
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
 ADJACENT_RECAP_PASSAGE = "recap_adjacent_passage"
 SECTION_TAIL_RECAP_PASSAGE = "recap_section_tail_passage"
-MAX_PARAGRAPH_GROUP_BYTES = 1024
-
-
-def _recap_paragraph_groups(body, start, end, limit):
-    """Keep nearby short paragraphs together without consuming the full allowance."""
-    # Leave space for several useful selections from one recap even when
-    # an oversized section contains many small paragraphs.
-    target = min(MAX_PARAGRAPH_GROUP_BYTES, max(1, limit // 3))
-    origin = start
-    boundaries = (origin + match.end() for match in re.finditer(rb"\n\s*\n", body[origin:end]))
-    previous = start
-    for stop in chain(boundaries, (end,)):
-        if start < previous and stop - start > target:
-            yield start, previous
-            start = previous
-        previous = stop
-    if start < end:
-        yield start, end
-
-
-def _recap_passage_ranges(body, start, end, limit):
-    """Split an oversized section at existing paragraph boundaries first."""
-    if end - start <= limit:
-        yield start, end
-        return
-    for start, paragraph_end in _recap_paragraph_groups(body, start, end, limit):
-        while start < paragraph_end:
-            stop = min(paragraph_end, start + limit)
-            if stop < paragraph_end:
-                line_end = body.rfind(b"\n", start + limit // 2, stop)
-                if line_end != -1:
-                    stop = line_end + 1
-                else:
-                    while body[stop] & 0xC0 == 0x80:
-                        stop -= 1
-                    if body[stop - 1:stop + 1] == b"\r\n":
-                        stop -= 1
-            if stop <= start:
-                # No proper UTF-8 range fits this very short recap.
-                return
-            yield start, stop
-            start = stop
 
 
 def _recap_passage_span(body, start, stop, planned, *, kind="recap_passage"):
@@ -127,7 +87,7 @@ def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=
         section_start = end
         end = section_start + len(markdown[char_start:char_end].encode())
         penultimate = last = None
-        for start, stop in _recap_passage_ranges(body, section_start, end, limit):
+        for start, stop in passage_ranges(body, section_start, end, limit):
             if (start != 0 or stop != len(body)) and body[start:stop].strip():
                 penultimate, last = last, (start, stop)
                 yield _recap_passage_span(body, start, stop, planned)
