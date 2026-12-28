@@ -409,3 +409,90 @@ it("targets a row and uses the exact reviewed stack through attack and damage",a
     answers:[{request:"r1",value:[15]},{request:"r2",value:[5,1]}]});
   unmount();node.remove();
 });
+
+const printedWeapon={...item,name:"Crossbow, Light",key:"sheet:3:1",source:"sheet",state:"unknown",history:[],
+  weapon:"Light Crossbow",quantity:1,recognition:{attack:"+5 · 1d8+2 Piercing",ammo:"Bolt",
+    binding:{definition:"bow",ability:"Dexterity",trained:true,ready:true}}};
+const bolts={...printedWeapon,key:"sheet:3:2",name:"Crossbow Bolts",quantity:20,weapon:undefined,recognition:{for_weapons:["bow"]}};
+const recognized={...view,stock_pin:"p",items:[printedWeapon,bolts],definitions:{bow:{
+  kind:"attack",name:"Light Crossbow",modes:["ranged"],ammo:"Bolt",damage:"Piercing",abilities:["Dexterity"]}}};
+
+it("shows the checked printed attack, properties and compatible stack on the shared sheet",async()=>{
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json(recognized));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Crossbow, Light"));
+  expect(screen.getByText("+5 · 1d8+2 Piercing")).toBeVisible();
+  expect(screen.getByText("Crossbow Bolts · 20 left")).toBeVisible();
+  expect(screen.getByText(/Ammunition \(Range 80\/320/)).toBeVisible();
+  expect(screen.queryByText("Attack")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Update item"}));
+  expect(screen.getByLabelText("Use as")).toHaveValue("bow");
+  expect(screen.getByLabelText("Proficient")).toHaveValue("yes");
+});
+
+it.each([20,null])("targets with automatic equipment and %s known bolts",async quantity=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const send=vi.fn().mockResolvedValue({status:"saved"});
+  const actor={id:"a",name:"Scout"};
+  const data={...recognized,items:[printedWeapon,{...bolts,quantity}]};
+  const body=(id:string)=>{
+    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",hp:10}]};
+    return <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+      <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
+    </ItemHost.Provider>;
+  };
+  const r=render(body("b"));
+  expect(screen.getByText("Attack")).toBeDisabled();
+  r.rerender(body("a"));
+  fireEvent.click(screen.getByText("Attack"));
+  fireEvent.click(screen.getByText("Target"));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
+  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
+  if(quantity===null)fireEvent.change(screen.getByLabelText(/How many Crossbow Bolts/),{target:{value:"7"}});
+  else expect(screen.queryByLabelText(/How many/)).toBeNull();
+  fireEvent.click(screen.getByText("Attack →"));
+  await waitFor(()=>expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0][0]).toMatchObject({opening:quantity===null?7:undefined,item:printedWeapon.key,ammunition:bolts.key,target:"b"});
+});
+
+it("does not retry a stale setup after switching ammunition and targets",async()=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor={id:"a",name:"Scout"};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",hp:10},{id:"c",name:"Second",hp:12}]};
+  const send=vi.fn().mockRejectedValueOnce(Error("Check hands")).mockResolvedValue({status:"saved"});
+  const data={...recognized,items:[printedWeapon,bolts,{...bolts,key:"other",quantity:null}]};
+  render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  fireEvent.click(screen.getByText("Attack"));
+  fireEvent.click(screen.getByText("First"));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
+  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
+  fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:"other"}});
+  fireEvent.change(screen.getByLabelText(/How many/),{target:{value:"4"}});
+  fireEvent.click(screen.getByText("Attack →"));
+  await screen.findByText("Check hands");
+  fireEvent.click(screen.getByText("Second"));
+  fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:bolts.key}});
+  expect(screen.queryByText("Retry")).toBeNull();
+  expect(screen.queryByLabelText(/How many/)).toBeNull();
+  fireEvent.click(screen.getByText("Attack →"));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][0]).toMatchObject({target:"c",ammunition:bolts.key,opening:undefined});
+});
+
+it("retains the unique inferred ammunition rule when correcting the printed count",async()=>{
+  const definitions={...recognized.definitions,"ammo/bow":{kind:"ammo",name:"Bolt · Light Crossbow"}};
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json({...recognized,definitions}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Crossbow Bolts"));
+  fireEvent.click(screen.getByRole("button",{name:"Update item"}));
+  expect(screen.getByLabelText("Use as")).toHaveValue("ammo/bow");
+  expect(screen.getByLabelText("Count")).toHaveValue(20);
+  expect(screen.getByLabelText("State")).toHaveValue("carried");
+  expect(screen.getByLabelText("Ready in Combat")).toBeChecked();
+});

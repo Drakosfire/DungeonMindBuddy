@@ -89,6 +89,9 @@ def read(
     expected = reviews[-1]["version"] if reviews else 0
     items = project(rows, pc, campaign, through, sheet, reviews)
     valid, _, _ = facts(rows, pc, campaign, through)
+    if not correction and through is None:
+        from .recognition import recognize
+        recognize(items, sheet, reviews, scope=scope, valid=valid)
     if correction:
         if (
             not valid
