@@ -884,3 +884,25 @@ def test_saved_lineup_reads_only_current_authorized_encounter(selected):
         saved = fetch(new)
         assert saved.names == ("First watch", "Stronger keeper 2")
         assert "Private note" not in saved.model_dump_json()
+
+    current = target.encounter.model_copy(update={"revision": edited.revision})
+    commit_plan(str(selected.obj.work_object_id), selected.rev.markdown + "Later change.\n",
+                expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    with pytest.raises(ApplicationStateConflictError, match="playable revision mismatch"):
+        fetch(target.model_copy(update={"encounter": current}))
+    assert fetch(tracker.model_copy(update={"encounter": current})).names == saved.names
+
+
+def test_saved_lineup_rejects_session_owned_encounter(scene_case):
+    from application_state.combat_encounters.roster_evidence import RosterTarget, read_saved_lineup
+    from application_state.play.session_encounters import materialize_encounter
+    from tests.application_state.test_run_scene_encounters_postgres import materialization_case
+
+    run_id, request, _ = materialization_case(scene_case)
+    fight = materialize_encounter(world_id=WORLD, run_id=run_id,
+                                  scene_id="scene:gate", request=request)["encounter"]
+    pin = RosterTarget(world_id=WORLD, encounter=roster.ExpectedEncounter(
+        encounter_id=fight.encounter_id, revision=fight.revision))
+    with unit_of_work(scene_case.dsn) as conn:
+        with pytest.raises(ApplicationStateConflictError, match="owning session"):
+            read_saved_lineup(conn, world_id=WORLD, target=pin, authorize=lambda world: None)
