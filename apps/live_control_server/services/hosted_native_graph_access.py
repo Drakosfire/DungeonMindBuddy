@@ -176,12 +176,15 @@ def _owner_world_access(subject: str) -> tuple[frozenset[str], bool]:
         raise _unavailable() from None
 
 
-def _owned_world(subject: str, managed_world_id: str):
+def _owned_world(subject: str, managed_world_id: str, *, filter_owner: bool = False):
     hosted_auth.authorize_world_access(
         subject, frozenset({managed_world_id}), access=hosted_auth.hosted_world_access()
     )
     try:
-        world = get_world_container(managed_world_id)
+        world = (
+            get_world_container(managed_world_id, required_owner_subject=subject)
+            if filter_owner else get_world_container(managed_world_id)
+        )
     except WorldContainerRegistryError as exc:
         if exc.status_code == 404:
             raise _denied() from None
@@ -1576,7 +1579,7 @@ def read_hosted_world_lookup(
     if getattr(request.state, "hosted_world_lookup_id", None) != managed_world_id:
         raise _denied()
     subject = _hosted_subject(request)
-    record = WorldContainerPublicRecord.from_record(_owned_world(subject, managed_world_id))
+    record = WorldContainerPublicRecord.from_record(_owned_world(subject, managed_world_id, filter_owner=True))
     background_tasks.add_task(_warm_hosted_world_sources, subject, record.world_id)
     return record
 
