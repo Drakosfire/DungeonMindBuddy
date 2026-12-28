@@ -4803,7 +4803,7 @@ def test_hosted_conversation_starts_and_reopens_in_exact_world(hosted, applicati
     from apps.live_control_server.routes import agent, conversation_library
 
     monkeypatch.setattr(agent, "_verified_world_id", lambda world_id: world_id)
-    monkeypatch.setattr(conversation_library, "_verified_world_id", lambda world_id: world_id)
+    monkeypatch.setattr(conversation_library, "_verified_world_id", lambda world_id, **_: world_id)
     base = "/api/live/agent/worlds/managed/conversation"
     command = str(uuid4())
     body = {

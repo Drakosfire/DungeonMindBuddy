@@ -591,7 +591,8 @@ def conversation_graph_principal(
 
 def require_conversation_access(
     request: Request, world_id: str, *, authorize_local: Callable[[Request], object],
-) -> None:
+    read_owned_world: bool = False,
+) -> WorldContainerRecord | None:
     if hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS:
         authorize_local(request)
         return
@@ -603,7 +604,11 @@ def require_conversation_access(
         return
     if getattr(request.state, "hosted_conversation_world", None) != world_id:
         raise _denied()
-    _require_world_owner(_hosted_subject(request), world_id)
+    subject = _hosted_subject(request)
+    if read_owned_world:
+        return _owned_world(subject, world_id, filter_owner=True)
+    _require_world_owner(subject, world_id)
+    return None
 
 
 def _require_world_owner(subject: str, world_id: str) -> None:
