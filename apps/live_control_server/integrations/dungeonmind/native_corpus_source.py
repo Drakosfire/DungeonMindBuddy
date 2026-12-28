@@ -996,6 +996,18 @@ class NativeRecapTransferBudget:
                 raise ValueError('Committed recap statement differs from its transferred span')
             ranges.setdefault((*key[:2], digest), set()).add((proof.start_byte, proof.end_byte))
 
+    def _project_coverage(self, key, pins, priority, matched_terms):
+        """Compare sibling orders under the current reservation without charging either."""
+        prior = None
+        tiers, terms = [], set()
+        for pin in pins:
+            accepted = self._reservation(key, ((pin.start_byte, pin.end_byte),), prior=prior)
+            if accepted is not None:
+                prior = accepted
+                tiers.append(pin.evidence_ref_id in priority)
+                terms.update(matched_terms[pin.evidence_ref_id])
+        return tiers, len(terms)
+
     def prioritize_shortlist(self, pins, *, priority, matched_terms):
         """Keep strong distinct matches when one selected group exceeds its allowance."""
         ordered = list(pins)
@@ -1010,6 +1022,7 @@ class NativeRecapTransferBudget:
                 siblings = [ordered[index] for index in indices]
                 if self._reservation(key, tuple((pin.start_byte, pin.end_byte) for pin in siblings)) is not None:
                     continue
+                ranked = siblings.copy()
                 siblings.sort(key=lambda pin: (pin.evidence_ref_id not in priority, pin.end_byte - pin.start_byte))
                 if len(siblings) == 2:
                     leading, later = siblings
@@ -1017,6 +1030,14 @@ class NativeRecapTransferBudget:
                     if ((lead_id in priority) == (later_id in priority) and leading.end_byte <= later.start_byte
                             and matched_terms[lead_id] < matched_terms[later_id]):
                         siblings.reverse()
+                else:
+                    # Prefer the original ranking only for more distinct terms
+                    # with the same admitted count in each priority tier.
+                    ranked.sort(key=lambda pin: pin.evidence_ref_id not in priority)
+                    tiers, count = self._project_coverage(key, siblings, priority, matched_terms)
+                    ranked_tiers, ranked_count = self._project_coverage(key, ranked, priority, matched_terms)
+                    if ranked_tiers == tiers and ranked_count > count:
+                        siblings = ranked
                 for index, pin in zip(indices, siblings, strict=True):
                     ordered[index] = pin
         return tuple(ordered)

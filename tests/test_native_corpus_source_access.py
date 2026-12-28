@@ -1615,3 +1615,24 @@ def test_recap_continuation_recovers_lost_term_under_same_budget(monkeypatch, mi
     assert not complete
     assert calls == ([order] if missing == 'second' else [order, ('donor',)])
     assert passages[-1] == ('next' if missing == 'second' else 'donor')
+
+
+@pytest.mark.parametrize('priority, start, expected', [
+    (set(), 5000, ['specific', 'early']),
+    ({'early', 'middle'}, 5000, ['early', 'middle']),
+    (set(), 3900, ['early', 'middle']),
+])
+def test_ranked_search_keeps_best_fitting_pair_under_shared_limit(priority, start, expected):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    budget = NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('page', 'revision'): ('digest', 7000, 200)}
+    pins = tuple(SimpleNamespace(evidence_ref_id=name, source_artifact_id='page',
+        source_revision_id='revision', content_sha256='digest', start_byte=lo, end_byte=hi)
+        for name, lo, hi in [('specific', start, 6950), ('early', 200, 1600), ('middle', 1600, 3050)])
+    hits = {'specific': {'harbor', 'merchant', 'order'}, 'early': {'harbor'}, 'middle': {'order'}}
+    ordered = budget.prioritize_shortlist(pins, priority=priority, matched_terms=hits)
+    artifact = SimpleNamespace(source_artifact_id='page', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='digest')
+    reserved = [p for p in ordered if budget.reserve(artifact, revision, p, 7000)]
+    assert [p.evidence_ref_id for p in reserved] == expected
