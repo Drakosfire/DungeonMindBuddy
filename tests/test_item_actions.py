@@ -185,11 +185,12 @@ def test_outgoing_strike_keeps_plain_focus_through_undo(faces, hp):
 ])
 def test_item_hold_identifies_the_actor_and_linked_effect(fields):
     saved, sheet, x, items = setup()
-    with_focus(saved, name="Ward", **fields)
+    name = "Concentration" if fields else "Ward"
+    with_focus(saved, name=name, **fields)
     saved.draft.entities[0].name = "Scout"
     saved.draft.entities[1].name = "Hybrid"
     who = "Hybrid" if fields.get("source_id") == "b" else "Scout"
-    with pytest.raises(Conflict, match=who+" · Ward.*Effects"):
+    with pytest.raises(Conflict, match=f"{who} · {name}.*Effects"):
         c.resolve(saved, sheet, x, items, [])
 
 
