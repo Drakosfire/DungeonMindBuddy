@@ -3,7 +3,7 @@ const mode = typeof window === "undefined" ? null
   : new URLSearchParams(window.location.search).get("graphTiming");
 
 export const graphStartupTimingEnabled = mode === "warm" || mode === "deferred";
-export const deferGraphWarmupForTiming = mode === "deferred";
+export const warmGraphStartupForTiming = mode === "warm";
 
 type GraphStartupPoint = "projection request started" | "projection headers received"
   | "projection body decoded" | "snapshot validated" | "overview paint opportunity";
