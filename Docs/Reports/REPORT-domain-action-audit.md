@@ -411,6 +411,19 @@ No comparison to the prior serving image was made on these two turns.
 
 See [typed recap delivery](REPORT-typed-arguments.md#typed-recap-delivery) for the creation follow-up and limits of hosted verification.
 
+## Current encounter versus a completed session
+
+On serving `05ebeb7e873d`, a signed-in isolated World had one planned starter on an Adventure card. Its Open combat link showed three. Opening that link verified three saved actors of one kind. A separate ended session had three prepared actors of two different kinds.
+
+| Request | Observed result | Trace window |
+| --- | --- | --- |
+| Adventure, who is on the saved roster linked to this card? | Remember → Read source. Jev included the ended session preparation at 99%. The answer cited that other roster and mentioned its closing reflection. Count matched by accident. | 6.8 s |
+| Same chat from Combat Tracker, which combatants are saved here, excluding played sessions? | Remember → Read source. Buddy acknowledged that the available preparation did not establish the open encounter. | 3.6 s |
+
+Both traces remain private. These are individual production observations outside the Elderwyld results. The ten historical preparation checks do not cover a current card binding. The [completed session reader](../../src/application_state/agent_conversation/world_session_records.py) identifies a run and review revision. It cannot substitute for a saved encounter read.
+
+The [lineup reader](../../src/application_state/combat_encounters/roster_evidence.py) accepts a World and exact encounter revision from the host. Adventure also requires the current saved plan revision, scene and matching link. An unscoped request cannot read an encounter owned by a running session. Only the title, ordered names and their identity are returned. Never infer participation from these names. This slice does not activate a new source. Send capture, source selection, answer and citation delivery, and the two signed-in checks remain open.
+
 ## Creature sheets and Build pages
 
 Rows 01, 10, 15 and 17 remain open together for this case. On serving `05ebeb7e873d`, the signed-in test World had one saved creature sheet. From its Build view, a fresh conversation requested a new named creature statblock with explicit challenge rating, HP and AC, leaving the original alone. Buddy saved a Build document and offered revision history and Undo. The link targeted `documentId`. The original sheet link targeted a draft and revision. The creation message did not identify that difference.
