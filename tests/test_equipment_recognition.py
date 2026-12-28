@@ -234,3 +234,13 @@ def test_second_profile_counts_missing_ammunition_at_use():
     decision = dict(observation=dict(binding=dict(definition=paid["definition"])))
     rec.offer_missing_ammo(items, [decision])
     assert "can_count_ammo" not in items[0]["recognition"]
+
+
+@pytest.mark.parametrize("prior", [True, False])
+def test_new_printed_stack_cannot_replenish_gm_count(prior):
+    _, sheet, _, items = printed("Crossbow, Light\nCrossbow Bolts (20)")
+    weapon = rec.catalog()[0]["light crossbow"]
+    record = dict(key="gm:example", counted_in="test", sheet_revision=0,
+                  observation=dict(binding=dict(definition="ammo/" + weapon)))
+    rec.recognize(items, sheet, [] if prior else [record], prior=[record] if prior else [])
+    assert "recognition" not in items[1] and "earlier sheet" in items[1]["hold"]

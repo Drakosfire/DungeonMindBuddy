@@ -171,6 +171,11 @@ def recognize(items, snapshot, rows, *, scope=None, valid=True, prior=(), throug
         and r.get("name")
     }
     prior_weapons = {k for n in tracked for k in ammo.get(n, ())}
+    for row in (*prior, *rows):
+        if row.get("counted_in") and row.get("sheet_revision") != snapshot.revision:
+            decision = row["observation"].get("binding") or {}
+            if weapon := options().get(decision.get("definition"), {}).get("weapon"):
+                prior_weapons.add(weapon)
     for item, name, count in candidates:
         key = item["key"]
         records = [r for r in (*prior, *rows) if r["key"] == key]

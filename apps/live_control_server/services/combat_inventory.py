@@ -206,6 +206,9 @@ def read(scope, version, principal, saved, body):
     valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
     prior = [r for r in earlier if p.prior and r["observation"]["session"] <= p.prior.through]
     recognize(items, sheet, now, scope=scope, valid=valid, prior=prior, through=p.session)
+    for item in items:
+        if item["reviews"] and item["reviews"][-1].get("sheet_revision", sheet.revision) != sheet.revision:
+            item.update(available=False, hold="Review this item against the current sheet in Players.")
     if valid and p.relation != "start":
         offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):
