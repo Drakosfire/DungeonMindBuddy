@@ -192,8 +192,9 @@ def test_worldbuilding_prepare_admits_database_bytes_before_native_scope_transpo
 
 
 def test_graph_review_missing_database_body_never_calls_native_admission(monkeypatch):
-    from apps.live_control_server.services import graph_object_authoring_prepare as service
+    from apps.live_control_server.services.graph_object_authoring_prepare import GraphObjectAuthoringError
     from apps.live_control_server.services import source_artifact_registry as registry
+    from tests.classic_graph_review_source_fixture import prove_or_admit_graph_review_source
     from unittest.mock import Mock
 
     artifact = SimpleNamespace(world_id=WORLD, campaign_id="campaign:one")
@@ -203,8 +204,8 @@ def test_graph_review_missing_database_body_never_calls_native_admission(monkeyp
         raise registry.SourceArtifactRegistryError("synthetic missing database body", status_code=409)
 
     monkeypatch.setattr(registry, "load_source_input_bytes", missing)
-    with pytest.raises(service.GraphObjectAuthoringError) as failure:
-        service.prove_or_admit_graph_review_source(
+    with pytest.raises(GraphObjectAuthoringError) as failure:
+        prove_or_admit_graph_review_source(
             world_id=WORLD, campaign_id="campaign:one",
             resolved_source=SimpleNamespace(source_artifact=artifact),
             expected_head_revision_id="rev:prepared", source_admission=native,
