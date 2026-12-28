@@ -124,7 +124,20 @@ A new worker or changed World still needs a full admitted graph read.
 See the concurrency, revocation and continuity controls in
 `tests/test_combat_inventory.py`.
 
-**Open performance issue.** On the verified release, inventory reads took 19–32 seconds after a graceful drain. Measure the admitted graph read under concurrent load before claiming latency parity. Preserve revision, principal, evidence, visibility and campaign checks.
+**Open performance issue.** An earlier release took 19–32 seconds after a
+graceful drain. In a signed-in Players check after [the weapon sheet
+release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52405718759),
+opening Inventory took 11.2 seconds on the first sheet, 0.49 seconds on
+refresh and 1.51 seconds on a second sheet. Server logs showed one successful
+inventory request per action, taking 10.96, 0.25 and 1.26 seconds respectively.
+These are individual observations. Combat timing and concurrent load remain
+unmeasured.
+
+Combat starts the authorized read on opening a placed character sheet.
+Attacks and Inventory share it. Keep the encounter roster independent of
+World inventory access. Time the cold admitted graph read separately from
+sheet projection under load, preserving revision, principal, evidence,
+visibility and campaign checks.
 
 **Delivery goal.** Open a PC in Players and see the items the selected
 World supports, what was last recorded, when and why. Preserve uncertainty.
