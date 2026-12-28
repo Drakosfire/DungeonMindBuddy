@@ -217,7 +217,10 @@ the deployed mechanics separately. No campaign light ruling was written.
    available hands where needed and the requested die faces. A miss spends
    a bolt. A thrown dagger spends one dagger. Drinking spends one dose.
    Confirm zero HP is the only cause of unconsciousness before waking
-   a living target. Resolve other conditions and conflicting effects manually.
+   a living target. A weapon user can keep the plain concentration toggle on.
+   A pending decision takes priority. Open Effects for the named check.
+   If the target is concentrating or a linked effect has other mechanics,
+   adjudicate the item at the table. Keep valid effects in place.
 4. Reopen the encounter to check the saved HP and stock. **Undo item**
    reverses the latest unchanged result. A newer inventory entry blocks
    refund. Retry the original operation after a lost response. The server
