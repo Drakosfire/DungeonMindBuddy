@@ -18,9 +18,9 @@ import worldkeeper.application.contracts as wk
 from application_state.map_publication import (
     MAP_SOURCE_NAMESPACE,
     MapRegionWork,
-    current_map_regions,
     lock_map_publication,
     map_origin_is_current,
+    pending_map_regions,
     preserve_map_depiction,
     read_map_publication,
     save_map_publication,
@@ -221,7 +221,7 @@ def publish_map_label(work: MapRegionWork) -> None:
 def reconcile_map_publications(stop) -> None:
     after = None
     while not stop.is_set():
-        work, after = current_map_regions(after)
+        work, after = pending_map_regions(after)
         for region in work:
             if stop.is_set():
                 return
