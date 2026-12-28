@@ -1716,7 +1716,8 @@ def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch
     assert response.status_code == 200, response.text
     assert response.json()["schema"] == "dmb_native_graph_explorer_compact_v1"
     assert checks == ["managed", "managed"]
-    assert len(x.catalog_reads) == 8  # Middleware, dependency, service checks, and four binding reads.
+    # Four ownership checks and two binding reads, at admission and egress.
+    assert x.catalog_reads == ["managed"] * 6
 
 
 @pytest.mark.parametrize("change, expected_status", [("owner", 403), ("binding", 409)])
