@@ -962,11 +962,11 @@ it("counts only matching source bytes and rejects malformed coverage", async () 
   }
 });
 
-it("separates saved and linked hashes even with missing or duplicate sources", async () => {
+it.each([true,false])("separates saved and linked hashes with complete catalog %s", async complete => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce(page as never);
   vi.mocked(api.apiFetch).mockResolvedValueOnce({
     schema:"dmb_document_coverage_v1", scope:{managed_world_id:"w"},
-    catalog:{catalog_complete:true, sources:["first","second","unlinked"].map(sha256 => ({sha256,passage_refs:0}))},
+    catalog:{catalog_complete:complete, sources:["first","second","unlinked"].map(sha256 => ({sha256,passage_refs:0}))},
     unlinked:[2], documents:[
       {document_id:"page-one", revision:3, sha256:"original", current:[1,0], issues:["duplicate_current"]},
       {document_id:"page-two", revision:1, sha256:null, current:[], issues:["no_saved_digest"]},
@@ -983,5 +983,5 @@ it("separates saved and linked hashes even with missing or duplicate sources", a
     "page-one", "original", "second", "first", "page-two", "Hash unavailable",
   ]);
   expect(screen.getAllByText(/Core differs/)).toHaveLength(2);
-  expect(screen.getByText(/No current Core link/)).toBeVisible();
+  expect(screen.getByText(complete ? /No current Core link/ : /No current link in this partial catalog/)).toBeVisible();
 });

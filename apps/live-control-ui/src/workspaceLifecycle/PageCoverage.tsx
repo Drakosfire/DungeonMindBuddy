@@ -78,7 +78,7 @@ function Result({ report, entries }: { report: Coverage; entries: Entry[] }) {
           <strong>{names.get(row.document_id) ?? "Page"} · Revision {row.revision}</strong>
           <br />Page ID <code>{row.document_id}</code>
           <br />Saved <code>{row.sha256 || "Hash unavailable"}</code>
-          {row.current.length === 0 && <><br />No current Core link</>}
+          {row.current.length === 0 && <><br />{catalog.catalog_complete ? "No current Core link" : "No current link in this partial catalog"}</>}
           {row.current.map(i => (
             <span key={i}><br />Core {row.sha256 ? (catalog.sources[i].sha256 === row.sha256 ? "matches" : "differs") : "hash"} <code>{catalog.sources[i].sha256}</code></span>
           ))}
