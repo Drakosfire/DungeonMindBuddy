@@ -11,7 +11,7 @@ export interface Catalog {
 export class InvalidSheet extends Error {}
 export class PreviewUnavailable extends Error {}
 import type {OperationTrace} from "../planSurface/components/TraceExplorer";
-async function api(world:string, suffix:string, init?:RequestInit, inspect?:(trace:OperationTrace)=>void) {
+export async function api(world:string, suffix:string, init?:RequestInit, inspect?:(trace:OperationTrace)=>void) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
     if(suffix==="/reading/preview"&&response.status>=500)throw new PreviewUnavailable("Unable to preview this sheet. Try again.");

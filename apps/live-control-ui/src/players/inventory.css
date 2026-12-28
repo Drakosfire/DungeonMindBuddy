@@ -1,0 +1,22 @@
+.pc .pc-inventory{--ink:#742c24;--rule:#bc9c70;--wash:#fff8e9}
+.pc .pc-inventory :is(button,input,select,textarea){
+  color:var(--ui-text-on-paper);background:var(--wash);border:1px solid var(--rule);min-height:32px;
+  font:inherit;padding:4px 7px;margin:0;border-radius:5px;box-sizing:border-box
+}
+.pc .pc-inventory small{font:normal 13px/1.45 var(--ui-font-body);color:#624732}
+.pc .pc-inventory details{margin-top:6px;padding:6px 0 2px;border-color:var(--rule)}
+.pc .pc-inventory details summary{font:600 14px/1.5 var(--ui-font-body);color:var(--ink)}
+.pc .pc-inventory details[open]>summary{margin-bottom:5px}
+.pc-inventory .inv-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+.pc-inventory .inv-tools span{margin-right:auto}
+.pc .pc-inventory .inv-tools select{width:auto;flex:1 1 8rem}
+.pc .pc-inventory .inv-tools input{width:6.2rem}
+.pc-inventory .inv-proof{padding:4px 9px;margin:7px 0;border-left:2px solid var(--rule);background:#fff8e980}
+.pc-inventory .inv-proof small{display:block}
+.pc-inventory :is(fieldset,.inv-grid){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px;min-width:0}
+.pc-inventory fieldset{border:1px solid var(--rule);padding:10px;margin:8px 0;border-radius:6px}
+.pc-inventory legend{font-weight:600;color:var(--ink);padding:0 4px;max-width:90%}
+.pc-inventory .full{grid-column:1/-1}
+.pc-inventory label{display:grid;gap:3px;font-size:13px}
+.pc .pc-inventory button.inv-save{background:var(--ink);color:var(--wash);border-color:var(--ink)}
+.pc .pc-inventory :is(input,textarea)::placeholder{color:#755b48}
