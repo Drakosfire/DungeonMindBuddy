@@ -1358,6 +1358,7 @@ describe("full loaded SVG overview", () => {
   it("retains fallback positions and camera on a revision addition without saving layout", async () => {
     const { record } = await graphRecord();
     const save = vi.fn();
+    const solve = vi.spyOn(projectionModule, "createGraphFallbackPositions");
     const options = { fullCorpus: true };
     const view = render(<WorldGraphCanvas record={record} nodeShape="circle" projectionOptions={options} onMoveObjects={save} />);
     const before = new Map([...document.querySelectorAll("[data-node-id]")].map((node) => [node.getAttribute("data-node-id"), node.getAttribute("transform")]));
@@ -1370,6 +1371,10 @@ describe("full loaded SVG overview", () => {
     expect(screen.getByTestId("graph-scene")).toHaveAttribute("transform", camera!);
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(5);
     expect(save).not.toHaveBeenCalled();
+    expect(solve).toHaveBeenCalledTimes(2);
+    const connectedId = record.snapshot.objects[0].id;
+    expect(solve.mock.results[1].value.get(connectedId)).toBe(solve.mock.results[0].value.get(connectedId));
+    solve.mockRestore();
   });
 });
 

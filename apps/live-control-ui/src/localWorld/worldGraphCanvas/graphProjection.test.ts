@@ -97,6 +97,56 @@ it("reuses exact relationship topology across object changes with the same endpo
   expect(restored.validRelationships).not.toBe(missing.validRelationships);
 });
 
+it("reuses the connected placement after an unpinned isolated Add", async () => {
+  const { snapshot } = await graphRecord();
+  const [person, template] = snapshot.objects;
+  const firstIsolate = { ...template, id: "isolate:before" as typeof template.id };
+  const added = { ...template, id: "isolate:after" as typeof template.id };
+  const indexed = indexLocalWorldGraph({ ...snapshot, objects: [...snapshot.objects, firstIsolate] });
+  const updated = indexLocalWorldGraph({
+    ...indexed.snapshot, objects: [...indexed.snapshot.objects, added],
+  }, indexed);
+  const savedPositions = { [firstIsolate.id]: { x: 816, y: 440 } };
+  const previous = createGraphFallbackPositions(indexed, { savedPositions, reuseConnected: {} });
+  const next = createGraphFallbackPositions(updated, { savedPositions: { ...savedPositions }, reuseConnected: { previous } });
+
+  expect([...next]).toEqual([...createGraphFallbackPositions(updated, { savedPositions })]);
+  for (const node of snapshot.objects) expect(next.get(node.id)).toBe(previous.get(node.id));
+  expect(next.get(added.id)).toBeDefined();
+  expect(next.get(firstIsolate.id)).toEqual(savedPositions[firstIsolate.id]);
+
+  const withNewPin = { ...savedPositions, [added.id]: { x: 640, y: 640 } };
+  const pinned = createGraphFallbackPositions(updated, { savedPositions: withNewPin, reuseConnected: { previous } });
+  expect([...pinned]).toEqual([...createGraphFallbackPositions(updated, { savedPositions: withNewPin })]);
+  expect(pinned.get(person.id)).not.toBe(previous.get(person.id));
+});
+
+it("does a fresh connected pass after using the emergency grid", async () => {
+  const { snapshot } = await graphRecord();
+  const template = snapshot.objects[0];
+  const grid = Array.from({ length: 441 }, (_, i) => ({
+    id: `pin:${i}` as typeof template.id,
+    point: { x: (i % 21) * 300, y: Math.floor(i / 21) * 300 },
+  }));
+  const target = { ...template, id: "target" as typeof template.id };
+  const objects = [...grid.map(({ id }) => ({ ...template, id })), target];
+  const relationships = objects.flatMap(({ id }) => Array.from({ length: 40 }, (_, i) => ({
+    ...snapshot.relationships[0],
+    id: `${id}:loop:${i}` as LocalWorldRelationship["id"], fromObjectId: id, toObjectId: id,
+  })));
+  const savedPositions = Object.fromEntries(grid.map(({ id, point }) => [id, point]));
+  const indexed = indexLocalWorldGraph({ ...snapshot, objects, relationships });
+  const updated = indexLocalWorldGraph({
+    ...indexed.snapshot, objects: [...objects, { ...template, id: "isolated" as typeof template.id }],
+  }, indexed);
+  const previous = createGraphFallbackPositions(indexed, { savedPositions, reuseConnected: {} });
+  expect(previous.get(target.id)).toEqual({ x: 40, y: 40 });
+  const next = createGraphFallbackPositions(updated, { savedPositions, reuseConnected: { previous } });
+
+  expect([...next]).toEqual([...createGraphFallbackPositions(updated, { savedPositions })]);
+  expect(next.get(target.id)).not.toBe(previous.get(target.id));
+});
+
 describe("projectLocalWorldGraph", () => {
   it("reserves a focused slot for a filtered sidebar preview", async () => {
     const record = await graphRecord();
