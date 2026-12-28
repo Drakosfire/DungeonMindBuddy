@@ -67,8 +67,10 @@
 .pc-inventory-filters{order:1;flex-basis:100%}
 .pc .pc-inventory-filters input{width:6rem}
 .pc .pc-inventory-filters select{flex:1 1 7rem}
-.pc .pc-inventory{scroll-margin-top:calc(var(--app-chrome-top,0px) + 5rem)}
-.pc.combat-player .pc-inventory{scroll-margin-top:2.75rem}
+.pc .pc-paper :is(summary,button,input,select,textarea,a),.pc .pc-inventory{
+  scroll-margin-top:calc(var(--sheet-page-offset,var(--app-chrome-top,0px)) + var(--sheet-nav-height,5rem) + 4px)
+}
+.pc.combat-player,.conversation-dock__reader .pc{--sheet-page-offset:0px}
 .pc .pc-choice{width:100%;text-align:left;justify-content:flex-start;background:transparent;border-color:transparent;padding:12px 8px;margin:3px 0}
 .pc .pc-choice[aria-pressed=true]{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 11%,var(--panel))}
 .pc-choice small,.pc-history>small{display:block;margin-top:4px;font-weight:400;font-size:12px}
@@ -142,3 +144,22 @@
 .pc .pc-paper summary:focus-visible{outline:2px solid #812f27;outline-offset:2px}
 .pc .pc-paper summary{overflow-wrap:anywhere}
 .pc .pc-paper details[open]>summary{margin-bottom:5px}
+
+.conversation-dock__reader .pc-sheet-nav{top:0}
+.combat-player .pc-sheet-nav .pc-identity{flex:1 1 8rem;min-width:0;font-size:12px;color:var(--quiet);line-height:1.3}
+.combat-player .pc-sheet-nav h2{font:bold 17px/1.25 Georgia,serif;color:var(--gold)}
+.combat-player .pc-sheet-nav .pc-stats{
+  flex-basis:100%;margin:0;padding:4px 0 1px;grid-template-columns:auto auto auto auto;
+  border:0;border-top:1px solid var(--line);line-height:1.3
+}
+.combat-player .pc-sheet-nav .pc-stats>div{border-color:var(--line);padding-inline:4px}
+.combat-player .pc-sheet-nav .pc-stats b{display:inline;color:var(--quiet);letter-spacing:0;margin-right:5px}
+.combat-player .pc-paper{border-top-width:2px;padding:4px 10px 10px}
+.combat-player .pc-columns>div:first-child>details:first-child{margin-top:0;border:0;padding-top:3px}
+.combat-player .pc-abilities{margin:6px 0;gap:4px}
+.combat-player .pc-abilities div{padding:3px 0}
+.combat-player .pc-line{padding:2px 0}
+.combat-player .pc-columns>div>details{margin-top:7px;padding-top:6px}
+@container (min-width:355px){
+  .combat-player .pc-abilities{grid-template-columns:repeat(6,minmax(0,1fr))}
+}

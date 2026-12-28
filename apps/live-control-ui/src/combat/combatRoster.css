@@ -588,3 +588,19 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .armor-detail > button { float:right; }
 .armor-detail label,.armor-detail > div { display:block; margin-top:.5rem; }
 .combat-roster-table .armor-detail input:not([type=checkbox]) { width:5rem; }
+
+/* The standalone reader already starts below both chrome rows. Play has its own rail. */
+.conversation-dock__reader .native-combat-surface .combat-statblock-projection {
+  top:0; scroll-margin-top:0; box-sizing:border-box; max-height:calc(100dvh - var(--app-chrome-top));
+}
+:is(.combat-statblock-projection,.combat-mechanics-dialog):has(> .combat-player){padding:0}
+.combat-roster-workspace button.combat-window-control {
+  position:relative; display:inline-grid; place-items:center; width:32px; height:32px; padding:0;
+}
+.combat-window-control span {
+  display:none; position:absolute; top:100%; inset-inline-end:0; z-index:4; white-space:nowrap;
+  font:normal 13px/1.4 var(--ui-font-body); padding:4px 7px; border-radius:4px;
+  color:var(--ui-text-primary); background:var(--ui-background-chrome); border:1px solid var(--ui-border-subtle);
+}
+.combat-sheet-controls .combat-window-control span {inset-inline:0 auto}
+.combat-window-control:is(:hover,:focus-visible) span{display:block}
