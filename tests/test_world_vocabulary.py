@@ -184,3 +184,26 @@ def test_census_cannot_borrow_endpoint_type_from_another_campaign():
     assert (
         report.edges["dungeonbuddy.custom:possesses", "replace", "dnd5e:possesses"] == 1
     )
+
+
+def test_current_graph_profile_and_no_extension_escape():
+    from dungeonmind.domain.canonical import canonical_sha256
+    from apps.live_control_server.services import native_graph_explorer as graph
+    from graph_memory.vnext import domain_runtime as runtime
+    from graph_memory.vnext.world_vocabulary import directed
+
+    current = runtime.dungeonbuddy_dnd5e_world_profile()
+    assert canonical_sha256(current.model_dump(mode="json")) == runtime.DUNGEONBUDDY_WORLD_PROFILE_DIGEST
+    allowed = graph._profile_capabilities(current)["allowed_predicates"]
+    assert set(allowed) == RELATIONS.keys()
+    for label in allowed:
+        assert graph._native_predicate(label, current) == RELATIONS[label].term
+    assert graph._native_predicate("met_at", current) == "dungeonbuddy.custom:met_at"
+    for label in ("within", "child_of", "belongs_to", "dungeonbuddy.custom:possesses"):
+        with pytest.raises(graph.NativeGraphExplorerError):
+            graph._native_predicate(label, current)
+    for label in ("possesses", "allied_with", "occurred_at"):
+        with pytest.raises(graph.NativeGraphExplorerError):
+            graph._native_predicate(label, runtime.dungeonbuddy_dnd5e_custom_predicate_profile())
+    assert directed("north_of", "one", "two") == ("two", "dnd5e:south_of", "one")
+    assert directed("within", "one", "two") == ("one", "dnd5e:located_in", "two")

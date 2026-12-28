@@ -72,8 +72,10 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
         if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:
             continue
         facts.setdefault((assertion.subject_entity_id, scope), []).append(assertion)
-    kinds = {term: kind for kind, term in _KINDS.items()}
-    kinds.update({"dnd5e:npc": "character", "dnd5e:pc": "character"})
+    from graph_memory.vnext.world_vocabulary import KIND_ALIASES
+    kinds = {term: kind for kind, term in _KINDS.items() if kind not in KIND_ALIASES}
+    kinds["dnd5e:encounter"] = "combat_encounter"
+    kinds.update({"dnd5e:npc": "character", "dnd5e:player_character": "character"})
     rows = []
     for (entity, scope), assertions in facts.items():
         names, summaries, classifications = [], [], []

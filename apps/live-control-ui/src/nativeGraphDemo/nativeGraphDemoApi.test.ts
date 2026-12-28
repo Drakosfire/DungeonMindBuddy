@@ -279,14 +279,13 @@ describe("native graph recorded presentation", () => {
     expect(nodes.map((entry) => entry.id)).toEqual(["one", "two"]);
   });
   it.each([
-    ["dnd5e:npc", "npc"], ["dnd5e:pc", "pc"], ["dnd5e:player_character", "pc"],
-    ["dungeonbuddy:item", "item"], ["dungeonbuddy:event", "event"],
+    ["dnd5e:npc", "npc"], ["dnd5e:player_character", "pc"],
     ["dnd5e:item", "item"], ["dnd5e:event", "event"], ["dnd5e:location", "location"],
     ["dungeonbuddy:character", "character (role unspecified)"], ["dungeonbuddy:session_beat", "session beat"],
   ])("uses only the explicit exact term %s", (term, expected) => {
     expect(present(["Mira"], [term]).displayKind).toBe(expected);
   });
-  it.each(["npc", "custom:npc", "dnd5e:NPC", "dnd5e:npc ", "dungeonbuddy:character_npc", "toString"])("keeps unsupported %s neutral", (term) => {
+  it.each(["dungeonbuddy:item", "dungeonbuddy:event", "dnd5e:pc", "npc", "custom:npc", "dnd5e:NPC", "dnd5e:npc ", "dungeonbuddy:character_npc", "toString"])("keeps unsupported %s neutral", (term) => {
     expect(present([], [term]).displayKind).toBe("object (unsupported classification)");
   });
   it("shows a recorded creature classification without inferring unknown types", () => {

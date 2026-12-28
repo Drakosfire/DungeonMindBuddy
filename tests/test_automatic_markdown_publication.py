@@ -128,6 +128,7 @@ def test_grounding_prepares_one_source_and_preserves_each_context(monkeypatch):
     ("located_in", "tower", "keeper", "endpoint_kind_not_admitted"),
     ("located_in", "keeper", "held", "relationship_endpoint_unavailable"),
     ("made_up", "keeper", "tower", "unmapped_predicate"),
+    ("belongs_to", "tower", "keeper", "ownership_or_membership"),
 ])
 def test_relationship_uses_qualified_durable_endpoints(predicate, subject, object_, error):
     edge = CandidateEdge(

@@ -100,3 +100,20 @@ Changing only the old graph would reproduce the drift on the next import.
    the deployment and World publication fences. Validate the actual served
    image, both campaign views, historical reads and a new write on disposable
    data. Record the final audit, remaining decisions and recovery location.
+
+## Current writing and reading boundary
+
+Use `classification` for a reviewed source kind and `directed` for a
+relationship with both endpoints. The Graph picker accepts canonical labels,
+refuses ambiguous ownership and requires explicit endpoint order for inverse
+labels. A missing profile permission never licenses a custom spelling.
+The recap compiler and automatic Markdown share the same kind table. Repeated
+source labels for the same term cannot determine identity by iteration order.
+
+Profile 5 completes the four missing world-object-v7 predicates. Use Core's
+additive profile transition on an exact parent. Existing immutable descriptors
+retain their historical grants. The current Graph picker excludes the obsolete
+alliance declaration. Historical receipts do not authorize creating a new
+assertion under that spelling. Profile 4 retains its original manual capabilities.
+Older, restricted Worlds require profile adoption before a newly canonical
+predicate can be published. Do not downgrade it to a custom edge.

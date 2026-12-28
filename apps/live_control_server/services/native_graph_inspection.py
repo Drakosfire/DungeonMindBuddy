@@ -388,7 +388,7 @@ def inspect(
         event_ids = {
             row.subject_entity_id for row in admitted
             if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
-            and row.value.term in {"dnd5e:event", "dungeonbuddy:event"}
+            and row.value.term == "dnd5e:event"
         }
         # Core always supplies a temporal scope, including unknown and timeless.
         # Preserve all admitted Event claims, including order without a timestamp.

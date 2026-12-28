@@ -340,6 +340,23 @@ def dungeonbuddy_dnd5e_manual_profile() -> SemanticProfileDescriptorV3:
     return SemanticProfileDescriptorV3.model_validate(descriptor)
 
 
+DUNGEONBUDDY_WORLD_PROFILE_REVISION = "5"
+DUNGEONBUDDY_WORLD_PROFILE_DIGEST = "914ed16a0d7bb1e092c048019d93e138be97daa26852de945bac097ef13a0ca8"
+
+
+def dungeonbuddy_dnd5e_world_profile() -> SemanticProfileDescriptorV3:
+    """Pin the rest of world-object-v7. Old declarations are history permissions only."""
+    descriptor = dungeonbuddy_dnd5e_manual_profile().model_dump(mode="json")
+    descriptor["profile_revision"] = DUNGEONBUDDY_WORLD_PROFILE_REVISION
+    for term in ("appears_to", "communicates_with", "governs", "located_at"):
+        descriptor["predicates"].append({
+            "term": "dnd5e:" + term,
+            "allowed_value_kinds": ["entity_ref"],
+            "literal_schema": None,
+        })
+    return SemanticProfileDescriptorV3.model_validate(descriptor)
+
+
 class DungeonBuddyDescriptorError(ValueError):
     """A selected immutable descriptor is unsupported, mismatched, or has drifted."""
 
@@ -385,6 +402,10 @@ def resolve_dungeonbuddy_descriptors(
     profiles[(DUNGEONBUDDY_PROFILE_ID, DUNGEONBUDDY_MANUAL_PROFILE_REVISION)] = (
         dungeonbuddy_dnd5e_manual_profile,
         DUNGEONBUDDY_MANUAL_PROFILE_DIGEST,
+    )
+    profiles[(DUNGEONBUDDY_PROFILE_ID, DUNGEONBUDDY_WORLD_PROFILE_REVISION)] = (
+        dungeonbuddy_dnd5e_world_profile,
+        DUNGEONBUDDY_WORLD_PROFILE_DIGEST,
     )
     selected = profiles.get((profile_ref.profile_id, profile_ref.profile_revision))
     if selected is None:

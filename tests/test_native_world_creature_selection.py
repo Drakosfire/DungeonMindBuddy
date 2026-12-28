@@ -44,7 +44,7 @@ def selected(request, monkeypatch):
     operations = []
     for key, kind in [
         ("one", "dungeonbuddy:character"),
-        ("two", "dungeonbuddy:creature"),
+        ("two", "dnd5e:creature"),
         ("authored", "dnd5e:npc"),
         ("place", "dnd5e:location"),
     ]:
@@ -245,7 +245,7 @@ def extend_actor_scope(x, scope, name):
                     wk.CreateFact(
                         "extra.kind",
                         "dnd5e:classification",
-                        wk.TermRefFactValue("dungeonbuddy:creature"),
+                        wk.TermRefFactValue("dnd5e:creature"),
                         metadata,
                     ),
                     wk.CreateFact(
