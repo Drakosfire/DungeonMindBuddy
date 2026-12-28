@@ -65,3 +65,15 @@ def append(
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (*args, expected + 1, revision, graph, operation, Jsonb(payload)),
         )
+
+
+def campaigns(scope, binding, pc):
+    with checked_unit_of_work() as conn:
+        return {
+            row[0]
+            for row in conn.execute(
+                """SELECT DISTINCT campaign FROM public.player_inventory_observation
+            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s AND pc_id=%s AND campaign<>''""",
+                (*scope.params(), binding, pc),
+            )
+        }

@@ -115,7 +115,49 @@ def test_graph_review_and_later_evidence(application_state_dsn, monkeypatch):
     with pytest.raises(HTTPException) as graph_change:
         read(correction=body.model_copy(update={"expected": 1}))
     assert graph_change.value.status_code == 409
+    rows[:] = world()[:-1]
+    (retired,) = read()["items"]
+    assert retired["stale"] and not retired["available"] and retired["reviews"]
+    assert not db.campaigns(scope, 3, "other")
+    assert not db.campaigns(scope, 4, "pc")
     listing.completeness.status = "partial"
     with pytest.raises(HTTPException) as partial:
         read()
     assert partial.value.status_code == 503
+
+
+def test_private_grants(application_state_dsn):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+    import psycopg
+
+    migration = import_module(
+        "application_state.migrations.versions.20261228_0303_player_inventory"
+    )
+    engine = create_engine(
+        "postgresql+psycopg://", creator=lambda: psycopg.connect(application_state_dsn)
+    )
+    try:
+        with (
+            engine.connect() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            conn.exec_driver_sql(
+                "ALTER TABLE public.player_inventory_observation RENAME TO previous_observation"
+            )
+            if not conn.exec_driver_sql(
+                "SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'"
+            ).scalar():
+                conn.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
+            conn.exec_driver_sql(
+                "ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO dmb_app_runtime, PUBLIC"
+            )
+            migration.upgrade()
+            conn.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+            conn.exec_driver_sql("SELECT * FROM public.player_inventory_observation")
+            assert not conn.exec_driver_sql("""SELECT has_table_privilege(current_user,
+                'public.player_inventory_observation', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')""").scalar_one()
+    finally:
+        engine.dispose()

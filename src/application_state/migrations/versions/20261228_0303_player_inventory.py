@@ -25,8 +25,10 @@ def upgrade():
         );
         CREATE TRIGGER fence_world_write AFTER INSERT OR UPDATE OR DELETE ON public.player_inventory_observation
             FOR EACH ROW EXECUTE FUNCTION content.fence_world_write('direct');
+        REVOKE ALL ON public.player_inventory_observation FROM PUBLIC;
         DO $$ BEGIN
             IF EXISTS (SELECT FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                REVOKE ALL ON public.player_inventory_observation FROM dmb_app_runtime;
                 GRANT SELECT, INSERT ON public.player_inventory_observation TO dmb_app_runtime;
             END IF;
         END $$;

@@ -75,6 +75,7 @@ def read(
         raise HTTPException(409, "Sheet changed. Reopen Players.")
     sheet = snapshots[0]
     graph, rows, campaigns = admitted(scope, version, principal)
+    campaigns = sorted(set(campaigns) | db.campaigns(scope, version, pc))
     if campaign is None:
         campaign = campaigns[0] if len(campaigns) == 1 else ""
     if campaign and campaign not in campaigns:
