@@ -2,6 +2,8 @@
 
 ## Inventory from the World Graph
 
+**Reopened for live graph parity.** The sheet display shipped, but the live graph uses different item terms and separate recap identities. Verify existing custody and both missing relationships after the [canonical vocabulary audit](../Reports/REPORT-world-vocabulary.md).
+
 **Delivery goal.** Open a PC in Players and see the items the selected
 World supports, what was last recorded, when and why. Preserve uncertainty.
 Players owns the read and GM review. DungeonMind remains the source of
