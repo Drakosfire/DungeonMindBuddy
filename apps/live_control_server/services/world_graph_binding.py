@@ -362,7 +362,7 @@ def activate_native_first_world(managed_world_id, *, plan, repository,
     from dungeonmind.application.vnext.materialization import GovernedPublicationIdentity
     from dungeonmind.application.vnext.prospective_aliases import publish_prospective_alias_contribution
     from apps.live_control_server.services import native_first_world_publication as native
-    from apps.live_control_server.services.native_first_world_compilation import bind_first_world_native_intent
+    from apps.live_control_server.services.native_first_world_compilation import _bind_sealed
     from graph_memory.vnext.domain_runtime import resolve_dungeonbuddy_descriptors
 
     if type(principal_subject) is not str or not principal_subject.strip():
@@ -381,8 +381,8 @@ def activate_native_first_world(managed_world_id, *, plan, repository,
         raise WorldGraphBindingError("World reservation changed after native review.")
     readonly = _NativeFirstWorldReadOnlyRepository(repository)
     parent, bindings = native.resolve_native_first_world_stages(readonly, plan, recovery_only=True)
-    compilation = bind_first_world_native_intent(
-        native._intent(plan), parent=parent, native_space_id=target.native_world_id,
+    compilation = _bind_sealed(
+        native._intent(plan, recovery_only=True), parent=parent, native_space_id=target.native_world_id,
         bindings=bindings, produced_at=native._time(plan.created_at),
     )
     domain, profile = resolve_dungeonbuddy_descriptors(

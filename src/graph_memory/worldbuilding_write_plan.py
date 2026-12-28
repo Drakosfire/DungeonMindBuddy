@@ -822,6 +822,7 @@ def _map_node(
     acceptance_state: str,
     identity_resolution_outcome: str,
     subject_node_id: str | None = None,
+    reviewed_kind: str | None = None,
 ) -> GraphContributionAssertion:
     try:
         return map_candidate_node_to_assertion(
@@ -835,7 +836,7 @@ def _map_node(
             source_uri=source_uri,
             acceptance_state=acceptance_state,
             identity_resolution_outcome=identity_resolution_outcome,
-            kind_override=_candidate_kernel_kind(node),
+            kind_override=reviewed_kind or _candidate_kernel_kind(node),
             subject_node_id_override=subject_node_id,
             semantic_mapper=map_reviewed_worldbuilding_semantics_to_kernel,
         )

@@ -1117,13 +1117,20 @@ def test_original_signed_first_world_recovery_after_profile4_descendant(
 
     # This fixture explicitly publishes a full v1 descendant.
     seed_legacy_world(monkeypatch)
-    case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
-    assert case.plan.target_profile_ref.profile_revision == '2'
-    request = NativeFirstWorldConfirmRequest.model_validate({
-        'schema':'dmb_native_first_world_confirm_request_v1',
-        'plan':case.plan.model_dump(mode='json', by_alias=True)})
-    original_packet = request.model_dump(mode='json', by_alias=True)
-    first = case.native.confirm_native_first_world(request, principal_subject='test-operator', repository=case.repository)
+    from apps.live_control_server.services import native_first_world_compilation as compiler
+
+    # Seal an old packet in the fixture only. Recovery must verify the old
+    # publication without reinterpreting it using the current writer.
+    with monkeypatch.context() as historical:
+        historical.setattr(compiler, "directed",
+                           lambda label, a, b: (a, "dungeonbuddy.custom:" + label, b))
+        case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
+        assert case.plan.target_profile_ref.profile_revision == '2'
+        request = NativeFirstWorldConfirmRequest.model_validate({
+            'schema':'dmb_native_first_world_confirm_request_v1',
+            'plan':case.plan.model_dump(mode='json', by_alias=True)})
+        original_packet = request.model_dump(mode='json', by_alias=True)
+        first = case.native.confirm_native_first_world(request, principal_subject='test-operator', repository=case.repository)
     assert first.outcome == 'initialized'
     parent = case.repository.get_revision(case.plan.native_target.native_world_id, first.committed_revision_id)
     target = dungeonbuddy_dnd5e_manual_profile()

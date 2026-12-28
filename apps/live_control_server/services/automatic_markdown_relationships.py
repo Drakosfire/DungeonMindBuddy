@@ -46,6 +46,8 @@ def automatic_relationship_operation(
     target: QualificationTarget,
 ) -> wk.CreateRelationship:
     """Resolve independently published endpoints and enforce native direction and kinds."""
+    if edge.relationship_type == "belongs_to":
+        raise ValueError("ownership_or_membership")
     source = endpoints.get(edge.from_node_id)
     destination = endpoints.get(edge.to_node_id)
     if source is None or destination is None or source[0] == destination[0]:

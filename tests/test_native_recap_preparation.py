@@ -398,6 +398,17 @@ def test_race_after_actual_preparation_refuses(manual_lane, monkeypatch, race):
     assert ("candidate_binding_changed" if race == "binding" else "candidate_parent_stale") in response.text
 
 
+def test_recap_refuses_incompatible_relationship_before_publication(manual_lane):
+    lane = manual_lane
+    before = lane.repo.get_head(SPACE_ID)
+    lane.payload["edges"][0]["relationship_type"] = "holds"
+    lane.payload["nodes"][0]["node_type"] = "item"
+    lane.refresh()
+    response = lane.post()
+    assert "relationship_requires_review" in response.text
+    assert lane.repo.get_head(SPACE_ID) == before
+
+
 def test_all_current_kinds_and_explicit_action_fact(manual_lane):
     lane = manual_lane
     lane.body["selections"] = [choice("new")]
@@ -407,7 +418,8 @@ def test_all_current_kinds_and_explicit_action_fact(manual_lane):
         response = lane.post()
         assert response.status_code == 200, response.text
         prepared = service.restore_document_review(response.json()["prepared"])
-        assert prepared.prepared_operations[0].facts[1].value.term.endswith(":" + kind)
+        from graph_memory.vnext.world_vocabulary import classification
+        assert prepared.prepared_operations[0].facts[1].value.term == classification(kind)
     lane.payload["nodes"][0]["node_type"] = "invented_kind"
     lane.refresh()
     assert "unsupported_candidate_kind" in lane.post().text
@@ -2292,7 +2304,7 @@ def test_cohort_prepare_keeps_relationship_to_new_event(manual_seed):
     assert placement["metadata"]["temporal_scope"]["payload"] == {"start": {"session": 8}}
     assert any(
         assertion["subject_entity_id"] == relationship["subject_entity_id"]
-        and assertion["value"].get("term") == "dungeonbuddy:event"
+        and assertion["value"].get("term") == "dnd5e:event"
         for assertion in assertions
     )
 
@@ -2722,3 +2734,14 @@ def test_first_world_preparation_declines_automatic_run_before_compile(monkeypat
     with pytest.raises(first.ExtractPromoteError, match="Automatic ingestion") as error:
         first.prepare_native_first_world(request, principal_subject="fixture-owner")
     assert error.value.code == "manual_prepare_requires_manual_run"
+
+
+def test_inverse_cohort_replay_reads_stored_parent():
+    from types import SimpleNamespace as Row
+
+    claim = Row(assertion_id="r")
+    access = Row(facts=lambda key: [claim] if key == "parent" else [])
+    assert service._existing_edge(
+        access, Row(relationship_type="child_of"),
+        dict(subject_entity_id="child", target_entity_id="parent", assertion_id="r"),
+    ) == (claim, "parent", "dnd5e:parent_of", "child")

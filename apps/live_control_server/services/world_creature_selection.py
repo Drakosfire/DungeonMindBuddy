@@ -24,7 +24,7 @@ from apps.live_control_server.integrations.dungeonmind import (
 # Current published recap actors and authored NPC declarations. These are
 # consumer eligibility terms, not a second source-admission vocabulary.
 _ACTOR_KINDS = {
-    "dungeonbuddy:creature": "creature",
+    "dnd5e:creature": "creature",
     "dungeonbuddy:character": "character",
     "dnd5e:npc": "npc",
 }

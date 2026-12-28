@@ -977,7 +977,7 @@ describe("NativeGraphDemo", () => {
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
     const event = { id: "arrival", name: "Arrival", kind: "object",
-      presentation: { classification_terms: ["dungeonbuddy:event"], recorded_names: [] } };
+      presentation: { classification_terms: ["dnd5e:event"], recorded_names: [] } };
     const readGraph = vi.fn().mockResolvedValue({ ...graph, nodes: [...graph.nodes, event] });
     renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:layout", api: makeApi({ readGraph, readChronology }) });
     const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
