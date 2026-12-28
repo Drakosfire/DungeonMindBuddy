@@ -38,11 +38,12 @@ export function Spells({reading,raw,action,description}:{reading?:Reading;raw:st
   if(!rows.length&&!lines.length)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
   return <section className="sheet-spells" aria-label="Spells">
-    <h3>Spells</h3>
+    <details open><summary>Spells</summary>
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map(spell=>
       <SpellRow key={spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
       lines.filter(line=>!header(line)).map((name,i)=><SpellRow key={i} spell={{name}}/>)}
     {!!rows.length&&raw&&<details><summary>Recorded spellcasting</summary><div className="pc-lines">{raw}</div></details>}
+    </details>
   </section>;
 }

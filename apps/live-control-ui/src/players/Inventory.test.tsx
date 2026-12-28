@@ -293,3 +293,33 @@ it("never retries a dropped observation write",async()=>{
   expect(await screen.findByRole("alert")).toHaveTextContent("Check");
   expect(get).toHaveBeenCalledTimes(2);
 });
+
+it("keeps World items first and folds sheet gear independently without reloading",async()=>{
+  const gear={...item,key:"sheet:3:1",source:"sheet",history:[],name:"Dagger",state:"unknown"};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[
+    gear,{...item,name:"glowing mushrooms",source:"graph"},{...gear,key:"sheet:3:2"}]}));
+  render(<Inventory {...props}/>);open();
+  const world=await screen.findByText("World items");
+  const sheet=screen.getByText("Sheet gear");
+  expect(world.compareDocumentPosition(sheet)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByText("glowing mushrooms"));
+  fireEvent.click(sheet);
+  for(const dagger of screen.getAllByText("Dagger"))expect(dagger).not.toBeVisible();
+  expect(screen.getByText(/Scout possesses/)).toBeVisible();
+  fireEvent.click(world);
+  fireEvent.click(sheet);
+  expect(screen.getByText("glowing mushrooms")).not.toBeVisible();
+  expect(screen.getAllByText("Dagger")).toHaveLength(2);
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("does not reconnect after the character closes Inventory",async()=>{
+  let drop!:(error:Error)=>void;
+  const get=vi.mocked(api).mockReset().mockReturnValueOnce(new Promise((_,reject)=>{drop=reject;}));
+  render(<Inventory {...props}/>);open();
+  await screen.findByText("Checking inventory…");
+  fireEvent.click(screen.getByText("Inventory"));
+  drop(new TypeError("Failed to fetch"));
+  await screen.findByText(/World items unavailable/);
+  expect(get).toHaveBeenCalledTimes(1);
+});
