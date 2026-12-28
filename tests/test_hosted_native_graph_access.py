@@ -217,10 +217,12 @@ def hosted(monkeypatch, request):
     }
     catalog_reads = []
 
-    def get_world(world_id):
+    def get_world(world_id, *, required_owner_subject=None):
         catalog_reads.append(world_id)
         record = records.get(world_id)
-        return StoredWorld(copy.deepcopy(record), 1) if record else None
+        if record is None or (required_owner_subject is not None and record.owner_subject != required_owner_subject):
+            return None
+        return StoredWorld(copy.deepcopy(record), 1)
 
     def get_world_owner(world_id):
         catalog_reads.append(world_id)
@@ -2525,15 +2527,15 @@ def test_exact_world_lookup_reads_full_metadata_only_for_response(hosted, monkey
     reads = []
     original = catalog.get_world
 
-    def full_record(world_id):
-        reads.append(world_id)
-        return original(world_id)
+    def full_record(world_id, *, required_owner_subject):
+        reads.append((world_id, required_owner_subject))
+        return original(world_id, required_owner_subject=required_owner_subject)
 
     monkeypatch.setattr(catalog, "get_world", full_record)
     monkeypatch.setattr(plan_source_turn, "prepare", lambda *_: (None, None))
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 200
-    assert reads == ["managed"]
+    assert reads == [("managed", OWNER)]
     assert hosted.catalog_reads == ["managed", "managed"]
 
 
@@ -2543,8 +2545,8 @@ def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeyp
     original = catalog.get_world
     warmed = []
 
-    def transfer_before_warmup(world_id):
-        result = original(world_id)
+    def transfer_before_warmup(world_id, **options):
+        result = original(world_id, **options)
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
         return result
 
