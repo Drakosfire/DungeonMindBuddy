@@ -452,6 +452,7 @@ def _reviewed_creation(flow, monkeypatch, *, connected=False):
         assert prepared == review
         if connected:
             gate = writer.link_admission
+            assert gate.visibility_witness_predicate == "dnd5e:name"
             assert gate.request.revision_id == review.expected_parent_revision_id
             assert gate.intent.existing_id == "entity:A"
             assert gate.intent.new_object_end == flow.request.new_object_end
@@ -1179,6 +1180,7 @@ def reviewed_link(link, monkeypatch):
         assert prepared == plan and link.saved()["status"] == "unknown"
         link.seen.append("commit")
         gate = writer.link_admission
+        assert gate.visibility_witness_predicate == "dnd5e:name"
         assert gate.request.revision_id == plan.expected_parent_revision_id
         assert gate.authorize(None, link.endpoints.entity_ids, gate.request)
         assert not gate.authorize(None, frozenset({"other"}), gate.request)

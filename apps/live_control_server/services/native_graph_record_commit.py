@@ -113,6 +113,7 @@ def _link_admission(payload, review, context, bound, principal):
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_projection=admission.project_current_document_sources,
             authorize=authorize,
+            visibility_witness_predicate=admission.ENDPOINT_WITNESS_PREDICATE,
         )
 
     def allow_links(links):
@@ -128,6 +129,7 @@ def _link_admission(payload, review, context, bound, principal):
         domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
         source_projection=admission.project_current_document_sources,
         authorize=authorize,
+        visibility_witness_predicate=admission.ENDPOINT_WITNESS_PREDICATE,
         allow_links=allow_links,
     )
 
