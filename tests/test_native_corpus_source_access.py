@@ -1688,3 +1688,55 @@ def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, dr
         ranked = ((str(limit),) if last else ()) + refs[:count]
         assert opened == [ranked[:MAX_NATIVE_SPAN_SEARCH_MATCHES]]
     assert batches == [refs[:limit]] + ([refs[limit:]] if last else [])
+
+
+def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, monkeypatch):
+    from application_state.agent_conversation import native_corpus as records
+    from application_state.agent_conversation.native_evidence_view import semantic_frame
+    from dungeonmind.application.vnext.native_source_access import NativeTextPassage
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    captured = archived_recap_capture(lane, BODY)
+    source, = captured.members
+    raw = BODY.encode()
+    part = raw[:raw.index(b"\n")]
+    revision = source.revision
+    pin = NativeTextSpanPin(evidence_ref_id=source.evidence_ref_id, span_id=source.access_span_id,
+        source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
+        content_sha256=revision.content_sha256, start_byte=0, end_byte=len(part), slice_sha256=sha256(part).hexdigest())
+    passage = NativeTextPassage(pin, part.decode(), source.proof_epoch, len(raw))
+
+    def support(index, campaign, historical=False):
+        member = source.model_copy(update=dict(access_end_byte=len(part), access_slice_sha256=pin.slice_sha256,
+            session_scope=7, registered_campaign_id=campaign))
+        catalog, excerpt = records.build_published_recap_passage(captured.authority, member, passage, planning='unknown')
+        data = catalog.model_dump(mode="json")
+        if historical:
+            data.pop("campaign_projection", None)
+            data.pop("catalog_sha256")
+            data["catalog_sha256"] = sha256(records.canonical(data).encode()).hexdigest()
+        saved = type(catalog).model_validate(data)
+        assert saved.model_dump(mode="json") == data
+        return records.NativeBodySupport(str(index), SimpleNamespace(
+            excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
+
+    supports = [support(0, "private-east"), support(1, "private-west"), support(2, "private-east"),
+                support(3, None), support(4, "private-east", historical=True)]
+    monkeypatch.setattr(records, "writer_passage_supports", lambda *_args, **_kw: tuple(supports[:1]))
+    bodies, fresh = records.body_frame_and_supports(captured.authority, SimpleNamespace(events=()),
+        None, catalogs={}, passages_only=True, retained=supports[1:])
+    assert fresh == tuple(supports[:1])
+    wire = semantic_frame(dict(schema="dmb_surface_native_writer_evidence_v2", native_body_evidence=bodies,
+        native_statements=dict(status="available", statements=[]), native_assertions=None,
+        user_question="What happened?", input_status="partial"))
+    assert "private-" not in str(wire)
+    rows = wire["native_body_evidence"]["excerpts"]
+    assert [row["campaign_scope"] for row in rows] == [
+        "Campaign group 1", "Campaign group 2", "Campaign group 1", "unestablished", "unestablished"]
+
+    unknown = supports[3].catalog
+    forged = unknown.model_dump(mode="json", exclude={"catalog_sha256"})
+    forged["campaign_projection"] = "request_local_v1"
+    forged["catalog_sha256"] = sha256(records.canonical(forged).encode()).hexdigest()
+    with pytest.raises(ValueError, match="registered recap campaign"):
+        type(unknown).model_validate(forged)

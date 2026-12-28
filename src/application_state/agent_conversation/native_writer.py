@@ -189,11 +189,9 @@ def _build_request_model_frame(execution, *, schema, passages_only):
     catalogs = bodies.acquired_body_catalogs(execution)
     body_frame, body_supports = bodies.body_frame_and_supports(authority, execution, body_handle,
         passages_only=passages_only or pending_passage_forwarding(execution, catalogs=catalogs) == 'passages_only',
-        catalogs=catalogs)
+        catalogs=catalogs, retained=native_supports(execution))
     if authority is None:
         body_frame['source_authority_status'] = 'not_prepared'
-    body_frame['excerpts'].extend(bodies.model_body_frame_rows(
-        authority, (), body_handle, passage_supports=native_supports(execution))['excerpts'])
     statement_frame = statements.model_frame_records(query, execution)
     if source is None:
         statement_frame['status'] = 'not_prepared'
@@ -254,15 +252,16 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or bodies.body_input_partial(execution)
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
-    body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
-        passages_only=passages_only or _discussion_passages(execution))
     from .native_plan_work_view import selection_only
-    if not selection_only(execution):
-        body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
-        from .retained_conversation import native_supports
-        body_frame["excerpts"].extend(bodies.model_body_frame_rows(
-            source_authority, (), body_handle,
-            passage_supports=native_supports(execution))["excerpts"])
+    from .retained_conversation import native_supports
+    include_prior = not selection_only(execution)
+    body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
+        passages_only=passages_only or _discussion_passages(execution),
+        retained=native_supports(execution) if include_prior else ())
+    if include_prior:
+        # Preserve the original order of fresh reads, previous claims and retained reads.
+        end = len(body_supports)
+        body_frame["excerpts"][end:end] = [support.frame() for support in bodies.prior_body_writer_supports(execution)]
     statement_frame = statements.model_frame_records(query, execution)
     from .native_context import NativePlayWorldPendingV1
 
