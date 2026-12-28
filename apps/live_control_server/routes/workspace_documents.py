@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.live_control_server.config import (
@@ -34,6 +35,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRecordAny,
     WorkspaceDocumentRegistryError,
     WorkspaceDocumentRevisionRequest,
+    WorkspaceDocumentSnapshot,
     WorkspaceDocumentSnapshotAny,
     CreateWorldOwnedPlanRequestV2,
     WorldOwnedPlanRecordV2,
@@ -614,14 +616,17 @@ class SavedPagePassage(BaseModel):
     committed_content_sha256: str | None
 
 
+COMPACT_EDITOR_SNAPSHOT_HEADER = "X-Buddy-Compact-Editor-Snapshot"
+
+
 @router.get(
     "/workspace-documents/{document_id}/snapshot",
     response_model=WorkspaceDocumentSnapshotAny | SavedPagePassage,
 )
 def get_workspace_document_snapshot_route(
-    document_id: str, request: Request, background_tasks: BackgroundTasks,
+    document_id: str, request: Request, response: Response, background_tasks: BackgroundTasks,
     view: Literal["editor", "committed", "passage"] = "editor",
-) -> WorkspaceDocumentSnapshotAny | SavedPagePassage:
+) -> WorkspaceDocumentSnapshotAny | SavedPagePassage | JSONResponse:
     try:
         reader = get_workspace_document_snapshot if view == "editor" else get_committed_page_snapshot
         snapshot = reader(repo_root(), document_id)
@@ -632,6 +637,16 @@ def get_workspace_document_snapshot_route(
         from apps.live_control_server.services import conversation_warmup
 
         conversation_warmup.schedule(background_tasks)
+        response.headers.append("Vary", COMPACT_EDITOR_SNAPSHOT_HEADER)
+        if (
+            request.headers.get(COMPACT_EDITOR_SNAPSHOT_HEADER) == "1"
+            and isinstance(snapshot, WorkspaceDocumentSnapshot)
+            and snapshot.committed_markdown == snapshot.markdown
+            and snapshot.committed_content_sha256 == snapshot.content_sha256
+        ):
+            payload = snapshot.model_dump(mode="json", exclude={"committed_markdown"})
+            payload["committed_markdown_from_editor"] = True
+            return JSONResponse(payload, headers=dict(response.headers))
     if view == "passage":
         return SavedPagePassage(
             record=snapshot.record,
