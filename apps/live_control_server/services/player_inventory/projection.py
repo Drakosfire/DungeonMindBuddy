@@ -130,16 +130,25 @@ def _reviewed_identity(row, campaign):
     """A GM-reviewed, direct PC to recap link. No alias traversal or name join."""
     meta = row.metadata
     return (
-        campaign and campaign_of(row) == campaign
-        and qualified(row) and meta.claim_mode == "dungeonbuddy.claim:fact"
+        campaign
+        and campaign_of(row) == campaign
+        and qualified(row)
+        and meta.claim_mode == "dungeonbuddy.claim:fact"
         and meta.temporal_scope.kind == "timeless"
         and bool(meta.evidence_ref_ids)
-        and any(entry.schema_term == CONTEXT and entry.payload == {
-            "role": "reviewed_player_identity",
-            "player": row.subject_entity_id,
-            "character": row.value.entity_id,
-            "campaign": campaign,
-        } for entry in meta.domain_metadata)
+        and [
+            entry.payload
+            for entry in meta.domain_metadata
+            if entry.schema_term == CONTEXT
+        ]
+        == [
+            {
+                "role": "reviewed_player_identity",
+                "player": row.subject_entity_id,
+                "character": row.value.entity_id,
+                "campaign": campaign,
+            }
+        ]
     )
 
 
@@ -183,7 +192,11 @@ def facts(assertions, pc, campaign, through):
             and isinstance(v.value, str)
         ):
             labels[s].add(v.value)
-        elif a.predicate == SAME_CHARACTER and v.kind == "entity_ref" and _reviewed_identity(a, campaign):
+        elif (
+            a.predicate == SAME_CHARACTER
+            and v.kind == "entity_ref"
+            and _reviewed_identity(a, campaign)
+        ):
             players[v.entity_id].add(s)
             characters[s].add(v.entity_id)
             links[s, v.entity_id].append(a)
@@ -195,13 +208,15 @@ def facts(assertions, pc, campaign, through):
             edges.append((a, s, v.entity_id, when))
     items = {k for k, v in types.items() if v == {"dnd5e:item"}}
     holders = {pc}
+    linked_proofs = defaultdict(set)
     if types[pc] == {"dnd5e:player_character"} and len(characters[pc]) == 1:
-        character, = characters[pc]
-        if (players[character] == {pc} and character in scoped
-                and types[character] == {"dungeonbuddy:character"}):
+        (character,) = characters[pc]
+        if (
+            players[character] == {pc}
+            and character in scoped
+            and types[character] == {"dungeonbuddy:character"}
+        ):
             holders.add(character)
-            identity[pc].extend(identity[character])
-            identity[pc].extend(digest(a.model_dump(mode="json")) for a in links[pc, character])
     candidates = {
         t
         for a, s, t, _ in edges
@@ -217,15 +232,32 @@ def facts(assertions, pc, campaign, through):
         item = s if rel == "located in" else t
         if item not in items:
             continue
+        if s in holders and s != pc:
+            linked_proofs[item].update(identity[s])
+            linked_proofs[item].update(
+                digest(link.model_dump(mode="json")) for link in links[pc, s]
+            )
         evidence[item].append(
             dict(
                 assertion=a.assertion_id,
                 refs=sorted(a.metadata.evidence_ref_ids),
-                **(dict(
-                    reviewed_player=pc,
-                    identity_refs=sorted({ref for link in links[pc, s]
-                                          for ref in [link.assertion_id, *link.metadata.evidence_ref_ids]}),
-                ) if s != pc and s in holders else {}),
+                **(
+                    dict(
+                        reviewed_player=pc,
+                        identity_refs=sorted(
+                            {
+                                ref
+                                for link in links[pc, s]
+                                for ref in [
+                                    link.assertion_id,
+                                    *link.metadata.evidence_ref_ids,
+                                ]
+                            }
+                        ),
+                    )
+                    if s != pc and s in holders
+                    else {}
+                ),
                 campaign=campaign_of(a),
                 session=when,
                 relation=rel,
@@ -248,7 +280,7 @@ def facts(assertions, pc, campaign, through):
         {
             "graph:" + k: dict(
                 name=label(k),
-                identity=sorted(identity[k]),
+                identity=sorted([*identity[k], *linked_proofs[k]]),
                 id=k,
                 linked=k in candidates,
                 history=sorted(
