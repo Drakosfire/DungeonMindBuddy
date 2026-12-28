@@ -2626,6 +2626,36 @@ describe("liveApi workspace worldbuilding contracts", () => {
     expect(snapshot.markdown).toBe("# Committed\n");
     expect(snapshot.loaded_revision).toBe(2);
     expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(`/workspace-documents/${record.document_id}/snapshot`);
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("X-Buddy-Compact-Editor-Snapshot")).toBe("1");
+  });
+
+  it.each([
+    ["compact clean page", true, undefined, "same", "same", "# Editor"],
+    ["older server with two bodies", undefined, "# Saved", "current", "saved", "# Saved"],
+    ["unsaved page", undefined, null, "current", null, null],
+    ["compact digest mismatch", true, undefined, "current", "saved", undefined],
+  ] as const)("normalizes %s before returning the snapshot", async (_case, marker, committed, digest, savedDigest, expected) => {
+    const record = worldbuildingRecord({ revision: 2 });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse({
+      schema_version: "dmb_workspace_document_snapshot_v1",
+      record,
+      markdown: "# Editor",
+      committed_markdown: committed,
+      content_sha256: digest,
+      committed_content_sha256: savedDigest,
+      committed_markdown_from_editor: marker,
+    }));
+
+    const { getWorkspaceDocumentSnapshot } = await import("./liveApi");
+    const result = getWorkspaceDocumentSnapshot(record.document_id);
+    if (expected === undefined) {
+      await expect(result).rejects.toThrow("The saved Page body does not match the editor snapshot.");
+    } else {
+      const snapshot = await result;
+      expect(snapshot.committed_markdown).toBe(expected);
+      expect(snapshot.markdown).toBe("# Editor");
+      expect(snapshot).not.toHaveProperty("committed_markdown_from_editor");
+    }
   });
 });
 
