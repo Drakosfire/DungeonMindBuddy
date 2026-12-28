@@ -144,7 +144,7 @@ function Point({saved,initial,actor,close,update}:{
           <label className="light-toggle"><input name="dark" type="checkbox"/> Magical darkness</label>
         </div>
         {!view.lights.length&&<small>{!scoped&&campaign?'Ambient only. Choose a session to include inventory.':
-          'No inventory light included. Review carried, exposed lights in Players → Inventory.'}</small>}
+          'No inventory light included. Open a player sheet → Inventory to review carried, exposed lights.'}</small>}
         {view.lights.map(s=><div key={s.id} className="light-source">
           <label className="light-toggle"><input type="checkbox" checked={!covered.includes(s.id)}
             onChange={e=>{
