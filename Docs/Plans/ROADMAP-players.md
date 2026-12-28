@@ -2,6 +2,8 @@
 
 ## Inventory from the World Graph
 
+**Carried illumination · in progress.** [Four-slice goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--carried-illumination). Reuse approved inventory properties, project them at the encounter session and resolve a GM-observed point for an ordinary or enhanced observer. Combat owns temporary cover. Players owns durable observations. Keep incomplete properties descriptive.
+
 **Verified live 2026-12-28.** [World vocabulary and custody](../Reports/REPORT-world-vocabulary.md#production-cutover) now use reviewed, campaign-scoped identity links. Select a campaign under Inventory to see dated recap claims. The signed-in control showed five possessions split two and three across campaigns. World only intentionally excludes campaign claims. Unknown quantities and unverified transfers stay unresolved.
 
 **Open performance issue.** On the verified release, inventory reads took 19–32 seconds after a graceful drain. Measure the admitted graph read under concurrent load before claiming latency parity. Preserve revision, principal, evidence, visibility and campaign checks.
