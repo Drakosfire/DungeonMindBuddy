@@ -1,4 +1,4 @@
-import {createContext,useContext,useState, type FormEvent} from "react";
+import {createContext,useContext,useRef,useState, type FormEvent} from "react";
 import {api, message, type Catalog,type Snapshot} from "./api";
 import {ItemCard} from "./ItemCard";
 import "./inventory.css";
@@ -79,7 +79,7 @@ export function Inventory(props:Props){
     <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
     <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
   </details>;
-  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.placement,combat?.run]);
+  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run]);
   return <BoundInventory key={key} {...props}/>;
 }
 
@@ -87,6 +87,8 @@ function BoundInventory({world,record,catalog}:Props){
   const combat=useContext(EncounterInventory);
   const saved=combat?.saved;
   const position=saved?.placement;
+  const panel=useRef<HTMLDetailsElement>(null);
+  const [retrying,recover]=useState(false);
   const [scope,select]=useState<string>();
   const [view,show]=useState<View>();
   const [busy,wait]=useState(false),[error,warn]=useState(""),[notice,announce]=useState("");
@@ -94,19 +96,31 @@ function BoundInventory({world,record,catalog}:Props){
   const identity={pc_id:record.pc_id,revision:record.revision,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version};
   async function load(campaign?:string,time="",write?:object){
     wait(true);warn("");announce("");
+    let saving=!!write;
     try{
       if(combat&&write)throw Error("Review inventory in Players.");
       if(write){
         await api(world,"/inventory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...identity,...write})});
-        edit(undefined);announce("Observation saved.");
+        saving=false;edit(undefined);announce("Observation saved.");
       }
       show(undefined);select(campaign);at(time);
       const q=new URLSearchParams(Object.entries(identity).map(([k,v])=>[k,String(v)]));
       if(campaign!==undefined)q.set("campaign",campaign);
       if(time)q.set("through",time);
-      const result:View=saved
+      // Combat uses a read-only POST. Never include the observation write in recovery.
+      const read=async():Promise<View>=>saved
         ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
         :await (await api(world,"/inventory?"+q)).json();
+      let result:View;
+      try{
+        result=await read();
+      }catch(error){
+        // Fetch rejects with TypeError on a dropped connection. Application
+        // errors (including access, stale revisions and invalid JSON) stand.
+        if(!(error instanceof TypeError)||!panel.current?.open)throw error;
+        recover(true);
+        result=await read();
+      }
       if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
         result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
         throw Error("Encounter changed. Reload inventory.");
@@ -126,8 +140,11 @@ function BoundInventory({world,record,catalog}:Props){
           name:item.key==="graph:"+item.name?"Unnamed item":item.name};
       });
       show({...result,items});select(result.campaign);
-    }catch(err){warn(message(err));}
-    finally{wait(false);}
+    }catch(err){
+      warn(err instanceof TypeError
+        ?saving?"Save unconfirmed. Check inventory before saving again.":"World items unavailable. Use Load World to try again."
+        :message(err));
+    }finally{wait(false);recover(false);}
   }
   function save(form:FormData){
     if(!view||!editing||busy)return;
@@ -147,7 +164,7 @@ function BoundInventory({world,record,catalog}:Props){
     line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
       place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
-  return <details className="pc-inventory" onToggle={e=>{
+  return <details ref={panel} className="pc-inventory" onToggle={e=>{
     if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load(scope,through);
   }}><summary>Inventory</summary>
     <div className="inv-tools"><span>Sheet gold · {record.sheet.gold??"—"} gp</span>
@@ -155,7 +172,7 @@ function BoundInventory({world,record,catalog}:Props){
       {!combat&&!view&&!busy&&error&&(scope||through)&&<button onClick={()=>load("")}>Show World only</button>}
       {view?.can_review&&<button disabled={busy||!!editing} onClick={()=>edit("new")}>+ Item</button>}
     </div>
-    {busy&&<p role="status">Checking inventory…</p>}
+    {busy&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
     {view&&<>
