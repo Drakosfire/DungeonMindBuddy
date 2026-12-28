@@ -36,6 +36,7 @@ from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 
 from application_state.errors import ApplicationStateError
+from application_state.graph_support import GraphSupportGeneration
 from application_state.native_graph_explorer import (
     NativeGraphExplorerStore,
     NativeGraphExplorerStoreUnavailable,
@@ -133,8 +134,17 @@ def _require_gm(principal: NativeGraphPrincipal) -> NativeGraphPrincipal:
 
 
 def _resolve_binding(managed_world_id: str) -> dict[str, Any]:
+    return _read_binding(managed_world_id)[0]
+
+
+def _read_binding(
+    managed_world_id: str, *, include_graph_support: bool = False,
+) -> tuple[dict[str, Any], GraphSupportGeneration | None]:
     try:
-        bound = native.binding(managed_world_id)
+        bound, support = (
+            native.binding_with_support(managed_world_id)
+            if include_graph_support else (native.binding(managed_world_id), None)
+        )
     except WorldGraphProjectionServiceError as exc:
         raise NativeGraphExplorerError(
             getattr(exc, "code", "managed_world_unavailable"),
@@ -159,7 +169,7 @@ def _resolve_binding(managed_world_id: str) -> dict[str, Any]:
             "The selected managed World binding could not be verified.",
             503,
         )
-    return bound
+    return bound, support
 
 
 def _assert_binding(
@@ -167,12 +177,16 @@ def _assert_binding(
     principal: NativeGraphPrincipal,
     *,
     authorize_after_read: bool = False,
-) -> None:
+    include_graph_support: bool = False,
+) -> GraphSupportGeneration | None:
     world_id = expected["managed_world_id"]
     if not authorize_after_read:
         _require_access(principal, world_id)
     try:
-        current = _resolve_binding(world_id)
+        current, support = (
+            _read_binding(world_id, include_graph_support=True)
+            if include_graph_support else (_resolve_binding(world_id), None)
+        )
     finally:
         if authorize_after_read:
             # A revoked principal must receive an access denial even if the
@@ -184,6 +198,7 @@ def _assert_binding(
             "The selected World binding changed. Refresh the selection before continuing.",
             409,
         )
+    return support
 
 
 @contextmanager
@@ -533,21 +548,23 @@ def _graph_envelope(
             "The selected native World graph is unavailable or its readback could not be verified.",
             503,
         ) from None
-    if conditional is not None and conditional.display_requested:
-        conditional.finish_display()
-    if conditional is not None and conditional.matched:
-        _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
-        return None
-    envelope = {
-        "schema": "dmb_native_graph_explorer_v1",
-        "managed_world_id": bound["managed_world_id"],
-        "native_world_id": bound["native_world_id"],
-        "binding_version": bound["binding_version"],
-        "graph": graph,
-    }
-    if compact:
-        envelope = _compact_graph_envelope(envelope)
-    _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
+    envelope = None
+    if conditional is None or not conditional.matched:
+        envelope = {
+            "schema": "dmb_native_graph_explorer_v1",
+            "managed_world_id": bound["managed_world_id"],
+            "native_world_id": bound["native_world_id"],
+            "binding_version": bound["binding_version"],
+            "graph": graph,
+        }
+        if compact:
+            envelope = _compact_graph_envelope(envelope)
+    support = _assert_binding(
+        bound, principal, authorize_after_read=authorize_after_binding,
+        include_graph_support=conditional is not None and conditional.display_base is not None,
+    )
+    if conditional is not None:
+        conditional.finish_display(support)
     return envelope
 
 
@@ -718,13 +735,18 @@ def _revalidate_compact_graph(bound, principal, conditional):
         NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
     ):
         return False
-    if not conditional.revalidate_display(display.current_base(principal, bound, head)):
+    base = display.current_base(principal, bound, head, conditional.admitted_support)
+    if not conditional.revalidation_matches(base):
         return False
     native.resolve_dungeonbuddy_descriptors(
         domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
     )
-    _assert_binding(bound, principal, authorize_after_read=True)
-    return True
+    support = _assert_binding(bound, principal, authorize_after_read=True, include_graph_support=True)
+    conditional.finish_display(support)
+    conditional.matched = conditional.display_token is not None
+    if not conditional.matched:
+        conditional.admitted_support = support
+    return conditional.matched
 
 
 def graph(
@@ -734,7 +756,10 @@ def graph(
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
-    bound = _resolve_binding(request.managed_world_id)
+    if conditional is not None and conditional.display_requested and principal.auth_method != "hosted_guest":
+        bound, conditional.admitted_support = _read_binding(request.managed_world_id, include_graph_support=True)
+    else:
+        bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
     if (

@@ -51,16 +51,12 @@ def projection_proof(base: DisplayBase, digest: str) -> str:
     ])
 
 
-def current_base(principal, bound, head):
-    world, native, version = (
-        bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]
-    )
-    support = _support(world, native, version)
+def current_base(principal, bound, head, support):
     if support is None:
         return None
     return DisplayBase(
-        principal, world, native, version, head.revision_id, head.source_epoch,
-        head.domain_contract_ref, head.semantic_profile_ref, support,
+        principal, bound["managed_world_id"], bound["native_world_id"], bound["binding_version"],
+        head.revision_id, head.source_epoch, head.domain_contract_ref, head.semantic_profile_ref, support,
     )
 
 
@@ -72,7 +68,7 @@ def _support(world, native, version):
         return None
 
 
-def begin(principal, pin, access, *, previous: DisplayBase | None = None):
+def begin(principal, pin, access, support):
     if (
         principal.role != "gm"
         or principal.auth_method == "hosted_guest"
@@ -81,12 +77,7 @@ def begin(principal, pin, access, *, previous: DisplayBase | None = None):
     ):
         return None
     binding = (pin.managed_world_id, pin.native_world_id, pin.binding_version)
-    # A proof miss can reuse its support read. Finish still checks current generations.
-    if previous is not None and binding == (previous.world, previous.native, previous.version):
-        support = previous.support
-    else:
-        support = _support(*binding)
-    if support is None:
+    if support is None or binding != (support.world_id, support.native_world_id, support.binding_version):
         return None
     return DisplayBase(
         principal, *binding,
@@ -95,8 +86,8 @@ def begin(principal, pin, access, *, previous: DisplayBase | None = None):
     )
 
 
-def finish(base):
-    if base is not None and _support(base.world, base.native, base.version) == base.support:
+def finish(base, support):
+    if base is not None and support == base.support:
         return _validator(base)
     return None
 

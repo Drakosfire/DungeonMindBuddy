@@ -214,7 +214,12 @@ def explorer(monkeypatch, request):
             )
         return copy.deepcopy(bound)
 
+    def binding_with_support(world):
+        bound = service.native.binding(world)
+        return bound, service.display._support(world, bound["native_world_id"], bound["binding_version"])
+
     monkeypatch.setattr(service.native, "binding", binding)
+    monkeypatch.setattr(service.native, "binding_with_support", binding_with_support)
     monkeypatch.setattr(service.native, "repository", lambda: lane.repo)
     monkeypatch.setattr(service.native, "read_repository", lambda **_: lane.repo)
     monkeypatch.setattr(service, "NativeGraphExplorerStore", InMemoryExplorerStore)
@@ -2101,6 +2106,92 @@ def test_compact_revalidation_miss_reuses_support_and_checks_it_after_read(
         assert fallback.headers["X-Buddy-Graph-Revalidation"] == first.headers["X-Buddy-Graph-Revalidation"]
 
 
+def test_compact_graph_reads_binding_and_display_support_together(
+    explorer, monkeypatch, native_core_dsn, application_state_dsn,
+):
+    from dataclasses import asdict
+
+    import psycopg
+
+    from application_state.world_catalog import service as catalog
+    from application_state.world_catalog.types import NativeGraphBindingRecord
+    from apps.live_control_server.services.managed_world_graph_projection import (
+        resolve_managed_world_binding, resolve_managed_world_binding_with_support,
+    )
+    from tests.application_state.test_world_catalog_postgres import _world
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    world_id = explorer.bound["managed_world_id"]
+    space = explorer.bound["native_world_id"]
+    row = NativeGraphBindingRecord(
+        native_world_id=space,
+        binding_version=explorer.bound["binding_version"],
+        status="active",
+        validated_at="2026-10-20T04:05:06Z",
+        validated_head_revision_id=repo.get_head(space).head_revision_id,
+    )
+    catalog.save_world(_world(world_id, binding=row), expected_revision=0)
+    monkeypatch.setattr(
+        service.native, "binding", lambda world: asdict(resolve_managed_world_binding(world))
+    )
+    def stored_binding_with_support(world):
+        bound, support = resolve_managed_world_binding_with_support(world)
+        return asdict(bound), support
+
+    monkeypatch.setattr(service.native, "binding_with_support", stored_binding_with_support)
+    execute = psycopg.Connection.execute
+    app_reads = []
+
+    def capture(conn, query, *args, **kwargs):
+        if isinstance(query, str):
+            if "workspace.graph_support_generation" in query:
+                combined = "workspace.world_native_binding" in query and "application_state.schema_migrations" in query
+                app_reads.append("combined" if combined else "support")
+            elif "workspace.world_native_binding" in query:
+                app_reads.append("binding")
+            elif "application_state.schema_migrations" in query:
+                app_reads.append("schema")
+        return execute(conn, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Connection, "execute", capture)
+    route = "/api/live/native-graph-explorer/graph"
+    payload = {"managed_world_id": world_id, "compact": True}
+    headers = {"X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1"}
+    first = explorer.client.post(route, json=payload, headers=headers)
+    assert first.status_code == 200
+    assert app_reads == ["combined", "combined"]
+
+    for proof in (first.headers["X-Buddy-Graph-Revalidation"], "0" * 64):
+        headers.update({
+            "X-Buddy-Graph-Projection": first.headers["X-Buddy-Graph-Projection"],
+            "X-Buddy-Graph-Revalidation": proof,
+        })
+        app_reads.clear()
+        unchanged = explorer.client.post(route, json=payload, headers=headers)
+        assert unchanged.status_code == 204
+        assert app_reads == ["combined", "combined"]
+
+    current_base = service.display.current_base
+
+    def change_support_after_base(*args):
+        base = current_base(*args)
+        with psycopg.connect(application_state_dsn, autocommit=True) as writer:
+            execute(
+                writer, "UPDATE workspace.graph_support_generation SET generation=DEFAULT WHERE world_id=%s",
+                (world_id,),
+            )
+        return base
+
+    monkeypatch.setattr(service.display, "current_base", change_support_after_base)
+    proof = "X-Buddy-Graph-Revalidation"
+    headers[proof] = first.headers[proof]
+    app_reads.clear()
+    refreshed = explorer.client.post(route, json=payload, headers=headers)
+    assert refreshed.status_code == 204
+    assert refreshed.headers[proof] != first.headers[proof]
+    assert app_reads == ["combined", "combined", "combined"]
+
+
 def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypatch, native_core_dsn):
     from collections import OrderedDict
     from dataclasses import replace
@@ -2232,7 +2323,11 @@ def test_incremental_display_requires_stable_support_even_on_reuse(explorer, mon
     from apps.live_control_server.services import native_graph_display as display
 
     _seed_objects(explorer)
-    support = GraphSupportGeneration("managed", "space:A", 1, uuid4(), uuid4())
+    identity = (
+        explorer.bound["managed_world_id"], explorer.bound["native_world_id"],
+        explorer.bound["binding_version"],
+    )
+    support = GraphSupportGeneration(*identity, uuid4(), uuid4())
     seen = []
 
     def observe(*args):
@@ -2254,7 +2349,8 @@ def test_incremental_display_requires_stable_support_even_on_reuse(explorer, mon
     headers["X-Buddy-Graph-Projection"] = initial.headers["x-buddy-graph-projection"]
     unchanged = explorer.client.post(path, json=body, headers=headers)
     assert unchanged.status_code == 204 and "x-buddy-graph-display" in unchanged.headers
-    monkeypatch.setattr(display, "_support", lambda *_: object())
+    changed_support = GraphSupportGeneration(*identity, uuid4(), support.shared)
+    monkeypatch.setattr(display, "_support", Mock(side_effect=[support, changed_support]))
     changed = explorer.client.post(path, json=body, headers=headers)
     assert changed.status_code == 204 and "x-buddy-graph-display" not in changed.headers
     monkeypatch.setattr(display, "_support", lambda *_: None)
