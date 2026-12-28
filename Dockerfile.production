@@ -102,8 +102,9 @@ RUN groupadd --gid 10001 buddy \
 # Keep the parent directory timestamp stable in the locked dependency layer.
 RUN --mount=type=bind,from=locked-python,source=/app/.venv,target=/mnt/locked-python \
     cp -a /mnt/locked-python /app/.venv \
+    && rm -f /app/.venv/.lock \
     && chown -hR 10001:10001 /app/.venv \
-    && touch -mr /mnt/locked-python /app
+    && touch -mr /mnt/locked-python /app /app/.venv
 # Install Buddy's packaged modules and migration assets in the same site-packages.
 COPY --from=buddy-package --chown=10001:10001 \
     /app/.venv/lib/python3.13/site-packages/ /app/.venv/lib/python3.13/site-packages/
