@@ -199,6 +199,11 @@ def read(scope, version, principal, saved, body):
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
     items = items_at(rows, body.pc_id, p, decisions, sheet)
+    from .player_inventory.recognition import recognize
+    now, earlier = decisions
+    valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
+    prior = [r for r in earlier if p.prior and r["observation"]["session"] <= p.prior.through]
+    recognize(items, sheet, now, scope=scope, valid=valid, prior=prior, through=p.session)
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
     return dict(
