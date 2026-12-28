@@ -87,6 +87,8 @@ PDF_REVIEW = access.BUILD_PDF_SOURCES_PATH + "/statblock-reviews/{review_id}"
 OPERATIONS = ("graph", "prepare", "confirm", "operations/read")
 # recap_lane substitutes binding for its own test scope; restore the actual
 # function here so the real catalog-to-native binding validator is exercised.
+_REAL_WORLD_OWNER = catalog.get_world_owner
+_REAL_WORLD_BINDING = catalog.get_world_binding
 _REAL_NATIVE_BINDING = explorer_service.native.binding
 _REAL_NATIVE_READ_REPOSITORY = explorer_service.native.read_repository
 
@@ -1718,6 +1720,76 @@ def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch
     assert checks == ["managed", "managed"]
     # Four ownership checks and two binding reads, at admission and egress.
     assert x.catalog_reads == ["managed"] * 6
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_hosted_graph_checks_owner_without_loading_world_grants(
+    hosted, monkeypatch, application_state_dsn, dynamic,
+):
+    import psycopg
+
+    saved = catalog.save_world(hosted.records["managed"], expected_revision=0)
+    assert saved.record.access_grants
+    monkeypatch.setattr(catalog, "get_world", lambda *_: pytest.fail("read full World for owner check"))
+    monkeypatch.setattr(catalog, "get_world_owner", _REAL_WORLD_OWNER)
+    monkeypatch.setattr(catalog, "get_world_binding", _REAL_WORLD_BINDING)
+    if dynamic:
+        from tests.application_state.test_hosted_world_creation_postgres import _enable
+
+        monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OTHER_OWNER]}))
+        monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
+        _enable(application_state_dsn)
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute(
+                "INSERT INTO workspace.hosted_world_admission(world_id, creator_subject) VALUES (%s, %s)",
+                ("managed", OWNER),
+            )
+    else:
+        monkeypatch.delenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", raising=False)
+
+    execute = psycopg.Cursor.execute
+    owner_reads = []
+    admission_reads = []
+
+    def capture(cursor, query, *args, **kwargs):
+        if isinstance(query, str):
+            if query.lstrip().startswith("SELECT") and "FROM workspace.hosted_world_creation_policy" in query:
+                admission_reads.append(query)
+            elif "SELECT owner_subject FROM workspace.managed_world" in query:
+                owner_reads.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", capture)
+    body = {**_payload(hosted, "graph"), "compact": True}
+    allowed = hosted.client.post("graph", json=body)
+    assert allowed.status_code == 200, allowed.text
+    if dynamic:
+        assert len(admission_reads) >= 4 and not owner_reads
+    else:
+        assert len(owner_reads) == 4 and not admission_reads
+        assert all("application_state.schema_migrations" in query for query in owner_reads)
+
+    pack = explorer_service._compact_graph_envelope
+
+    def revoke_at_response(envelope):
+        result = pack(envelope)
+        with psycopg.connect(application_state_dsn) as conn:
+            if dynamic:
+                conn.execute(
+                    "UPDATE workspace.hosted_world_admission SET revoked_at=clock_timestamp() WHERE world_id=%s",
+                    ("managed",),
+                )
+            else:
+                conn.execute(
+                    "UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s",
+                    (OTHER_OWNER, "managed"),
+                )
+        return result
+
+    monkeypatch.setattr(explorer_service, "_compact_graph_envelope", revoke_at_response)
+    denied = hosted.client.post("graph", json=body, headers={"X-Buddy-Graph-Projection": "1"})
+    assert denied.status_code == 403
+    assert "graph" not in denied.json() and "X-Buddy-Graph-Projection" not in denied.headers
 
 
 @pytest.mark.parametrize("change, expected_status", [("owner", 403), ("binding", 409)])
