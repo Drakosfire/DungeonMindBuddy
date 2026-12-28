@@ -414,6 +414,86 @@ def _create_test_object(explorer, name, kind):
     return result.json()["created_node_id"]
 
 
+def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
+    explorer, monkeypatch, native_core_dsn, application_state_dsn,
+):
+    from dataclasses import asdict
+
+    import psycopg
+
+    from application_state.world_catalog import service as catalog
+    from application_state.world_catalog.types import NativeGraphBindingRecord
+    from apps.live_control_server.services.hosted_auth import (
+        AUTH_MODE_ENV, DEPLOYMENT_ENVIRONMENT_ENV, HOSTED_WORLD_ACCESS_ENV,
+    )
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from tests.application_state.test_world_catalog_postgres import _world
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    world = explorer.bound["managed_world_id"]
+    space = explorer.bound["native_world_id"]
+    owner = "subject:owner"
+    parent = repo.get_head(space).head_revision_id
+    binding = NativeGraphBindingRecord(
+        native_world_id=space, binding_version=explorer.bound["binding_version"], status="active",
+        validated_at="2026-10-20T04:05:06Z", validated_head_revision_id=parent,
+    )
+    catalog.save_world(_world(world, binding=binding, owner=owner), expected_revision=0)
+    monkeypatch.setenv(DEPLOYMENT_ENVIRONMENT_ENV, "production")
+    monkeypatch.setenv(AUTH_MODE_ENV, "hosted_dms")
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({world: [owner]}))
+    principal = HostedOwnerGraphPrincipal(f"hosted_dms:{owner}", "gm", "hosted_owner", world, owner)
+    explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: principal
+    monkeypatch.setattr(service.native, "binding", lambda world: asdict(resolve_managed_world_binding(world)))
+    execute = psycopg.Cursor.execute
+    app_reads = []
+
+    def capture(cursor, query, *args, **kwargs):
+        if isinstance(query, str):
+            if "SELECT owner_subject FROM workspace.managed_world" in query:
+                app_reads.append("owner")
+            elif "workspace.world_native_binding" in query:
+                app_reads.append("owner and binding" if "world.owner_subject" in query else "binding")
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", capture)
+    body = {
+        "managed_world_id": world,
+        "native_world_id": space,
+        "binding_version": binding.binding_version,
+        "expected_revision_id": parent,
+        "operation_id": str(uuid4()),
+        "kind": "create_object",
+        "name": "Fixture Witness",
+        "object_kind": "person",
+    }
+    route = "/api/live/native-graph-explorer/"
+    review = explorer.client.post(route + "prepare", json=body)
+    assert review.status_code == 200 and review.json()["status"] == "prepared", review.text
+    review_reads = app_reads.copy()
+    app_reads.clear()
+    saved = explorer.client.post(
+        route + "confirm",
+        json={"managed_world_id": world, "operation_id": body["operation_id"]},
+        headers={"X-Buddy-Graph-Response": "change-v1"},
+    )
+    assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
+    assert saved.json()["change"]["created_node_id"]
+    assert "owner and binding" in review_reads and "owner and binding" in app_reads
+    assert len(review_reads) <= 21 and len(app_reads) <= 26
+
+    head = repo.get_head(space).head_revision_id
+    repeated = explorer.client.post(
+        route + "confirm",
+        json={"managed_world_id": world, "operation_id": body["operation_id"]},
+        headers={"X-Buddy-Graph-Response": "change-v1"},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["change"] == saved.json()["change"]
+    assert repo.get_head(space).head_revision_id == head
+
+
 def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(
     explorer, monkeypatch, native_core_dsn,
 ):
