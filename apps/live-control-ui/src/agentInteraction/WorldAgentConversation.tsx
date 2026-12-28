@@ -1,3 +1,4 @@
+import {LineupProvider,useSavedLineup} from "./savedLineup";
 import {registerWorkspace,WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
 import {adventureReader} from "./adventureCapture";
@@ -103,7 +104,7 @@ function useRegistrations(worldId: string | null): WorldRegistrations {
 
 export function WorldRegistrationProvider({children,worldId}: ProviderProps) {
   const registrations = useRegistrations(worldId);
-  return <Registrations.Provider value={registrations}>{children}</Registrations.Provider>;
+  return <Registrations.Provider value={registrations}><LineupProvider>{children}</LineupProvider></Registrations.Provider>;
 }
 
 // Guest Plan sessions retain their own controller. Personal Worlds register
@@ -473,7 +474,8 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
     : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.
-  return <BoundWorldConversation workspace={current}/>;
+  const lineup=useSavedLineup(worldId,current.origin);
+  return <BoundWorldConversation workspace={lineup ? {...current,origin:{...current.origin,lineup}} : current}/>;
 }
 
 export function BoundWorldConversation({workspace}:{workspace:WorkspaceBinding}) {

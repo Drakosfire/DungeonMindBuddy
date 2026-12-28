@@ -1,3 +1,4 @@
+import {LineupProvider,useSavedLineup} from "../../agentInteraction/savedLineup";
 import {CombatRecoverySession} from "../../combat/combatRecovery";
 import {combatNoteKey,observeDocumentReceipt} from "../../agentInteraction/documentReceipt";
 import * as playersApi from '../../players/api';
@@ -367,6 +368,38 @@ describe("CombatRosterModule", () => {
         await header.findByText("Saved");
         expect(screen.queryByText("Encounter saved.")).toBeNull();
       }
+    } finally { view.unmount(); toolbar.remove(); }
+  });
+
+  it("publishes only a settled saved lineup and follows autosave", async()=>{
+    const initial=record();
+    const pending=deferred<CombatEncounterRecord>();
+    vi.spyOn(selectedWorld,"useSelectedWorld").mockReturnValue({
+      kind:"managed",worldId:"elderwyld",name:"Elderwyld",documentId:null,
+    });
+    vi.spyOn(combatApi,"listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,"saveWorldCombatEncounter").mockReturnValueOnce(pending.promise);
+    function Probe(){
+      const pin=useSavedLineup("elderwyld",{surface:"workspace",instance:"admission-combat"});
+      return <span data-testid="lineup">{pin ? pin.encounter_id+"@"+pin.revision : "none"}</span>;
+    }
+    const toolbar=document.createElement("div");
+    document.body.append(toolbar);
+    const view=render(<LineupProvider><Probe/><CombatRosterModule toolbar={toolbar}/></LineupProvider>);
+    try {
+      await screen.findByRole("option",{name:"Mireward Gate · rev 1"});
+      await userEvent.selectOptions(screen.getByLabelText("Encounter"),initial.encounter_id);
+      await userEvent.click(screen.getByRole("button",{name:"Open"}));
+      const notes=await screen.findByLabelText("Notes for Geomantic Drake");
+      const pin=screen.getByTestId("lineup");
+      expect(pin).toHaveTextContent(initial.encounter_id+"@1");
+      fireEvent.change(notes,{target:{value:"Behind cover"}});
+      expect(pin).toHaveTextContent("none");
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(1),{timeout:2500});
+      expect(pin).toHaveTextContent("none");
+      pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+      await waitFor(()=>expect(pin).toHaveTextContent(initial.encounter_id+"@2"));
     } finally { view.unmount(); toolbar.remove(); }
   });
 
