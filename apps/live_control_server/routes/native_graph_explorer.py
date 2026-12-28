@@ -97,11 +97,13 @@ class _ConditionalGraph:
         self.display_token = display.finish(self.display_base)
 
     def revalidate_display(self, base):
+        self.display_base = base
         if base is None or display.projection_proof(base, self.validator) != self.revalidation:
             return False
-        self.display_base = base
         self.finish_display()
         self.matched = self.display_token is not None
+        if not self.matched:
+            self.display_base = None
         return self.matched
 
     def display_headers(self, digest):

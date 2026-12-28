@@ -2061,6 +2061,46 @@ def test_players_default_world_requires_explicit_adoption(explorer, monkeypatch,
 
 
 
+@pytest.mark.parametrize("support_changes", [False, True])
+def test_compact_revalidation_miss_reuses_support_and_checks_it_after_read(
+    explorer, monkeypatch, native_core_dsn, support_changes,
+):
+    from application_state.graph_support import GraphSupportGeneration
+    from apps.live_control_server.services import native_graph_display as display
+
+    _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    identity = (
+        explorer.bound["managed_world_id"], explorer.bound["native_world_id"],
+        explorer.bound["binding_version"],
+    )
+    support = GraphSupportGeneration(*identity, uuid4(), uuid4())
+    advanced = GraphSupportGeneration(*identity, uuid4(), support.shared)
+    calls = []
+    monkeypatch.setattr(display, "_support", lambda *_: support)
+    route = "/api/live/native-graph-explorer/graph"
+    body = {"managed_world_id": identity[0], "compact": True}
+    headers = {"X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1"}
+    first = explorer.client.post(route, json=body, headers=headers)
+    assert first.status_code == 200
+    headers["X-Buddy-Graph-Projection"] = first.headers["X-Buddy-Graph-Projection"]
+    headers["X-Buddy-Graph-Revalidation"] = "0" * 64
+
+    def current_support(*binding):
+        calls.append(binding)
+        if support_changes and len(calls) == 2:
+            return advanced
+        return support
+
+    monkeypatch.setattr(display, "_support", current_support)
+    fallback = explorer.client.post(route, json=body, headers=headers)
+    assert fallback.status_code == 204
+    assert calls == [identity, identity]
+    if support_changes:
+        assert "X-Buddy-Graph-Revalidation" not in fallback.headers
+    else:
+        assert fallback.headers["X-Buddy-Graph-Revalidation"] == first.headers["X-Buddy-Graph-Revalidation"]
+
+
 def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypatch, native_core_dsn):
     from collections import OrderedDict
     from dataclasses import replace

@@ -72,7 +72,7 @@ def _support(world, native, version):
         return None
 
 
-def begin(principal, pin, access):
+def begin(principal, pin, access, *, previous: DisplayBase | None = None):
     if (
         principal.role != "gm"
         or principal.auth_method == "hosted_guest"
@@ -80,11 +80,16 @@ def begin(principal, pin, access):
         or pin.campaign_id is not None
     ):
         return None
-    support = _support(pin.managed_world_id, pin.native_world_id, pin.binding_version)
+    binding = (pin.managed_world_id, pin.native_world_id, pin.binding_version)
+    # A proof miss can reuse its support read. Finish still checks current generations.
+    if previous is not None and binding == (previous.world, previous.native, previous.version):
+        support = previous.support
+    else:
+        support = _support(*binding)
     if support is None:
         return None
     return DisplayBase(
-        principal, pin.managed_world_id, pin.native_world_id, pin.binding_version,
+        principal, *binding,
         pin.revision_id, access.source_view.epoch, access.parsed.domain_contract_ref,
         access.parsed.semantic_profile_ref, support,
     )
