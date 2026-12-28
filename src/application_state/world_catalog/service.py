@@ -6,7 +6,6 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import cache
 from itertools import chain, groupby
 from operator import itemgetter
 import re
@@ -211,9 +210,13 @@ _world_read_connection: ContextVar[Callable[[], psycopg.Connection] | None] = Co
 def reuse_world_read_connection() -> Iterator[None]:
     """Lease an autocommit connection for synchronous catalog statements."""
     with ExitStack() as scope:
-        @cache
+        connection: psycopg.Connection | None = None
+
         def open_connection() -> psycopg.Connection:
-            return scope.enter_context(connect_with_observation(load_runtime_dsn(), autocommit=True))
+            nonlocal connection
+            if connection is None or connection.closed:
+                connection = scope.enter_context(connect_with_observation(load_runtime_dsn(), autocommit=True))
+            return connection
 
         token = _world_read_connection.set(open_connection)
         try:
