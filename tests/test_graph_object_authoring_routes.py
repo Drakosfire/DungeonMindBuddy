@@ -44,18 +44,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(create_app(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000))
 
 
-def test_prepare_route_is_retired_without_dispatch(client, monkeypatch):
+def test_prepare_route_is_retired_without_dispatch(client):
     from apps.live_control_server.services import graph_object_authoring_prepare
 
-    calls = []
-    def forbidden(*args, **kwargs):
-        calls.append((args, kwargs))
-        raise AssertionError("Retired prepare must not dispatch")
-    monkeypatch.setattr(graph_object_authoring_prepare, "prepare_graph_object_authoring_write", forbidden)
+    assert not hasattr(graph_object_authoring_prepare, "prepare_graph_object_authoring_write")
     response = client.post("/api/live/graph-authoring/prepare", json=_request_body())
     assert response.status_code == 410
     assert response.json()["detail"]["code"] == "classic_manual_prepare_retired"
-    assert calls == []
     assert client.app.openapi()["paths"]["/api/live/graph-authoring/prepare"]["post"]["deprecated"]
 
 
@@ -70,7 +65,7 @@ def test_commit_route_maps_inexpressible_confirmation_error(
 ) -> None:
     monkeypatch.setattr(
         graph_authoring_route,
-        "commit_graph_object_authoring_write",
+        "recover_classic_graph_review_receipt",
         lambda _request, **_kwargs: (_ for _ in ()).throw(
             GraphObjectAuthoringError(
                 "merge_objects is not publishable through DungeonMind",
@@ -92,10 +87,9 @@ def test_commit_route_maps_inexpressible_confirmation_error(
 
 
 def test_local_commit_dispatch_is_recovery_only(client, monkeypatch):
-    def dispatch(_request, *, recovery_only):
-        assert recovery_only is True
+    def dispatch(_request):
         raise GraphObjectAuthoringError("No original receipt", code="publication_receipt_unavailable", status_code=409)
-    monkeypatch.setattr(graph_authoring_route, "commit_graph_object_authoring_write", dispatch)
+    monkeypatch.setattr(graph_authoring_route, "recover_classic_graph_review_receipt", dispatch)
     response = client.post("/api/live/graph-authoring/commit", json={**_request_body(), "confirmToken": "original-token"})
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "publication_receipt_unavailable"

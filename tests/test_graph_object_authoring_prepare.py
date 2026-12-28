@@ -35,10 +35,10 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     GraphObjectAuthoringPrepareRequest,
     build_assertions_from_proposals,
     classify_graph_review_expressibility,
-    prepare_graph_object_authoring_write,
     stable_json_digest,
     VerifiedGraphReviewSpan,
 )
+from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
 from graph_memory.evidence.source_artifact import build_world_scoped_recap_source_artifact_id
 
 CAMPAIGN_ID = "longmont-c1"
@@ -212,14 +212,14 @@ def graph_review_unit_seams(monkeypatch: pytest.MonkeyPatch) -> FakeSourceAdmiss
         verified_unit_spans,
     )
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_commit.verify_graph_review_assertion_spans",
+        "tests.classic_graph_review_fixture.verify_graph_review_assertion_spans",
         verified_unit_spans,
     )
     return fake
 
 
 def expressible_prepare(request, *, corpus_root: Path, authority=None, resolved_source=None, source_admission=None):
-    return prepare_graph_object_authoring_write(
+    return prepare_classic_graph_review_fixture(
         request,
         corpus_root=corpus_root,
         authority=authority or FakeWorldGraphAuthority(),
@@ -346,7 +346,7 @@ def test_prepare_with_empty_proposals_fails() -> None:
         {"campaignId": CAMPAIGN_ID, "proposals": []},
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(request, corpus_root=Path("/tmp/unused"))
+        prepare_classic_graph_review_fixture(request, corpus_root=Path("/tmp/unused"))
     assert exc.value.code == "empty_proposals"
 
 
@@ -363,7 +363,7 @@ def test_prepare_object_proposal_returns_object_assertion_preview(store: GraphAu
 def test_prepare_link_existing_proposal_returns_link_existing_preview(
     store: GraphAuthoringOverlayStore,
 ) -> None:
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(proposals=[link_existing_proposal()]),
         corpus_root=store.corpus_root,
     )
@@ -373,7 +373,7 @@ def test_prepare_link_existing_proposal_returns_link_existing_preview(
 def test_prepare_relationship_proposal_returns_relationship_preview(
     store: GraphAuthoringOverlayStore,
 ) -> None:
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(proposals=[relationship_proposal()]),
         corpus_root=store.corpus_root,
     )
@@ -383,7 +383,7 @@ def test_prepare_relationship_proposal_returns_relationship_preview(
 def test_prepare_relationship_with_blank_selection_omits_source_anchor(
     store: GraphAuthoringOverlayStore,
 ) -> None:
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(
             proposals=[
                 relationship_proposal(
@@ -402,7 +402,7 @@ def test_prepare_relationship_with_blank_selection_omits_source_anchor(
 
 
 def test_prepare_accepts_cross_scope_object_ref_metadata(store: GraphAuthoringOverlayStore) -> None:
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(
             proposals=[
                 link_existing_proposal(
@@ -483,10 +483,8 @@ def test_build_object_ref_persists_cross_scope_source_metadata() -> None:
 
 
 def test_commit_persists_cross_scope_object_ref_metadata(store: GraphAuthoringOverlayStore) -> None:
-    from apps.live_control_server.services.graph_object_authoring_commit import (
-        GraphObjectAuthoringCommitRequest,
-        commit_graph_object_authoring_write,
-    )
+    from apps.live_control_server.services.graph_object_authoring_prepare import GraphObjectAuthoringCommitRequest
+    from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 
     authority = FakeWorldGraphAuthority()
     source = fake_resolved_source()
@@ -509,7 +507,7 @@ def test_commit_persists_cross_scope_object_ref_metadata(store: GraphAuthoringOv
         authority=authority,
         resolved_source=source,
     )
-    commit_response = commit_graph_object_authoring_write(
+    commit_response = publish_classic_graph_review_fixture(
         GraphObjectAuthoringCommitRequest.model_validate(
             {
                 "campaignId": CAMPAIGN_ID,
@@ -587,7 +585,7 @@ def test_prepare_token_is_deterministic(
             return datetime(2026, 8, 28, 18, 0, tzinfo=UTC)
 
     monkeypatch.setattr(
-        "apps.live_control_server.services.graph_object_authoring_prepare.datetime",
+        "tests.classic_graph_review_fixture.datetime",
         FrozenDateTime,
     )
     authority = FakeWorldGraphAuthority()
@@ -634,7 +632,7 @@ def test_build_assertions_preserves_zero_source_anchor_offsets() -> None:
 def test_prepare_rejects_blank_relationship_type(store: GraphAuthoringOverlayStore) -> None:
     request = prepare_request(proposals=[relationship_proposal(relationshipType="   ")])
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(request, corpus_root=store.corpus_root)
+        prepare_classic_graph_review_fixture(request, corpus_root=store.corpus_root)
     assert exc.value.code == "invalid_relationship_type"
 
 
@@ -651,7 +649,7 @@ def test_prepare_rejects_blank_object_ref_label(store: GraphAuthoringOverlayStor
         ]
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(request, corpus_root=store.corpus_root)
+        prepare_classic_graph_review_fixture(request, corpus_root=store.corpus_root)
     assert exc.value.code == "invalid_proposal"
 
 
@@ -695,7 +693,7 @@ def test_prepare_merge_objects_is_inexpressible_without_source(
 ) -> None:
     from tests.test_graph_object_authoring_merge_prepare import merge_proposal
 
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(proposals=[merge_proposal()], sourceRunId=None),
         corpus_root=store.corpus_root,
     )
@@ -708,7 +706,7 @@ def test_prepare_merge_objects_is_inexpressible_without_source(
 
 def test_prepare_object_without_source_run_fails(store: GraphAuthoringOverlayStore) -> None:
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(
+        prepare_classic_graph_review_fixture(
             prepare_request(sourceRunId=None),
             corpus_root=store.corpus_root,
             authority=FakeWorldGraphAuthority(),
@@ -717,7 +715,7 @@ def test_prepare_object_without_source_run_fails(store: GraphAuthoringOverlaySto
 
 
 def test_prepare_recap_selector_resolves_server_owned_source(
-    store: GraphAuthoringOverlayStore,
+    store: GraphAuthoringOverlayStore, application_state_dsn,
 ) -> None:
     recap_path = store.corpus_root / TEST_CAMPAIGN_REL / "Session Recaps" / "recap.md"
     recap_path.parent.mkdir(parents=True, exist_ok=True)
@@ -740,7 +738,7 @@ def test_prepare_recap_selector_resolves_server_owned_source(
     )
 
     authority = FakeWorldGraphAuthority()
-    response = prepare_graph_object_authoring_write(
+    response = prepare_classic_graph_review_fixture(
         prepare_request(sourceRunId=None, recapArtifactId="longmont-c1/session-2"),
         corpus_root=store.corpus_root,
         authority=authority,
@@ -773,7 +771,7 @@ def test_prepare_requires_exactly_one_source_selector(
     code: str,
 ) -> None:
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(
+        prepare_classic_graph_review_fixture(
             prepare_request(
                 sourceRunId=source_run_id,
                 recapArtifactId=recap_artifact_id,
@@ -793,7 +791,7 @@ def test_prepare_missing_source_artifact_fails_closed(
         code="source_not_admitted",
     )
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(
+        prepare_classic_graph_review_fixture(
             prepare_request(),
             corpus_root=store.corpus_root,
             authority=FakeWorldGraphAuthority(),
@@ -808,7 +806,7 @@ def test_prepare_fails_closed_without_stable_binding_key(
 ) -> None:
     monkeypatch.delenv(GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, raising=False)
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(
+        prepare_classic_graph_review_fixture(
             prepare_request(),
             corpus_root=store.corpus_root,
             authority=FakeWorldGraphAuthority(),
@@ -822,7 +820,7 @@ def test_prepare_wrong_world_source_fails_closed(
     store: GraphAuthoringOverlayStore,
 ) -> None:
     with pytest.raises(GraphObjectAuthoringError) as exc:
-        prepare_graph_object_authoring_write(
+        prepare_classic_graph_review_fixture(
             prepare_request(),
             corpus_root=store.corpus_root,
             authority=FakeWorldGraphAuthority(),

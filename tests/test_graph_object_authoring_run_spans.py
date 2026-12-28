@@ -8,11 +8,14 @@ from unittest.mock import Mock
 import pytest
 
 from apps.live_control_server.services.graph_object_authoring_prepare import (
-    GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV, GraphObjectAuthoringCommitRequest,
-    GraphObjectAuthoringError, build_assertions_from_proposals,
-    prepare_graph_object_authoring_write, verify_graph_review_assertion_spans,
+    GRAPH_REVIEW_PREPARE_BINDING_KEY_ENV,
+    GraphObjectAuthoringCommitRequest,
+    GraphObjectAuthoringError,
+    build_assertions_from_proposals,
+    verify_graph_review_assertion_spans,
 )
-from apps.live_control_server.services.graph_object_authoring_commit import commit_graph_object_authoring_write
+from tests.classic_graph_review_fixture import prepare_classic_graph_review_fixture
+from tests.classic_graph_review_fixture import publish_classic_graph_review_fixture
 from graph_memory.source_span import build_source_span_index_for_text, build_stable_source_span_id, source_span_index_to_dict
 from tests.test_graph_object_authoring_prepare import (
     CAMPAIGN_ID, FakeSourceAdmission, FakeWorldGraphAuthority, fake_resolved_source,
@@ -160,7 +163,7 @@ def test_worldbuilding_requires_explicit_frozen_span(frozen):
 @pytest.mark.parametrize("change_index", [False, True])
 def test_prepare_confirm_reverifies_frozen_index_before_native_append(frozen, change_index):
     authority, admission = FakeWorldGraphAuthority(), FakeSourceAdmission()
-    prepared = prepare_graph_object_authoring_write(frozen.request, corpus_root=frozen.root,
+    prepared = prepare_classic_graph_review_fixture(frozen.request, corpus_root=frozen.root,
         authority=authority, source_admission=admission, resolved_source=frozen.resolved)
     request = GraphObjectAuthoringCommitRequest.model_validate({**frozen.request.model_dump(mode="json", by_alias=True),
                                                               "confirmToken": prepared.confirm_token})
@@ -169,12 +172,12 @@ def test_prepare_confirm_reverifies_frozen_index_before_native_append(frozen, ch
         frozen.path.write_text(json.dumps(source_span_index_to_dict(frozen.index), indent=2))
         frozen.resolved.source_span_index_sha256 = hashlib.sha256(frozen.path.read_bytes()).hexdigest()
         with pytest.raises(GraphObjectAuthoringError) as error:
-            commit_graph_object_authoring_write(request, corpus_root=frozen.root, authority=authority,
+            publish_classic_graph_review_fixture(request, corpus_root=frozen.root, authority=authority,
                 source_admission=admission, resolved_source=frozen.resolved)
         assert error.value.code == "confirmation_invalid"
         assert authority.publish_calls == 0
     else:
-        receipt = commit_graph_object_authoring_write(request, corpus_root=frozen.root, authority=authority,
+        receipt = publish_classic_graph_review_fixture(request, corpus_root=frozen.root, authority=authority,
             source_admission=admission, resolved_source=frozen.resolved)
         assert receipt.published_revision_id == "rev:d1"
         assert authority.publish_calls == 1
