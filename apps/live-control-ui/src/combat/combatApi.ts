@@ -257,3 +257,10 @@ export async function castOffers(world:string,id:string,revision:number,actor:st
   if(result.status!=='offers'||!Array.isArray(result.rows))throw Error('Reopen the sheet to check casting.');
   return result.rows.concat(result.holds??[]);
 }
+
+// A read-only observation uses the same authorized saved encounter route.
+export async function readLight(world:string,id:string,revision:number,body:object) {
+  return readJson<import('./CombatLight').LightView>(await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,illumination:true,revision}),
+  }));
+}

@@ -36,3 +36,27 @@ The original holder stays on the observation and both citations remain
 visible. An ambiguous link stops contributing. Re-evaluate GM corrections
 when the supporting identity changes. Do not connect similar item names
 or treat a container as a creature grant.
+
+## Saved Combat sight
+
+The authorized saved encounter route accepts a read-only illumination
+query. Match current World binding, PC, sheet operation and revision.
+Prefer the saved campaign and session. An unbound encounter can select
+an observed campaign and session for this check. An unscoped reading
+has ambient light and live sense grants only. Reload the graph only
+when an applicable review contains a light property. Bind the reply
+to its sources and evidence, and check encounter revision, permissions,
+sources and observations again on each sample.
+
+A carried, exposed stack contributes one source. The GM supplies a
+distance from each source to a point and the observer's separate
+distance to that point. Null temporarily covers a source. A bright
+radius can have an additional dim band. The second length starts at
+the edge of the bright radius. No fuel use, spatial inference, automatic
+roll change, innate senses from prose or consumption follows.
+
+Run tests/test_combat_illumination.py with BUDDY_ATTACK_WORKER set to
+the controls build of RulesEngine 5897d617. Rebuild and verify the
+illumination.json pin with RulesIngestion scripts.verify_point_light.
+The five-foot dim, nonmagical, exposed mushroom is a hypothetical GM
+review. Possession and a card describing a glow leave those choices open.

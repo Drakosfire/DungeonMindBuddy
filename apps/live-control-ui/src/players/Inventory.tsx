@@ -5,7 +5,7 @@ import "./inventory.css";
 type Props={world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
   session:number; note:string; quantity:number|null; place:string; state:string;
-  light:null|{feet:number;band:string;exposure:string;magical:boolean|null};
+  light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
 interface Entry {
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
@@ -21,6 +21,7 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
   const old=row?.stale?undefined:previous;
   const last=Math.max(previous?.session??0,...(row?.history.map(h=>h.session??0)??[]));
   const light=old?.light;
+  const [band,setBand]=useState(light?.band??"unknown");
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     save(new FormData(e.currentTarget));
@@ -37,7 +38,8 @@ function Editor({row,save,cancel,busy}:{row?:Entry;save:(form:FormData)=>void;ca
     <details className="full" open={!!light}><summary>Light source</summary>
       <div className="inv-grid">
       <label>Radius in feet<input type="number" name="feet" min="1" max="100000" defaultValue={light?.feet} placeholder="None"/></label>
-      <label>Intensity<select name="band" defaultValue={light?.band}><option>unknown</option><option>bright</option><option>dim</option></select></label>
+      <label>Intensity<select name="band" value={band} onChange={e=>setBand(e.target.value)}><option>unknown</option><option>bright</option><option>dim</option></select></label>
+      {band==="bright"&&<label>Extra dim light (ft)<input type="number" name="additional_dim" min="0" max="100000" defaultValue={light?.additional_dim} placeholder="None"/></label>}
       <label>Exposure<select name="exposure" defaultValue={light?.exposure}><option>unknown</option><option>covered</option><option>exposed</option></select></label>
       <label>Origin<select name="magic" defaultValue={light?.magical==null?"unknown":light.magical?"magical":"ordinary"}><option>unknown</option><option>magical</option><option>ordinary</option></select></label>
       </div><small>Leave radius blank to remove light. Unknown properties stay descriptive.</small>
@@ -84,7 +86,7 @@ function BoundInventory({world,record,catalog}:Props){
     void load(view.campaign,"",{campaign:view.campaign,graph_revision:view.graph_revision,expected:view.expected,
       operation_id:crypto.randomUUID(),...(editing==="new"?{name:value("name")}:{key:editing.key}),
       observation:{session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
-        light:value("feet")?{feet:Number(value("feet")),band:value("band"),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
+        light:value("feet")?{feet:Number(value("feet")),band:value("band"),...(value("additional_dim")?{additional_dim:Number(value("additional_dim"))}:{}),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
   }
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   return <details className="pc-inventory" onToggle={e=>{
@@ -120,7 +122,7 @@ function BoundInventory({world,record,catalog}:Props){
           </div>)}
         {item.reviews.map(({version,observation:o})=><div className="inv-proof" key={version}>
           GM · S{o.session} · {o.state} {o.quantity??""} {o.place} — {o.note}
-          {o.light&&<small>{o.light.feet} ft · {o.light.band} · {o.light.exposure} · {o.light.magical==null?"origin unknown":o.light.magical?"magical":"ordinary"}</small>}</div>)}
+          {o.light&&<small>{o.light.feet} ft · {o.light.band}{o.light.additional_dim?" + "+o.light.additional_dim+" ft dim":""} · {o.light.exposure} · {o.light.magical==null?"origin unknown":o.light.magical?"magical":"ordinary"}</small>}</div>)}
         {item.stale&&<p>Evidence changed. Earlier rulings remain in history.</p>}
         {item.available&&view.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
       </details>)}
