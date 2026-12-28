@@ -50,7 +50,7 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
     && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s/ trixie main\ndeb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s/ trixie-security main\n' \
         "$DEBIAN_SNAPSHOT" "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list
 
-FROM python-base AS dependencies
+FROM python-base AS dependency-tools
 WORKDIR /app
 COPY --from=uv-tool /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 \
@@ -60,10 +60,16 @@ RUN apt-get -o Acquire::Check-Valid-Until=false update \
     && apt-get install --yes --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 
-# Install locked dependencies before copying Buddy package inputs.
 COPY pyproject.toml uv.lock ./
+
+FROM dependency-tools AS locked-python
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable --no-install-project
 
+FROM scratch AS locked-python-export
+COPY --from=locked-python /app/.venv /app/.venv
+
+FROM dependency-tools AS dependencies
+COPY --from=locked-python /app/.venv /app/.venv
 COPY README.md ./
 COPY src/ ./src/
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
