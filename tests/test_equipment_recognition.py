@@ -200,3 +200,47 @@ def test_only_compatible_ammo_and_aliases_cannot_refill():
     assert "recognition" not in items[2] and items[2]["hold"]
     (weapon,) = items[3]["recognition"]["for_weapons"]
     assert rec.options()[weapon]["name"] == "Sling"
+
+
+def test_no_opening_offer_over_existing_or_previously_tracked_ammo():
+    for row in [
+        dict(name="Crossbow Bolts (0)"),
+        dict(name="Bolt", stale=True),
+        dict(name="Bolts", observation=dict(state="stored")),
+    ]:
+        _, sheet, _, items = printed("Crossbow, Light")
+        rec.recognize(items, sheet, [])
+        rec.offer_missing_ammo(items, [row])
+        assert "can_count_ammo" not in items[0]["recognition"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+def test_second_profile_counts_missing_ammunition_at_use():
+    case = printed("Crossbow, Light", "Crossbow, Light · +4 · 1d8+1 Piercing")
+    saved, sheet, x, items = case
+    sheet.sheet.abilities["dex"] = 12
+    rec.recognize(items, sheet, [])
+    x = x.model_copy(update=dict(record_ammo=True, opening=7))
+    case = saved, sheet, x, items
+    with pytest.raises(Conflict, match="existing ammunition"):
+        resolve(case)
+    rec.offer_missing_ammo(items, [])
+    with pytest.raises(Conflict, match="existing ammunition"):
+        resolve((saved, sheet, x.model_copy(update=dict(opening=None)), items))
+    draft, paid, n, _ = resolve(case, [16], [4])
+    assert paid["key"] == "gm:" + str(x.cast)
+    assert paid["quantity"] - n == 6 and draft.entities[1].hp == 7
+    items[0]["recognition"].pop("can_count_ammo")
+    decision = dict(observation=dict(binding=dict(definition=paid["definition"])))
+    rec.offer_missing_ammo(items, [decision])
+    assert "can_count_ammo" not in items[0]["recognition"]
+
+
+@pytest.mark.parametrize("prior", [True, False])
+def test_new_printed_stack_cannot_replenish_gm_count(prior):
+    _, sheet, _, items = printed("Crossbow, Light\nCrossbow Bolts (20)")
+    weapon = rec.catalog()[0]["light crossbow"]
+    record = dict(key="gm:example", counted_in="test", sheet_revision=0,
+                  observation=dict(binding=dict(definition="ammo/" + weapon)))
+    rec.recognize(items, sheet, [] if prior else [record], prior=[record] if prior else [])
+    assert "recognition" not in items[1] and "earlier sheet" in items[1]["hold"]
