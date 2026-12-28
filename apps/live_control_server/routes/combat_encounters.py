@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 from application_state.combat_encounters import service as encounter_state
 from application_state.combat_encounters.placement import Assign
-from apps.live_control_server.services import combat_placement
+from apps.live_control_server.services import combat_inventory, combat_placement
 from apps.live_control_server.services.combat_illumination import LightQuery
 from apps.live_control_server.services.combat_cast import Armor, Attempt, Offers, Settlement, Sight, Undo
 
@@ -90,6 +90,25 @@ def placement_options(request: Request, response: Response, world_id: str):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, _verified_world(world_id)) as (principal, scope, version):
         return combat_placement.options(scope, version, principal)
+
+
+@router.post("/{encounter_id}/inventory")
+def placed_inventory(encounter_id: UUID, body: combat_inventory.Request,
+                     request: Request, response: Response, world_id: str):
+    from .players import authorized
+    require_combat_encounter_access(request, world_id)
+    owner = _verified_world(world_id)
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, owner) as (principal, scope, version):
+        def current():
+            return combat_encounters.get_world_combat_encounter(
+                world_id=owner, encounter_id=str(encounter_id), scope=body.run)
+        saved = _adoption_call(current)
+        result = combat_inventory.read(scope, version, principal, saved, body)
+        require_combat_encounter_access(request, owner)
+        if _adoption_call(current).revision != saved.revision:
+            raise HTTPException(409, "Encounter changed. Refresh inventory.")
+        return result
 
 
 @router.post("/{encounter_id}/placement", response_model=AnyCombatRecord)

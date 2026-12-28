@@ -14,6 +14,7 @@
       "tests/test_live_attack.py",
       "tests/test_paid_attack.py",
       "tests/test_combat_placement.py",
+      "tests/test_combat_inventory.py",
       "tests/test_combat_illumination.py",
       "tests/test_roll_cast.py",
       "tests/test_recipient_cast.py",

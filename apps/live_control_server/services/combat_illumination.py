@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from application_state.errors import ApplicationStateConflictError as Conflict
-from . import attack_worker
+from . import attack_worker, combat_inventory
 from .player_inventory import service, lighting
 from .player_inventory.projection import digest, project
 
@@ -63,7 +63,8 @@ def _pins(scope, version, saved, campaign):
     if not saved.campaign_id and campaign not in choices:
         raise Conflict("Choose a reviewed inventory campaign.")
     return sorted(choices), [
-        (actor, pin, service.db.history(scope, version, pc, campaign))
+        (actor, pin, combat_inventory.reviews(scope, version, pc, saved.placement)
+         if getattr(saved, "placement", None) else service.db.history(scope, version, pc, campaign))
         for pc, (actor, pin) in actors.items()
     ]
 
@@ -78,14 +79,15 @@ def _current(scope, actors):
     }
 
 
-def _emitters(scope, version, actors, campaign, session, rows, current, rules):
+def _emitters(scope, version, actors, campaign, session, rows, current, rules, placement=None):
     claimed = set()
     contested = set()
     result = []
     for actor, pin, reviews in actors:
         if actor not in current:
             continue
-        items = project(rows, pin.pc_id, campaign, session, None, reviews)
+        items = (combat_inventory.items_at(rows, pin.pc_id, placement, reviews)
+                 if placement else project(rows, pin.pc_id, campaign, session, None, reviews))
         for item in items:
             if (
                 not item["reviews"]
@@ -199,6 +201,9 @@ def observe(scope, version, principal, saved, request):
         raise Conflict("Use this encounter's campaign and session.")
     campaign = saved.campaign_id or request.campaign
     session = saved.session or request.session
+    placement = getattr(saved, "placement", None)
+    if placement and (campaign, session) != (placement.campaign, placement.session):
+        raise Conflict("Check the encounter placement.")
     choices, actors = _pins(scope, version, saved, campaign)
     rules = _rules()
     emitters = []
@@ -208,8 +213,11 @@ def observe(scope, version, principal, saved, request):
         for row in actors
         if session
         and any(
-            r["observation"].get("light") and r["observation"]["session"] <= session
-            for r in row[2]
+            r["observation"].get("light") and r["observation"]["session"] <= limit
+            for reviews, limit in (
+                [(row[2][0], session), (row[2][1], placement.prior.through if placement.prior else 0)]
+                if placement else [(row[2], session)])
+            for r in reviews
         )
     ]
     if candidates:
@@ -220,9 +228,11 @@ def observe(scope, version, principal, saved, request):
             .epoch
         )
         graph, rows, _ = service.admitted(scope, version, principal)
+        if placement:
+            combat_inventory.verify(placement, scope, version, graph, rows)
         current = _current(scope, candidates)
         emitters = _emitters(
-            scope, version, candidates, campaign, session, rows, current, rules
+            scope, version, candidates, campaign, session, rows, current, rules, placement
         )
     lights = [s for _, _, s in emitters]
     if len(lights) > 256:
@@ -231,6 +241,7 @@ def observe(scope, version, principal, saved, request):
         [
             *scope.params(),
             version,
+            *([placement.model_dump()] if placement else []),
             str(saved.encounter_id),
             campaign,
             session,
