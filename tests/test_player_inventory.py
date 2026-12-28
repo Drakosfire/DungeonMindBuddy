@@ -345,3 +345,16 @@ def test_timeless_reviewed_identity_does_not_move_custody_to_first_role_date():
     assert read(rows, 5)[0]["state"] == "held elsewhere"
     assert not read(rows + [assertion("wrong", "recap", "classification", "item", 7, "a")], 3)
     assert not read(rows[1:], 3)
+
+
+def test_timeless_role_proof_still_binds_world_and_campaign_witnesses():
+    from apps.live_control_server.services.player_inventory.projection import digest, facts
+
+    local = assertion("local", "recap", "classification", "character", scope="a")
+    shared = assertion("shared", "recap", "classification", "character")
+    local.value.term = shared.value.term = "dungeonbuddy:character"
+    rows = world()[:3] + [linked(), local, shared, assertion("get", "recap", "possesses", "i", 3, "a")]
+    _, _, graph = facts(rows, "pc", "a", None)
+    assert graph["graph:i"]["identity"] == sorted(
+        digest(a.model_dump(mode="json")) for a in (rows[1], rows[3], local, shared)
+    )

@@ -185,7 +185,7 @@ def facts(assertions, pc, campaign, through):
             roles[a.subject_entity_id].add(a.value.term)
             if campaign_of(a) == campaign:
                 scoped.add(a.subject_entity_id)
-                role_proofs[a.subject_entity_id].append(digest(a.model_dump(mode="json")))
+            role_proofs[a.subject_entity_id].append(digest(a.model_dump(mode="json")))
         if through is not None and when is not None and when > through:
             continue
         s = a.subject_entity_id
