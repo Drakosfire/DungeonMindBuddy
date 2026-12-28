@@ -454,7 +454,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         catalog=next_catalog, principal=GM) == next_excerpt.text
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'named-miss', 'named-specific', 'clarified-name', 'clarified-placement',
+@pytest.mark.parametrize('route', ['named-legacy', 'named-miss', 'named-scope-only', 'named-specific', 'clarified-name', 'clarified-placement',
     'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
@@ -556,6 +556,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
         request = contextual_source_request(Record(policy=Record(action=action), events=()), inputs[-1])
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=request.lexical_query, source_scope_text=request.query)
+    elif route == 'named-scope-only':
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=None, source_scope_text='Session 9 recap')
     elif route == 'contextual-published':
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text='Éphanna repaired',
@@ -563,7 +566,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     else:
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=question)
-    if route == 'named-miss':
+    if route in {'named-miss', 'named-scope-only'}:
         assert not requested and not capture.published_recaps and capture.published_recaps_incomplete
         return
     assert requested and capture.published_recaps_incomplete

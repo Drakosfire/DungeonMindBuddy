@@ -1337,6 +1337,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         as_of_passage_handles, chronological_passage_handles, opening_named_passages, rare_named_section_handles,
     )
 
+    if not user_text:
+        return (), True
     query = terms(user_text)
     tokens = tuple(term for term in query if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
     incomplete = len(tokens) != len(query)
