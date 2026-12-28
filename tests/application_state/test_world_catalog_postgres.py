@@ -82,14 +82,14 @@ def test_owned_catalog_snapshot_preserves_scope_and_grant_order():
 def test_catalog_connection_reuse_keeps_fresh_snapshots_and_closes_on_error(monkeypatch):
     first = service.save_world(_catalog().records[0], expected_revision=0)
     connections = []
-    connect = service.connect
+    connect = service.connect_with_observation
 
-    def track_connection(dsn):
-        conn = connect(dsn)
+    def track_connection(dsn, **options):
+        conn = connect(dsn, **options)
         connections.append(conn)
         return conn
 
-    monkeypatch.setattr(service, 'connect', track_connection)
+    monkeypatch.setattr(service, 'connect_with_observation', track_connection)
     with pytest.raises(RuntimeError, match='stop capture'):
         with service.reuse_world_read_connection():
             assert service.get_world('elderwyld') == first
@@ -101,12 +101,15 @@ def test_catalog_connection_reuse_keeps_fresh_snapshots_and_closes_on_error(monk
                 expected_revision=first.revision,
             )
             assert service.get_world('elderwyld') == changed
+            assert service.get_world_owner('elderwyld') == changed.record.owner_subject
             assert service.get_world('absent') is None
             assert len(connections) == 1 and not connections[0].closed
+            assert connections[0].autocommit
+            assert connections[0].info.transaction_status is psycopg.pq.TransactionStatus.IDLE
             raise RuntimeError('stop capture')
     assert connections[0].closed
     assert service.get_world('elderwyld') == changed
-    assert len(connections) == 1
+    assert len(connections) == 2 and connections[1].closed
 
 
 def test_world_container_checks_live_schema_in_one_statement(application_state_dsn):

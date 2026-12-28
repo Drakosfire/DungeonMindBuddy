@@ -6,7 +6,6 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import cache
 from itertools import chain, groupby
 from operator import itemgetter
 import re
@@ -19,7 +18,6 @@ from pydantic import ValidationError
 
 from application_state.cli import assert_at_head, assert_connection_at_head, assert_observed_schema_at_head
 from application_state.config import load_runtime_dsn
-from application_state.engine import connect
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateError, ApplicationStateIntegrityError,
     ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
@@ -210,11 +208,15 @@ _world_read_connection: ContextVar[Callable[[], psycopg.Connection] | None] = Co
 
 @contextmanager
 def reuse_world_read_connection() -> Iterator[None]:
-    """Lease a connection for synchronous catalog reads with independent snapshots."""
+    """Lease an autocommit connection for synchronous catalog statements."""
     with ExitStack() as scope:
-        @cache
+        connection: psycopg.Connection | None = None
+
         def open_connection() -> psycopg.Connection:
-            return scope.enter_context(connect(load_runtime_dsn()))
+            nonlocal connection
+            if connection is None or connection.closed:
+                connection = scope.enter_context(connect_with_observation(load_runtime_dsn(), autocommit=True))
+            return connection
 
         token = _world_read_connection.set(open_connection)
         try:
@@ -229,22 +231,27 @@ def world_read_transaction() -> AbstractContextManager[psycopg.Connection]:
     return factory() if factory is not None else unit_of_work(load_runtime_dsn())
 
 
-def world_read_statement():
+@contextmanager
+def world_read_statement() -> Iterator[psycopg.Connection]:
     factory = _world_read_transaction.get()
     if factory is not None:
-        return factory()
-    return connect_with_observation(load_runtime_dsn(), autocommit=True)
+        with factory() as conn:
+            yield conn
+        return
+
+    open_connection = _world_read_connection.get()
+    if open_connection is not None:
+        yield open_connection()
+        return
+
+    with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+        yield conn
 
 
 def get_world(world_id: str, *, required_owner_subject: str | None = None) -> StoredWorld | None:
     """Read the complete World, optional owner, and live schema stamp in one snapshot."""
-    open_connection = _world_read_connection.get()
     try:
-        if open_connection is None:
-            with world_read_statement() as conn:
-                return _read_world(conn, world_id, required_owner_subject)
-        conn = open_connection()
-        with conn.transaction():
+        with world_read_statement() as conn:
             return _read_world(conn, world_id, required_owner_subject)
     except psycopg.Error as exc:
         if isinstance(exc, (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn)):
@@ -307,14 +314,8 @@ def get_world_binding(
     if required_owner_subject is not None:
         options["required_owner_subject"] = required_owner_subject
     try:
-        open_connection = _world_read_connection.get()
-        if open_connection is None:
-            with world_read_statement() as conn:
-                row = _read_world_binding(conn, world_id, **options)
-        else:
-            conn = open_connection()
-            with conn.transaction():
-                row = _read_world_binding(conn, world_id, **options)
+        with world_read_statement() as conn:
+            row = _read_world_binding(conn, world_id, **options)
     except psycopg.Error as exc:
         # Support is optional. Retry the binding alone if its combined read is unavailable.
         if include_graph_support:
