@@ -18,11 +18,17 @@ def named_page(target, message, candidates, pages):
     from .world_inventory import _fold
     title = _fold(target.document_title)
     utterance = _fold(message)
-    before, found, after = utterance.partition(title) if title else ("", "", "")
-    if not found or before[-1:].isalnum() or after[:1].isalnum():
-        return None
-    exact = [item for item in candidates if item.handle in pages and _fold(item.label) == title]
-    return exact[0] if len(exact) == 1 else None
+    def mentioned(item):
+        label = _fold(item.label)
+        if not label:
+            return False
+        before, found, after = utterance.partition(label)
+        return bool(found) and not before[-1:].isalnum() and not after[:1].isalnum()
+
+    exact = [item for item in candidates if item.handle in pages and mentioned(item)]
+    if len(exact) == 1 and _fold(exact[0].label) == title:
+        return exact[0]
+    return None
 
 
 class PlanJevDriver:
