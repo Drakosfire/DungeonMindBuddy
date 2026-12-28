@@ -163,6 +163,11 @@ function BoundInventory({world,record,catalog}:Props){
   const printed:Entry[]=through||(!busy&&!error)?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
     line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
       place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
+  const rows=view?.items??printed;
+  const groups=[
+    {title:"World items",items:rows.filter(item=>item.source!=="sheet")},
+    {title:"Sheet gear",items:rows.filter(item=>item.source==="sheet")},
+  ];
   const editor=<Editor row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   return <details ref={panel} className="pc-inventory" onToggle={e=>{
     if(e.target===e.currentTarget&&e.currentTarget.open&&!view&&!busy)void load(scope,through);
@@ -194,11 +199,14 @@ function BoundInventory({world,record,catalog}:Props){
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
     </>}
-    {(view?.items??printed).map(item=><ItemCard key={item.key} item={item} revision={record.revision}
+    {groups.map(({title,items})=>items.length>0&&<details key={title} open className="inv-group">
+      <summary>{title} <small>· {items.length}</small></summary>
+      {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
         {item.available&&view?.can_review&&(editing===item?editor:<button disabled={busy||!!editing} onClick={()=>edit(item)}>Update item</button>)}
       </ItemCard>)}
+    </details>)}
     {error&&!view&&!busy&&!through&&!printed.length&&<small>No sheet items recorded</small>}
   </details>;
 }

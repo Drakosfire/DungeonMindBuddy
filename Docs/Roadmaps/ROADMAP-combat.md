@@ -16,6 +16,11 @@ position. Reopening or changing initiative never moves the event.
 4. [Project custody](../Plans/ROADMAP-players.md#inventory-at-an-encounter)
    and Sight with explicit continuity. Keep campaign and history controls in Players.
 
+**Shared sheet navigation** · [World read recovery](../Plans/ROADMAP-players.md#inventory-at-an-encounter)
+and [independent groups](../Guides/GUIDE-buddy-design-patterns.md#inventory-on-character-sheets)
+keep the World reports ahead of printed gear. Verify on the saved fight with
+one Session 5 report and two distinct dagger rows, without altering custody.
+
 **Implemented and rehearsed** · The GM specified the fight during Session 32
 in Campaign 2. A disposable in-memory copy of the saved round 8 draft
 retained all 25 participants and the full draft unchanged. The approved
