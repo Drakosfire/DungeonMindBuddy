@@ -246,11 +246,23 @@ def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_
         source_artifact=SimpleNamespace(source_artifact_id="core-doc"),
         source_revision=SimpleNamespace(source_revision_id="core-rev", content_sha256=digest),
     )
+    from apps.live_control_server.integrations.dungeonmind import build_recap_origin
+
     reads = []
+    app_reads = []
+    original = build_recap_origin.active_build_recap_links
+    other = SimpleNamespace(origin=item.origin, source_revision=item.source_revision,
+                            source_artifact=SimpleNamespace(source_artifact_id="second"))
+
+    def links(world, artifacts):
+        app_reads.append(artifacts)
+        return original(world, artifacts)
+
+    monkeypatch.setattr(build_recap_origin, "active_build_recap_links", links)
 
     def metadata(_):
         reads.append("catalog")
-        return SimpleNamespace(sources=(item,))
+        return SimpleNamespace(sources=(item, other))
 
     monkeypatch.setattr(core, "list_admitted_native_text_sources", metadata)
 
@@ -263,6 +275,9 @@ def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(prepared, prepared.authority, scope)
         assert batch._eligible_source(prepare(), selection) is item
+        app_reads.clear()
+        assert batch._eligible_sources(prepare(), (selection, ("second", "core-rev", digest))) == (item, other)
+        assert app_reads == [{key}]
         save_page(tmp_path, record.document_id, "Replacement.\n")
         assert batch._eligible_source(prepare(), selection) is None
         assert reads == ["catalog"]

@@ -729,6 +729,8 @@ def publication_lane(application_state_dsn,tmp_path,monkeypatch):
 
 @pytest.mark.parametrize('judgment',['direct_support','qualification_or_conflict','uncertain','irrelevant'])
 def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication_lane,tmp_path,monkeypatch,judgment):
+    install_recap_passage_reader(monkeypatch,
+        type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), [])
     # This fixture uses the ordinary authenticated HTTP/default factory and real
     # APP persistence. It has its own published assertion/source fixture owner.
     from tests.test_surface_native_build_ordinary import _fresh_case

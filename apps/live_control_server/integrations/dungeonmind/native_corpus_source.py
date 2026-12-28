@@ -1928,22 +1928,26 @@ class DirectNativeSourceBatch:
             return result
 
     def _eligible_source(self, fresh, key):
+        return self._eligible_sources(fresh, (key,))[0]
+
+    def _eligible_sources(self, fresh, keys):
         original_index = self.prepared.direct_source_index
-        if key not in original_index:
+        if any(key not in original_index for key in keys):
             raise ValueError("Direct source choice is absent from its original admitted catalogue")
         epoch = fresh.access.source_view.epoch
         if epoch == self.prepared.access.source_view.epoch:
-            selected = original_index[key]
+            index = original_index
         else:
             if epoch != self.fresh_epoch:
                 self.fresh_index = fresh.direct_source_index
                 self.fresh_epoch = epoch
-            selected = self.fresh_index.get(key)
-        # An App edit can precede Core publication. Recheck only this origin.
-        if selected and is_build_recap(getattr(selected, "origin", None)):
-            if unavailable_pairs(fresh.authority.native_world_id, [selected]):
-                return None
-        return selected
+            index = self.fresh_index
+        selected = tuple(index.get(key) for key in keys)
+        # App edits can precede Core publication. Recheck the selected origins together.
+        if not any(is_build_recap(getattr(item, "origin", None)) for item in selected):
+            return selected
+        denied = unavailable_pairs(fresh.authority.native_world_id, selected)
+        return tuple(None if key[:2] in denied else item for key, item in zip(keys, selected, strict=True))
 
     def group_kind(self, key):
         source = self.prepared.direct_source_index.get(key)
@@ -1965,7 +1969,7 @@ class DirectNativeSourceBatch:
                     principal=self.prepared.principal, scope=scope)
                 if not callable(getattr(fresh.access.source_view, 'get_native_text_sources', None)):
                     return None
-                selected = tuple(self._eligible_source(fresh, key) for key in keys)
+                selected = self._eligible_sources(fresh, keys)
                 if any(source is None or not source.evidence_ref_ids or
                        source.source_artifact.source_classification != 'dungeonbuddy.source:worldbuilding'
                        for source in selected):
@@ -2022,8 +2026,8 @@ class DirectNativeSourceBatch:
                 self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
             )
             recaps = []
-            for index, key in enumerate(keys):
-                source = self._eligible_source(fresh, key)
+            for index, source in enumerate(self._eligible_sources(fresh, keys)):
+                key = keys[index]
                 if source is None:
                     continue
                 if not is_registered_recap(source):
