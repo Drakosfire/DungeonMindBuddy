@@ -595,9 +595,11 @@ def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_stat
     assert context.resolve_managed_source_identity(scope) == binding
 
 
-@pytest.mark.parametrize(("configured", "edited"), [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(("databases", "edited"), [
+    ("app", False), ("core", False), ("both", False), ("both", True),
+])
 def test_server_backfills_without_graph_or_question(
-    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, configured, edited,
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, databases, edited,
 ):
     import asyncio
     from types import SimpleNamespace
@@ -629,7 +631,7 @@ def test_server_backfills_without_graph_or_question(
     monkeypatch.setattr(config, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(main, "deployment_environment", lambda: "local")
     monkeypatch.setattr("apps.live_control_server.services.build_jev_runtime.prepare_default_build_runtime", lambda: None)
-    if not configured:
+    if databases == "app":
         monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: None)
 
     async def idle(*args, **kwargs):
@@ -653,14 +655,18 @@ def test_server_backfills_without_graph_or_question(
     async def run():
         async with main.lifespan(SimpleNamespace(state=SimpleNamespace())):
             await asyncio.sleep(0)
-            if configured:
+            if databases == "both":
                 async with asyncio.timeout(10):
                     while (await asyncio.to_thread(pending_document_search_work, world_id=world.world_id)
                            or await asyncio.to_thread(pending_document_support_work)):
                         await asyncio.sleep(.02)
 
-    asyncio.run(run())
-    if not configured:
+    with monkeypatch.context() as environment:
+        if databases == "core":
+            from application_state.config import APPLICATION_STATE_DSN_ENV
+            environment.delenv(APPLICATION_STATE_DSN_ENV)
+        asyncio.run(run())
+    if databases != "both":
         assert not phases and pending_document_search_work(world_id=world.world_id) == queued
         return
     assert phases == ["start", "stop"]
