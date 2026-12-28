@@ -282,13 +282,19 @@ def test_invalid_catalog_cannot_create_authority(violation):
 
 
 def test_corrupt_stored_access_metadata_is_reported_not_recovered(application_state_dsn):
-    service.save_world(_world(), expected_revision=0)
+    saved = service.save_world(_world(), expected_revision=0)
+    with observe_storage() as owner_read:
+        assert service.get_world('elderwyld', required_owner_subject=saved.record.owner_subject) == saved
+    assert owner_read['sql_select'].count == 1
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute('UPDATE workspace.managed_world SET owner_subject=NULL')
     with pytest.raises(ApplicationStateIntegrityError):
         service.list_worlds()
     with pytest.raises(ApplicationStateIntegrityError):
         service.get_world("elderwyld")
+    with observe_storage() as foreign_read:
+        assert service.get_world('elderwyld', required_owner_subject=saved.record.owner_subject) is None
+    assert foreign_read['sql_select'].count == 1
 
 
 def test_offline_file_input_requires_exact_reviewed_hash_and_defaults_to_dry_run(tmp_path):

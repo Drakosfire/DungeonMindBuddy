@@ -236,32 +236,36 @@ def world_read_statement():
     return connect_with_observation(load_runtime_dsn(), autocommit=True)
 
 
-def get_world(world_id: str) -> StoredWorld | None:
-    """Read the complete World and live schema stamp in one statement snapshot."""
+def get_world(world_id: str, *, required_owner_subject: str | None = None) -> StoredWorld | None:
+    """Read the complete World, optional owner, and live schema stamp in one snapshot."""
     open_connection = _world_read_connection.get()
     try:
         if open_connection is None:
             with world_read_statement() as conn:
-                return _read_world(conn, world_id)
+                return _read_world(conn, world_id, required_owner_subject)
         conn = open_connection()
         with conn.transaction():
-            return _read_world(conn, world_id)
+            return _read_world(conn, world_id, required_owner_subject)
     except psycopg.Error as exc:
         if isinstance(exc, (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn)):
             assert_observed_schema_at_head([])
         raise ApplicationStateUnavailableError("World storage is unavailable.") from exc
 
 
-def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
+def _read_world(
+    conn: psycopg.Connection, world_id: str, required_owner_subject: str | None,
+) -> StoredWorld | None:
+    owner_filter = "" if required_owner_subject is None else "AND w.owner_subject = %s"
+    params = (world_id,) if required_owner_subject is None else (world_id, required_owner_subject)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2) AS schema_revisions,
                        {_WORLD_RECORD_FIELDS}
                 FROM (VALUES (%s::text)) AS requested(id)
-                LEFT JOIN workspace.managed_world w ON w.world_id = requested.id
+                LEFT JOIN workspace.managed_world w ON w.world_id = requested.id {owner_filter}
                 {_WORLD_RECORD_JOINS}
                 ORDER BY g.ordinal""",
-            (world_id,),
+            params,
         )
         rows = cur.fetchall()
     assert_observed_schema_at_head(rows[0]["schema_revisions"])
