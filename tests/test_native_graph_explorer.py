@@ -2368,16 +2368,21 @@ def test_compact_graph_reads_binding_and_display_support_together(
     monkeypatch.setattr(service.native, "binding_with_support", stored_binding_with_support)
     execute = psycopg.Connection.execute
     app_reads = []
+    connections = []
 
     def capture(conn, query, *args, **kwargs):
         if isinstance(query, str):
+            statement = None
             if "workspace.graph_support_generation" in query:
                 combined = "workspace.world_native_binding" in query and "application_state.schema_migrations" in query
-                app_reads.append("combined" if combined else "support")
+                statement = "combined" if combined else "support"
             elif "workspace.world_native_binding" in query:
-                app_reads.append("binding")
+                statement = "binding"
             elif "application_state.schema_migrations" in query:
-                app_reads.append("schema")
+                statement = "schema"
+            if statement is not None:
+                app_reads.append(statement)
+                connections.append(conn)
         return execute(conn, query, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Connection, "execute", capture)
@@ -2387,16 +2392,25 @@ def test_compact_graph_reads_binding_and_display_support_together(
     first = explorer.client.post(route, json=payload, headers=headers)
     assert first.status_code == 200
     assert app_reads == ["combined", "combined"]
+    initial_connection, egress_connection = connections
+    assert initial_connection is egress_connection
+    assert initial_connection.autocommit and initial_connection.closed
 
     for proof in (first.headers["X-Buddy-Graph-Revalidation"], "0" * 64):
         headers.update({
             "X-Buddy-Graph-Projection": first.headers["X-Buddy-Graph-Projection"],
             "X-Buddy-Graph-Revalidation": proof,
+            "X-Buddy-Graph-Timing": "1",
         })
         app_reads.clear()
+        connections.clear()
         unchanged = explorer.client.post(route, json=payload, headers=headers)
         assert unchanged.status_code == 204
+        assert "route_admission" in unchanged.headers["Server-Timing"]
         assert app_reads == ["combined", "combined"]
+        refresh_connection, egress_connection = connections
+        assert refresh_connection is egress_connection
+        assert refresh_connection is not initial_connection and refresh_connection.closed
 
     current_base = service.display.current_base
 
@@ -2413,10 +2427,13 @@ def test_compact_graph_reads_binding_and_display_support_together(
     proof = "X-Buddy-Graph-Revalidation"
     headers[proof] = first.headers[proof]
     app_reads.clear()
+    connections.clear()
     refreshed = explorer.client.post(route, json=payload, headers=headers)
     assert refreshed.status_code == 204
     assert refreshed.headers[proof] != first.headers[proof]
     assert app_reads == ["combined", "combined", "combined"]
+    assert all(conn is connections[0] for conn in connections)
+    assert connections[0].closed
 
 
 def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypatch, native_core_dsn):
