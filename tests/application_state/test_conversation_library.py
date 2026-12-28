@@ -57,6 +57,31 @@ def archive(service, count=3, *, keep_active=False):
     return cid
 
 
+def test_build_dialogue_checks_conversation_only_for_an_empty_turn_page(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import repository
+
+    service = AgentConversationService()
+    world = "world-one"
+    empty = new(service, world)
+    pending = archive(service, 1, keep_active=True)
+    get_conversation = repository.get_conversation
+    lookups = []
+
+    def record_lookup(conn, selected_world, selected_conversation):
+        lookups.append((selected_world, selected_conversation))
+        return get_conversation(conn, selected_world, selected_conversation)
+
+    monkeypatch.setattr(repository, "get_conversation", record_lookup)
+    # An accepted turn proves the owner even though it contributes no dialogue.
+    assert service.list_build_dialogue(world, pending) == []
+    assert lookups == []
+    assert service.list_build_dialogue(world, empty, with_objective=True) == ([], None)
+    assert lookups == [(world, empty)]
+    with pytest.raises(ApplicationStateNotFoundError, match="conversation not found in verified World"):
+        service.list_build_dialogue("other-world", pending)
+    assert lookups == [(world, empty), ("other-world", pending)]
+
+
 def test_recent_history_explicit_archive_and_stable_activity_cursor(application_state_dsn):
     from application_state.agent_conversation.types import ArchiveCommand, ConversationTrashCommand, ReopenCommand
 
