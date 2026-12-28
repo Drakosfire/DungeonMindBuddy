@@ -528,3 +528,18 @@ Supplying it after a lookup alone gives no instruction to save. Preserve
 the original conversation for both votes. Replay uses the stored version
 and edit-only follow-ups retain v1. Keep the writer check pending the
 [paired Elderwyld evidence](../Reports/REPORT-domain-action-audit.md#elderwyld-evidence).
+
+### Typed Remember trial
+
+In eligible fresh World GM openings, the proposed second decision receives
+the admitted dialogue and the read-only subset of the Remember menu. Flash
+returns one action with its arguments. A named source that corrects an
+unanswered question supplies a title for reading. Searching names and counts
+is a separate goal. A saved lineup uses the existing encounter binding.
+
+The host owns authorization and document identity. A model title is a lookup
+hint only. An evidence question preserves the current constraints and prior
+referent. Neither field establishes a fact. Optional research for discussion
+does not gate an explicit read. Keep the original request and response
+for replay and distinguish provider calls from deterministic local selection.
+This contract alone leaves dispatch unchanged.
