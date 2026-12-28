@@ -148,3 +148,128 @@ def test_scoped_read_rechecks_the_played_encounter(client, monkeypatch, bath):
     saved.placement = p
     rows.pop(0)
     assert read().status_code == 409
+
+
+@pytest.fixture
+def hosted_inventory(bath, monkeypatch):
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+    from apps.live_control_server.services.player_inventory import display
+
+    placement, rows, sheet = bath
+    graph_api = display.graph
+    scope = port.service.sheets.Scope(world_id="elderwyld", native_world_id=BASE["native_world_id"])
+    principal = HostedOwnerGraphPrincipal("hosted_dms:one", "gm", "hosted_owner", "elderwyld", "one")
+    state = Row(
+        owner=principal, support="policy", calls=0, scope=scope, placement=placement, sheet=sheet,
+        head=Row(graph_schema=graph_api.NATIVE_VNEXT_GRAPH_SCHEMA, source_epoch=4,
+                 revision_id="r1", domain_contract_ref="domain", semantic_profile_ref="profile"),
+        binding=dict(managed_world_id=scope.world_id, native_world_id=scope.native_world_id, binding_version=3),
+    )
+    monkeypatch.setattr(display, "_last", None)
+    monkeypatch.setattr(graph_api, "_authorized_binding",
+                        lambda *a, **kw: (state.binding, state.support))
+    monkeypatch.setattr(graph_api.native, "read_repository", lambda: Row(record_database="records"))
+    monkeypatch.setattr(graph_api.native, "allows_direct_record_metadata", lambda repo: True)
+    monkeypatch.setattr(graph_api.native, "resolve_dungeonbuddy_descriptors", lambda **kw: None)
+
+    def current(db, *, space_id, expected_revision_id, authorize):
+        assert authorize(None, space_id, expected_revision_id)
+        assert not authorize(None, "elsewhere", expected_revision_id)
+        return state.head
+
+    def listing(*args):
+        state.calls += 1
+        return state.head.revision_id, rows, ["first", "second"]
+
+    monkeypatch.setattr(graph_api, "read_record_head_if_active", current)
+    monkeypatch.setattr(port.service, "admitted", listing)
+    state.read = lambda: port.sheet_facts(scope, 3, state.owner)
+    return state
+
+
+def test_sheet_reuse_tracks_authority_and_reprojects_custody(hosted_inventory):
+    from dataclasses import replace
+    from fastapi import HTTPException
+
+    s = hosted_inventory
+    rows = s.read()[1]
+    assert s.read()[1] is rows and s.calls == 1
+    for prior, count in [(s.placement.prior, 1), (None, 0)]:
+        p = s.placement.model_copy(update={"prior": prior})
+        result = port.items_at(rows, "pc", p, ([], []), s.sheet)
+        assert sum(i["name"] == "glowing mushrooms" for i in result) == count
+    for change in ({"source_epoch": 5}, {"revision_id": "r2"}, {"semantic_profile_ref": "updated"}):
+        s.head = Row(**{**vars(s.head), **change})
+        s.read()
+    assert s.calls == 4
+    s.owner = replace(s.owner, subject="hosted_dms:two", dms_subject="two")
+    s.read()
+    s.support = "revised"
+    s.read()
+    assert s.calls == 6
+    s.support = None
+    s.read()
+    s.read()
+    assert s.calls == 8
+    s.binding["binding_version"] = 4
+    with pytest.raises(HTTPException) as failure:
+        s.read()
+    assert failure.value.status_code == 409
+
+
+def test_changed_policy_during_cold_read_cannot_seed_recovery(hosted_inventory, monkeypatch):
+    from fastapi import HTTPException
+
+    s = hosted_inventory
+    load = port.service.admitted
+
+    def changed(*args):
+        result = load(*args)
+        s.support = "changed"
+        return result
+
+    monkeypatch.setattr(port.service, "admitted", changed)
+    with pytest.raises(HTTPException) as failure:
+        s.read()
+    assert failure.value.status_code == 409
+    s.read()
+    assert s.calls == 2
+
+
+def test_dropped_response_reconnect_shares_one_slow_listing(hosted_inventory, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    s = hosted_inventory
+    load = port.service.admitted
+    started, release = Event(), Event()
+
+    def slow(*args):
+        started.set()
+        assert release.wait(5)
+        return load(*args)
+
+    monkeypatch.setattr(port.service, "admitted", slow)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(s.read)
+        assert started.wait(5)
+        second = executor.submit(s.read)
+        release.set()
+        assert first.result()[1] is second.result()[1]
+    assert s.calls == 1
+
+
+def test_warm_sheet_still_requires_world_access(hosted_inventory, monkeypatch):
+    from fastapi import HTTPException
+    from apps.live_control_server.services.player_inventory import display
+
+    s = hosted_inventory
+    s.read()
+
+    def denied(*args, **kwargs):
+        raise HTTPException(403)
+
+    monkeypatch.setattr(display.graph, "_authorized_binding", denied)
+    with pytest.raises(HTTPException) as failure:
+        s.read()
+    assert failure.value.status_code == 403 and s.calls == 1

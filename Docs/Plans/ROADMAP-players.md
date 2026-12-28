@@ -59,6 +59,18 @@ the next reading. Temporary cover in Combat leaves this record intact.
 
 **Verified live 2026-12-28.** [World vocabulary and custody](../Reports/REPORT-world-vocabulary.md#production-cutover) now use reviewed, campaign-scoped identity links. Select a campaign under Inventory to see dated recap claims. The signed-in control showed five possessions split two and three across campaigns. World only intentionally excludes campaign claims. Unknown quantities and unverified transfers stay unresolved.
 
+**Read latency follow-up** · On the deployed retry-only release the World
+lookup still failed on both attempts. Collapse overlapping reads from the
+same hosted owner at the same binding, including a reconnect while the first
+read is finishing. Keep one worker-local set of admitted inventory facts.
+Check the current record head, source epoch, schema, domain, profile, owner,
+binding and document support before and after reuse. Project campaign,
+encounter placement, sheet revision and GM decisions anew. No cached
+response, stale fallback or reuse for writes, Sight or placement.
+A new worker or changed World still needs a full admitted graph read.
+See the concurrency, revocation and continuity controls in
+`tests/test_combat_inventory.py`.
+
 **Open performance issue.** On the verified release, inventory reads took 19–32 seconds after a graceful drain. Measure the admitted graph read under concurrent load before claiming latency parity. Preserve revision, principal, evidence, visibility and campaign checks.
 
 **Delivery goal.** Open a PC in Players and see the items the selected

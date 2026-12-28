@@ -8,6 +8,7 @@ from pydantic import Field
 from application_state.combat_encounters.placement import Closed, RunEncounterScope
 from . import combat_placement
 from .player_inventory import service
+from .player_inventory.display import sheet_facts
 from .player_inventory.projection import (
     LINKS,
     active,
@@ -183,7 +184,7 @@ def read(scope, version, principal, saved, body):
     )
     if not sheet:
         raise HTTPException(409, "This saved sheet is unavailable.")
-    graph, rows, _ = service.admitted(scope, version, principal)
+    graph, rows, _ = sheet_facts(scope, version, principal)
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
     items = items_at(rows, body.pc_id, p, decisions, sheet)
