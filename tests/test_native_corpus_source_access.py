@@ -1638,13 +1638,17 @@ def test_ranked_search_keeps_best_fitting_pair_under_shared_limit(priority, star
     assert [p.evidence_ref_id for p in reserved] == expected
 
 
-@pytest.mark.parametrize("last, drift", [(False, None), (True, None), (True, "graph_revision_id"),
-                                         (True, "source_authority_epoch")])
-def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, drift):
+@pytest.mark.parametrize("last, drift, incomplete", [
+    (False, None, "first"), (True, None, "first"), (True, None, "second"), (True, None, "over-limit"),
+    (True, "graph_revision_id", None), (True, "source_authority_epoch", None),
+])
+def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, drift, incomplete):
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_MATCHES
     from dungeonmind.application.vnext.native_source_access import NativeTextSpanSearch
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
 
     limit = core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES * core.MAX_NATIVE_TEXT_PASSAGE_WAVES
+    count = MAX_NATIVE_SPAN_SEARCH_MATCHES if incomplete == "over-limit" else 2
     refs = tuple(str(i) for i in range(limit + int(last)))
     access = object()
     batches = []
@@ -1658,9 +1662,10 @@ def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, dr
         second = batch[0] == str(limit)
         hits = [SimpleNamespace(pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id="a",
                                 source_revision_id="r"), matched_terms=tokens if second else ("bell",))
-                for ref in batch[:2]]
+                for ref in batch[:count]]
+        complete = incomplete != ("second" if second else "first")
         return NativeTextSpanSearch("changed" if second and drift == "graph_revision_id" else "g",
-            2 if second and drift == "source_authority_epoch" else 1, tuple(hits), second, len(batch), len(batch))
+            2 if second and drift == "source_authority_epoch" else 1, tuple(hits), complete, len(batch), len(batch))
 
     def acquire(_prepared, scoped, _sources, order, **kwargs):
         assert scoped is access
@@ -1679,6 +1684,7 @@ def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, dr
             run()
         assert not opened
     else:
-        assert run() == ((), True)  # First batch incomplete, even if the last was complete.
-        assert opened == [((str(limit),) if last else ()) + ("0", "1")]
+        assert run() == ((), True)
+        ranked = ((str(limit),) if last else ()) + refs[:count]
+        assert opened == [ranked[:MAX_NATIVE_SPAN_SEARCH_MATCHES]]
     assert batches == [refs[:limit]] + ([refs[limit:]] if last else [])
