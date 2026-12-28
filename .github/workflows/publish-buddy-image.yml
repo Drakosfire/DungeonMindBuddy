@@ -234,9 +234,39 @@ jobs:
         with:
           path: ${{ runner.temp }}/buddy-ui
           key: ${{ steps.ui.outputs.key }}
+      - name: Identify locked Python inputs
+        id: python_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fxq 'FROM scratch AS locked-python-export' Dockerfile.production; then
+            key=$(git rev-parse HEAD:Dockerfile.production HEAD:.dockerignore HEAD:pyproject.toml HEAD:uv.lock | sha256sum)
+            echo "key=buddy-python-amd64-v1-${key%% *}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: python_restored
+        if: steps.python_inputs.outputs.key != ''
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-python
+          key: ${{ steps.python_inputs.outputs.key }}
+      - name: Restore locked Python build context
+        id: python_context
+        if: steps.python_restored.outputs.cache-hit == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/buddy-python"
+          (cd "$cache" && sha256sum --status --strict --check manifest)
+          context=$(mktemp -d "$RUNNER_TEMP/buddy-python-context.XXXXXX")
+          tar -xf "$cache/runtime.tar" -C "$context"
+          test -s "$context/app/.venv/pyvenv.cfg"
+          echo "path=$context" >> "$GITHUB_OUTPUT"
       - name: Build and check the release image
         id: build
         env:
+          PYTHON_CONTEXT: ${{ steps.python_context.outputs.path }}
           UI_HIT: ${{ steps.restored.outputs.cache-hit }}
           UI_KEY: ${{ steps.ui.outputs.key }}
           REVISION: ${{ inputs.revision }}
@@ -282,6 +312,9 @@ jobs:
           if [[ "$UI_HIT" == true && -s "$cache/$dist/index.html" ]] &&
              (cd "$cache" && find "$dist" -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s manifest -); then
             context=(--build-context "ui-build=$cache")
+          fi
+          if [[ -n "${PYTHON_CONTEXT:-}" ]]; then
+            context+=(--build-context "locked-python=$PYTHON_CONTEXT")
           fi
           docker buildx build "${context[@]}" --platform linux/amd64 --target api --file Dockerfile.production \
             --build-arg VITE_HOSTED_GUEST_GRAPH="$GUEST_GRAPH" \
@@ -330,6 +363,31 @@ jobs:
         with:
           path: ${{ runner.temp }}/buddy-ui
           key: ${{ steps.ui.outputs.key }}
+      - name: Export the locked Python build context
+        id: export_python
+        if: steps.python_inputs.outputs.key != '' && steps.python_restored.outputs.cache-hit != 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          bundle=$(mktemp -d "$RUNNER_TEMP/buddy-python-export.XXXXXX")
+          trap 'rm -rf -- "$DOCKER_CONFIG" "$bundle"' EXIT
+          docker buildx build --platform linux/amd64 --target locked-python-export \
+            --file Dockerfile.production --output "type=local,dest=$bundle" .
+          test -s "$bundle/app/.venv/pyvenv.cfg"
+          cache="$RUNNER_TEMP/buddy-python"
+          mkdir -p "$cache"
+          cd "$cache"
+          tar -cf runtime.tar -C "$bundle" app/.venv
+          sha256sum runtime.tar > manifest
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.export_python.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-python
+          key: ${{ steps.python_inputs.outputs.key }}
       - name: Publish and record the immutable registry reference
         id: receipt
         env:

@@ -600,6 +600,74 @@ def test_ui_cache_inputs_and_restore(tmp_path):
     assert restore("true") == ""
 
 
+def test_locked_python_release_cache_keys_and_restores_exact_bundle(tmp_path):
+    import tarfile
+
+    import yaml
+
+    root = SCRIPT.parents[1]
+    workflow = yaml.load(
+        (root / ".github/workflows/publish-buddy-image.yml").read_text(), Loader=yaml.BaseLoader,
+    )
+    steps = {step.get("id"): step for step in workflow["jobs"]["publish"]["steps"]}
+    source = tmp_path / "source"
+    source.mkdir()
+    git = ["git", "-C", str(source), "-c", "user.name=Test", "-c", "user.email=test@example.org"]
+    subprocess.run([*git, "init", "-q"], check=True)
+
+    for name in ("Dockerfile.production", ".dockerignore", "pyproject.toml", "uv.lock"):
+        (source / name).write_bytes((root / name).read_bytes())
+
+    def key():
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "release"], check=True)
+        output = tmp_path / "key"
+        output.write_text("")
+        subprocess.run(
+            ["bash", "-c", steps["python_inputs"]["run"]], cwd=source, check=True,
+            env=dict(os.environ, GITHUB_OUTPUT=str(output)),
+        )
+        return output.read_text().strip()
+
+    baseline = key()
+    assert baseline.startswith("key=buddy-python-amd64-v1-")
+    (source / "README.md").write_text("unrelated release change")
+    assert key() == baseline
+    with (source / "uv.lock").open("a") as lock:
+        lock.write("\n# changed lock")
+    assert key() != baseline
+    (source / "Dockerfile.production").write_text("FROM scratch\n")
+    assert key() == ""
+
+    runner = tmp_path / "runner"
+    cache = runner / "buddy-python"
+    cache.mkdir(parents=True)
+    cfg = tmp_path / "pyvenv.cfg"
+    cfg.write_text("home = /usr/local/bin\n")
+    (tmp_path / "python").symlink_to("/usr/local/bin/python3")
+    archive = cache / "runtime.tar"
+    with tarfile.open(archive, "w") as bundle:
+        bundle.add(cfg, arcname="app/.venv/pyvenv.cfg")
+        bundle.add(tmp_path / "python", arcname="app/.venv/bin/python")
+    (cache / "manifest").write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + "  runtime.tar\n")
+
+    output = tmp_path / "context"
+    output.write_text("")
+    env = dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output))
+    cmd = ["bash", "-c", steps["python_context"]["run"]]
+    subprocess.run(cmd, check=True, env=env)
+    context = Path(output.read_text().strip().removeprefix("path="))
+    assert (context / "app/.venv/pyvenv.cfg").read_text() == cfg.read_text()
+    assert (context / "app/.venv/bin/python").is_symlink()
+    assert "restore-keys" not in steps["python_restored"]["with"]
+
+    output.write_text("")
+    with archive.open("ab") as corrupt:
+        corrupt.write(b"damaged")
+    assert subprocess.run(cmd, env=env, capture_output=True).returncode != 0
+    assert output.read_text() == ""
+
+
 @pytest.mark.parametrize("failures,message,attempts,success", [
     (0, "unknown blob", 1, True),
     (2, "unknown blob", 3, True),
