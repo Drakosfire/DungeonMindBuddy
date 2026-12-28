@@ -196,17 +196,31 @@ it.each([undefined, "", "   ", " owner-a ", 42, null])("rejects an authenticated
   expect(screen.queryByText("Private graph")).not.toBeInTheDocument();
 });
 
-it("ignores an older account response after a newer logout response", async () => {
+it("cancels the old check and ignores its response after a newer sign-out", async () => {
   let resolveOld!: (value: Response) => void;
-  const fetchMock = vi.fn()
+  const fetchMock = vi.fn<typeof fetch>()
     .mockReturnValueOnce(new Promise<Response>(resolve => { resolveOld = resolve; }))
     .mockResolvedValueOnce(response(401, { status: "signed_out" }));
   vi.stubGlobal("fetch", fetchMock);
   render(<HostedAuthGate enabled><div>Private graph</div></HostedAuthGate>);
   fireEvent(window, new Event("focus"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[0][1]?.signal?.aborted ?? false).toBe(true);
+  expect(fetchMock.mock.calls[1][1]?.signal?.aborted ?? true).toBe(false);
   await screen.findByRole("link", { name: "Sign in with DungeonMind" });
   await act(async () => resolveOld(response(200, { status: "authenticated", subject: "old-owner" })));
   expect(screen.queryByText("Private graph")).not.toBeInTheDocument();
+});
+
+it("cancels a pending session check when the gate unmounts", () => {
+  const fetchMock = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => {}));
+  vi.stubGlobal("fetch", fetchMock);
+  const { unmount } = render(<HostedAuthGate enabled><div>Private graph</div></HostedAuthGate>);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  unmount();
+
+  expect(fetchMock.mock.calls[0][1]?.signal?.aborted ?? false).toBe(true);
 });
 
 it("refreshes access without rerendering unchanged session consumers", async () => {
