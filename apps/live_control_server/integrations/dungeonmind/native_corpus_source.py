@@ -101,7 +101,7 @@ class NativeCorpusContext:
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
         return MappingProxyType(captured_source_presentation(
-            self.admitted_source_metadata, self.authority.managed_world_id))
+            self.admitted_source_metadata, self.authority))
 
 
 def _ref(ref, family):

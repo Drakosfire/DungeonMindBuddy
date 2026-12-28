@@ -344,7 +344,7 @@ class NativeBodyNavigation:
             from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
             items = context.admitted_source_metadata
-            labels = source_display_metadata(items, context.authority.managed_world_id)
+            labels = source_display_metadata(items, context.authority)
             self._source_display, self._direct_sources = {}, {}
             self._recap_handles = set()
             for item, label in zip(items, labels):

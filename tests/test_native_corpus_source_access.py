@@ -172,7 +172,7 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     assert member.presentation_name == again.presentation_name == 'Session 9 recap'
     assert member.session_scope == again.session_scope == 9
     assert member.registered_campaign_id == again.registered_campaign_id == 'longmont-c1'
-    assert calls == ['managed'] and text == BODY
+    assert calls == [prepared.authority] and text == BODY
 
 
 def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_naming(lane, monkeypatch):

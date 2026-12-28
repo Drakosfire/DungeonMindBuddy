@@ -369,7 +369,7 @@ def recap_metadata(**changes):
     from application_state.source.types import SourceRevisionMetadata
     return SourceRevisionMetadata.model_validate(dict(
         source_revision_id=APP_REVISION,source_artifact_id="recap",source_domain="recap",
-        campaign_id="c1",session_id="session-8",world_id="managed",
+        campaign_id="c1",session_id="session-8",world_id="world:test",
         content_sha256=sha256(BODY.encode()).hexdigest(),media_type="text/markdown",encoding="utf-8",
         lineage={},created_at="2026-10-29T00:00:00Z",
     ) | changes)
@@ -389,7 +389,7 @@ def test_registered_recap_names_use_exact_metadata_without_opening_bodies(inspec
     nav=packet["catalogue"]["sources"][0]["navigation"]
     assert (nav["label"],nav["campaign_id"],nav["session_id"],nav["kind"]) == (
         "Session 8 recap","c1","session-8","recap")
-    assert seen == [dict(bindings=[("recap",sha256(BODY.encode()).hexdigest())],world_id="managed")]
+    assert seen == [dict(bindings=[("recap",sha256(BODY.encode()).hexdigest())],world_id="world:test")]
 
 
 @pytest.mark.parametrize("changes",[
