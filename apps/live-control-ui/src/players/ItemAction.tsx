@@ -10,6 +10,19 @@ import type {Definition} from './ItemBinding';
 
 type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
+type Cost={cost:string;spent:boolean};
+export type ItemTurn={round:number;attack:Cost;restore:Cost};
+
+export function ItemTurnStatus({turn}:{turn:ItemTurn}){
+  const host=useContext(ItemHost);
+  if(!host?.casting||host.actor.id!==host.draft.active_turn_entity_id||turn.round!==host.draft.round)return null;
+  return <div className="item-turn" role="status" aria-label="Equipment this round">
+    <span>Items · R{turn.round}</span>
+    {[turn.attack,turn.restore].map(({cost,spent})=>
+      <span key={cost} data-spent={spent}>{cost} {spent?"spent":"ready"}</span>)}
+  </div>;
+}
+
 export type ItemAttempt={record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
@@ -46,11 +59,16 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
     {d.kind==="attack"&&<button type="button" className="item-verb" disabled>Attack</button>}
     <small>{compact?"On their turn":"Available on "+host.actor.name+"’s turn"}</small>
   </>;
+  const turn=view.item_turn;
+  if(!turn||turn.round!==host.draft.round)return <small>Checking turn…</small>;
+  const cost=d.kind==="attack"?turn.attack:turn.restore;
+  const reason=cost.spent?cost.cost+" spent · Round "+turn.round:undefined;
   return <>
     {!compact&&summary}
-    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
-      ["Drink","Administer"].map(label=><button type="button" className="item-verb" key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
-    {mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
+    {!compact&&reason&&<small>{reason}</small>}
+    {d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
+      ["Drink","Administer"].map(label=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
+    {!cost.spent&&mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
   </>;
 }
 

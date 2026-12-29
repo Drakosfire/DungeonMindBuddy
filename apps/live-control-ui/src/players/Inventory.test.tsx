@@ -415,6 +415,8 @@ it("requires an explicit finesse choice and posts the selected occurrence",async
   expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"graph:a",observation:{binding:{definition:"blade",ability:"Dexterity",trained:true,ready:false}}});
 });
 
+const readyTurn={round:8,attack:{cost:"Action",spent:false},restore:{cost:"Bonus Action",spent:false}};
+
 it("targets inside a modal over the sheet and uses the exact reviewed stack through damage",async()=>{
   const {ItemAction,ItemHost}=await import("./ItemAction");
   const {TrackerTargets}=await import("../combat/TrackerTargets");
@@ -422,9 +424,9 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const bow={...item,key:"bow",name:"Custom crossbow",state:"carried",quantity:1,reviews:[{observation:{binding:{definition:"ranged",ready:true}}}]};
   const stack={...bow,key:"my bolts",name:"Bolt",quantity:4,reviews:[{observation:{binding:{definition:"ammo/ranged",ready:true}}}]};
-  const data={...view,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
+  const data={...view,item_turn:readyTurn,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:"ask",request:"r2",decision:{kind:"damage",pools:[{dice:1,sides:8},{dice:1,sides:4}]}}).mockResolvedValueOnce({status:"saved"});
   const set=vi.fn();
@@ -455,7 +457,7 @@ const printedWeapon={...item,name:"Crossbow, Light",key:"sheet:3:1",source:"shee
   weapon:"Light Crossbow",quantity:1,recognition:{attack:"+5 · 1d8+2 Piercing",ammo:"Bolt",
     binding:{definition:"bow",ability:"Dexterity",trained:true,ready:true}}};
 const bolts={...printedWeapon,key:"sheet:3:2",name:"Crossbow Bolts",quantity:20,weapon:undefined,recognition:{for_weapons:["bow"]}};
-const recognized={...view,stock_pin:"p",items:[printedWeapon,bolts],definitions:{bow:{
+const recognized={...view,item_turn:readyTurn,stock_pin:"p",items:[printedWeapon,bolts],definitions:{bow:{
   kind:"attack",name:"Light Crossbow",modes:["ranged"],ammo:"Bolt",damage:"Piercing",abilities:["Dexterity"]}}};
 
 it("shows the checked printed attack, properties and compatible stack on the shared sheet",async()=>{
@@ -479,7 +481,7 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   const actor={id:"a",name:"Scout"};
   const data={...recognized,items:[printedWeapon,{...bolts,quantity}]};
   const body=(id:string)=>{
-    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
+    const draft={round:8,active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
     return <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
       <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
     </ItemHost.Provider>;
@@ -505,7 +507,7 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
   const send=vi.fn().mockRejectedValueOnce(Error("Check hands")).mockResolvedValue({status:"saved"});
   const data={...recognized,items:[printedWeapon,bolts,{...bolts,key:"other",quantity:null}]};
   render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
@@ -547,7 +549,7 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   const data={...recognized,definitions:{bow:{...recognized.definitions.bow,grip:2}},items:[weapon],campaign:"b",session:32,encounter_id:"fight",revision:290,can_review:false};
   const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
   const actor={id:"a",name:"Scout",team:"pc"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
     {id:"x",name:"Unknown",hp:8,team:"enemy",ac:"varies"},{id:"y",name:"Zero",hp:7,team:"enemy",ac:0},
     {id:"b",name:"Hybrid",hp:10,team:"enemy",ac:13},{id:"gone",name:"Defeated",hp:2,team:"enemy",defeated:true}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
@@ -594,7 +596,7 @@ it.each([
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor={id:"a",name:"Scout",team:"pc"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",team:"enemy",name:"Target",ac:12,hp:10}]};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",team:"enemy",name:"Target",ac:12,hp:10}]};
   const send=vi.fn().mockResolvedValue({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
   const dagger={...printedWeapon,name:"Dagger",quantity:null,recognition:{binding:{definition:"blade",ready:true}}};
   const data={...recognized,items:[dagger,{...dagger,key:"second"}],definitions:{blade:{
@@ -613,4 +615,58 @@ it.each([
   fireEvent.click(screen.getByText("Enter roll →"));
   expect(await screen.findByLabelText("d20")).toBeVisible();
   expect(send.mock.calls[0][0]).toMatchObject({target:"b",item:"second",mode,opening});
+});
+
+it("shows separate costs in Combat and blocks spent actions before targeting from either section",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"b",session:32}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const weapon={...printedWeapon,name:"Dagger",recognition:{binding:{definition:"blade",ready:true}}};
+  const potion={...weapon,name:"Potion",key:"p",recognition:{binding:{definition:"dose",ready:true}}};
+  const data={...recognized,definitions:{
+    blade:{kind:"attack",name:"Dagger",modes:["melee","thrown"]},
+    dose:{kind:"restore",name:"Potion of Healing"}},
+    items:[weapon,potion],campaign:"b",session:32,encounter_id:"fight",can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory");
+  function sheet(revision:number,turn:typeof readyTurn){
+    const actor={id:"a",name:"Scout"};
+    const draft={active_turn_entity_id:"a",round:turn.round,entities:[actor]};
+    read.mockResolvedValueOnce({...data,revision,item_turn:turn} as unknown as import("./Inventory").View);
+    return <EncounterInventory.Provider value={{saved:{...saved,revision}}}>
+      <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+        <Inventory {...props} showAttacks/>
+      </ItemHost.Provider>
+    </EncounterInventory.Provider>;
+  }
+  const send=vi.fn();
+  try{
+    const page=render(sheet(290,{...readyTurn,attack:{cost:"Action",spent:true}}));
+    const nav=within(screen.getByRole("navigation"));
+    expect(await nav.findByText("Action spent")).toBeVisible();
+    expect(nav.getByText("Bonus Action ready")).toBeVisible();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Dagger Sheet/}));
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    expect(screen.getByText("Action spent · Round 8")).toBeVisible();
+    const blocked=screen.getAllByRole("button",{name:/^(Attack|Throw)$/});
+    expect(blocked).toHaveLength(4);
+    for(const button of blocked){
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByText("Drink")).toBeEnabled();
+    page.rerender(sheet(291,{...readyTurn,restore:{cost:"Bonus Action",spent:true}}));
+    expect(await nav.findByText("Action ready")).toBeVisible();
+    expect(nav.getByText("Bonus Action spent")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Attack"})).toBeEnabled();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    for(const label of ["Drink","Administer"])expect(screen.getByText(label)).toBeDisabled();
+    page.rerender(sheet(292,{...readyTurn,round:9}));
+    expect(await nav.findByText("Items · R9")).toBeVisible();
+    expect(nav.queryByText(/spent/)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{read.mockRestore()}
 });

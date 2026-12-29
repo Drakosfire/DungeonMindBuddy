@@ -47,6 +47,17 @@ refused the shot. Checked the rendered dialog on 320 and 440 px sheets.
 The narrow melee view shows targets and one action with options closed.
 The critical prompt retains the target and focuses the first die.
 
+**Equipment this round** · The active character’s sticky Combat sheet
+shows the round and two item costs. Attack and Throw share one Action.
+Drink and Administer share one Bonus Action. A miss or a melee attack
+with no stock change still uses the Action. Spent buttons stay visible
+and disabled in Attacks and Inventory. The same saved inventory events
+drive the read and settlement. Undo item restores its cost. The next
+round starts fresh. This describes the equipment ledger only. Spells,
+reactions and Extra Attack do not share it. No extra request or inferred
+spending from the last receipt. Checked both costs on one line at 305
+and 440 px with the spent weapon verbs crossed out.
+
 **Ammunition** ·
 A second verified profile printed +4 and 1d8+1 Piercing with no matching
 bolts. The weapon was recognized but no existing stack could pay.

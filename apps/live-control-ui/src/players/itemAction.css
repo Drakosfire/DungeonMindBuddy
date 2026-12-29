@@ -12,6 +12,15 @@
 .pc button.item-verb:enabled:is(:hover,:focus-visible){color:#5a1d14;background:#782e2312;text-decoration-color:currentColor}
 .pc button.item-verb:focus-visible{outline:2px solid #742c24;outline-offset:1px}
 .pc :is(.pc-inventory .inv-footer,.sheet-strike) button.item-verb:disabled{color:#70553a;opacity:1;text-decoration:none;cursor:default}
+.combat-player .pc-sheet-nav .item-turn{
+  order:1;flex:1 0 100%;display:flex;align-items:center;justify-content:space-around;
+  flex-wrap:wrap;gap:2px 6px;font-size:12px;line-height:1.4;color:var(--quiet)
+}
+.item-turn [data-spent]{white-space:nowrap;font-weight:600;color:var(--ui-text-primary)}
+.item-turn [data-spent=true]{color:var(--gold)}
+.pc :is(.pc-inventory .inv-footer,.sheet-strike) button.item-verb[aria-description]:disabled{
+  text-decoration:line-through
+}
 dialog.item-wizard{width:min(26rem,calc(100vw - 16px));padding:0 12px 10px;max-height:calc(100dvh - 24px);box-shadow:0 10px 40px #05081488}
 dialog.item-wizard::backdrop{background:#05091455}
 dialog.item-wizard header{align-items:start;gap:8px;padding:10px 0 7px;background:#141c29}
