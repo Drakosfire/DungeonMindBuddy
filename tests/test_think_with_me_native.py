@@ -153,3 +153,11 @@ def test_fixture_rejects_unexpected_admission_before_read(readback, monkeypatch)
     monkeypatch.setattr(native.corpus, "open_native_corpus_member", lambda *_: pytest.fail("Unexpected read"))
     with pytest.raises(ValueError, match="fixture inventory"):
         verify()
+
+
+def test_fixture_requires_one_receipt_per_source_before_read(readback, monkeypatch):
+    verify, _, _, prepared = readback
+    prepared.admitted_source_metadata = [Row(evidence_ref_ids=("0", "1")), Row(evidence_ref_ids=("extra",))]
+    monkeypatch.setattr(native.corpus, "open_native_corpus_member", lambda *_: pytest.fail("Unexpected read"))
+    with pytest.raises(ValueError, match="fixture inventory"):
+        verify()

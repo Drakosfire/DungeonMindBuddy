@@ -68,9 +68,11 @@ def fixture_capture(prepared, references):
 
     refs = tuple(references)
     inventory = prepared.admitted_source_metadata
-    if len(set(refs)) != len(refs) or len(inventory) != len(refs) or {
-        ref for item in inventory for ref in item.evidence_ref_ids if ref in refs
-    } != set(refs):
+    requested = set(refs)
+    matches = [requested.intersection(item.evidence_ref_ids) for item in inventory]
+    if (len(requested) != len(refs) or len(inventory) != len(refs)
+            or any(len(match) != 1 for match in matches)
+            or set().union(*matches) != requested):
         raise ValueError("Native admission differs from fixture inventory")
     bodies = {}
     members = []
