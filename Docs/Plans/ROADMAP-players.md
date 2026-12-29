@@ -1,5 +1,7 @@
 # Players in Buddy
 
+[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · Players supplies accepted, revision-bound feature, class-level and item evidence. Combat owns the turn and its receipts. Do not derive Extra Attack from total character level or equipment ownership.
+
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
 ## Automatic equipment recognition
