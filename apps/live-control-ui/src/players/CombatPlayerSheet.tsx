@@ -123,7 +123,7 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
         if(live&&live.occurrence===id&&props.spend)return {label:hold?"Slots":undefined,form:dismiss=>
           <StagedCast {...props} hold={hold} spend={props.spend!} card={live} dismiss={dismiss}/>};
         if(!bound||bound.occurrence!==id){
-          if(rows&&props.casting)return {note:<p>{row?.reason??'Check Abilities for other ways to cast.'}</p>};
+          if(rows&&props.casting)return {note:<p>{row?.reason??'No direct cast from this entry.'}</p>};
           return;
         }
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
