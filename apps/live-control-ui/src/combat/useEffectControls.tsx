@@ -6,6 +6,10 @@ import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
 import {remainingRounds,strongestSpeed,rowEffects,validEffectState} from './ongoingEffects';
 
+export function lostActivation(before:AnyCombatDraft,after:AnyCombatDraft){
+  return before.effects?.active.some(e=>e.activation&&!after.effects?.active.some(n=>n.id===e.id));
+}
+
 export function guardLinks(next:AnyCombatDraft) {
   if(!validEffectState(next)) throw new Error('End linked effects and review summons before removing a creature.');
 }
@@ -19,6 +23,11 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const [exported,setExported]=useState<D|null>(null);
   function track(before:D,after:D) {
     const a=before.effects,b=after.effects;
+    // Removed server-issued terms cannot be re-created by a draft save.
+    if (lostActivation(before,after)) {
+      undo.current=null;
+      return;
+    }
     if (a?.retcon!==b?.retcon) { undo.current=null; return; }
     if (a!==b && (a?.cursor!==b?.cursor || a?.processed!==b?.processed) &&
         !a?.pending.length && !b?.pending.length && (a?.recent.length??0)===(b?.recent.length??0) &&

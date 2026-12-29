@@ -375,7 +375,7 @@ def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_
 
 
 @router.post("/{encounter_id}/cast")
-def cast_spell(encounter_id: UUID, body: Inspect | Decision | immediate.Inspect | immediate.Decline | combat_items.Use | LightQuery | Armor | Attempt | Offers | Settlement | Sight | Undo, request: Request,
+def cast_spell(encounter_id: UUID, body: Inspect | Decision | immediate.Inspect | immediate.activations.Use | immediate.Decline | combat_items.Use | LightQuery | Armor | Attempt | Offers | Settlement | Sight | Undo, request: Request,
                world_id: Annotated[str, Query(min_length=1, max_length=63)]) -> dict:
     from .players import authorized, check
     from apps.live_control_server.services.combat_cast import handle
@@ -384,7 +384,7 @@ def cast_spell(encounter_id: UUID, body: Inspect | Decision | immediate.Inspect 
         def recheck():
             require_combat_encounter_access(request, world_id)
             check(request, scope, version)
-        if isinstance(body,(immediate.Inspect,immediate.Decline)):
+        if isinstance(body,(immediate.Inspect,immediate.activations.Use,immediate.Decline)):
             return immediate.handle(scope,version,encounter_id,body,recheck,principal)
         if isinstance(body, combat_items.Use):
             return combat_items.handle(scope,version,principal,encounter_id,body,recheck)

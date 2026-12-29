@@ -10,7 +10,7 @@ import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
-import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
+import {guardLinks,lostActivation,useEffectControls} from '../../combat/useEffectControls';
 import {priorTurn} from '../../combat/ongoingEffects';
 import {traverseRecorded} from '../../combat/combatTurn';
 import {damageCheck} from '../../combat/effectResolution';
@@ -1036,7 +1036,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>{visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
+                      .catch(e=>setError(e.message))}>{visibleDraft.last_cast.ability?'Undo ability':visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || !canBack} title={canBack?"Previous recorded turn":earlier?.pending.length?"Resolve due checks before going back":"No previous recording from this position"}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
@@ -1146,7 +1146,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                   }} key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
+                  undo={defeatUndo?.after === visibleDraft && !lostActivation(defeatUndo.before,visibleDraft) && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
                     autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
                     onClick={() => {
                       const trigger = defeatUndo.trigger;
