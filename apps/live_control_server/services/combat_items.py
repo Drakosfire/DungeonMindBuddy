@@ -169,10 +169,11 @@ def resolve(saved, sheet, x, items, rows):
             and item.get("recognition", {}).get("can_count_ammo"),
             "Check existing ammunition before counting a new stack.",
         )
-    activation = "Action" if attack else "Bonus Action"
+    activation = stock.ITEM_COSTS[rule["kind"]]
     check(
         stock.available(rows, saved.encounter_id, draft.round, activation),
-        "This item activation was already used this round.",
+        f"{source.name} spent their {activation} in round {draft.round}. "
+        "Check Undo item or wait for the next round.",
     )
     turn = draft.round
     a = actor(source)
