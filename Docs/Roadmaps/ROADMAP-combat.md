@@ -2,6 +2,8 @@
 
 ### H4 and H5 · Source grants and recovery
 
+**Delivered** · [First-level scope, tests, release and limitations](../Reports/REPORT-character-grants.md). Rage consequences remain manual.
+
 **Goal** · Construct one capability from independent grants. Preserve its
 authority, recipient, payment alternatives and recovery across encounters.
 Supply game quantities, timing and exceptions from the rules. Keep the
@@ -24,7 +26,7 @@ as the coverage record.
 
 **[Measured comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/party)** · [Twelve level-one sheets](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/sheets.md) and 988 character-rule rows. All twelve actors projected their own Dash speed through the local worker. Of 33 selected spells, 28 have offline construction evidence. The class permission check held six occurrences. No live character or cast certification. No deployment.
 
-**Next** · Keep the source, recipient and payment account distinct when two grants authorize one action. Test the Forest Gnome Druid’s two routes to Speak with Animals and compare short and long rest recovery on Second Wind and Rage. Combat should quote the chosen payment once and retain the source on spend, replay and undo. Mastery remains disabled in the inspected weapon path.
+**Follow-up** · The grant and payment comparison above covers the three audited controls. Other character obligations remain open. Mastery remains disabled in the inspected weapon path.
 
 **Goal** · Determine which operations a ruleset must supply to take a
 character from choices to a playable turn. Use twelve level-one characters
