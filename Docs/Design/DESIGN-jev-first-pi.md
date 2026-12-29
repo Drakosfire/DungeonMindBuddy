@@ -176,8 +176,8 @@ stops for exhaustion and lack of progress. A closed or stale prefix cannot
 admit further reads. No new operation is available to edit or save content.
 Skip optional review when discovery is closed and the only remaining offers
 are Rules or plan and preparation records for a session whose review has
-already been read, provided Jev explicitly excluded each offer in the settled
-batch. The next ordinary ballot can still reopen any eligible offer using the
+already supplied a passage, provided Jev explicitly excluded each offer in
+the settled batch. The next ordinary ballot can still reopen any eligible offer using the
 new evidence. A saved passage, another session, or an offer without a verified
 exclusion keeps optional review eligible.
 The absence of a review preserves the existing wire and ledger.

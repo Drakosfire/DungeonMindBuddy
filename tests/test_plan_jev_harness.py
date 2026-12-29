@@ -4120,15 +4120,34 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
     if skip_review:
+        from types import SimpleNamespace
+
         from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+        from application_state.agent_conversation.neighborhood_replay import ExcludedReplayCandidate
         from application_state.agent_conversation.world_session_selection import DESCRIPTIONS
+        from apps.live_control_server.services.pi_evidence_review import _has_review_lead
 
         batch, final = (e for e in execution.events if type(e) is NativeRetrievalSelectedV2)
         assert batch.post_read_plan == "review_after_reads"
-        excluded = {row.kind for row in batch.exclusion_replay.candidates}
-        assert {DESCRIPTIONS["plan"], DESCRIPTIONS["preparation"]} <= excluded
+        excluded = batch.exclusion_replay.candidates
+        assert {DESCRIPTIONS["plan"], DESCRIPTIONS["preparation"]} <= {row.kind for row in excluded}
         assert final.operation == "finish_retrieval" and final.native_follow_up is None
         assert not any(e.kind == "native_read_batch_concluded_v1" for e in execution.events)
+
+        parent = SimpleNamespace(candidates=excluded, allowed_operations=("select_candidates", "finish_retrieval"))
+        settled = execution.events[:final.sequence]
+        assert not _has_review_lead(parent, batch, settled)
+        empty_record = event.record.model_copy(update={"source": event.record.source.model_copy(update={"passages": ()})})
+        empty_read = event.model_copy(update={"record": empty_record})
+        assert _has_review_lead(parent, batch, [empty_read if row is event else row for row in settled])
+
+        passage = ExcludedReplayCandidate(handle="native-direct-source:another", label="River crossing",
+                                         kind="Exact source section")
+        revisitable = [*excluded, passage]
+        expanded = batch.model_copy(update={"exclusion_replay": batch.exclusion_replay.model_copy(
+            update={"candidates": revisitable, "total": len(revisitable)})})
+        assert _has_review_lead(SimpleNamespace(candidates=revisitable, allowed_operations=parent.allowed_operations),
+                                expanded, settled)
     if kind == "review":
         claim, = turn.completion.answer_segments
         assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined. The boat left."

@@ -118,10 +118,12 @@ def _has_review_lead(parent, selected, events):
         return False
     reviewed = {event.record.session for event in events
                 if type(event) is WorldSessionRead and event.record is not None
-                and event.record.source.kind == "review"}
-    choices = session_choices(session_catalog(events))
-    return any(handle not in choices or choices[handle][0] not in reviewed
-               or choices[handle][1] == "review" for handle in session_handles)
+                and event.record.source.kind == "review" and event.record.source.passages}
+    reviewed_preparation = {
+        handle for handle, (session, kind) in session_choices(session_catalog(events)).items()
+        if session in reviewed and kind in ("plan", "preparation")
+    }
+    return not session_handles.issubset(reviewed_preparation)
 
 
 def _state(execution, parent, published):
