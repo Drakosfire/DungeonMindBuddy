@@ -165,7 +165,13 @@ def _seed_record_pair(explorer, monkeypatch, native_core_dsn, *, person, locatio
     }
 
 
-def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch, native_core_dsn):
+# These ballots need the canonical dnd5e:allied_with option. The base
+# profile retains the retired dungeonbuddy label for historical reads only.
+alliance_profile = pytest.mark.parametrize("recap_lane", ["reviewed_observation_manual"], indirect=True)
+
+
+@alliance_profile
+def test_complete_connect_ignores_unrelated_prior_label_spans(recap_lane, explorer, monkeypatch, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     _seed_record_pair(
         explorer, monkeypatch, native_core_dsn,
@@ -183,7 +189,8 @@ def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypa
 
 
 @pytest.mark.parametrize("choice", ["graph_connect", "clarify"])
-def test_named_pi_connect_and_recover(explorer, monkeypatch, choice, native_core_dsn):
+@alliance_profile
+def test_named_pi_connect_and_recover(recap_lane, explorer, monkeypatch, choice, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     ids = _seed_record_pair(
         explorer, monkeypatch, native_core_dsn,
@@ -221,8 +228,9 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice, native_core
     assert _read(explorer).json()["graph"] == after
 
 
+@alliance_profile
 def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(
-    explorer, monkeypatch, native_core_dsn,
+    recap_lane, explorer, monkeypatch, native_core_dsn,
 ):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     _seed_record_pair(
@@ -249,7 +257,8 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(
 
 
 @pytest.mark.parametrize("fact", ["b_patron_of", "inverted", "none", "missing"])
-def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact, native_core_dsn):
+@alliance_profile
+def test_connect_binding_from_ordinary_language(recap_lane, explorer, monkeypatch, fact, native_core_dsn):
     """Exercise the effect boundary directly. Discovery is a separate browser gate."""
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     ids = _seed_record_pair(explorer, monkeypatch, native_core_dsn, person="Zara", location="Harbor")
@@ -374,8 +383,9 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
 
 @pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "preview_loss", "question_loss", "restart", "receipt", "lost_cancel", "click", "cross_click", "workspace_click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
+@alliance_profile
 def test_question_and_objective_share_transaction(
-    explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn,
+    recap_lane, explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn,
     native_core_dsn,
 ):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
@@ -1062,8 +1072,9 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (SAVE, "clarify", "clarify"),
     (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify"),
 ])
+@alliance_profile
 def test_turn_service_records_pi_result_once(
-    surface, explorer, world_chat, monkeypatch, message, choice, expected, native_core_dsn,
+    recap_lane, surface, explorer, world_chat, monkeypatch, message, choice, expected, native_core_dsn,
 ):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
@@ -1249,8 +1260,9 @@ def graph_attempts(chat, turn_id):
 
 
 @pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged"), (False, "withdrawn")])
+@alliance_profile
 def test_unrelated_saved_prep_replay(
-    explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn,
+    recap_lane, explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn,
     native_core_dsn,
 ):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
@@ -1435,8 +1447,9 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
 
 
 @pytest.mark.parametrize("boundary", ["absent", "checkpoint", "uncertain", "committed"])
+@alliance_profile
 def test_recover_connect_uses_only_the_frozen_operation(
-    explorer, monkeypatch, boundary, application_state_dsn, native_core_dsn,
+    recap_lane, explorer, monkeypatch, boundary, application_state_dsn, native_core_dsn,
 ):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
@@ -1498,8 +1511,9 @@ def test_recover_connect_uses_only_the_frozen_operation(
 
 
 @pytest.mark.parametrize("operation", ["connect", "add", "atomic"])
+@alliance_profile
 def test_explicit_retry_resumes_only_the_admitted_preparation(
-    explorer, monkeypatch, operation, native_core_dsn,
+    recap_lane, explorer, monkeypatch, operation, native_core_dsn,
 ):
     from tests.test_native_graph_explorer import InMemoryExplorerStore
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
@@ -1609,8 +1623,9 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
 
 
 @pytest.mark.parametrize("loaded", [False, True, "new_after_question"])
+@alliance_profile
 def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(
-    explorer, build_case, monkeypatch, tmp_path, loaded, native_core_dsn,
+    recap_lane, explorer, build_case, monkeypatch, tmp_path, loaded, native_core_dsn,
 ):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
