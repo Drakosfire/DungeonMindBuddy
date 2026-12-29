@@ -827,3 +827,39 @@ it("withholds opportunity and readied weapon use after spending a reaction",asyn
   expect(screen.getByText("Opportunity")).toBeDisabled();
   expect(screen.getByText("React")).toBeDisabled();
 });
+
+it("uses one turn read before slow inventory, discards stale choices and falls back if verification fails",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const inventory=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
+  const menu={status:"standard",roots:["Dash"],forms:{extend:{root:"Dash",label:"Dash",operation:"ordinary",skills:[],hold:null}},
+    movement:{speed:30,extra:0,used:0},grants:[]};
+  const standard=vi.fn().mockResolvedValue(menu);
+  const directions=vi.fn().mockResolvedValueOnce({status:"directions",menu,grants:[],economy:{
+    active:true,balances:[{key:"action",label:"Action",left:1}],rulings:[]}})
+    .mockRejectedValueOnce(Error("Feature unavailable"));
+  function sheet(revision:number){
+    const saved={encounter_id:"fight",world_id:"test",revision,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+    const host={actor:{id:"a",hp:12},draft:{},casting:{key:String(revision),standard,directions,send:vi.fn()}};
+    return <StrictMode><EncounterInventory.Provider value={{saved}}>
+      <ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+        <Inventory {...props} showAttacks/>
+      </ItemHost.Provider>
+    </EncounterInventory.Provider></StrictMode>;
+  }
+  try{
+    const page=render(sheet(2));
+    fireEvent.click(screen.getByText("Standard actions"));
+    await screen.findByRole("button",{name:"Action ready"});
+    expect(screen.getByText("Checking equipment…")).toBeVisible();
+    expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
+    expect(standard).not.toHaveBeenCalled();
+    expect(directions).toHaveBeenCalledTimes(1);
+    page.rerender(sheet(3));
+    expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+    fireEvent.click(screen.getByText("Standard actions"));
+    expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
+    expect(standard).toHaveBeenCalledTimes(1);
+    expect(directions).toHaveBeenCalledTimes(2);
+  }finally{inventory.mockRestore()}
+});

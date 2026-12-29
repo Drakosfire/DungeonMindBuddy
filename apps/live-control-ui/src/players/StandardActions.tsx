@@ -38,24 +38,25 @@ function jump(origin:HTMLElement,key:string){
   return true;
 }
 
-export function StandardActions(props:Props){
+export function StandardActions(props:Props & {prepared?:Menu;waiting?:boolean}){
   const {actor,casting,draft}=props;
   const [open,toggle]=useState(false);
-  const [menu,set]=useState<Menu>();
+  const [fetched,set]=useState<Menu>();
+  const menu=props.prepared??fetched;
   const [retry,refresh]=useState(0);
   const [error,warn]=useState("");
   const [selected,select]=useState<Selection>();
   const read=useRef(casting.standard);
   read.current=casting.standard;
   useEffect(()=>{
-    if(!open||!read.current)return;
+    if(!open||props.waiting||props.prepared||!read.current)return;
     let stale=false;
     warn("");set(undefined);select(undefined);
     void read.current(actor.id).then(m=>{if(!stale)set(m)}).catch(e=>{
       if(!stale)warn(e instanceof Error?e.message:"Couldn’t read this turn.");
     });
     return ()=>{stale=true};
-  },[open,retry,actor.id,casting.key]);
+  },[open,retry,actor.id,casting.key,props.waiting,props.prepared]);
   const active=draft.effects?.active??[];
   const held=active.find(e=>e.standard?.kind==="held"&&e.source_id===actor.id);
   const choice=held?.standard?.choice;
@@ -64,6 +65,7 @@ export function StandardActions(props:Props){
     return <button key={title} type="button" className="item-verb" onClick={e=>{
       const origin=e.currentTarget;
       if(forms.length===1&&["weapon","cast"].includes(forms[0])){
+        warn("");
         if(!jump(origin,forms[0]))warn(forms[0]==="cast"?"No spells recorded on this sheet.":"No weapons recorded on this sheet.");
         return;
       }
@@ -76,7 +78,7 @@ export function StandardActions(props:Props){
   const past=!!draft.effects&&draft.effects.cursor<draft.effects.processed;
   return <details className="standard-actions" onToggle={e=>{if(e.target===e.currentTarget)toggle(e.currentTarget.open)}}>
     <summary>Standard actions{m&&m.speed!=null&&<small> · {m.speed?Math.max(0,m.speed+m.extra-m.used):0} ft left</small>}</summary>
-    {error&&<div className="sheet-strike" role="alert">{error}<button type="button" className="item-verb" onClick={()=>refresh(retry+1)}>Retry</button></div>}
+    {error&&<div className="sheet-strike" role="alert">{error}<button type="button" className="item-verb" onClick={()=>{warn("");refresh(retry+1)}}>Retry</button></div>}
     {!menu&&open&&!error&&<small role="status">Checking the turn…</small>}
     {menu&&<>
       {!past&&held&&choice&&menu.forms[choice]&&<div className="sheet-strike">

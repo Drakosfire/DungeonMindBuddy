@@ -228,3 +228,24 @@ it('distinguishes the caster’s whole cast from their own target pill',()=>{
   expect(screen.getByLabelText('End Sleep for all targets from '+actor.name)).toBeTruthy();
   expect(screen.getByLabelText('End Sleep for '+actor.name)).toBeTruthy();
 });
+
+it("shows a pending turn's sheet without querying old offers and loads spell actions on focus",async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading();
+  const read=vi.spyOn(api,'companion').mockResolvedValue(offer);
+  vi.stubGlobal("IntersectionObserver",class {observe(){} disconnect(){}});
+  try{
+    const sheet=(turnPending:boolean)=><CombatPlayerSheet world="test" pin={actor.player_sheet!}
+      actor={actor} draft={draft} close={()=>{}} turnPending={turnPending} commit={()=>true}/>;
+    const page=render(sheet(true));
+    await screen.findByText('Waiting for the turn to save…');
+    expect(api.readCharacter).not.toHaveBeenCalled();
+    page.rerender(sheet(false));
+    const spell=await screen.findByRole('button',{name:'Summon Fey'});
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.focus(spell);
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    fireEvent.click(spell);
+    expect(await screen.findByRole('button',{name:'Cast Summon Fey'})).toBeVisible();
+  }finally{vi.unstubAllGlobals()}
+});

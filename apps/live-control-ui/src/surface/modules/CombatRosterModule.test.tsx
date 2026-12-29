@@ -1037,6 +1037,36 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
   });
 
+  it("submits a pinned player's turn without the text-edit delay and waits for acknowledgement", async()=>{
+    const sheet={pc_id:"p",operation_id:crypto.randomUUID(),revision:1,digest:"a".repeat(64),
+      created_at:"",sheet:fromFields([{CharacterName:"Pilot","CLASS  LEVEL":"Pilot 6"}])};
+    const initial=record();
+    const pc=playerActor(sheet,"w");
+    initial.draft.entities.push({...pc,order:2});
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,"listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    vi.spyOn(playersApi,"roster").mockResolvedValue({native_world_id:"w",sheets:[sheet]} as playersApi.Catalog);
+    vi.spyOn(playersApi,"readCharacter").mockResolvedValue(null);
+    const read=vi.spyOn(combatApi,"turnAllowances").mockReturnValue(new Promise(()=>{}));
+    const pending=deferred<CombatEncounterRecord>();
+    const save=vi.spyOn(combatApi,"saveWorldCombatEncounter").mockReturnValue(pending.promise);
+    mount(undefined,true);
+    fireEvent.click(await screen.findByLabelText("Open player sheet for Pilot"));
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
+    try{
+      fireEvent.click(screen.getByRole("button",{name:"Next turn"}));
+      vi.advanceTimersByTime(1);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][3].active_turn_entity_id).toEqual(pc.id);
+      expect(screen.getByText("Waiting for the turn to save…")).toBeVisible();
+      expect(read).toHaveBeenCalledTimes(1);
+    }finally{vi.useRealTimers()}
+    pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+    await waitFor(()=>expect(read).toHaveBeenLastCalledWith(initial.world_id,initial.encounter_id,2,pc.id));
+  });
+
   it("starts the turn pointer at the first living combatant and advances the round on wrap", async () => {
     const guard = { ...entity, id: "guard-2", name: "Longbow Guard", order: 2, init: 11 };
     const fallen = { ...entity, id: "guard-3", name: "Fallen Guard", order: 3, init: 7, defeated: true };

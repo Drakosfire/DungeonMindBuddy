@@ -21,8 +21,9 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
   playerWorld?: string;
+  turnPending?: boolean;
   commit?: Commit;
   casting?:import('./AttackCast').Casting;
   spend?: import('./stagedSave').Spend;
@@ -140,8 +141,8 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
       <div><strong>{selected.name}</strong><p>{summary ? <>AC <ArmorValue entity={selected}/> · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
       {!snapshot && controls}
     </header>}
-    {!pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
-    {pin && playerWorld ? <CombatPlayerSheet commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {!turnPending && !pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
+    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : summary ? null
