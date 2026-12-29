@@ -207,6 +207,8 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     from .build_contextual_execution import require_search_receipt
 
     require_search_receipt(execution, captured)
+    if scoped_core_page(execution):
+        _check_scoped_page_events(execution.events, work.source_basis)
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
     if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
@@ -221,7 +223,7 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
         if type(event) is BuildAppPageCatalogObservedV1:
             if event.pending_context_receipt_sha256 != receipt.context_receipt_sha256:
                 raise ValueError("Pending App catalog differs from its captured receipt")
-            if current_page_only(execution.events):
+            if current_page_only(execution.events) and not scoped_core_page(execution):
                 basis = work.source_basis
                 if (not event.shared_ballot or len(event.pages) != 1
                         or event.pages[0].world_id != basis.world_id
@@ -412,12 +414,47 @@ def current_page_only(events):
                and row.resolution.get("source_scope") == CURRENT_PAGE_ONLY for row in events)
 
 
+def page_producer_digest(basis, artifact, revision):
+    from .native_statement_input import digest
+    return digest([basis.model_dump(mode="json", by_alias=True), artifact.source_artifact_id,
+                   revision.source_revision_id, revision.content_sha256])
+
+
+def _check_scoped_page_events(events, basis, *, producer=None):
+    from . import types as t
+    from .native_corpus import (NativeAuthoredSourceReadV1, NativeBodySearchObservedV1, NativeDirectSourceAuthorizedV1,
+                                NativePublishedPassage)
+
+    from .native_execution import NativeBuildSourceSettledV1
+    digest = (basis.origin_work.work.expected_content_sha256 if type(basis) is t.WorldQuestionIntentV1
+              else basis.content_sha256)
+    for event in events:
+        if isinstance(event, NativeBuildSourceSettledV1):
+            producer = event.native_query.page_producer_sha256
+        if isinstance(event, (NativeDirectSourceAuthorizedV1, NativeAuthoredSourceReadV1,
+                              t.BuildSectionReadAuthorizationV1, t.RelatedPageRead)):
+            raise ValueError("Current Page search cannot authorize another source reader")
+        if isinstance(event, NativeBodySearchObservedV1):
+            if event.event_passage_projection is not None or any(
+                    not isinstance(row, NativePublishedPassage)
+                    or row.source.revision.content_sha256 != digest
+                    or page_producer_digest(basis, row.source.artifact, row.source.revision) != producer
+                    for row in event.catalogs):
+                raise ValueError("Search evidence differs from the frozen Build Page")
+
+
+def scoped_core_page(execution):
+    """New factual requests are restricted to passages from the captured saved Page."""
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    return bool(getattr(action, "core_page_search", False) and current_page_only(execution.events))
+
+
 def pending_source_work(execution, *, allow_missing_target=False, app_catalog=False):
     """Select acknowledged work only after App evidence requires further sources."""
     from . import types as t
     from .build_pending_app_coverage import BuildAppCoverageDecidedV1
     work = _pending_evidence_work(execution, allow_missing_target=allow_missing_target)
-    if current_page_only((work,)) and not app_catalog:
+    if current_page_only((work,)) and not app_catalog and not scoped_core_page(execution):
         raise ValueError("Current-page discussion cannot prepare World sources")
     if any(type(event) is t.RelatedPageRead for event in execution.events):
         decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]

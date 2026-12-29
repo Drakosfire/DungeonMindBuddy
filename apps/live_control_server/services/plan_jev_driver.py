@@ -60,7 +60,6 @@ class PlanJevDriver:
             from .native_source_navigation import navigator
             self.native_sources = navigator(adapter)
             self.catalog = {}
-            self.page_matches = None
             self.native_statement_attempts = set()
             self.native_assertion_attempts = set()
             self.node_kinds = {}
@@ -199,7 +198,6 @@ class PlanJevDriver:
         pages = self.related_saved_pages
         if not pages:
             return ()
-        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
 
         world = getattr(self.adapter.request, "world_question", False)
         kind = "Saved authored Worldbuilding page"
@@ -208,20 +206,14 @@ class PlanJevDriver:
         elif not self.shared_build_pages:
             kind += ("; read its exact current saved text, not played truth. "
                      "New connected-page review needs a relevant saved page origin.")
-        plan_lookup = not world and self.adapter.request.surface.surface_id == "plan" and any(
-            type(event) is NativePlanAuthorScopeObservedV1
-            and event.scope_observation.requested_work == "discuss"
-            and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
-            for event in self.adapter._broker_execution().events)
-        if self.page_matches is None and (world or plan_lookup):
-            from .build_related_pages import navigation_matches
-            self.page_matches = navigation_matches(self.adapter.request, pages.values())
+        from application_state.agent_conversation.jev_retrieval_contract import SAVED_RECAP_PREFIX
 
         def description(page):
-            hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
-            if not hits:
-                return kind
-            return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
+            description = kind
+            if world and page.recap is not None:
+                description = (f"{SAVED_RECAP_PREFIX}{page.recap.session}. Read for recorded events "
+                               "and participation. Only the passage can establish what happened.")
+            return description
 
         from application_state.agent_conversation.model_markdown import project_retained_source_markdown
         return tuple(RetrievalCandidate(handle=handle,
@@ -232,6 +224,10 @@ class PlanJevDriver:
     def offered(self, *, object_catalog=None, source_view=None):
         if self.finished or self._variant_approval() or self._plan_conversation_only():
             return ()
+        if getattr(self.adapter.request, "world_question", False) and self.adapter.fence is not None:
+            from application_state.agent_conversation.native_play_source_settlement import world_page_only
+            if world_page_only(self.adapter.fence.turn.graph_context_execution):
+                return self.native_sources.offered(view=source_view)
         if self._plan_saved_page_only():
             return self._related_saved_page_candidates()
         if self._anchored_variant_draft():
@@ -433,11 +429,35 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play', capabilities=capabilities)),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
-        context, query, source, authority = adapter.prepare_deferred_discussion_query()
+        from .world_conversation_catalog import discover_world_catalogs, prepare_world_search
+        prepare_world_search(adapter, pending)
+        if getattr(intent, "core_focus", None) == "page":
+            from application_state.agent_conversation.build_source_free import page_producer_digest
+            from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
+            from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
+
+            context, _, source, authority = adapter.prepare_deferred_discussion_query(page_only=True)
+            basis = execution.policy.action.intent
+            page = pinned_page_source(source, basis) if source is not None else None
+            query = NativePlanQueryUnavailableV1(
+                managed_world_id=basis.world_id, reason="current_page_only",
+                page_producer_sha256=page_producer_digest(
+                    basis, page.source_artifact, page.source_revision) if page else None)
+            pages, sessions, sheets = (), None, ()
+        else:
+            context, query, source, authority = adapter.prepare_deferred_discussion_query()
+            pages, sessions, sheets = discover_world_catalogs(adapter)
         execution = adapter._broker_execution()
-        from .world_conversation_catalog import discover_world_catalogs
-        pages, sessions, sheets = discover_world_catalogs(adapter)
+        comparison = None
+        if getattr(intent, "core_focus", None) == "comparison" and source is not None:
+            from application_state.agent_conversation.build_source_free import page_producer_digest
+            from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
+            basis = execution.policy.action.intent
+            page = pinned_page_source(source, basis)
+            if page is not None:
+                comparison = page_producer_digest(basis, page.source_artifact, page.source_revision)
         settlement = NativePlaySourceSettledV1(
+            comparison_producer_sha256=comparison,
             world_pages=pages, world_sessions=sessions, world_sheets=sheets,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
@@ -448,7 +468,8 @@ class PlanJevDriver:
             self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
-        if adapter.request.world_question and adapter.request.authored_references:
+        if (adapter.request.world_question and adapter.request.authored_references
+                and getattr(intent, "core_focus", None) != "page"):
             from .native_authored_references import acquire, capture_input
             capture_input(adapter)
             acquire(adapter)
@@ -1131,7 +1152,9 @@ class PlanJevDriver:
             raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
-        if view.authority is None:
+        from application_state.agent_conversation.build_source_free import scoped_core_page
+        page_only = scoped_core_page(execution)
+        if view.authority is None or page_only:
             # Saved pages remain useful without a Core source scope.
             rules = None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
@@ -1179,8 +1202,15 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
+            recovered_passages = set()
             if previous is None:
                 native_offers = {row.handle for row in sources.offered(view=view)}
+                missing = {h for h in selected.selected_handles
+                           if h.startswith("native-direct-source:")} - settled - native_offers
+                if missing:
+                    # Resolve legacy handles only through still-eligible marked passage offers.
+                    recovered_passages = missing.intersection(sources.legacy_passage_sources(selected, eligible=native_offers))
+                    native_offers.update(recovered_passages)
                 metadata = set(keyword_catalog_for_turn(turn, scope_sha256)) | {
                     source_expansion_handle(turn, scope_sha256=scope_sha256)}
             else:
@@ -1225,7 +1255,7 @@ class PlanJevDriver:
 
             if apply_acknowledged_reads(
                 adapter, selected, eligible_reads,
-                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None else None),
+                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None or recovered_passages else None),
                 acquire_support=acquire_support, acquire_pages_first=acquire_pages_first, acquire_tail=acquire_rules,
                 acquire_other=acquire_sheet,
                 search_before_graph=previous is not None,
@@ -1242,7 +1272,12 @@ class PlanJevDriver:
                 offers = object_candidates(object_catalog, **attempts)
                 examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
             source_offers, source_examined = sources.ballot_rows(view=view)
-            candidates = [*offers, *source_offers, *self._saved_statblock_candidates()]
+            if page_only:
+                if any(row.kind != "Exact source section" for row in source_offers):
+                    raise ValueError("Current Page discussion cannot offer other sources")
+                candidates = list(source_offers)
+            else:
+                candidates = [*offers, *source_offers, *self._saved_statblock_candidates()]
             reviewed = [*examined, *source_examined]
             for read in mechanics_reads():
                 entry = self.saved_statblocks.get(read.handle)

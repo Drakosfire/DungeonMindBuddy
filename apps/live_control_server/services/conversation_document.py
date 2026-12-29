@@ -14,7 +14,7 @@ from application_state.content import pages
 from . import conversation_passage as owner
 from .action_arguments import resolve_arguments
 from .conversation_opening import Binding
-from .recap_ingest_context import list_recap_campaigns
+from .recap_ingest_context import list_document_campaigns as list_recap_campaigns
 from .tiptap_markdown_write import markdown_lossy_diagnostics
 
 _UNAVAILABLE = "I couldn’t save the new document. Nothing was created."

@@ -30,7 +30,7 @@ from .inventory_answer import InventoryResult, LineupResult
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
-from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedLooseEnd, SavedPlayEdit, SavedCombatEdit
+from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit, SavedLooseEnd
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -2760,7 +2760,7 @@ class NativeBodyExcerptCitationV1(StrictModel):
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5", "native_full_document_v1",
-                             "native_published_recap_passage_v1"]
+                             "native_published_recap_passage_v1", "native_published_page_passage_v1"]
     source_name: str = Field(min_length=1)
     section_title: str = Field(min_length=1)
     line_start: int = Field(strict=True, ge=1)

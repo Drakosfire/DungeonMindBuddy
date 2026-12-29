@@ -425,7 +425,7 @@ def _selected_source(selection: SourceSelection, context, session):
 
 
 def admit(
-    root, *, context, selection: SourceSelection, session: int, actor, authority_basis, accept_record=False
+    root, *, context, selection: SourceSelection, session: int, actor, authority_basis, accept_record=False, authorize_write=None
 ):
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
@@ -455,7 +455,7 @@ def admit(
         created_authority_basis=authority_basis,
         created_at=source.created_at,
     )
-    authority = NativeRecapAuthority(managed_root, accept_record=accept_record)
+    authority = NativeRecapAuthority(managed_root, accept_record=accept_record, authorize_write=authorize_write)
     try:
         with _admission_lock(root, candidate.admission_id):
             existing = ingest.get_extraction_run_optional(candidate.run_id)
@@ -485,6 +485,13 @@ def admit(
                 )
                 if record.binding_version != candidate.binding_version:
                     raise NativeRecapError("native_recap_source_input_changed")
+                # The save worker may resume its own exact command on a later
+                # queue pass. Manual POSTs retain explicit recovery semantics.
+                if (authority_basis == record.created_authority_basis == "committed_page"
+                        and record.receipt is None):
+                    resume = Resume(run_id=record.run_id, expected_run_revision=run.revision,
+                                    command_sha256=record.command.sha256 if record.command else None)
+                    return _execute(root, run, record, source, actor, authority_basis, resume, authority)
                 return _status(run, record, source, authority)
             return _execute(
                 root, run, record, source, actor, authority_basis, None, authority

@@ -189,11 +189,9 @@ def _build_request_model_frame(execution, *, schema, passages_only):
     catalogs = bodies.acquired_body_catalogs(execution)
     body_frame, body_supports = bodies.body_frame_and_supports(authority, execution, body_handle,
         passages_only=passages_only or pending_passage_forwarding(execution, catalogs=catalogs) == 'passages_only',
-        catalogs=catalogs)
+        catalogs=catalogs, retained=native_supports(execution))
     if authority is None:
         body_frame['source_authority_status'] = 'not_prepared'
-    body_frame['excerpts'].extend(bodies.model_body_frame_rows(
-        authority, (), body_handle, passage_supports=native_supports(execution))['excerpts'])
     statement_frame = statements.model_frame_records(query, execution)
     if source is None:
         statement_frame['status'] = 'not_prepared'
@@ -254,15 +252,21 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or bodies.body_input_partial(execution)
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
-    body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
-        passages_only=passages_only or _discussion_passages(execution))
     from .native_plan_work_view import selection_only
-    if not selection_only(execution):
-        body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
-        from .retained_conversation import native_supports
-        body_frame["excerpts"].extend(bodies.model_body_frame_rows(
-            source_authority, (), body_handle,
-            passage_supports=native_supports(execution))["excerpts"])
+    from .retained_conversation import native_supports
+    include_prior = not selection_only(execution)
+    body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
+        passages_only=passages_only or _discussion_passages(execution),
+        retained=native_supports(execution) if include_prior else ())
+    from .native_play_source_settlement import is_comparison_page
+    for row, support in zip(body_frame["excerpts"], body_supports):
+        source = support.catalog.source
+        if is_comparison_page(execution, source.artifact, source.revision):
+            row["current_build_page"] = True
+    if include_prior:
+        # Preserve the original order of fresh reads, previous claims and retained reads.
+        end = len(body_supports)
+        body_frame["excerpts"][end:end] = [support.frame() for support in bodies.prior_body_writer_supports(execution)]
     statement_frame = statements.model_frame_records(query, execution)
     from .native_context import NativePlayWorldPendingV1
 
@@ -424,7 +428,7 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 frame["current_draft"] = draft.model_dump()
             else:
                 raise ValueError("Discussion draft must be read-only")
-        from .build_related_pages import ROLE, records
+        from .build_related_pages import ROLE, RECAP_ROLE, evidence_roles, writer_pages
         from .world_session_answers import selected_records, writer_records
         from .world_statblock_selection import writer_records as sheet_records
         from .authored_graph_references import model_reference_choices
@@ -436,14 +440,25 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             frame["saved_statblocks"] = sheets
         if selected_records(execution):
             frame["completed_sessions"] = writer_records(execution)
-        reads = records(execution)
+        reads = writer_pages(execution, work_proof.get("discussion_saved"))
         if reads:
             from .model_markdown import project_retained_source_markdown
-            frame["related_authored_pages"] = {"role": ROLE, "pages": [
-                {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
-                 "markdown": project_retained_source_markdown(read.markdown)}
-                for i, read in enumerate(reads)
-            ]}
+            from .native_execution import FocusedRecapRead
+            pages = []
+            for i, read in enumerate(reads):
+                if isinstance(read, FocusedRecapRead):
+                    title, markdown, truncated = read.visible_excerpt()
+                    frame["saved_work"] = dict(kind="build", read_id=f"page{i}", truncated=truncated)
+                else:
+                    title = project_retained_source_markdown(read.page.title)
+                    markdown = project_retained_source_markdown(read.markdown)
+                pages.append(dict(read_id=f"page{i}", title=title, markdown=markdown))
+            if any(read.role == RECAP_ROLE for read in reads):
+                for page, authority in zip(pages, evidence_roles(reads), strict=True):
+                    page.update(authority)
+                frame["related_authored_pages"] = {"role": "see_each_page", "pages": pages}
+            else:
+                frame["related_authored_pages"] = {"role": ROLE, "pages": pages}
         return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
@@ -569,7 +584,7 @@ def _require_selection_messages(messages, *, writing):
         raise ValueError("Selection-only writing requires three JSON frames")
 
 
-def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None, build_suggestion=False):
+def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None, build_suggestion=False, focused=False):
     """One actual producer packet, selected by the stored operation."""
     from .native_execution import NativeBuildActionV1
     from .build_intentional_response import placement_question, selected_action
@@ -608,7 +623,7 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                     keys.add("current_page_draft")
             from .native_execution import requested_draft_origin, requested_saved_origin
             from .build_related_pages import records
-            if records(execution):
+            if focused or records(execution):
                 keys.add("related_authored_pages")
             from .world_session_answers import selected_records
             from .world_statblock_selection import WorldSheetRead
@@ -791,7 +806,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     # function menu and wire below against the durable grant.
     frames_body = dict(body, tools=[]) if authorization.first_read_offer else body
     frame,work_frame = _input_frames(frames_body,prefix,expected_work['schema'],prose_frame=prose_frame,
-        prose_work=prose_work, build_suggestion=authorization.build_suggestion is not None)
+        prose_work=prose_work, build_suggestion=authorization.build_suggestion is not None,
+        focused=getattr(authorization.discussion_saved, "focused_recap", None) is not None)
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
     from .native_execution import NativeBuildActionV1
     if isinstance(prefix.policy.action, NativeBuildActionV1):
@@ -820,6 +836,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if is_semantic_frame(frame):
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
         expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images)
+        if any(row.get("current_build_page") for row in host["native_body_evidence"]["excerpts"]) and expected != frame:
+            raise ValueError("Comparison evidence differs from the pinned page presentation")
         if project_build_images and retained_build_proof and expected != frame:
             expected = expected_semantic_frame(host, frame)
     schema_frame = output_frame(host,expected)
@@ -871,8 +889,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         if t.canonical_sha256(work_frame) != t.canonical_sha256(retained_work):
             raise ValueError('Native writer changed or omitted its exact surface work')
     _verify_request(execution, prefix, authorization, raw, body, frame, expected)
-    from .build_related_pages import records as related_records
-    related_pages = tuple(related_records(prefix))
+    from .build_related_pages import writer_pages
+    related_pages = tuple(writer_pages(prefix, authorization.discussion_saved))
     authored,saved_sections,draft_record = (),(),None
     from .native_context import PlanWorkContextV1,BuildWorkContextV1
     if isinstance(receipt.work_context,PlanWorkContextV1):

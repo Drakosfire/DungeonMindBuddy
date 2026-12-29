@@ -449,6 +449,35 @@ def _persist_provider_execution_locked(conn, current, updated):
     return RulesLedgerRecordV1(revision=current.revision + 1, execution=updated)
 
 
+def _verify_focused_recap(conn, world_id, excerpt):
+    """Verify a fresh designation against App. Replay already matched the exact authorization."""
+    from .native_execution import SavedDiscussionExcerpt
+    from application_state.content.pages import read_selected_page_body_in_transaction
+
+    if excerpt is None or excerpt == "unavailable":
+        return
+    if not isinstance(excerpt, SavedDiscussionExcerpt):
+        raise ApplicationStateValidationError("Expected a parsed saved excerpt")
+    if excerpt.focused_recap is None:
+        return
+    # Compare the projection and pin as well as the database metadata.
+    try:
+        checked = SavedDiscussionExcerpt.model_validate(excerpt.model_dump())
+    except ValidationError as exc:
+        raise ApplicationStateValidationError("Invalid saved recap projection") from exc
+    read = checked.focused_recap
+    page = read.page
+    if checked.world_id != world_id:
+        raise ApplicationStateValidationError("Saved recap belongs to another World")
+    actual = read_selected_page_body_in_transaction(
+        conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
+        title=page.title, visibility=page.visibility,
+        expected_recap=(page.recap.campaign_id, page.recap.session),
+    )
+    if actual != (read.markdown, page.content_sha256):
+        raise ApplicationStateConflictError("Saved recap no longer matches its authorized revision")
+
+
 def admit_native_writer_input_locked(conn, turn, authorization, *,
                                       expected_revision, prepared_request_json, work_proof, admitted_prefix=None,
                                       owned_prefix=False):
@@ -475,6 +504,10 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
         else:
             candidate = prior if replay else prior.model_copy(update={'events': [*prior.events, authorization]})
             receipt, graph_execution = _validate_writer_binding(receipt, candidate)
+    # Check the parsed event that will be persisted. Caller-owned nested values
+    # may still be dictionaries before either execution codec binds them.
+    if not replay:
+        _verify_focused_recap(conn, turn.world_id, graph_execution.events[-1].discussion_saved)
     with storage_phase("native_writer_rules_load"):
         current = load_turn_rules_locked(conn, turn)
     if current is None or current.revision != expected_revision:

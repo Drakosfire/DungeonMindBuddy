@@ -16,7 +16,7 @@ from application_state.storage_observation import storage_phase
 
 from .native_corpus import (
     NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
-    NativePublishedRecapCatalogV1, published_recap_excerpt, verify_published_recap_excerpt,
+    NativePublishedPassage, published_recap_excerpt, verify_published_recap_excerpt,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -362,7 +362,7 @@ def _event_passage_projection(capture, catalogs):
         return None
     by_source = {
         (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id): catalog
-        for catalog in catalogs if not isinstance(catalog, NativePublishedRecapCatalogV1)
+        for catalog in catalogs if not isinstance(catalog, NativePublishedPassage)
     }
     by_published_source = defaultdict(list)
     for catalog, excerpt in capture.published_recaps:
@@ -443,7 +443,7 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
     eligible_count = 0
     retained_selectors = {
         (row.source.artifact.source_artifact_id, row.source.revision.source_revision_id): row.selector_policy
-        for row in retained_catalogs if not isinstance(row, NativePublishedRecapCatalogV1)
+        for row in retained_catalogs if not isinstance(row, NativePublishedPassage)
     }
 
     def record(catalog, section, text):
@@ -573,7 +573,7 @@ def _body_handle(catalog, retrieval_kind, section_id):
             raise ValueError("Whole-body exposure requires an explicit full-document decision")
         handle = native_body_handle(catalog_sha256, section_id)
     elif (retrieval_kind == "full_document" and section_id is None
-            and not isinstance(catalog, NativePublishedRecapCatalogV1)):
+            and not isinstance(catalog, NativePublishedPassage)):
         handle = native_full_document_handle(catalog_sha256)
     else:
         raise ValueError("Native body read requires an explicit section or full-document selector")
@@ -697,7 +697,7 @@ def _body_observation(auth, catalog, text, *, event_id, sequence):
     excerpt, failure = None, "native_body_unavailable"
     if text is not None:
         try:
-            if isinstance(catalog, NativePublishedRecapCatalogV1):
+            if isinstance(catalog, NativePublishedPassage):
                 excerpt = published_recap_excerpt(catalog, text)
             elif auth.retrieval_kind == 'full_document':
                 excerpt = select_native_full_document(catalog, text)
@@ -838,11 +838,23 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
         type(row) is not dict or set(row) - {"presentation_name"} != fields for row in grants
     ):
         raise ValueError("Direct source grants require a nonempty closed batch")
-    handles = [native_direct_source_handle(authority,
-        row["source_artifact_id"], row["source_revision_id"], row["content_sha256"]) for row in grants]
+    selection = _direct_source_selection(turn, execution)
+    handles, bound = [], []
+    for row in grants:
+        identity = (authority, row["source_artifact_id"], row["source_revision_id"], row["content_sha256"])
+        legacy = native_direct_source_handle(*identity)
+        passage = native_direct_source_handle(*identity, passage_only=True)
+        if passage in selection.selected_handles:
+            if legacy in selection.selected_handles:
+                raise ValueError("Direct source selection has conflicting extents")
+            handles.append(passage)
+            bound.append(dict(row, passage_only=True))
+        else:
+            handles.append(legacy)
+            bound.append(dict(row, passage_only=None))
+    grants = tuple(bound)
     if len({row["event_id"] for row in grants}) != len(grants) or len(set(handles)) != len(handles):
         raise ValueError("Direct source batch repeats a grant or source")
-    selection = _direct_source_selection(turn, execution)
     if selection.operation != "select_candidates" or any(handle not in selection.selected_handles for handle in handles):
         raise ValueError("Direct source batch differs from its acknowledged selection")
     positions = [selection.selected_handles.index(handle) for handle in handles]
@@ -861,7 +873,7 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
 
 
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
-    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
+    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import uses_build_source_observation
     from .build_pending_native import read_source_authority
@@ -875,14 +887,14 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
         return prior
     auth = next((event for event in execution.events if isinstance(event, NativeDirectSourceAuthorizedV1)
         and event.event_id == authorization_event_id), None)
-    if auth is None or auth.authority != authority or _selected_controller(turn, native_direct_source_handle(auth.authority,
-            auth.source_artifact_id, auth.source_revision_id, auth.content_sha256)) != auth.provider_attempt_id:
+    if auth is None or auth.authority != authority or _selected_controller(turn, auth.selected_handle()) != auth.provider_attempt_id:
         raise ValueError("Direct source read lacks its current durable selection")
     if any(isinstance(event, NativeDirectSourceObservedV1)
             and event.authorization_event_id == authorization_event_id for event in execution.events):
         raise ValueError("Direct source selection already has an observation; reuse its receipt")
     result = read(deepcopy(auth))
     catalog, excerpt = result if result is not None else (None, None)
+    auth.verify_extent(catalog)
     return NativeDirectSourceObservedV1(event_id=event_id, sequence=len(execution.events),
         authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt, passage_policy="short_prose_v1",
         failure_code=None if result is not None else "native_body_unavailable")
@@ -971,7 +983,7 @@ def authorize_following_passages(execution, selection, following_handles, outcom
 def observe_direct_sources_locked(turn, *, reads, authorize_following_search=False, following_passage_handles=(),
                                   _admitted_pending_owner=None):
     """Settle a committed direct group, or its known prefix after a read error."""
-    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
+    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
 
     fields = {'event_id', 'authorization_event_id', 'result'}
     if (type(authorize_following_search) is not bool or type(following_passage_handles) is not tuple
@@ -993,8 +1005,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
             type(grant) is not NativeDirectSourceAuthorizedV1
             or grant.authority != authority
             or grant.provider_attempt_id != selection.controller_attempt_id
-            or native_direct_source_handle(authority, grant.source_artifact_id,
-                grant.source_revision_id, grant.content_sha256) not in selection.selected_handles for grant in grants):
+            or grant.selected_handle() not in selection.selected_handles for grant in grants):
         raise ValueError('Direct source outcomes differ from their current durable selection')
 
     start = grants[0].sequence
@@ -1009,6 +1020,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
         result = row['result']
         catalog, excerpt = result if result is not None else (None, None)
         event_id = row['event_id']
+        grants[index].verify_extent(catalog)
         outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
             authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
             passage_policy=previous[auth_id].passage_policy if auth_id in previous else 'short_prose_v1',
@@ -1037,8 +1049,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
         raise ValueError('A following grant requires the complete direct observation group')
 
     last_grant = grants[-1]
-    last_handle = native_direct_source_handle(authority, last_grant.source_artifact_id,
-        last_grant.source_revision_id, last_grant.content_sha256)
+    last_handle = last_grant.selected_handle()
     next_position = selection.selected_handles.index(last_handle) + 1
     if following_passage_handles:
         if tuple(selection.selected_handles[next_position:next_position + len(following_passage_handles)]) != following_passage_handles:

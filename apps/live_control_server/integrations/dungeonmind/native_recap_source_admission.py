@@ -48,52 +48,12 @@ from graph_memory.ingestion.native_recap_source import (
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
+from .document_passages import MAX_PARAGRAPH_GROUP_BYTES, passage_ranges
+
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
 ADJACENT_RECAP_PASSAGE = "recap_adjacent_passage"
 SECTION_TAIL_RECAP_PASSAGE = "recap_section_tail_passage"
-MAX_PARAGRAPH_GROUP_BYTES = 1024
-
-
-def _recap_paragraph_groups(body, start, end, limit):
-    """Keep nearby short paragraphs together without consuming the full allowance."""
-    # Leave space for several useful selections from one recap even when
-    # an oversized section contains many small paragraphs.
-    target = min(MAX_PARAGRAPH_GROUP_BYTES, max(1, limit // 3))
-    origin = start
-    boundaries = (origin + match.end() for match in re.finditer(rb"\n\s*\n", body[origin:end]))
-    previous = start
-    for stop in chain(boundaries, (end,)):
-        if start < previous and stop - start > target:
-            yield start, previous
-            start = previous
-        previous = stop
-    if start < end:
-        yield start, end
-
-
-def _recap_passage_ranges(body, start, end, limit):
-    """Split an oversized section at existing paragraph boundaries first."""
-    if end - start <= limit:
-        yield start, end
-        return
-    for start, paragraph_end in _recap_paragraph_groups(body, start, end, limit):
-        while start < paragraph_end:
-            stop = min(paragraph_end, start + limit)
-            if stop < paragraph_end:
-                line_end = body.rfind(b"\n", start + limit // 2, stop)
-                if line_end != -1:
-                    stop = line_end + 1
-                else:
-                    while body[stop] & 0xC0 == 0x80:
-                        stop -= 1
-                    if body[stop - 1:stop + 1] == b"\r\n":
-                        stop -= 1
-            if stop <= start:
-                # No proper UTF-8 range fits this very short recap.
-                return
-            yield start, stop
-            start = stop
 
 
 def _recap_passage_span(body, start, stop, planned, *, kind="recap_passage"):
@@ -127,7 +87,7 @@ def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=
         section_start = end
         end = section_start + len(markdown[char_start:char_end].encode())
         penultimate = last = None
-        for start, stop in _recap_passage_ranges(body, section_start, end, limit):
+        for start, stop in passage_ranges(body, section_start, end, limit):
             if (start != 0 or stop != len(body)) and body[start:stop].strip():
                 penultimate, last = last, (start, stop)
                 yield _recap_passage_span(body, start, stop, planned)
@@ -138,10 +98,33 @@ def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=
             section_tails.append(_recap_passage_span(body, penultimate[0], end, planned, kind=SECTION_TAIL_RECAP_PASSAGE))
 
 
+_SENTENCE_END = re.compile(r"[.!?][”’)\]'\"]*(?=\s|$)")
+
+
 def _first_sentence_end(raw):
     text = raw.decode()
-    boundary = re.search(r"[.!?][”’)\]'\"]*(?=\s|$)", text)
+    boundary = _SENTENCE_END.search(text)
     return len(text[:boundary.end()].encode()) if boundary is not None else None
+
+
+def _sentence_groups(body, span, allowance):
+    """Keep room for another hit when one long passage dominates its source."""
+    start, end = span.start_byte, span.end_byte
+    if end - start <= max(allowance // 2, MAX_PARAGRAPH_GROUP_BYTES):
+        yield span
+        return
+    text = body[start:end].decode()
+    planned = span.domain_metadata[0].payload["planned"]
+    previous = offset = start
+    index = 0
+    for match in _SENTENCE_END.finditer(text):
+        offset += len(text[index:match.end()].encode())
+        index = match.end()
+        if previous > start and offset - start > MAX_PARAGRAPH_GROUP_BYTES:
+            yield _recap_passage_span(body, start, previous, planned)
+            start = previous
+        previous = offset
+    yield _recap_passage_span(body, start, end, planned)
 
 
 def _recap_adjacent_spans(body, passages):
@@ -219,6 +202,12 @@ def _recap_source_spans(markdown, body, body_sha256):
     ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
     primary = candidates[:MAX_NATIVE_TEXT_SPANS - 1]
+    if complete:
+        allowance = recap_coverage_limit(len(body) - body_start)
+        refined = [part for span in primary for part in _sentence_groups(body, span, allowance)]
+        # Refinement must never evict a later passage from the publication.
+        if len(refined) < MAX_NATIVE_TEXT_SPANS:
+            primary = refined
     return [
         NativeTextEvidenceSpanRequestV1(
             client_ref=WHOLE_RECAP_SPAN_REF,
@@ -247,7 +236,8 @@ class NativeRecapError(RuntimeError):
 
 
 class NativeRecapAuthority:
-    def __init__(self, managed_root, repository=None, *, accept_record=False):
+    def __init__(self, managed_root, repository=None, *, accept_record=False, authorize_write=None):
+        self.authorize_write = authorize_write
         self.accept_record = accept_record
         self.managed_root = managed_root
         self.repository = repository or PostgresNativeSourceEvidenceRepository(
@@ -255,6 +245,8 @@ class NativeRecapAuthority:
         )
 
     def check_binding(self, record):
+        if self.authorize_write is not None:
+            self.authorize_write()
         binding = resolve_managed_source_identity(
             record.managed_world_id, root=self.managed_root
         )

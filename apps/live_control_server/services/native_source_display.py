@@ -1,8 +1,22 @@
 """Shared producer labels for Core-admitted sources; never source or fact authority."""
+from typing import NamedTuple, Protocol
 from uuid import UUID
 
 
-def source_display_metadata(items, world_id):
+class DisplayScope(Protocol):
+    @property
+    def managed_world_id(self) -> str: ...
+
+    @property
+    def native_world_id(self) -> str: ...
+
+
+class GraphDisplayScope(NamedTuple):
+    managed_world_id: str
+    native_world_id: str
+
+
+def source_display_metadata(items, scope: DisplayScope):
     """Producer display metadata only, after Core has authorized membership."""
     from application_state.source import service as sources
     from application_state.source.naming import registered_source_name
@@ -10,6 +24,7 @@ def source_display_metadata(items, world_id):
     from application_state.errors import ApplicationStateError
     from psycopg import Error as DatabaseError
 
+    # Recap artifacts register against the native space. Pages belong to the managed World.
     recap_namespace = "dungeonbuddy.app-recap-source.v1"
     page_namespace = "dungeonbuddy.workspace-document-registry"
     recaps = [item for item in items if item.origin and item.origin.namespace == recap_namespace]
@@ -27,7 +42,7 @@ def source_display_metadata(items, world_id):
                 (row.source_artifact_id, str(row.source_revision_id)): row
                 for row in sources.get_source_revision_metadata(
                     bindings=[(item.origin.object_id, item.source_revision.content_sha256)
-                              for item in recaps], world_id=world_id,
+                              for item in recaps], world_id=scope.native_world_id,
                 )
             }
         except (ApplicationStateError, DatabaseError):
@@ -36,7 +51,7 @@ def source_display_metadata(items, world_id):
         try:
             page_records = {
                 str(state.page.work_object_id): state.page
-                for state in pages.page_inventory(world_id=world_id, status=None, page_ids=page_ids)
+                for state in pages.page_inventory(world_id=scope.managed_world_id, status=None, page_ids=page_ids)
             }
         except (ApplicationStateError, DatabaseError):
             pass
@@ -51,7 +66,7 @@ def source_display_metadata(items, world_id):
         origin = item.origin
         if origin and origin.namespace == recap_namespace:
             meta = revisions.get((origin.object_id, origin.revision_id))
-            if (meta is not None and meta.world_id == world_id
+            if (meta is not None and meta.world_id == scope.native_world_id
                     and meta.content_sha256 == item.source_revision.content_sha256):
                 row.update(label=registered_source_name(meta.model_dump(mode="json")),
                            campaign_id=meta.campaign_id, session_id=meta.session_id,
@@ -59,7 +74,7 @@ def source_display_metadata(items, world_id):
                            origin_matches_current_metadata=True)
         elif origin and origin.namespace == page_namespace:
             page = page_records.get(origin.object_id)
-            if page is not None and page.world_id == world_id:
+            if page is not None and page.world_id == scope.managed_world_id:
                 revision = f"registry-revision:{page.object_revision}"
                 row.update(label=page.title.strip() or None, campaign_id=page.campaign_id,
                            metadata_revision=revision,
@@ -84,10 +99,10 @@ def source_display_name(display, fallback):
     return ' · '.join(parts)
 
 
-def captured_source_presentation(items, world_id):
+def captured_source_presentation(items, scope: DisplayScope):
     """Freeze readable names and exact revision-bound recap placement."""
     import re
-    displays = source_display_metadata(items, world_id)
+    displays = source_display_metadata(items, scope)
     presentation = {}
     for item, display in zip(items, displays, strict=True):
         # A current page title cannot name a different historical page version.
@@ -120,7 +135,7 @@ def opened_source_display_label(prepared, member):
             == (artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256)]
         if len(items) != 1:
             return None
-        display = source_display_metadata(items, prepared.authority.managed_world_id)[0]
+        display = source_display_metadata(items, prepared.authority)[0]
         return source_display_name(display, 'Source') if display['status'] == 'available' else None
     except Exception:
         # Presentation lookup cannot revoke an already authorized exact read.

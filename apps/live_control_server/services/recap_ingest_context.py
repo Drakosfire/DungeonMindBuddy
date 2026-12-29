@@ -76,6 +76,15 @@ def recap_binding_token(binding) -> str:
 
 
 def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
+    return _list_campaigns(managed_world_id, resolve_managed_world_binding)
+
+
+def list_document_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
+    """Conversation authoring can target a reserved source World before Graph publication."""
+    return _list_campaigns(managed_world_id, resolve_managed_source_identity)
+
+
+def _list_campaigns(managed_world_id, resolve):
     """Core stores a canonical identifier, creation time and World, no display title."""
     import re
     from psycopg import sql
@@ -88,7 +97,7 @@ def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
     database_url = config.world_graph_authority_database_url()
     if not database_url:
         raise RecapIngestContextError("Campaign listing unavailable.", code="campaign_authority_unavailable")
-    binding = resolve_managed_world_binding(managed_world_id)
+    binding = resolve(managed_world_id)
     token = recap_binding_token(binding)
     try:
         with PostgresDatabase(database_url).transaction() as conn:
@@ -101,7 +110,7 @@ def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
             ).fetchall()
     except (PersistenceIntegrityError, PersistenceUnavailableError) as exc:
         raise RecapIngestContextError("Campaign listing unavailable.", code="campaign_authority_unavailable") from exc
-    if token != recap_binding_token(resolve_managed_world_binding(managed_world_id)):
+    if token != recap_binding_token(resolve(managed_world_id)):
         raise RecapIngestContextError("World binding changed.", code="binding_changed", status_code=409)
     campaigns = [r["campaign_id"] for r in rows]
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", key) for key in campaigns):
@@ -110,6 +119,15 @@ def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
 
 
 def resolve_verified_recap_campaign(*, managed_world_id: str, campaign_id: str):
+    return _verified_campaign(managed_world_id, campaign_id, resolve_managed_world_binding)
+
+
+def resolve_document_campaign(*, managed_world_id: str, campaign_id: str):
+    """Verify the source destination only. This cannot authorize Graph operations."""
+    return _verified_campaign(managed_world_id, campaign_id, resolve_managed_source_identity)
+
+
+def _verified_campaign(managed_world_id, campaign_id, resolve):
     """Read membership from the Core database used by Buddy's native Graph."""
     from psycopg import sql
 
@@ -120,10 +138,11 @@ def resolve_verified_recap_campaign(*, managed_world_id: str, campaign_id: str):
     from apps.live_control_server import config
 
     try:
-        binding = resolve_managed_world_binding(managed_world_id)
+        binding = resolve(managed_world_id)
     except Exception as exc:
         raise RecapIngestContextError(
-            "Selected World has no verified active Graph binding.",
+            "Selected World has no verified source binding." if resolve is resolve_managed_source_identity
+            else "Selected World has no verified active Graph binding.",
             code="publication_target_unavailable",
             status_code=getattr(exc, "status_code", 409),
         ) from exc

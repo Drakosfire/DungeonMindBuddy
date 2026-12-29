@@ -19,7 +19,7 @@ from apps.live_control_server.integrations.dungeonmind.vnext_complete_object imp
 from apps.live_control_server.integrations.dungeonmind.native_projection_presentation import (
     _expansion_views,
 )
-from apps.live_control_server.services.native_source_display import source_display_metadata
+from apps.live_control_server.services.native_source_display import GraphDisplayScope, source_display_metadata
 from graph_memory.projection.world_projection import (
     WorldGraphProjection,
     WorldGraphProjectionAdjacencyCandidate,
@@ -57,8 +57,9 @@ def project_source_views(
     ).sources
     by_evidence = {}
     by_artifact = defaultdict(list)
+    scope_ids = GraphDisplayScope(managed_world_id, access.space_id)
     for source, display in zip(
-        selected, source_display_metadata(selected, managed_world_id), strict=True
+        selected, source_display_metadata(selected, scope_ids), strict=True
     ):
         if display["origin_matches_current_metadata"] is True:
             scope = (display["campaign_id"], display["session_id"])
