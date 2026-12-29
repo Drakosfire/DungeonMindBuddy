@@ -104,3 +104,12 @@ dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-s
 @container (max-width:390px){
   .pc .printed-strike .strike-options button.item-verb{font-size:12px;padding-inline:2px}
 }
+@media (pointer:coarse){
+  /* 36px controls, plus top and bottom padding and the row divider. */
+  .pc .attack-list .printed-strike{min-height:41px}
+}
+@container (max-width:335px){
+  .pc .attack-list[open]>summary{padding-right:4.75rem}
+  .pc .attack-list .weapon-cost{font-size:11px;margin-inline-start:4px}
+  .pc .attack-list .other-weapons{font-size:12px}
+}
