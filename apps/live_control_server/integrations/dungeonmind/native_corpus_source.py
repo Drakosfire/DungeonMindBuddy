@@ -943,8 +943,11 @@ class NativeRecapTransferBudget:
         """Nomination only. Core must still authorize and verify the selected bytes."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
-            return any(start <= pin.start_byte < pin.end_byte <= end
-                       for start, end, _, _ in self._captured_ranges.get(key, ()))
+            return self._cached_range(key, pin)
+
+    def _cached_range(self, key, pin):
+        return any(start <= pin.start_byte < pin.end_byte <= end
+                   for start, end, _, _ in self._captured_ranges.get(key, ()))
 
     def covers_pin(self, pin):
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -1133,6 +1136,9 @@ class NativeRecapTransferBudget:
             for pin in ordered:
                 key = source_key(pin)
                 extent = ((pin.start_byte, pin.end_byte),)
+                # Already paid for on this attempt. Core still validates reuse at open.
+                if self._cached_range(key, pin):
+                    continue
                 reservation = self._reservation(key, extent, prior=projected.get(key))
                 if reservation is None:
                     refused.append(pin)

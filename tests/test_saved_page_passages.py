@@ -725,6 +725,15 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
             prior = _bounded_assertion_passages(context.access, (ref,), nullcontext, reserve_transfer=budget)
             assert prior[ref].text == "Indigo arrived."
             assert not budget.allows_pin(prior[ref].pin)
+            # A full shortlist must retain the strong match even when a narrower
+            # adjacent range would fit the unused transfer allowance.
+            from types import SimpleNamespace
+            pin = prior[ref].pin
+            sibling = SimpleNamespace(source_artifact_id=pin.source_artifact_id,
+                source_revision_id=pin.source_revision_id, content_sha256=pin.content_sha256,
+                evidence_ref_id="neighbor", start_byte=pin.start_byte - 1, end_byte=pin.start_byte)
+            assert budget.allows_pin(sibling)
+            assert budget.refill_shortlist((pin,), (sibling,)) == (pin,)
             monkeypatch.setattr(budget, "_reserve", forbidden)
         result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
                                                prepared=context, user_text=query, reserve_transfer=budget)
