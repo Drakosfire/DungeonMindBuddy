@@ -150,11 +150,8 @@ def test_revoked_during_core_read_wins_over_missing_record(reservation, monkeypa
     class Command:
         request = source
 
-        def prepare(self, database):
-            return "pin"
-
-        def read(self, database, pin):
-            seen.append(pin)
+        def read_from_request(self, database):
+            seen.append(database)
             monkeypatch.setattr(graph, "_require_access", revoked)
             return None
 
@@ -172,7 +169,7 @@ def test_revoked_during_core_read_wins_over_missing_record(reservation, monkeypa
             authorize=None,
         )
     assert error.value.status == 403
-    assert seen == ["pin"]
+    assert seen == [None]
 
 
 def test_source_support_is_explicit(reservation):
@@ -224,11 +221,7 @@ def test_reopen_uses_verified_source_and_original_intent(
     class Command:
         request = source
 
-        def prepare(self, database):
-            return "pin"
-
-        def read(self, database, pin):
-            assert pin == "pin"
+        def read_from_request(self, database):
             return receipt
 
         def dispatch(self, *args):
