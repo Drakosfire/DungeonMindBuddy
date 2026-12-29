@@ -134,7 +134,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
       // Changing the selected row doesn't extend the original turn.
       const ownEnd=clockOwner(item)===from&&(item.next_attack?.turn_started||
         item.terrain?.source_turn_started||item.condition?.source_turn_started||item.prevention?.source_turn_started);
-      if (item.activation?.until!=="turn_end"&&!ownEnd) continue;
+      if ((item.activation??item.standard)?.until!=="turn_end"&&!ownEnd) continue;
       const closed=endEffect({...before,effects:{...state,history,active,pending,recent}},item.id).effects!;
       ({active,pending,recent}=closed);
       history=historyOf(closed);
@@ -186,7 +186,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if(movement!=='round') for(const item of active) {
     if(finished.has(item.id)) next=endEffect(next,item.id);
     if(to!==null&&item.prevention?.expires==='target_next_start'&&item.target_ids.includes(to)) next=endEffect(next,item.id);
-    if(item.activation?.until==="next_start"&&item.source_id===to) next=endEffect(next,item.id);
+    if((item.activation??item.standard)?.until==="next_start"&&item.source_id===to) next=endEffect(next,item.id);
     if(item.speed?.expires==='source_next_start'&&item.source_id===to) next=endEffect(next,item.id);
   }
   return next;

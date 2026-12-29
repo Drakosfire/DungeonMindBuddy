@@ -161,7 +161,36 @@ class ActivatedTerm(_State):
     value: int | None = Field(ge=1, le=100)
 
 
+class StandardTerm(_State):
+    """A consequence with a server-proven source and an independent lifetime."""
+    kind: Literal["nonprovoking", "extra_movement", "evasion", "assist_attack",
+                  "assist_roll", "hidden", "held", "retry", "grappled", "prone", "stable"]
+    until: Literal["turn_end", "next_start", "removed", "elapsed"]
+    value: Counter | Label | None = None
+    choice: Identity | None = None
+    trigger: Label | None = None
+    spell: Identity | None = None
+    intent: Label | None = None
+
+    @model_validator(mode="after")
+    def consistent(self):
+        window = {"nonprovoking":"turn_end","extra_movement":"turn_end","evasion":"next_start",
+                  "assist_attack":"next_start","assist_roll":"next_start","held":"next_start",
+                  "retry":"elapsed"}.get(self.kind,"removed")
+        if self.until != window or (self.kind == "held") != bool(self.trigger and self.choice):
+            raise ValueError("Invalid standard action window")
+        if self.kind != "held" and (self.choice or self.trigger) or bool(self.spell) != (self.choice=="cast"):
+            raise ValueError("Invalid readied action")
+        if bool(self.intent) != (self.kind == "retry"):
+            raise ValueError("Invalid influence intent")
+        expected = int if self.kind in ("extra_movement","hidden","retry","grappled") else str if self.kind=="assist_roll" else type(None)
+        if type(self.value) is not expected:
+            raise ValueError("Invalid action value")
+        return self
+
+
 class OngoingEffect(_State):
+    standard: StandardTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     activation: ActivatedTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     roll_grant: RollGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     delayed: LaterDamage | None = Field(
@@ -204,6 +233,14 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.standard and (
+            len(self.target_ids)!=1 or self.summon_ids or self.owner_id
+            or self.concentration != bool(self.standard.spell) or self.instructions
+            or self.rounds_left is not None or self.activation or self.end_queued_for
+            or self.round_queued or self.roll_grant or self.delayed or self.next_attack
+            or self.terrain or self.prevention or self.condition or self.sense or self.speed or self.stages
+        ):
+            raise ValueError("Invalid standard consequence")
         if self.activation and (
             self.target_ids != [self.source_id] or self.summon_ids or self.owner_id
             or self.concentration or self.instructions or self.rounds_left is not None

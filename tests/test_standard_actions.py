@@ -107,3 +107,13 @@ def test_held_and_free_forms(monkeypatch):
         monkeypatch.setattr(standard.attack_worker, "ask", lambda *_: ok | partial)
         with pytest.raises(Conflict):
             standard.project("release", dict(owns=True))
+
+
+def test_timed_proof_rejects_malformed_lifetimes():
+    from application_state.combat_encounters.effects import StandardTerm
+
+    held = dict(kind="held", choice="cast", trigger="door opens", until="next_start", spell="a")
+    assert StandardTerm(**held).spell == "a"
+    for edit in [dict(until="removed"), dict(choice="ward"), dict(spell=None), dict(value=2)]:
+        with pytest.raises(ValueError):
+            StandardTerm(**(held | edit))
