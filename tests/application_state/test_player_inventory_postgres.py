@@ -412,8 +412,8 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
             return grants.handle(scope,3,saved.encounter_id,x,auth)
         read=grants.Inspect(actor="a",directions=True,revision=saved.revision)
         offer,=call(read)["abilities"]
-        assert offer["hold"] is None and offer["remaining"] is None
-        use=grants.activations.Use(actor="a",activate=k,face=5,remaining=3,
+        assert offer["hold"] is None and offer["remaining"]==4
+        use=grants.activations.Use(actor="a",activate=k,face=5,
                                     cast=uuid4(),commit=True,revision=saved.revision)
         def deny():
             raise ApplicationStateConflictError("late failure")
@@ -424,7 +424,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         updated=repository_read()
         assert len(updated.draft.effects.active)==2 and remaining()==20
         again,=call(read.model_copy(update={"revision":updated.revision}))["abilities"]
-        assert again["remaining"]==2 and "spent" in again["hold"]
+        assert again["remaining"]==3 and "spent" in again["hold"]
         forged=updated.draft.model_copy(deep=True)
         forged.effects.active[1].activation.value=8
         from application_state.errors import ApplicationStateValidationError
@@ -459,15 +459,14 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     if directed:
         quoted = grants.inspect(scope,3,saved,"leader")
         assert quoted[0]["choices"] == [{"actor":"a","hold":None}]
-        choice = grants.Selection(owner="leader", grant=key, signal="hear" if printed=="replace" else None,
-                                  remaining=3 if printed=="replace" else None)
+        choice = grants.Selection(owner="leader", grant=key, signal="hear" if printed=="replace" else None)
         op=op.model_copy(update={"direction":choice})
 
     def run():
         return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
 
     if printed=="adjust":
-        for value, kind in [([4],"attack"),([1,3,5],"intervention"),([2],"damage")]:
+        for value, kind in [([4],"attack"),([1,5],"intervention"),([2],"damage")]:
             ask=run()
             assert ask["decision"]["kind"]==kind and remaining()==20
             op.answers.append(c.Answer(request=ask["request"],value=value))
@@ -482,7 +481,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         assert run()==run() and remaining()==19
         final=repository_read()
         assert final.draft.entities[1].hp==8
-        assert sum(e.units for e in final.draft.expenditures if e.pool=="dice")==2
+        assert sum(e.units for e in final.draft.expenditures if e.pool=="dice")==1
         combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=4,undo=op.cast),lambda:None)
         final=repository_read()
         assert remaining()==20 and final.draft.entities[1].hp==12
