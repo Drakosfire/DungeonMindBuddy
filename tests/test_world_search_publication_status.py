@@ -1,10 +1,10 @@
 import asyncio
+from types import SimpleNamespace
 
 import httpx
 
 from application_state.ingest import document_search_work
 from apps.live_control_server.routes import agent
-from apps.live_control_server.services import hosted_native_graph_access
 from tests.hosted_world_discussion import hosted_discussion
 
 
@@ -19,7 +19,7 @@ def test_hosted_search_publication_status_reads_only_the_owned_queue(monkeypatch
     monkeypatch.setattr(document_search_work, "pending_document_search_work", pending)
     monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
     with hosted_discussion(monkeypatch) as (app, headers):
-        monkeypatch.setattr(agent, "get_world_container", hosted_native_graph_access.get_world_container)
+        monkeypatch.setattr(agent, "get_world_container", lambda world: SimpleNamespace(world_id=world))
 
         async def read_status():
             async with httpx.AsyncClient(
