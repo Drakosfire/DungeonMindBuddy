@@ -244,6 +244,7 @@ class CombatEntity(BaseModel):
     ac: int | str | None = None
     hp: int | str | None = None
     max_hp: int | str | None = None
+    temp_expires: Literal["finish_long_rest"] | None = Field(None,exclude_if=lambda v:v is None)
     temp_hp: int = Field(default=0, ge=0, le=999999)
     defeated: bool = False
     waiting_to_enter: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
@@ -335,6 +336,7 @@ class PoolReceipt(BaseModel):
 class BeforeHit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hp: int
+    temp_expires: Literal["finish_long_rest"] | None = Field(None,exclude_if=lambda v:v is None)
     temp_hp: int
     conditions: list[str]
     defeated: bool

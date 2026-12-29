@@ -7,7 +7,7 @@ export const names:Record<string,string>={interact:"Interact",weapon:"Weapon",st
 
 export function observations(data:FormData){
   const facts:Record<string,unknown>={};
-  const numbers=["speed","feet","surcharge","distance","dc","size_delta","intelligence"];
+  const numbers=["contribution","speed","feet","surcharge","distance","dc","size_delta","intelligence"];
   const bools=["eligible","proficient","dying","unseen","free_hand","visible","test","requires_action"];
   for(const [name,value] of data.entries()){
     if(!value||["target","d20","modifier","mode"].includes(name))continue;
@@ -40,6 +40,7 @@ export function ActionFields({form:k,menu,actor,draft,opportunity,skills,submit,
   const active=draft.effects?.active??[];
   const linked=(id:string,kind:string)=>active.some(e=>e.standard?.kind===kind&&e.target_ids.includes(id));
   const roll=attack||["recall","conceal","discover","first_aid","escape"].includes(k)||test||stance==="hesitant";
+  const bonus=draft.effects?.active.find(e=>e.capability?.kind==="skill"&&e.target_ids.includes(actor.id)&&e.capability.detail?.toLowerCase()===(finding?"Perception":skill.replace(/^\w+ \((.*)\)$/,"$1")).toLowerCase());
   const known=skills?.[finding?"Perception":skill.replace(/^\w+ \((.*)\)$/,"$1")];
   const m=menu.movement;
   const ready=Object.entries(menu.forms).filter(([id,f])=>id==="travel"||menu.roots.includes(f.root)&&!["cast","reserve"].includes(id));
@@ -87,7 +88,7 @@ export function ActionFields({form:k,menu,actor,draft,opportunity,skills,submit,
     {(k==="request"||k==="ruling")&&<label>Intent<input name="intent" required maxLength={160}/></label>}
     {object&&<>
       <Choice name="test" initial="no" onPick={v=>check(v==="yes")} options={[["no","GM ruling"],["yes","Check"]]}/>
-      {test?<label>Skill<input name="skill" required maxLength={160}/></label>:<label>Outcome<input name="outcome" required maxLength={160}/></label>}
+      {test?<label>Skill<input name="skill" onChange={e=>select(e.target.value)} required maxLength={160}/></label>:<label>Outcome<input name="outcome" required maxLength={160}/></label>}
     </>}
     {k==="request"&&<>
       <Choice name="disposition" onPick={decide} options={[["willing","Willing"],["hesitant","Hesitant"],["unwilling","Unwilling"]]}/>
@@ -102,6 +103,7 @@ export function ActionFields({form:k,menu,actor,draft,opportunity,skills,submit,
         <NumberField name="d20" label="2nd if needed" min={1} max={20} optional/>
         {k!=="strike"&&(known!=null?<small>{finding?"Perception":skill} {known>=0?"+":""}{known}</small>:<NumberField name="modifier" label="Modifier" min={-100} max={100}/>)}
       </div>
+      {bonus&&k!=="strike"&&<label>{bonus.name} · d{bonus.capability?.value}<input type="number" name="contribution" min={1} max={bonus.capability?.value??0} required/></label>}
       <details><summary>Other roll modifiers</summary>
         <Choice name="mode" initial="normal" options={[["normal","None"],["advantage","Advantage"],["disadvantage","Disadvantage"]]}/>
       </details>

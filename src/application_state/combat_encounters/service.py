@@ -252,8 +252,14 @@ def save_encounter(
             preserve_starts(before.draft, request.draft)
         if getattr(request.draft, "effects", None):
             old = before.draft.effects
-            prior = {e.id: e for e in old.active if e.activation or e.standard} if old else {}
+            prior = {e.id: e for e in old.active if e.activation or e.standard or e.capability} if old else {}
             for e in request.draft.effects.active:
+                if e.capability:
+                    source = prior.get(e.id)
+                    if (manual or not source or not source.capability
+                            or source.model_copy(update={"rounds_left":e.rounds_left}) != e
+                            or e.rounds_left > source.rounds_left):
+                        raise ApplicationStateValidationError("Use the sheet to grant or move an effect")
                 if (e.activation or e.standard) and (manual or prior.get(e.id) != e):
                     raise ApplicationStateValidationError("Use the character sheet to activate an ability")
                 if (term := e.activation or e.standard) and term.until in ("turn_end", "next_start"):
@@ -270,6 +276,15 @@ def save_encounter(
                     ) or any(a.actor == e.source_id and a not in old.anchors
                              and a.id not in seen for a in state.anchors):
                         raise ApplicationStateValidationError("Activation expired. Reload the turn.")
+        if not manual:
+            existing={r.id:r for r in before.draft.entities}
+            for row in request.draft.entities:
+                if row.temp_expires:
+                    prior_row=existing.get(row.id)
+                    if not prior_row or prior_row.temp_expires != row.temp_expires:
+                        raise ApplicationStateValidationError("Only a funded grant sets temporary HP lifetime")
+                    if not row.temp_hp or row.temp_hp>prior_row.temp_hp:
+                        row.temp_expires=None
         if not manual and request.draft.funding_history != before.draft.funding_history:
             raise ApplicationStateValidationError("Funding receipts belong to the encounter server")
         if not manual and request.draft.expenditures != before.draft.expenditures:

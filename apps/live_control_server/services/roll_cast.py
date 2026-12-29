@@ -315,12 +315,13 @@ def project_armor(saved):
     projections = {}
     for row in saved.draft.entities:
         terms = activation_terms(state, row.id)
-        if (terms or row.id in sources) and type(row.ac) is int and row.ac >= 0:
-            base = row.ac + sum(t["value"] for t in terms)
+        bases=[dict(id=e.id,operator="base",value=e.capability.value) for e in state.active if e.capability and e.capability.kind=="armor" and row.id in e.target_ids and e.rounds_left] if state else []
+        if (terms or bases or row.id in sources) and type(row.ac) is int and row.ac >= 0:
+            base = max([row.ac]+[b["value"] for b in bases]) + sum(t["value"] for t in terms)
             result = attack_worker.ask({"derived_ac":dict(
                 recorded=base, grants=sources.get(row.id, [])
             )})
             if type(result.get("effective")) is not int:
                 raise Conflict("Check active armor before continuing.")
-            projections[row.id] = dict(result, recorded=row.ac, applied=terms + result["applied"])
+            projections[row.id] = dict(result, recorded=row.ac, applied=bases + terms + result["applied"])
     return dict(status="armor", projections=projections)
