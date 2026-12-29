@@ -859,7 +859,8 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
     monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "source", request,
                       core_world=world.world_id, lexical=lexical,
-                      message_override="What did Éphanna hear?", recap=recap)
+                      message_override="What did Éphanna hear?", recap=recap,
+                      review_move="clarify" if surface == "workspace" else None)
     from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
 
     principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")

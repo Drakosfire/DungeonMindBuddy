@@ -326,3 +326,10 @@ New World source settlements leave the App page list empty. Page choices and
 keyword results come from authorized Core passages. Session and statblock
 catalogs retain their own scopes. The saved App citation reader can still open
 an existing citation. Removing the fresh offer does not erase a saved record.
+
+### Evidence review after a World document read
+
+Derive review inputs from the same selected Core passage supports used by the
+writer. Keep recap scope, session and campaign grouping. A page pointer, search
+hit or historical App document body grants no new evidence to a review.
+Saved citations remain available through their own readers.

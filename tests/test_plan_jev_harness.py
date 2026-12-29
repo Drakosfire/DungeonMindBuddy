@@ -1651,7 +1651,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     item.update(choice="use_action", probabilities={
                         key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source or (
+                    choice = "finish_if_selected_reads_succeed" if published or (source and not review_move) or (
                         world_page and (not review_move or (len(self.calls) > 2 and not second_review))) or (
                         session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
@@ -1748,7 +1748,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert review_move and not self.calls
                 if recap:
                     observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
-                    if review_move == "finish":
+                    if review_move == "finish" or core_world:
                         assert observed["role"] == "saved_session_recap_v1" and observed["session"] == 31
                         assert observed["campaign_group"] == 1 and "sole account" in observed["scope"]
                     else:
@@ -1758,7 +1758,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert packet["text"]["format"]["schema"]["properties"]["move"]["enum"] == ["finish","clarify"]
                 reconsider = second_review and len(decisions.calls) == 3
                 assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
-                if session_kind:
+                if core_world:
+                    observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
+                    assert observed["text"].strip() == "Éphanna heard the guard."
+                    if not recap:
+                        assert observed["role"] == "saved_authored_reference_not_world_or_played_truth"
+                    assert "bell is cracked" not in req.content.decode()
+                elif session_kind:
                     assert "The ferryman joined." in req.content.decode()
                 else:
                     assert ("silver bell" in req.content.decode()) == ((reconsider and not third_read) or review_move != "read_source")
