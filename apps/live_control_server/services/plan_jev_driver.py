@@ -439,9 +439,10 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play', capabilities=capabilities)),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
+        from .world_conversation_catalog import discover_world_catalogs, prepare_world_search
+        prepare_world_search(adapter, pending)
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
-        from .world_conversation_catalog import discover_world_catalogs
         pages, sessions, sheets = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
             world_pages=pages, world_sessions=sessions, world_sheets=sheets,

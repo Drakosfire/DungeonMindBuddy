@@ -310,3 +310,12 @@ Pages supply current complete Core spans to the same search and transfer
 allowance as recaps. Stale and unavailable pages provide no text. Restrict
 event ranking to eligible event sources. This change does not remove the
 non-registry reader or trigger reconciliation at question time.
+
+### First factual question after a save
+
+For an authorized fresh World source request, reconcile pending document
+search work for that World before taking the Core snapshot. Leave pinned
+reads and retries on their requested revision. A denied request cannot
+advance publication. A deferred save remains pending and cannot turn a
+superseded Page into current evidence. Discussion without a source request
+does not start this sweep.

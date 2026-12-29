@@ -73,6 +73,22 @@ def acquire_sheet(adapter, handle, selection):
         "record_world_sheet_read", "event", event, authorize=authorize))
 
 
+def prepare_world_search(adapter, pending):
+    """Drain committed saves for this authorized World before selecting a fresh Core head."""
+    from .page_search_backfill import reconcile_page_search
+    from .world_inventory import available
+
+    request = adapter.request
+    if (not request.world_question or request.retry_of is not None
+            or getattr(request.graph_request, "revision_pin", None) is not None
+            or not available(adapter)):
+        return
+    world = request.owner_scope.world_id
+    if pending.managed_world_id != world:
+        raise PermissionError("Pending search belongs to another World")
+    reconcile_page_search(adapter.root, world_id=world, authorize_world=adapter.authorize_saved_context)
+
+
 def discover_world_catalogs(adapter):
     request = adapter.request
     authorize = getattr(adapter, "authorize_saved_context", None)

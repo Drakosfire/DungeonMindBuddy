@@ -752,10 +752,12 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
 
 
 def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from uuid import UUID
     from application_state.ingest.document_search_work import pending_document_search_work
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
-    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from apps.live_control_server.services.world_conversation_catalog import prepare_world_search
     from tests.application_state.test_document_journal import prepare
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -774,7 +776,20 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
         pending, = pending_document_search_work()
         assert str(pending.source_id) == page.document_id
         wid = world.world_id
-        assert not reconcile_page_search(tmp_path, world_id=wid, authorize_world=lambda _: None).pending
+        query = NativePlayWorldPendingV1(managed_world_id=wid, question=expected)
+        request = SimpleNamespace(world_question=True, message=expected, retry_of=None,
+                                  graph_request=SimpleNamespace(world_id=wid),
+                                  owner_scope=SimpleNamespace(kind="world", world_id=wid))
+        adapter = SimpleNamespace(root=tmp_path, request=request, native_principal=principal,
+                                  authorize_saved_context=lambda _: False)
+        with pytest.raises(PermissionError, match="Page search access denied"):
+            prepare_world_search(adapter, query)
+        assert tuple(pending_document_search_work()) == (pending,)
+
+        authorized = []
+        adapter.authorize_saved_context = authorized.append
+        prepare_world_search(adapter, query)
+        assert set(authorized) == {wid}
         assert not pending_document_search_work()
         context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
 
