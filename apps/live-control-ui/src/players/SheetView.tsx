@@ -76,7 +76,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   }
   if("opening" in props)return <>{navigation(
     <div className="pc-row pc-identity"><div><h2>{props.opening}</h2>
-      <span role="status">{props.unavailable?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</span>
+      <span role={props.unavailable?"alert":"status"}>{props.unavailable?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</span>
     </div></div>
   )}</>;
   const {world,catalog,record}=props;

@@ -20,7 +20,7 @@ function verifiedIndex(){
   return cache??=load().catch(error=>{cache=undefined;throw error;});
 }
 export function preloadSpellReference(){
-  void verifiedIndex().catch(()=>{/* Opening the citation can retry. */});
+  return verifiedIndex().catch(()=>{/* Opening the citation can retry. */});
 }
 export type Spell={name:string;source?:string|null;context?:string;facts?:string;rules?:string|null;ambiguous?:boolean};
 const key=(name:string)=>name.trim().toLowerCase().replace(/’/g,"'");

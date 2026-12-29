@@ -544,3 +544,24 @@ it("preloads the saved renderer only for active snapshots and measures an opted-
     expect(await screen.findByText(/ms · 0 later changes/)).toBeTruthy();
   }finally{history.replaceState(null,"",url);}
 });
+
+it("allows an explicit citation lookup after a failed background index check",async()=>{
+  vi.resetModules();
+  const {reference,preloadSpellReference}=await import("../spells/reference");
+  const digest=vi.spyOn(crypto.subtle,"digest").mockRejectedValueOnce(Error("unavailable"));
+  expect(await preloadSpellReference()).toBeUndefined();
+  expect((await reference({name:"Hex"})).excerpt).toBeTruthy();
+  expect(digest.mock.calls.length).toBeGreaterThan(1);
+});
+
+it("ends a local timing sample cleanly on cancellation or missing source",async()=>{
+  const {timeSheet}=await import("./sheetTiming");
+  const panel=document.createElement("aside"),result=document.createElement("output");
+  const stop=timeSheet(panel,performance.now(),result);
+  stop();
+  expect(result.textContent).toContain("interrupted");
+  const release=timeSheet(panel,performance.now(),result);
+  panel.innerHTML='<p role="alert">No sheet</p>';
+  await waitFor(()=>expect(result.textContent).toBe("Sheet unavailable"));
+  release();
+});

@@ -8,7 +8,13 @@ export function timeSheet(reader:HTMLElement,start:number,report:HTMLElement){
   let painted=0;
   function measure(){
     frame=0;
-    if(!reader.querySelector(".pc-paper,.statblock-renderer,.summon-lines,.combat-corpus-paper"))return;
+    if(!reader.querySelector(".pc-paper,.statblock-renderer,.summon-lines,.combat-corpus-paper")){
+      if(reader.querySelector('[role="alert"]')){
+        stop();
+        report.textContent="Sheet unavailable";
+      }
+      return;
+    }
     const headings=Array.from(reader.querySelectorAll("summary,button")).filter(el=>el.getClientRects().length);
     const state=JSON.stringify([reader.innerText,headings.map(el=>{
       const rect=el.getBoundingClientRect();
@@ -31,6 +37,7 @@ export function timeSheet(reader:HTMLElement,start:number,report:HTMLElement){
   observer.observe(reader,{childList:true,subtree:true,characterData:true,attributes:true});
   schedule();
   function stop(){
+    if(report.textContent==="Measuring sheet")report.textContent="Measurement interrupted";
     observer.disconnect();
     cancelAnimationFrame(frame);
     clearTimeout(task);
