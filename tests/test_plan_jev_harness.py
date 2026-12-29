@@ -1336,7 +1336,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=()):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
-    lineup = draft_choice == "read_saved_lineup"
+    lineup = lineup_pin is not None
     domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
@@ -1513,6 +1513,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if "requested_work" in body.get("questions", {}) and hasattr(self, "domain_state"):
                 assert body["state"] == self.domain_state
                 assert body["questions"]["requested_work"]["instructions"].startswith(f"Requested help: {domain.title()}.")
+            if lineup and "requested_work" in body.get("questions", {}):
+                criteria = body["questions"]["requested_work"]["criteria"]
+                assert "past encounter" in criteria["read_source"]
+                assert "current saved lineup only" in criteria["read_saved_lineup"]
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
@@ -4517,8 +4521,8 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         assert a["data"]["provider_attempt_id"] == b["data"]["provider_attempt_id"]
 
 
-@pytest.mark.parametrize("with_notes", [True, False])
-def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
+@pytest.mark.parametrize(("with_notes", "open_lineup"), [(True, False), (False, False), (True, True)])
+def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes, open_lineup):
     """Inspect an actual writer request and reopen each scripted claim against its own read."""
     from dataclasses import replace
     from uuid import uuid4
@@ -4549,6 +4553,7 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     with hosted_discussion(monkeypatch) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
             message_override="Which crew were planned, prepared and actually sent out on the water?",
+            lineup_pin=dict(encounter_id=str(uuid4()), revision=1) if open_lineup else None,
             hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
     *claims, summary = turn.completion.answer_segments
     assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
