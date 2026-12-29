@@ -180,3 +180,11 @@ Persist acceptance and ownership, provider authorization before dispatch, observ
 ## Trace the whole turn from Send to visible reply
 
 Keep correlated marks for browser Send, POST, acceptance, claim, each Jev wire and response, batch I/O and settlement, verified writer-ready, local transport, first visible fragment, save and reopen. Attribute waits and overlapping intervals once. Report missing spans and clock uncertainty. Instrumentation adds no provider calls, storage reads or durable writes. Keep Gold local.
+
+## Saved Page and recap indexing
+
+The background worker publishes committed Page and recap search work when App
+and Core are configured. Send reads the existing authorized index. Find and
+List require verified membership for the current saved Page inventory before
+reporting a complete catalog. World navigation shows when committed saves
+are still queued for indexing.
