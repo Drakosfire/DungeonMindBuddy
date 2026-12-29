@@ -9,7 +9,7 @@ from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
 from . import combat_inventory as inventory, attack_worker, cast_commit
 from .player_inventory import stock, capabilities as grants
-from . import action_economy as economy, immediate
+from . import action_economy as economy, immediate, interventions
 
 
 class Answer(Closed):
@@ -37,7 +37,7 @@ class Use(Closed):
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
     wake: str | None = Field(None, max_length=128)
     commit: Literal[True]
-    answers: list[Answer] = Field(max_length=2)
+    answers: list[Answer] = Field(max_length=3)
 
     @property
     def targets(self):
@@ -116,7 +116,7 @@ def check_effects(state, actors, source, dest, mode):
         )
 
 
-def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None):
+def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=None):
     check(bool(offer)==bool(x.direction))
     draft = saved.draft
     actors = {row.id: row for row in draft.entities}
@@ -181,7 +181,9 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None):
         check(stock.available(rows,saved.encounter_id,draft.round,legacy),
           f"{source.name} spent their {legacy} in round {draft.round}. Check the action bar.")
     stats=sheet.sheet
-    account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and not offer and economy.limited(b) else None,trigger=str(x.cast) if offer else None)
+    check(not adjustment or (attack and not offer))
+    granted = [interventions.profiles()[adjustment]["feature"]] if adjustment else []
+    account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and not offer and economy.limited(b) else None,granted=granted,trigger=str(x.cast) if offer else None)
     operation="respond" if offer else economy.program()["costs"][rule["kind"]]
     if reason:=account.reason(operation):
         if attack and account.choices["Attack"]==[] and economy.limited(b) and any(r.resource==x.item and r.window==account.windows["own"] and r.sequence<r.capacity for r in account.receipts):
@@ -348,6 +350,8 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None):
         )
     if offer:
         offer.bind(data,source,account,rider=rider,attempt=x,saved=saved)
+    if adjustment:
+        data["intervention"] = interventions.quote(account, adjustment)
     result = attack_worker.ask(dict(item=data))
     if result.get("status") == "ask":
         return result
@@ -401,6 +405,9 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None):
     changed.last_cast.item_pc = sheet.pc_id
     if offer:
         offer.commit(changed,result,x.actor)
+    if "intervention" in result:
+        check(adjustment)
+        interventions.charge(account, data["intervention"], result["intervention"])
     account.commit(changed,operation)
     return changed, debit, units, activation
 
@@ -456,7 +463,10 @@ def handle(scope, version, principal, encounter_id, x, authorize):
     )
     offer=immediate.prepare(scope,version,saved,x) if x.direction else None
     rider=immediate.evidence(scope,sheets[0])[1] if offer and x.direction.optional else None
-    result = resolve(saved, sheets[0], x, view["items"], rows, offer=offer, rider=rider)
+    adjustment = None
+    if not offer and x.mode in ("melee", "ranged", "thrown"):
+        adjustment = immediate.adjustment(scope, sheets[0])
+    result = resolve(saved, sheets[0], x, view["items"], rows, offer=offer, rider=rider, adjustment=adjustment)
     authorize()
     if isinstance(result, dict):
         return result
@@ -477,7 +487,7 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("players:" + scope.world_id,),
         )
-        if offer:
+        if offer or adjustment:
             immediate.confirm_pins(conn,scope,saved,x)
         for key in {x.item, debit["key"]}:
             stock.db.require_uncontested(
