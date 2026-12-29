@@ -1650,6 +1650,105 @@ describe("NativeGraphDemo", () => {
     } as const;
   }
 
+  it("saves before the canvas loads and recovers the same Save after a lost response", async () => {
+    const user = userEvent.setup();
+    const initial = deferred<NativeGraph>();
+    const readback = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(readback.promise),
+      readCreateContext: vi.fn().mockResolvedValue({
+        world_id: graph.world_id, revision_id: graph.revision_id, capabilities: graph.capabilities,
+      }),
+      confirmChange: vi.fn().mockRejectedValue(new Error("Lost response")),
+      readChange: vi.fn(async operation => savedCreate(operation)),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+
+    const name = await screen.findByLabelText("Name");
+    expect(name).toHaveFocus();
+    expect(screen.queryByTestId("graph-scene")).toBeNull();
+    await user.type(name, "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText("Saved. Loading the current graph…")).toBeVisible();
+
+    const prepare = vi.mocked(api.prepare);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const operation = prepare.mock.calls[0][0];
+    expect(operation).toMatchObject({
+      kind: "create_object", name: "Mira", expected_revision_id: graph.revision_id,
+    });
+    expect(api.confirmChange).toHaveBeenCalledExactlyOnceWith(operation);
+    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(operation, true);
+    await act(async () => readback.resolve(createdGraph));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    await act(async () => initial.resolve(graph));
+    expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
+  });
+
+  it("keeps the standalone draft and focus while the canvas arrives", async () => {
+    const user = userEvent.setup();
+    const initial = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(initial.promise),
+      readCreateContext: vi.fn().mockResolvedValue({
+        world_id: graph.world_id, revision_id: graph.revision_id, capabilities: graph.capabilities,
+      }),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+    const name = await screen.findByLabelText("Name");
+    await user.type(name, "Mira");
+
+    await act(async () => initial.resolve(graph));
+    expect(screen.getByLabelText("Name")).toBe(name);
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue("Mira");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByTestId("graph-scene")).toBeVisible();
+  });
+
+  it("discards an earlier World's Add context when the selected World changes", async () => {
+    const user = userEvent.setup();
+    const firstGraph = deferred<NativeGraph>();
+    const secondGraph = deferred<NativeGraph>();
+    const firstContext = deferred<Pick<NativeGraph, "world_id" | "revision_id" | "capabilities">>();
+    const second = { ...graph, world_id: "space:second", revision_id: "second-head" };
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(firstGraph.promise).mockReturnValueOnce(secondGraph.promise),
+      readCreateContext: vi.fn().mockReturnValueOnce(firstContext.promise).mockResolvedValueOnce(second),
+    });
+    const view = (scope: string) => <SurfaceContextProvider>
+      <NativeGraphDemo api={api} embedded mode="managed" stateScopeId={scope} />
+    </SurfaceContextProvider>;
+    const { rerender } = render(view("managed:first"));
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+    const firstSignal = vi.mocked(api.readCreateContext!).mock.calls[0][0];
+
+    rerender(view("managed:second"));
+    expect(firstSignal?.aborted).toBe(true);
+    await act(async () => firstContext.resolve(graph));
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("");
+    expect(api.prepare).not.toHaveBeenCalled();
+  });
+
+  it("focuses the name when the canvas arrives before Add context", async () => {
+    const user = userEvent.setup();
+    const initial = deferred<NativeGraph>();
+    const context = deferred<Pick<NativeGraph, "world_id" | "revision_id" | "capabilities">>();
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(initial.promise),
+      readCreateContext: vi.fn().mockReturnValueOnce(context.promise),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+    await act(async () => initial.resolve(graph));
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+    await act(async () => context.resolve(graph));
+  });
+
   it("reuses the unaffected canvas index after verified Add and Connect", async () => {
     const user = userEvent.setup();
     const indexGraph = vi.spyOn(projection, "indexLocalWorldGraph");

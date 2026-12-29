@@ -61,6 +61,47 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("uses compact Add context without fetching a canvas and refuses cold Connect", async () => {
+    const operationId = "4a4a77ef-4182-4050-86cf-e9c7e06935f8";
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({
+        schema: "dmb_native_graph_create_context_v1",
+        managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
+        revision_id: nativeGraph.revision_id, capabilities: nativeGraph.capabilities,
+      }))
+      .mockResolvedValueOnce(response(envelope({
+        graph: undefined, status: "prepared", operation_id: operationId,
+        parent_revision_id: nativeGraph.revision_id, review: { summary: "Create Mira." },
+      })));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    const context = await api.readCreateContext!();
+    const operation = { operation_id: operationId, expected_revision_id: context.revision_id };
+
+    await expect(api.prepare({
+      ...operation, kind: "connect", source_id: "entity:lina", target_id: "entity:place", predicate: "visits",
+    })).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    await expect(api.prepare({
+      ...operation, kind: "create_object", object_kind: "person", name: "Mira",
+    })).resolves.toMatchObject({ status: "prepared", operation_id: operationId });
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      "/api/live/native-graph-explorer/create-context", "/api/live/native-graph-explorer/prepare",
+    ]);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({
+      managed_world_id: "managed-a", native_world_id: nativeGraph.world_id,
+      binding_version: 1, expected_revision_id: nativeGraph.revision_id,
+    });
+  });
+
+  it("rejects Add context from another managed World", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response({
+      schema: "dmb_native_graph_create_context_v1",
+      managed_world_id: "managed-b", native_world_id: nativeGraph.world_id, binding_version: 1,
+      revision_id: nativeGraph.revision_id, capabilities: nativeGraph.capabilities,
+    }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    await expect(api.readCreateContext!()).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+  });
+
   it("does not serialize cold, revalidated or new revision snapshots", async () => {
     const validator = "c".repeat(64);
     const headers = { "X-Buddy-Graph-Projection": validator };
