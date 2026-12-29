@@ -177,7 +177,7 @@ def limited(binding):
 
 
 class Turn:
-    def __init__(self, saved, actor, sheet, rows, event, resource=None):
+    def __init__(self, saved, actor, sheet, rows, event, resource=None, *, granted=(), trigger=None):
         self.saved = saved
         self.actor = actor
         self.event = str(event)
@@ -191,7 +191,8 @@ class Turn:
             for r in draft.expenditures + self.prior
             if r.actor == actor and not r.voided
         ]
-        self.features = features(sheet)
+        self.features = [*features(sheet), *granted]
+        self.trigger=trigger
         self.blocked = any(
             a.id == actor and (a.defeated or a.waiting_to_enter) for a in draft.entities
         )
@@ -219,6 +220,7 @@ class Turn:
                     features=self.features,
                     windows=self.windows,
                     resource=resource,
+                    **({'trigger':trigger} if trigger else {}),
                     receipts=[
                         r.model_dump(exclude={"voided", "ruling", "own", "turn"})
                         for r in self.receipts
@@ -236,10 +238,12 @@ class Turn:
             return "Unlock this turn to make changes."
         if self.blocked:
             return "Out of combat."
-        if self.actor != self.saved.draft.active_turn_entity_id:
+        if self.actor != self.saved.draft.active_turn_entity_id and not (operation=="respond" and self.trigger):
             return "Available on this character’s turn."
         if "incapacitated" in self.features:
             return "Incapacitated"
+        if operation=="respond" and not self.choices.get(operation):
+            return "Reaction unavailable until their next turn."
         if self.choices.get(operation):
             return None
         op = program()["ports"]["economy"]["operations"].get(operation)
