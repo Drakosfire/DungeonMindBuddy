@@ -25,7 +25,7 @@ A **level 4 adventuring party** who have cemented their reputation as major play
 
 - **Bonogo** – A resourceful **Goblin Rogue**, known for daring acrobatics and precise strikes.
 
-- **Karsemine** – A **Tiefling Ranger**, dual-wielding magical scimitars that glow in the presence of humanoids.
+- **Karsemine** – A **Tiefling Ranger**, wielding two new magical scimitars. Only Karsemine can see their glow, which the Campaign 1 recap associates with nearby humanoids. She likely picked up the **Scimitars of Cold Regard** at Stormspire Academy in Session 14, though the recap leaves the blades unnamed.
 
 - **Ephanna** – A **Warlock** with ties to **fey magic**, skilled in devastating Eldritch Blasts and area control spells.
 
@@ -59,11 +59,11 @@ The **Mirathorn City Council**, once fractured by cultist influence, is now unit
 
 - **Headmaster Tinkerbright (Gnome, Wizard’s College Leader)** – Oversees Stormspire Academy, now investigating the lingering magical effects of the corruption.
 
-- **Commander Thalia Ashenvale (Elf, Leader of the Guard)** – Recently freed from The Wolf’s manipulation, now refortifying Mirathorn’s defenses.
+- **Commander Thalia Ashenvale (Human, Leader of the Guard)** – Recently freed from The Wolf’s manipulation, now refortifying Mirathorn’s defenses.
 
 - **Torrin Flamescale (Dragonborn, Master Smith)** – Representative of the Guilds, interested in city defense and industrial projects.
 
-- **Merril Tealeaf (Halfling, Agricultural Union Leader)** – Oversees food production, deeply involved in purifying any remaining tainted meat.
+- **Merril Tealeaf (Gnome, Agricultural Union Leader)** – Oversees food production, deeply involved in purifying any remaining tainted meat.
 
 - **Rurik Stonehammer (Dwarf, Chief Architect)** – Concerned with the **structural stability of Mirathorn**, particularly after the underground battle.
 

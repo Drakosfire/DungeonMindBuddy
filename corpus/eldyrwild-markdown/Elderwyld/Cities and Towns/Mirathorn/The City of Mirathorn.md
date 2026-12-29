@@ -221,7 +221,7 @@ The Grand Market, Stormspire Academy, Lake Mirathorn Docks, The Broken Blade Inn
 
 **Commander Thalia Ashenvale** – **Commander of the Guard**
 
-**Race:** Half-Elf
+**Race:** Human
 
 **Role:** Representative of Law and Order
 
