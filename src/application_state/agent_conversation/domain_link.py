@@ -90,7 +90,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
             return remember(action, link.selected, lineup=parent.inventory_menu == "lineup_v1")
         if parent.domain_menu in ("make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "make":
             from .make_action import describe_make
-            return describe_make(action)
+            return describe_make(action, save_scope=getattr(parent, "make_action_wording", None) == "save_scope_v1")
         if parent.domain_menu in ("change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "change":
             from .change_action import describe_change
             return describe_change(action, placement=parent.domain_menu == "placement_v5",

@@ -30,12 +30,28 @@ REQUEST_FIRST = (
 )
 
 
-def describe_make(action):
+MAKE_SCOPE = (
+    "Does the requested work need facts from saved World records? "
+    "Exclude for invention, brainstorming, or writing from the conversation alone. "
+    "A name or setting alone does not require research. Include when the request depends on "
+    "established facts, continuity or checking records. Respect explicit source restrictions."
+)
+
+
+def describe_make(action, *, save_scope=False):
     work, *rest = action.questions
     if "write_document" not in work.options:
         return action
+    descriptions = {key: DESCRIPTIONS[key] for key in work.options}
+    if save_scope and "graph_add" in descriptions:
+        # The shared catalog distinguishes invention from saving a named object.
+        descriptions["graph_add"] = work.option_descriptions["graph_add"]
+        rest = [
+            question.model_copy(update={"question": MAKE_SCOPE}) if question.name == "source_scope" else question
+            for question in rest
+        ]
     rewritten = work.model_copy(update={
         "question": REQUEST_FIRST,
-        "option_descriptions": {key: DESCRIPTIONS[key] for key in work.options},
+        "option_descriptions": descriptions,
     })
     return action.model_copy(update={"questions": (rewritten, *rest)})
