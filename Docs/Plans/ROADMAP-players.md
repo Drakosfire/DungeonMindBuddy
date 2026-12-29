@@ -133,8 +133,12 @@ inventory request per action, taking 10.96, 0.25 and 1.26 seconds respectively.
 These are individual observations. Combat timing and concurrent load remain
 unmeasured.
 
-Combat starts the authorized read on opening a placed character sheet.
-Attacks and Inventory share it. Keep the encounter roster independent of
+Players and placed Combat sheets with Attacks start the same loading
+sequence on open. Show printed attacks and gear immediately. Attacks and
+Inventory share one scoped lookup. Only its verified response enables
+stock, actions or edits. Reconnect dropped reads on the same schedule,
+never replaying a write. Players uses the selected campaign and Combat
+uses the encounter position and spending. Keep the encounter roster independent of
 World inventory access. Time the cold admitted graph read separately from
 sheet projection under load, preserving revision, principal, evidence,
 visibility and campaign checks.

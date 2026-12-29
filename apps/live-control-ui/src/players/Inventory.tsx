@@ -162,7 +162,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   // The key above pins this instance to one actor, encounter and revision.
   // A mount, Strict Mode replay and the inventory shortcut share one read.
   const reading=useRef(false);
-  const preload=showAttacks&&!!saved;
+  const preload=!!showAttacks;
   useEffect(()=>{if(preload)void load();},[preload]);
   async function load(campaign?:string,time="",write?:object){
     if(reading.current)return;
@@ -183,18 +183,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       const read=async():Promise<View>=>saved
         ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
         :await (await api(world,"/inventory?"+q)).json();
-      let result:View;
-      if(saved){
-        result=await combatSheetRead(read,()=>!!panel.current&&(!!preload||panel.current.open),()=>recover(true));
-      }else try{
-        result=await read();
-      }catch(error){
-        // Fetch rejects with TypeError on a dropped connection. Application
-        // errors (including access, stale revisions and invalid JSON) stand.
-        if(!(error instanceof TypeError)||!panel.current||(!panel.current.open&&!preload))throw error;
-        recover(true);
-        result=await read();
-      }
+      const result=await combatSheetRead(read,
+        ()=>!!panel.current&&(preload||panel.current.open),()=>recover(true));
       if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
         result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
         throw Error("Encounter changed. Reload inventory.");
@@ -234,7 +224,9 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   }
   // Render one authoritative list. Use a printed fallback only on failure.
   // Match the saved sheet occurrence keys without inventing any custody.
-  const printed:Entry[]=through||busy||!error?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
+  // Printed occurrences are already pinned. Show them while World custody
+  // loads, with no stock, approvals or actions until the scoped read succeeds.
+  const printed:Entry[]=through||view||(!open&&!preload&&!error)?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
     line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
       place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
   const rows=view?.items??printed;
