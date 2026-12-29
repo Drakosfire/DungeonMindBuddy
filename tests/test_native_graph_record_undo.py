@@ -80,7 +80,7 @@ def saved(request, monkeypatch):
 
     case.undo = inverse
     monkeypatch.setattr(
-        RecordSourceCommand, "read", lambda *_: None if case.withdrawn else case.receipt
+        RecordSourceCommand, "read_from_request", lambda *_: None if case.withdrawn else case.receipt
     )
     monkeypatch.setattr(undo, "withdraw_record_link", withdraw)
     monkeypatch.setattr(case.authority, "read_withdrawn_change", past)

@@ -613,7 +613,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert saved.json()["change"]["created_node_id"]
     assert "owner and binding" in review_reads and "owner and binding" in app_reads
     assert len(review_reads) <= 16
-    assert len(app_reads) == 20, app_reads
+    assert len(app_reads) == 19, app_reads
     assert len({id(conn) for conn in catalog_connections}) == 1
     saved_connection = catalog_connections[0]
     assert saved_connection.autocommit and saved_connection.closed
@@ -625,7 +625,7 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     assert repeated.status_code == 200
     assert repeated.json()["change"] == saved.json()["change"]
     assert repo.get_head(space).head_revision_id == head
-    assert len(app_reads) == 17, app_reads
+    assert len(app_reads) == 16, app_reads
     assert len({id(conn) for conn in catalog_connections}) == 1
     repeated_connection = catalog_connections[0]
     assert repeated_connection is not saved_connection and repeated_connection.closed
