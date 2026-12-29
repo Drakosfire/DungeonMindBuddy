@@ -163,6 +163,19 @@ def test_private_grants(application_state_dsn):
         engine.dispose()
 
 
+def project_for_storage(query):
+    """The isolated storage job has no installed execution worker."""
+    q=query["economy"]
+    choices={}
+    balances={"slot":{"left":1}}
+    for k,label,op in [("action","Action","Attack"),("bonus","Bonus Action","bonus"),("response","Reaction","respond")]:
+        left=int(not any(r["pool"]==k for r in q["receipts"]))
+        balances[k]=dict(label=label,left=left)
+        choices[op]=[dict(receipts=[dict(actor=q["actor"],pool=k,event=q["event"],
+            window=q["windows"]["own"],units=1,capacity=1,parent=q["event"],sequence=1)])] if left else []
+    return dict(status="quoted",choices=choices,balances=balances)
+
+
 def test_item_transaction(application_state_dsn, monkeypatch):
     """Pay, fail CAS, retry, reopen and undo against a real isolated App database."""
     from datetime import UTC, datetime
@@ -204,6 +217,8 @@ def test_item_transaction(application_state_dsn, monkeypatch):
     monkeypatch.setattr(c.inventory,"read",projection)
     op=x.model_copy(update=dict(mode="drink",target="a",item="dose",feet=0,ammunition=None,revision=3,stock_pin=projection()["stock_pin"]))
     def worker(data):
+        if "economy" in data:
+            return project_for_storage(data)
         ledger=data["item"]["snapshot"]["ledger"]
         ledger["stock"]["a"]["quantity"]["s"]=1
         return dict(status="settled",ledger=ledger,restored=4,after=dict(state=dict(hp=9)))
@@ -256,6 +271,8 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     )
     from application_state.unit_of_work import checked_unit_of_work
     from apps.live_control_server.services import combat_cast, combat_items as c
+    if not os.environ.get("BUDDY_ATTACK_WORKER"):
+        monkeypatch.setattr(c.attack_worker, "ask", project_for_storage)
     from tests.test_player_inventory import assertion
 
     _seed_worlds()
@@ -398,6 +415,8 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     else:
 
         def miss(data):
+            if "economy" in data:
+                return project_for_storage(data)
             ledger = data["item"]["snapshot"]["ledger"]
             ledger["stock"]["a"]["ammo"]["Bolt"] -= 1
             return dict(status="settled", ledger=ledger, strike={})

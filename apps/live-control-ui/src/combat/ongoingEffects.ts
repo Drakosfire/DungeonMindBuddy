@@ -176,6 +176,7 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
 }
 
 export interface EncounterEffects {
+  anchors?: {actor:string;stream:string;id:string}[];
   history?: MechanicalHistory;
   active: OngoingEffect[];
   pending: EffectPrompt[];
