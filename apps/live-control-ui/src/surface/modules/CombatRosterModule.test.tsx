@@ -1037,6 +1037,42 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
   });
 
+  it("ignores locked balances that arrive while unlocking the same recorded turn",async()=>{
+    const sheet={pc_id:"p",operation_id:crypto.randomUUID(),revision:1,digest:"a".repeat(64),
+      created_at:"",sheet:fromFields([{CharacterName:"Pilot","CLASS  LEVEL":"Pilot 6"}])};
+    const initial=record();
+    const pc=playerActor(sheet,"w");
+    Object.assign(initial.draft,{round:8,active_turn_entity_id:pc.id,round_start_entity_id:pc.id,entities:[pc],
+      effects:{cursor:1,processed:2,active:[],pending:[],recent:[],review_summons:[],
+        history:{version:1,stream:"bath",intervals:[],decisions:[],ticks:[8,9].map(number=>({
+          actor:pc.id,id:"tick-"+number,kind:"turn.start",number}))}}});
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,"listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    vi.spyOn(playersApi,"roster").mockResolvedValue({native_world_id:"w",sheets:[sheet]} as playersApi.Catalog);
+    vi.spyOn(playersApi,"readCharacter").mockResolvedValue(null);
+    const previous=deferred<Awaited<ReturnType<typeof combatApi.turnAllowances>>>();
+    const read=vi.spyOn(combatApi,"turnAllowances").mockReturnValueOnce(previous.promise)
+      .mockRejectedValueOnce(Error("Disconnected"));
+    const pending=deferred<CombatEncounterRecord>();
+    const save=vi.spyOn(combatApi,"saveWorldCombatEncounter").mockReturnValue(pending.promise);
+    mount(undefined,true);
+    fireEvent.click(await screen.findByLabelText("Open player sheet for Pilot"));
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    const hold="Unlock this turn to make changes.";
+    expect(screen.getByText(hold)).toBeVisible();
+    fireEvent.click(screen.getByRole("button",{name:"Unlock this turn to make changes"}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    await act(async()=>previous.resolve({active:true,replay:true,hold,magic:null,paid:null,
+      attacks:0,locked:[],balances:[],rulings:[]}));
+    expect(screen.queryByText(hold)).toBeNull();
+    expect(screen.getByText("Waiting for the turn to save…")).toBeVisible();
+    pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+    expect(await screen.findByText("Reopen sheet to check turn")).toBeVisible();
+    expect(screen.queryByText(hold)).toBeNull();
+    expect(read).toHaveBeenLastCalledWith(initial.world_id,initial.encounter_id,2,pc.id);
+  });
+
   it("submits a pinned player's turn without the text-edit delay and waits for acknowledgement", async()=>{
     const sheet={pc_id:"p",operation_id:crypto.randomUUID(),revision:1,digest:"a".repeat(64),
       created_at:"",sheet:fromFields([{CharacterName:"Pilot","CLASS  LEVEL":"Pilot 6"}])};

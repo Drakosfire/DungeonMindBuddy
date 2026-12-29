@@ -186,7 +186,7 @@ function FallbackTurn(){
     return ()=>{current=false;};
   },[host.actor.id,host.casting?.key]);
   return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
-    turn===null?<small className="turn-balances turn-pending">Reopen sheet to check turn</small>:<PendingTurn effects={host.draft.effects}/>;
+    <PendingTurn effects={host.draft.effects} failed={turn===null}/>;
 }
 
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
