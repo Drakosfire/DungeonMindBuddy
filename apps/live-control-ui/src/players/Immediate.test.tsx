@@ -11,7 +11,7 @@ it("collects one paid roll, keeps its operation on retry and shows a spent budge
   const draft={} as CombatEncounterDraft;
   const use=vi.fn().mockRejectedValueOnce(Error("Reload")).mockResolvedValue({status:"saved"});
   const grant={grant:"grant",name:"Footwork",action:"Bonus Action",hold:null,resource:{units:1,sides:8,capacity:4},
-    remaining:null,effects:[{kind:"nonprovoking",until:"turn_end"},{kind:"armor",until:"next_start"}]};
+    remaining:4,effects:[{kind:"nonprovoking",until:"turn_end"},{kind:"armor",until:"next_start"}]};
   const casting={key:"1",send:use,directions:vi.fn().mockResolvedValue({status:"directions",grants:[],abilities:[grant]})} as Casting;
   const v=render(<ImmediateActions {...{actor,draft,casting}}/>);
   fireEvent.click(await screen.findByText("Use"));
@@ -19,12 +19,14 @@ it("collects one paid roll, keeps its operation on retry and shows a spent budge
   expect(screen.getByText(/next turn starts/)).toBeTruthy();
   const apply=screen.getByText("Apply") as HTMLButtonElement;
   expect(apply.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("Dice left before use"),{target:{value:"3"}});
+  expect(screen.queryByLabelText(/Dice left/)).toBeNull();
+  expect(screen.getAllByRole("spinbutton")).toHaveLength(1);
   fireEvent.change(screen.getByLabelText("d8 result"),{target:{value:"5"}});
   fireEvent.click(apply);
   fireEvent.click(await screen.findByText("Retry"));
   await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
-  expect(use.mock.calls[0][0]).toMatchObject({actor:"fighter",activate:"grant",remaining:3,face:5});
+  expect(use.mock.calls[0][0]).toMatchObject({actor:"fighter",activate:"grant",face:5});
+  expect(use.mock.calls[0][0]).not.toHaveProperty("remaining");
   expect(use.mock.calls[1][0]).toEqual(use.mock.calls[0][0]);
   v.rerender(<ImmediateActions actor={actor} draft={draft} casting={{...casting,key:"2",directions:vi.fn().mockResolvedValue({status:"directions",grants:[],abilities:[{...grant,hold:"Bonus Action spent this turn."}]})}}/>);
   expect(await screen.findByText(/spent this turn/)).toBeTruthy();

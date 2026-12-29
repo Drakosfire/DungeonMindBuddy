@@ -4,9 +4,10 @@
 
 Open the pinned sheet in a saved, placed Combat encounter. Under
 **Attacks**, choose **Evasive Footwork → Use**. Enter the d8 result.
-The first shared maneuver asks how many dice remain before use if the
-balance is unknown. Later uses read the same encounter balance as
-Commander’s Strike and Precision Attack. **Apply** spends one die and
+Combat starts the encounter with the verified capacity and subtracts
+recorded spends, including any earlier starting adjustment. Commander’s
+Strike, Precision Attack and Evasive Footwork share that balance. There
+is no dice-count prompt. **Apply** spends one die and
 the Bonus Action. The reason appears in place of Use when unavailable.
 
 - Disengaged covers movement until actual departure. Preparing end checks,
@@ -73,8 +74,7 @@ Choose a target and enter the d20. Only a miss that one die can change
 shows **Accept miss** and **Use Precision Attack** in that same dialog.
 
 - Accept the miss to settle the attack without a die. To intervene,
-  enter the d8. If the shared balance is unknown, enter the number of
-  dice before use as well. The next use reads the balance directly.
+  enter the d8 result. Combat tracks the shared balance automatically.
 - With +7 against AC 17, a 7 misses by three. A 5 raises 14 to 19.
   Roll the usual d12. An 8 deals 12 before mitigation. A 1 on the d8
   leaves the miss intact and still costs one die.
@@ -132,8 +132,7 @@ rolls in the existing attack panel. Return to Baergrom with his remaining
 attacks visible. Initiative never moves.
 
 **At the table** · Open the leader’s sheet on a saved, placed turn.
-Choose Attacks → Commander’s Strike → Direct. Enter the remaining dice
-before the first use in this encounter. Choose Bonogo and how he sees
+Choose Attacks → Commander’s Strike → Direct. Choose Bonogo and how he sees
 or hears the direction. Choose one of his weapons and a target. Add
 Sneak Attack if eligible. Supply a nearby ally if relying on one, even
 if advantage might be cancelled. Enter the requested rolls.

@@ -8,7 +8,7 @@ import './itemAction.css';
 import type {View,Entry} from './Inventory';
 import type {Definition} from './ItemBinding';
 
-export type Direction={owner:string;grant:string;remaining?:number;signal?:string;optional?:boolean;nearby?:string};
+export type Direction={owner:string;grant:string;signal?:string;optional?:boolean;nearby?:string};
 type Host={direction?:Direction;rider?:string;advantage?:boolean;publish?:(value:import("./AllowanceBar").Allowances)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
 type Cost={cost:string;spent:boolean};
@@ -26,7 +26,7 @@ export function ItemTurnStatus({turn}:{turn:ItemTurn}){
 
 export type ItemAttempt={direction?:Direction;record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
-type Intervention={name:string;total:number;needed:number;ac:number;remaining:number|null;capacity:number;sides:number};
+type Intervention={name:string;total:number;needed:number;ac:number;remaining:number;sides:number};
 type Ask={request:string;decision:Partial<Intervention>&{adjustment?:{name:string;total:number;ac:number};kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
 function binding(item:Entry){
   if(item.recognition&&item.quantity!==0)return item.recognition.binding;
@@ -156,10 +156,9 @@ function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mod
       answer([1,...new FormData(e.currentTarget).getAll("face").map(Number)]);
     }}>
       <div><strong>Miss by {choice.needed}</strong> · {choice.total} vs AC {choice.ac}</div>
-      <small>Spend one d{choice.sides} even if you still miss.{choice.remaining!=null&&` ${choice.remaining} left.`}</small>
+      <small>Spend one d{choice.sides} even if you still miss. {choice.remaining} left.</small>
       <div className="adjust-faces">
-        {choice.remaining==null&&<label>Dice left before use <input name="face" type="number" autoFocus required min={1} max={choice.capacity}/></label>}
-        <label>d{choice.sides} roll <input name="face" type="number" autoFocus={choice.remaining!=null} required min={1} max={choice.sides}/></label>
+        <label>d{choice.sides} roll <input name="face" type="number" autoFocus required min={1} max={choice.sides}/></label>
       </div>
       <div className="adjust-options">
         <button type="button" onClick={()=>answer([0])}>Accept miss</button>
