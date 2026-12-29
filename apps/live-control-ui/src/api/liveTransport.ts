@@ -1944,6 +1944,22 @@ function admittedReadResponse(response: Response, assertCurrent: () => void): Re
   });
 }
 
+// These POSTs only inspect a saved participant. Sharing the cast URL with
+// mutations makes path-only matching unsafe. Unknown shapes stay writes.
+function combatSheetInspection(path:string,body:RequestInit["body"]){
+  if(typeof body!=="string"||!/^\/api\/live\/combat\/encounters\/[^/?]+\/(inventory|cast)\?world_id=[^&]+$/.test(path))return false;
+  try{
+    const data=JSON.parse(body);
+    if(!Number.isSafeInteger(data?.revision))return false;
+    if(path.includes("/inventory?")){
+      return Object.keys(data).length===4&&Number.isSafeInteger(data.expected_revision)
+        &&typeof data.pc_id==="string"&&typeof data.operation_id==="string";
+    }
+    return Object.keys(data).length===3&&typeof data.actor==="string"
+      &&(data.directions===true||typeof data.offers==="string");
+  }catch{return false;}
+}
+
 const nativeGraphQueries = new Set([
   "/api/live/native-source-inspection/coverage",
   "/api/live/native-source-inspection/catalog",
@@ -1979,7 +1995,8 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
     && guestBuildRequestEpoch(path, method) === null;
   if (!localCatalogRead && !hostedCatalogRead && !shareInspection && !isShareableRead(path, init)) {
     // Even an unshared inspection is passive. Keep other readers in the same wave.
-    if (["GET", "HEAD"].includes(method) || inspectionRead || pendingRead) {
+    if (["GET", "HEAD"].includes(method) || inspectionRead || pendingRead
+      || (method === "POST" && combatSheetInspection(path,init?.body))) {
       return authenticatedApiFetchOnce(path, init, onDispatch);
     }
     startReadWave();
