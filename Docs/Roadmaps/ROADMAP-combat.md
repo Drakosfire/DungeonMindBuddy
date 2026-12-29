@@ -18,7 +18,10 @@ Combat inventory read took 36.5 seconds server-side. The original cause of
 the disconnect is unconfirmed. Space automatic reconnects over 11 seconds
 only for dropped Players and Combat sheet reads while still viewing the same sheet
 with unchanged access. Keep HTTP errors and manual recovery visible.
-Never replay a save, cast, attack or reading preview. Track the separate
+Never replay a save, cast, attack or reading preview.
+On a cold read, request the saved event and location alongside custody
+evidence. Reuse the admitted records only if both endpoints are covered.
+Recalculate placement, continuity and spending for each sheet. Compare the
 [cold read cost](../Plans/ROADMAP-players.md#inventory-at-an-encounter).
 
 **Delivered** · [Serving changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/9909)

@@ -3,7 +3,22 @@
 from threading import Lock
 from weakref import WeakValueDictionary
 
+from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+from dungeonmind.infrastructure.postgres.record_facts import (
+    RecordFactQuery,
+    read_visible_record_facts,
+)
 from fastapi import HTTPException
+from graph_memory.vnext.domain_runtime import (
+    DUNGEONBUDDY_POLICY_ID,
+    DungeonBuddyVNextProjectionInput,
+    build_dungeonbuddy_projection_request,
+)
+
+from ...integrations.dungeonmind.native_document_support import (
+    project_current_document_sources,
+)
+from .projection import AXIS, LINKS, SAME_CHARACTER
 
 from .. import native_graph_display as display
 from .. import native_graph_explorer as graph
@@ -51,7 +66,72 @@ def _base(scope, version, principal):
     return display.current_base(principal, bound, head, support), head.graph_schema
 
 
-def sheet_facts(scope, version, principal):
+def _select(base, subjects):
+    pin, schema = base
+    domain, profile = graph.native.resolve_dungeonbuddy_descriptors(
+        domain_ref=pin.domain,
+        profile_ref=pin.profile,
+    )
+    if domain.admission_policy_id != DUNGEONBUDDY_POLICY_ID:
+        raise ValueError("Unsupported Graph admission policy")
+    request = build_dungeonbuddy_projection_request(
+        DungeonBuddyVNextProjectionInput(
+            world_id=pin.native,
+            revision_id=pin.revision,
+            scope_mode="world",
+            role=pin.principal.role,
+        ),
+        graph_schema=schema,
+    )
+    # All holders and competing claims, including later transfers. Do not
+    # narrow by actor or campaign before identity and cutoff resolution.
+    query = RecordFactQuery(
+        predicates=frozenset((*LINKS, SAME_CHARACTER)),
+        term_predicate="dnd5e:classification",
+        terms=frozenset({"dnd5e:player_character", "dungeonbuddy:campaign"}),
+        details=frozenset(
+            {"dnd5e:name", "dnd5e:classification", "dungeonbuddy.custom:on_timeline"}
+        ),
+        subjects=subjects,
+        scope_axis=AXIS,
+    )
+    repo = graph.native.read_repository()
+    if not graph.native.allows_direct_record_metadata(repo):
+        raise ValueError("Record reader changed")
+    selected = read_visible_record_facts(
+        repo.record_database,
+        query=query,
+        request=request,
+        domain_contract=domain,
+        semantic_profile=profile,
+        domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+        source_projection=project_current_document_sources,
+        authorize=lambda _conn, asked, projection: (
+            asked == query and projection == request
+        ),
+    )
+    h = selected.head
+    if (
+        h.space_id,
+        h.revision_id,
+        h.source_epoch,
+        h.graph_schema,
+        h.domain_contract_ref,
+        h.semantic_profile_ref,
+    ) != (
+        pin.native,
+        pin.revision,
+        pin.epoch,
+        schema,
+        pin.domain,
+        pin.profile,
+    ):
+        raise HTTPException(409, "World changed. Refresh inventory.")
+    rows = tuple(graph.native.assertion_contract(a) for a in selected.assertions)
+    return pin.revision, rows, tuple(sorted(selected.scopes))
+
+
+def sheet_facts(scope, version, principal, placement=None):
     """Use Graph's record-head and support generations on owner display reads only."""
     global _last
     from ..hosted_native_graph_access import HostedOwnerGraphPrincipal
@@ -70,18 +150,22 @@ def sheet_facts(scope, version, principal):
                 return service.admitted(scope, version, principal)
             with _guard:
                 previous = _last
-            if previous is not None and previous[0] == base:
-                result = previous[1]
+            subjects = (
+                frozenset(key for key in (placement.event, placement.location) if key)
+                if placement
+                else frozenset()
+            )
+            if previous is not None and previous[0] == base and subjects <= previous[2]:
+                result, subjects = previous[1:]
             else:
-                revision, rows, campaigns = service.admitted(scope, version, principal)
-                result = revision, tuple(rows), tuple(campaigns)
+                result = _select(base, subjects)
             if (
                 result[0] != base[0].revision
                 or _base(scope, version, principal) != base
             ):
                 raise HTTPException(409, "World changed. Refresh inventory.")
             with _guard:
-                _last = base, result
+                _last = base, result, subjects
             return result
     except HTTPException:
         raise
