@@ -904,3 +904,15 @@ it("recovers the same saved Combat reading without staging a preview",async()=>{
   expect(read.mock.calls[1][3]).toBe(false);
   read.mockRestore();
 });
+
+it("reconnects the saved Players read but never replays a preview",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const read=vi.spyOn(await import("./api"),"readCharacter").mockClear()
+    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new TypeError("Preview interrupted"));
+  try{
+    render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
+    expect(await screen.findByText("Preview interrupted")).toBeVisible();
+    expect(read.mock.calls.map(call=>call[3])).toEqual([false,false,true]);
+  }finally{read.mockRestore();}
+});
