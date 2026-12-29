@@ -13,6 +13,7 @@ import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import { AppearanceControl } from "../ui/AppearanceControl";
+import { WorldIndexingStatus } from "./WorldIndexingStatus";
 import "./CompactAppNavigation.css";
 
 const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
@@ -206,6 +207,11 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
         {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
         {(auth.status === "authenticated" || world.kind === "managed") &&
           <LibraryButton key={JSON.stringify([auth.status, auth.subject, libraryScope, activeRoute])} current={currentWorld} />}
+        {(activeRoute === "build" || activeRoute === "plan" || activeRoute === "play") &&
+          world.kind === "managed" && !guestBuildActive() &&
+          (auth.status === "authenticated" || auth.status === "local_operator") &&
+          <WorldIndexingStatus key={JSON.stringify([auth.status, auth.subject, world.worldId])}
+            worldId={world.worldId} checkOnMount={auth.status === "authenticated"} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
