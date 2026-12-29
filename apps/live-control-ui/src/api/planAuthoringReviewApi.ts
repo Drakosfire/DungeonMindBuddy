@@ -2,7 +2,8 @@ import {exactSelectionAnchor} from "./planSelectionAnchor";
 import type {WorldPlanSelectionAnchorV1} from "./types";
 import {canonical,exact} from '../shared/sourcePassageProtocol';
 import {authenticatedApiFetch} from './liveApi';
-import {presentationFingerprint, type PagePresentation} from '../tiptap/pageComposer/presentation';
+import type {PagePresentation} from '../tiptap/pageComposer/presentation';
+import {presentationFingerprint} from '../tiptap/pageComposer/presentationHash';
 
 export interface PlanOriginalAuthoringCapture {
   schema:'dmb_plan_authoring_capture_v1';idempotency_key:string;conversation_id:string;

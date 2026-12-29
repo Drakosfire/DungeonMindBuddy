@@ -5,7 +5,7 @@ import { tiptapJsonToSemanticMarkdown } from "../markdown/calloutMarkdown";
 import { semanticMarkdownSerializationDiagnostics } from "../markdown/semanticMarkdownSafety";
 import { splitLeadingYamlFrontmatter, preserveLeadingYamlFrontmatter } from "../markdown/stripLeadingYamlFrontmatter";
 import { MEDIA_ASSET_ID, mediaMarkdown } from "../../media/mediaReferences";
-import { presentationSha256 } from "./presentationHash";
+import { presentationCanonicalJson, presentationSha256 } from "./presentationHash";
 
 export interface EmptyParagraph { kind: "empty_paragraph"; id: string }
 export interface PageBlockBinding { kind: "block"; id: string; byte_start: number; byte_end: number; sha256: string }
@@ -16,7 +16,7 @@ export type PageSlotBlock = PageBlockBinding | PageImageText;
 export interface PageSlot { id: string; width: number; blocks: PageSlotBlock[] }
 export interface PageRow { kind: "row"; id: string; slots: PageSlot[]; min_height: number; line_mode: "guide" | "border" | "clean" }
 export interface PagePresentation { schema_version: "dmb_page_presentation_v1" | "dmb_page_presentation_v2"; markdown_sha256: string; items: (PageBlockBinding | PageRow | PageImageText | EmptyParagraph)[] }
-export { presentationSha256 };
+export { presentationCanonicalJson, presentationFingerprint, presentationSha256 } from "./presentationHash";
 const fail = (reason: string): never => { throw new Error(`Page composition unavailable: ${reason}. The source and draft are unchanged.`); };
 const identifier = /^[A-Za-z0-9_-]{1,80}$/;
 const encoder = new TextEncoder();
@@ -73,15 +73,6 @@ export function hasEmptyParagraphs(doc: JSONContent): boolean {
 function isLayoutBlock(node: JSONContent): boolean { return node.type === "pageRow" || node.type === "pageImageText"; }
 export function hasPresentation(doc: JSONContent): boolean { return (doc.content ?? []).some(isLayoutBlock); }
 
-// Sort keys for comparisons/fingerprints; never normalize source text.
-export function presentationCanonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(presentationCanonicalJson).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.entries(value).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0).map(([k,v]) => `${JSON.stringify(k)}:${presentationCanonicalJson(v)}`).join(",")}}`;
-  return JSON.stringify(value);
-}
-export function presentationFingerprint(value: PagePresentation | null | undefined): string | null {
-  return value == null ? null : presentationSha256(presentationCanonicalJson(value));
-}
 interface AdmittedBlock { node: JSONContent; byte_start: number; byte_end: number; sha256: string }
 /** mdast owns structure. Raw slicing only preserves the bytes between its block starts. */
 export function admittedPresentationBlocks(markdown: string): AdmittedBlock[] {
