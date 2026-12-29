@@ -145,7 +145,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     core_build_focus: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1", "v2", "lineup_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     make_action_wording: Literal["save_scope_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -161,6 +161,10 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Bind optional questions to the original request. Existing receipts keep their exact menu.
     source_scope: Literal["optional_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     result_format: Literal["proposal_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def offers_lineup(self) -> bool:
+        return self.inventory_menu in ("lineup_v1", "lineup_v2")
 
     @model_validator(mode="after")
     def world_opening(self):
@@ -814,7 +818,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
         if work in ("find", "list") or (
-                work == "read_saved_lineup" and request.inventory_menu == "lineup_v1"):
+                work == "read_saved_lineup" and request.offers_lineup):
             if not request.inventory_menu or not request.domain_menu:
                 raise ValueError("Inventory was not offered")
             return RetrievalSelection(operation="finish_retrieval", selected_handles=())
@@ -903,7 +907,7 @@ def selected_world_action(request, result):
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
         if choice in ("find", "list") or (
-                choice == "read_saved_lineup" and request.inventory_menu == "lineup_v1"):
+                choice == "read_saved_lineup" and request.offers_lineup):
             return choice if request.inventory_menu and request.domain_menu else None
         if choice in ACCENT_PREVIEWS:
             if request.world_opening_version != "v4":

@@ -1519,6 +1519,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if domain == "remember":
                     assert {"find", "list"} <= choices.keys()
                     assert ("read_saved_lineup" in choices) == lineup
+                    if lineup:
+                        assert "past encounter" in choices["read_source"]
+                        assert "current saved lineup only" in choices["read_saved_lineup"]
                     if change_lineup:
                         change_lineup()
                     assert "editable_chat_drafts" not in choices

@@ -536,6 +536,11 @@ the admitted dialogue and the read-only subset of the Remember menu. Flash
 returns one action with its arguments. A named source that corrects an
 unanswered question supplies a title for reading. Searching names and counts
 is a separate goal. A saved lineup uses the existing encounter binding.
+On fresh lineup offers, the Remember Action menu distinguishes a current
+encounter read from earlier session preparation. Carry the session context
+through follow-ups. A matching encounter title or roster cannot establish
+what was prepared historically. Recover recorded decisions with the menu
+that was offered. Deploy readers for `lineup_v2` before relying on new records.
 
 The host owns authorization and document identity. A model title is a lookup
 hint only. An evidence question preserves the current constraints and prior
