@@ -20,7 +20,7 @@ def catalog():
     return data["rows"] + data["recovery"] + data["temporary"] + data["timed"] + roll_cast.catalog()
 
 
-def resolve(base, attempt, spec, grant, eligible):
+def resolve(base, attempt, spec, grant, eligible, *, evading=()):
     save = spec["save"]
     ability = save["ability"]
     ids = attempt.targets
@@ -173,6 +173,11 @@ def resolve(base, attempt, spec, grant, eligible):
                 raise Conflict("Check Constitution modifiers.")
             bonuses["constitution"] = r.save
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
+        if key in evading and not forced:
+            from .standard_program import project
+            mode,_=project("evade",dict(speed=evading[key],incapacitated=False,test="save",ability=ability))
+            if mode.get("mode")=="advantage":
+                facts[key]["initial_advantage"]=True
         if answer:
             facts[key]["type_answer"] = answer.model_dump()
         if direct:

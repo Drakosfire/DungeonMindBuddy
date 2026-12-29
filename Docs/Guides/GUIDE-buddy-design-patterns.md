@@ -444,3 +444,18 @@ Use the navbar Toolbox on every signed-in surface. Show the current rulebook and
 Keep up to twelve recent exchanges per account, World and published edition in this tab. Clear chat removes that thread. Closing mid-request retains the question for deliberate resubmission. Send at most three supported exchanges for context. A new edition begins a separate discussion. The local operator pilot reader remains available without hosted books.
 
 **Saved Rules** follows the selected edition. Only a cited ruling offers ☆ Save rule. Keep its question, answer and passage snapshots on this browser, scoped to the admitted account, World and edition. Reopening requires the current catalog. Clearing chat leaves saved references intact. Remove saved rule affects only the selected reference. The standalone app's saved collection is separate.
+
+### Standard actions on the character sheet
+
+In a placed Combat encounter, put a collapsed Standard actions disclosure
+immediately above Attacks. Keep current allowances in the sheet navbar.
+Read the pinned turn on demand. Put alternate costs beside the same
+action and route weapon and spell selection to the existing sheet lists.
+Players keeps the printed reference and has no live spending controls.
+
+Use the sheet's small anchored action dialog. Show just the current
+choice and the observations needed to resolve it. On narrow screens wrap
+the compact text actions and keep the dialog inside the viewport. Escape
+or × dismisses without spending and returns focus to the invoking action.
+Keep initiative and the open sheet in place after settlement. A ready
+trigger is a GM observation, never a spatial inference.

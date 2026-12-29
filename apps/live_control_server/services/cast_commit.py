@@ -119,7 +119,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             target_ids=targets,
             summon_ids=[],
             owner_id=None,
-            concentration="roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed",
+            concentration=bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
             notes=notes,
             instructions=terms.pop("instructions", []),
             rounds_left=None,
@@ -365,6 +365,9 @@ def change(saved, attempt, result, payment=None):
                 "source_turn_started": False,
             },
         )
+    if consequence := result.get("standard"):
+        old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
+        _timed(data, "standard:" + str(attempt.cast), caster=attempt.actor, **consequence)
     if terms := result.get("activations"):
         old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
         for term in terms:

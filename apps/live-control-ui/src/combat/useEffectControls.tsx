@@ -7,7 +7,7 @@ import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
 import {remainingRounds,strongestSpeed,rowEffects,validEffectState} from './ongoingEffects';
 
 export function lostActivation(before:AnyCombatDraft,after:AnyCombatDraft){
-  return before.effects?.active.some(e=>e.activation&&!after.effects?.active.some(n=>n.id===e.id));
+  return before.effects?.active.some(e=>(e.activation||e.standard)&&!after.effects?.active.some(n=>n.id===e.id));
 }
 
 export function guardLinks(next:AnyCombatDraft) {

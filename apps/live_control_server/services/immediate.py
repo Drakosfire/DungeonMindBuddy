@@ -14,7 +14,7 @@ from application_state.combat_encounters.types import Expenditure
 from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
-from . import activations, interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
+from . import standard_actions, activations, interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
 from .combat_corpus_sheets import claims_registered_sheet, read_attached_sheet
 from .player_inventory import capabilities
 
@@ -487,7 +487,7 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
     with checked_unit_of_work() as conn:
         saved = _standard(conn, scope.world_id, encounter_id)
     last = saved.draft.last_cast
-    if isinstance(x, (Decline, activations.Use)) and last and last.cast == x.cast:
+    if isinstance(x, (Decline, activations.Use, standard_actions.Use)) and last and last.cast == x.cast:
         ensure(
             not last.undone
             and last.revision == saved.revision
@@ -536,8 +536,32 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
         abilities = activations.inspect(scope, version, saved, x.actor)
         authorize()
         return dict(status="directions", grants=grants, abilities=abilities)
-    if isinstance(x, activations.Use):
+    if isinstance(x, (standard_actions.Inspect, standard_actions.Use)):
+        ensure(saved.placement and saved.placement.binding_version == version,
+               "Place the encounter in fictional time first.")
+        row = member(saved.draft, x.actor)
+        sheet = pinned(scope, row)
+        stats = vars(sheet.sheet)
+        rows, _ = combat_inventory.reviews(scope, version, sheet.pc_id, saved.placement)
+        keys = ()
+        if isinstance(x, standard_actions.Inspect) or x.grant:
+            try:
+                keys = _features(scope, sheet)[3]
+            except Conflict:
+                if isinstance(x, standard_actions.Use):
+                    raise
+        if isinstance(x, standard_actions.Inspect):
+            turn = economy.Turn(saved, x.actor, stats, rows, "inspect", granted=list(keys))
+            view = standard_actions.inspect(turn, row, stats, keys)
+            authorize()
+            return dict(status="standard", **view)
+        try:
+            draft = standard_actions.settle(saved, x, stats, rows, keys)
+        except (ValueError, TypeError) as exc:
+            raise Conflict("Check the action and its target. Nothing was spent.") from exc
+    elif isinstance(x, activations.Use):
         draft = activations.use(scope, version, saved, x)
+    if isinstance(x, (activations.Use, standard_actions.Use)):
         with checked_unit_of_work() as conn:
             ensure(_standard(conn, scope.world_id, encounter_id) == saved)
             confirm_pins(conn, scope, saved, x)
