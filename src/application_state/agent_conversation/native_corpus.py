@@ -1446,16 +1446,23 @@ def body_source_name(catalog):
     return catalog.source.presentation_name or catalog.sections[0].label
 
 
-def recap_campaign_scope(catalog: NativePublishedRecapCatalogV1, groups: dict[str, int], *,
-                         review: bool = False) -> str | int:
-    """A private join within this input. Never expose the registration key."""
-    campaign = catalog.source.registered_campaign_id
-    if not campaign or not catalog.campaign_projection:
-        raise ValueError("Campaign grouping requires a marked registered recap")
-    index = groups.setdefault(campaign, len(groups) + 1)
-    if catalog.campaign_projection == "request_local_v1":
+def recap_campaign_scopes(catalogs, *, review=False):
+    """One presentation per input, including any retained older citations."""
+    groups = {}
+    legacy = True
+    for catalog in catalogs:
+        if not isinstance(catalog, NativePublishedRecapCatalogV1) or not catalog.campaign_projection:
+            continue
+        campaign = catalog.source.registered_campaign_id
+        groups.setdefault(campaign, len(groups) + 1)
+        legacy &= catalog.campaign_projection == "request_local_v1"
+    if legacy:
         # Reconstruct previously authorized provider bytes.
-        return index if review else f"Campaign group {index}"
+        return groups if review else {key: f"Campaign group {index}" for key, index in groups.items()}
+    return {key: _campaign_link(index) for key, index in groups.items()}
+
+
+def _campaign_link(index: int) -> str:
     label = ""
     while index:
         index, letter = divmod(index - 1, 26)
@@ -1474,7 +1481,8 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
     if passage_supports is None:
         passage_supports = (NativeBodySupport(selector(read), read, catalog)
                             for read, catalog in pairs)
-    campaign_groups = {}
+    passage_supports = tuple(passage_supports)
+    campaign_groups = recap_campaign_scopes(s.catalog for s in passage_supports)
     rows = []
     for support in passage_supports:
         excerpt, catalog = support.read.excerpt, support.catalog
@@ -1489,7 +1497,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
             if catalog.campaign_projection:
-                row["campaign_scope"] = recap_campaign_scope(catalog, campaign_groups)
+                row["campaign_scope"] = campaign_groups[catalog.source.registered_campaign_id]
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines

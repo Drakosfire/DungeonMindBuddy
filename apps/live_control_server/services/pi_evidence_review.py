@@ -91,12 +91,13 @@ def _published_passages(execution):
 
 
 def _ordered_pages(rows):
-    from application_state.agent_conversation.native_corpus import recap_campaign_scope
+    from application_state.agent_conversation.native_corpus import recap_campaign_scopes
 
-    groups = {}
-    for _, recap, page in sorted(rows, key=lambda row: row[0]):
+    ordered = sorted(rows, key=lambda row: row[0])
+    groups = recap_campaign_scopes((recap for _, recap, _ in ordered), review=True)
+    for _, recap, page in ordered:
         if recap is not None:
-            page = dict(page, campaign_group=recap_campaign_scope(recap, groups, review=True))
+            page = dict(page, campaign_group=groups[recap.source.registered_campaign_id])
         yield page
 
 

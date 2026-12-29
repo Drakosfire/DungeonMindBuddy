@@ -1721,7 +1721,7 @@ def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, dr
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy", ["none", "all", "retained", "first"])
 def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, monkeypatch, reverse, legacy):
     from application_state.agent_conversation import native_corpus as records
     from application_state.agent_conversation.native_evidence_view import semantic_frame
@@ -1745,7 +1745,8 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
         data = catalog.model_dump(mode="json")
         if campaign:
             assert data["campaign_projection"] == "equality_only_v2"
-        if historical or (legacy and campaign):
+        old = legacy == "all" or (legacy == "retained" and index > 0) or (legacy == "first" and index == 0)
+        if historical or (old and campaign):
             if historical:
                 data.pop("campaign_projection", None)
             else:
@@ -1771,7 +1772,7 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
     rows = wire["native_body_evidence"]["excerpts"]
     scopes = [row["campaign_scope"] for row in rows]
     assert scopes[3:] == ["unestablished", "unestablished"]
-    if legacy:
+    if legacy == "all":
         assert scopes[:3] == ["Campaign group 1", "Campaign group 2", "Campaign group 1"]
     else:
         assert scopes[0] == scopes[2] != scopes[1]
@@ -1782,7 +1783,7 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
     with monkeypatch.context() as projection:
         projection.setattr(records, "writer_passage_supports", lambda *_: supports)
         reviewed = list(_ordered_pages(_published_passages(SimpleNamespace(events=()))))
-    expected = [1, 2, 1] if legacy else scopes[:3]
+    expected = [1, 2, 1] if legacy == "all" else scopes[:3]
     assert [row.get("campaign_group") for row in reviewed] == [*expected, None, None]
     assert "private-" not in str(reviewed)
 
