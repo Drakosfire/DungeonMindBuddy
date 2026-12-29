@@ -486,6 +486,98 @@ def test_cancelled_search_does_not_start_next_page(tmp_path, monkeypatch):
     assert calls == [1]
 
 
+@pytest.mark.parametrize(("databases", "edited"), [
+    ("app", False), ("core", False), ("both", False), ("both", True),
+])
+def test_server_backfills_without_graph_or_question(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, databases, edited,
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from application_state.ingest.document_support_work import pending_document_support_work
+    from apps.live_control_server import main
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _direct_recap_refs
+    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
+    from apps.live_control_server.services import page_search_backfill
+    from tests.page_fixtures import save_page
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    text = "Indigo arrived.\n\nThe lantern flickered."
+    world, page = _committed_source(tmp_path, provisioned=True,
+                                    markdown="Violet arrived.\n\nThe fire dimmed." if edited else text)
+    if edited:
+        assert not page_search_backfill.reconcile_page_search(
+            tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        save_page(tmp_path, page.document_id, text)
+        assert pending_document_support_work()
+    _, recap = _committed_source(tmp_path, world=world, provisioned=True,
+                                 markdown="# Session 31\n\nIris crossed the river.\n\nWe left before sunrise.")
+    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    queued = pending_document_search_work(world_id=world.world_id)
+    assert {str(row.source_id) for row in queued} == {page.document_id, recap.document_id}
+    monkeypatch.setattr(config, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(main, "deployment_environment", lambda: "local")
+    monkeypatch.setattr("apps.live_control_server.services.build_jev_runtime.prepare_default_build_runtime", lambda: None)
+    if databases == "app":
+        monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: None)
+
+    async def idle(*args, **kwargs):
+        pass
+
+    for name in ("automatic_markdown_reader.run_markdown_import_reader", "automatic_visual_reader.run_visual_reader",
+                 "loose_end_recap_reader.run_recap_review"):
+        monkeypatch.setattr("apps.live_control_server.services." + name, idle)
+    monkeypatch.setattr("application_state.ingest.document_work.reconcile_document_work_on_startup", idle)
+    worker = page_search_backfill.reconcile_page_search_until_stopped
+    phases = []
+
+    async def observe(root, stop):
+        phases.append("start")
+        await worker(root, stop)
+        assert stop.is_set()
+        phases.append("stop")
+
+    monkeypatch.setattr(page_search_backfill, "reconcile_page_search_until_stopped", observe)
+
+    async def run():
+        async with main.lifespan(SimpleNamespace(state=SimpleNamespace())):
+            await asyncio.sleep(0)
+            if databases == "both":
+                async with asyncio.timeout(10):
+                    while (await asyncio.to_thread(pending_document_search_work, world_id=world.world_id)
+                           or await asyncio.to_thread(pending_document_support_work)):
+                        await asyncio.sleep(.02)
+
+    with monkeypatch.context() as environment:
+        if databases == "core":
+            from application_state.config import APPLICATION_STATE_DSN_ENV
+            environment.delenv(APPLICATION_STATE_DSN_ENV)
+        asyncio.run(run())
+    if databases != "both":
+        assert not phases and pending_document_search_work(world_id=world.world_id) == queued
+        return
+    assert phases == ["start", "stop"]
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    assert len(context.admitted_source_metadata) == 2
+    record, = [item for item in context.admitted_source_metadata
+               if item.source_artifact.source_classification == "dungeonbuddy.source:session_recap"]
+    assert record.origin.object_id.startswith(f"artifact:recap:build:{recap.document_id}:")
+    recap_refs, _, _ = _direct_recap_refs(context, record)
+    match, = [hit for ref in recap_refs for hit in search_admitted_native_spans(context.access, [ref], ("iris",)).matches]
+    assert open_admitted_native_span(context.access, match.pin).text.strip() == "Iris crossed the river."
+    sources, complete = current_page_passages(context)
+    assert complete
+    (_, refs, _), = sources.values()
+    hits = search_admitted_native_spans(context.access, refs, ("indigo",))
+    hit, = hits.matches
+    assert open_admitted_native_span(context.access, hit.pin).text.strip() == "Indigo arrived."
+
+
 def test_immediate_page_catalog(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from application_state.content import pages
     from apps.live_control_server.services import core_page_catalog as catalog
@@ -630,95 +722,3 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
         requested.clear()
         assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
         assert requested == {pair}
-
-
-@pytest.mark.parametrize(("databases", "edited"), [
-    ("app", False), ("core", False), ("both", False), ("both", True),
-])
-def test_server_backfills_without_graph_or_question(
-    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, databases, edited,
-):
-    import asyncio
-    from types import SimpleNamespace
-
-    from application_state.content import pages
-    from application_state.ingest.document_search_work import pending_document_search_work
-    from application_state.ingest.document_support_work import pending_document_support_work
-    from apps.live_control_server import main
-    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _direct_recap_refs
-    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
-    from apps.live_control_server.services import page_search_backfill
-    from tests.page_fixtures import save_page
-
-    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
-    text = "Indigo arrived.\n\nThe lantern flickered."
-    world, page = _committed_source(tmp_path, provisioned=True,
-                                    markdown="Violet arrived.\n\nThe fire dimmed." if edited else text)
-    if edited:
-        assert not page_search_backfill.reconcile_page_search(
-            tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
-        save_page(tmp_path, page.document_id, text)
-        assert pending_document_support_work()
-    _, recap = _committed_source(tmp_path, world=world, provisioned=True,
-                                 markdown="# Session 31\n\nIris crossed the river.\n\nWe left before sunrise.")
-    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
-                      recap_session=31, recap_campaign_id="river-campaign")
-    queued = pending_document_search_work(world_id=world.world_id)
-    assert {str(row.source_id) for row in queued} == {page.document_id, recap.document_id}
-    monkeypatch.setattr(config, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(main, "deployment_environment", lambda: "local")
-    monkeypatch.setattr("apps.live_control_server.services.build_jev_runtime.prepare_default_build_runtime", lambda: None)
-    if databases == "app":
-        monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: None)
-
-    async def idle(*args, **kwargs):
-        pass
-
-    for name in ("automatic_markdown_reader.run_markdown_import_reader", "automatic_visual_reader.run_visual_reader",
-                 "loose_end_recap_reader.run_recap_review"):
-        monkeypatch.setattr("apps.live_control_server.services." + name, idle)
-    monkeypatch.setattr("application_state.ingest.document_work.reconcile_document_work_on_startup", idle)
-    worker = page_search_backfill.reconcile_page_search_until_stopped
-    phases = []
-
-    async def observe(root, stop):
-        phases.append("start")
-        await worker(root, stop)
-        assert stop.is_set()
-        phases.append("stop")
-
-    monkeypatch.setattr(page_search_backfill, "reconcile_page_search_until_stopped", observe)
-
-    async def run():
-        async with main.lifespan(SimpleNamespace(state=SimpleNamespace())):
-            await asyncio.sleep(0)
-            if databases == "both":
-                async with asyncio.timeout(10):
-                    while (await asyncio.to_thread(pending_document_search_work, world_id=world.world_id)
-                           or await asyncio.to_thread(pending_document_support_work)):
-                        await asyncio.sleep(.02)
-
-    with monkeypatch.context() as environment:
-        if databases == "core":
-            from application_state.config import APPLICATION_STATE_DSN_ENV
-            environment.delenv(APPLICATION_STATE_DSN_ENV)
-        asyncio.run(run())
-    if databases != "both":
-        assert not phases and pending_document_search_work(world_id=world.world_id) == queued
-        return
-    assert phases == ["start", "stop"]
-    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
-    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
-    assert len(context.admitted_source_metadata) == 2
-    record, = [item for item in context.admitted_source_metadata
-               if item.source_artifact.source_classification == "dungeonbuddy.source:session_recap"]
-    assert record.origin.object_id.startswith(f"artifact:recap:build:{recap.document_id}:")
-    recap_refs, _, _ = _direct_recap_refs(context, record)
-    match, = [hit for ref in recap_refs for hit in search_admitted_native_spans(context.access, [ref], ("iris",)).matches]
-    assert open_admitted_native_span(context.access, match.pin).text.strip() == "Iris crossed the river."
-    sources, complete = current_page_passages(context)
-    assert complete
-    (_, refs, _), = sources.values()
-    hits = search_admitted_native_spans(context.access, refs, ("indigo",))
-    hit, = hits.matches
-    assert open_admitted_native_span(context.access, hit.pin).text.strip() == "Indigo arrived."
