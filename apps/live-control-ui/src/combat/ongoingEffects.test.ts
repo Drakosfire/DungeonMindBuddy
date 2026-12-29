@@ -758,3 +758,14 @@ it("expires movement at departure and preserves rolled armor until the next own 
   expect(step(replay).effects?.active).toEqual(away.effects?.active);
   expect(step(step(replay)).effects?.active).toEqual([]);
 });
+
+it("keeps movement through the outgoing check and closes it on actual departure",()=>{
+  const move:OngoingEffect={...focus,id:"move",concentration:false,summon_ids:[],target_ids:["caster"],
+    activation:{grant:"ability",event:"event",proof:"f".repeat(64),kind:"nonprovoking",until:"turn_end",value:null}};
+  const start=beginEffect(beginEffect(encounter(),move),{...burn,instructions:[{...damage,timing:"end"}]});
+  const held=prepareTurn(start,stepCombatTurn(start,"next"))!;
+  expect(held.effects!.active.some(e=>e.activation)).toBe(true);
+  const saved=JSON.parse(JSON.stringify(held)) as CombatEncounterDraft;
+  const done=resolvePrompt(saved,saved.effects!.pending[0].id,{result:"skipped"});
+  expect(step(done).effects?.active.some(e=>e.activation)).toBe(false);
+});

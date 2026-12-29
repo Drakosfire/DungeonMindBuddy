@@ -193,5 +193,6 @@ def settle(saved, x, stats, rows):
             activations=terms,
         ),
     )
+    draft.last_cast.ability = offer["name"]
     t.commit(draft, x.activate)
     return draft

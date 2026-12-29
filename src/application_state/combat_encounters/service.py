@@ -260,8 +260,15 @@ def save_encounter(
                     state = request.draft.effects
                     ticks = state.history.ticks if state.history else []
                     seen = {t.id for t in old.history.ticks} if old.history else set()
-                    kind = "turn.end" if e.activation.until == "turn_end" else "turn.start"
-                    if any(t.id not in seen and t.actor == e.source_id and t.kind == kind for t in ticks):
+                    # Preparing a pending check writes turn.end while the actor
+                    # is still on turn. Only actual progression closes movement.
+                    if state.processed <= old.processed:
+                        continue
+                    if e.activation.until == "turn_end" or any(
+                        t.id not in seen and t.actor == e.source_id and t.kind == "turn.start"
+                        for t in ticks
+                    ) or any(a.actor == e.source_id and a not in old.anchors
+                             and a.id not in seen for a in state.anchors):
                         raise ApplicationStateValidationError("Activation expired. Reload the turn.")
         if not manual and request.draft.expenditures != before.draft.expenditures:
             raise ApplicationStateValidationError("Action receipts belong to the encounter server")
