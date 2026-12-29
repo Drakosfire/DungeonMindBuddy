@@ -1,3 +1,5 @@
+from uuid import uuid4
+from apps.live_control_server.services import standard_actions as actions, cast_commit
 import os
 import pytest
 from application_state.errors import ApplicationStateConflictError as Conflict
@@ -134,8 +136,6 @@ def test_timed_proof_rejects_malformed_lifetimes():
             StandardTerm(**(held | edit))
 
 
-from uuid import uuid4
-from apps.live_control_server.services import standard_actions as actions, cast_commit
 
 FIGHTER = dict(
     abilities={"str": 16},
