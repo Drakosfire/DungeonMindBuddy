@@ -8,7 +8,8 @@ import './itemAction.css';
 import type {View,Entry} from './Inventory';
 import type {Definition} from './ItemBinding';
 
-type Host={publish?:(value:import("./AllowanceBar").Allowances)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
+export type Direction={owner:string;grant:string;remaining?:number;signal?:string;optional?:boolean;nearby?:string};
+type Host={direction?:Direction;rider?:string;advantage?:boolean;publish?:(value:import("./AllowanceBar").Allowances)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
 type Cost={cost:string;spent:boolean};
 export type ItemTurn={round:number;attack:Cost;restore:Cost};
@@ -23,9 +24,9 @@ export function ItemTurnStatus({turn}:{turn:ItemTurn}){
   </div>;
 }
 
-export type ItemAttempt={record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
+export type ItemAttempt={direction?:Direction;record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
-type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
+type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
 function binding(item:Entry){
   if(item.recognition&&item.quantity!==0)return item.recognition.binding;
   if(item.available&&!item.stale&&!item.uncertain&&item.state==="carried"&&item.quantity){
@@ -54,24 +55,24 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const count=!!d.ammo&&!ammo.length&&item.recognition?.can_count_ammo;
   if(!host?.casting||!view.stock_pin)return <>{summary}</>;
   if(d.ammo&&!ammo.length&&!count)return <small>Check {d.ammo.toLowerCase()} stock in Players.</small>;
-  if(host.actor.id!==host.draft.active_turn_entity_id)return <>
+  if(!host.direction&&host.actor.id!==host.draft.active_turn_entity_id)return <>
     {!compact&&summary}
     {d.kind==="attack"&&<button type="button" className="item-verb" disabled>Attack</button>}
     <small>{compact?"On their turn":"Available on "+host.actor.name+"’s turn"}</small>
   </>;
   const turn=view.item_turn;
   if(!turn||turn.round!==host.draft.round)return <small>Checking turn…</small>;
-  const cost=d.kind==="attack"?turn.attack:turn.restore;
-  const loading=d.kind==="attack"&&view.economy?.locked.includes(item.key);
+  const cost=host.direction?{cost:"Reaction",spent:false}:d.kind==="attack"?turn.attack:turn.restore;
+  const loading=!host.direction&&d.kind==="attack"&&view.economy?.locked.includes(item.key);
   if(loading)return <small>Loading · switch weapons</small>;
   const ongoing=d.kind==="attack"&&view.economy?.attacks&&view.economy.balances.some(b=>b.key==="action"&&!b.left);
-  const reason=view.economy?.hold??(ongoing?"Continue Attack · "+view.economy!.attacks+" left":view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
+  const reason=host.direction?"Use Reaction":view.economy?.hold??(ongoing?"Continue Attack · "+view.economy!.attacks+" left":view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
   return <>
     {!compact&&summary}
     {!compact&&<small>{reason}</small>}
     {d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
       ["Drink","Administer"].map(label=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
-    {!cost.spent&&mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
+    {!cost.spent&&mode&&<Wizard {...host} rider={view.riderWeapons?.includes(b.definition)?host.rider:undefined} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
   </>;
 }
 
@@ -95,7 +96,7 @@ function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:Comb
   </div>;
 }
 
-function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host&{origin:HTMLButtonElement|null;casting:Casting;mode:string;item:Entry;pin:string;rule:Definition;cancel:()=>void;ammo:Entry[]}){
+function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host&{origin:HTMLButtonElement|null;casting:Casting;mode:string;item:Entry;pin:string;rule:Definition;cancel:()=>void;ammo:Entry[]}){
   const weapon=rule.kind==="attack"?compareWeapon("sheet",rule.name):undefined;
   const recordAmmo=!!rule.ammo&&!ammo.length&&!!item.recognition?.can_count_ammo;
   const self=mode==="drink";
@@ -111,23 +112,11 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
   const issue=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{if(error)issue.current?.focus()},[error]);
   const selected=draft.entities.find(row=>row.id===target);
-  const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&(rule.kind!=="attack"||Number(e.hp)>0));
-  useLayoutEffect(()=>{
-    const node=dialog.current!;
-    node.showModal();
-    const anchor=origin?.closest(".combat-statblock-projection,.combat-mechanics-dialog,.combat-player");
-    function place(){
-      const rect=anchor?.getBoundingClientRect();
-      if(!rect?.width)return;
-      const width=Math.min(420,Math.max(300,rect.width-16),window.innerWidth-16);
-      node.style.width=width+"px";
-      node.style.marginInline="0";
-      node.style.left=Math.max(8,Math.min(window.innerWidth-width-8,rect.left+(rect.width-width)/2))+"px";
-    }
-    place();
-    window.addEventListener("resize",place);
-    return ()=>{window.removeEventListener("resize",place);node.close();origin?.focus({preventScroll:true})};
-  },[origin]);
+  const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&e.id!==direction?.owner&&(rule.kind!=="attack"||Number(e.hp)>0));
+  useItemDialog(dialog,origin);
+  const [extra,toggle]=useState(false),[roll,setRoll]=useState("normal");
+  const allies=draft.entities.filter(e=>e.id!==target&&e.id!==actor.id&&!e.defeated&&!e.waiting_to_enter&&Number(e.hp)>0&&
+    !e.conditions?.length&&actor.team!=="neutral"&&e.team!=="neutral"&&(actor.team==="enemy")===(e.team==="enemy"));
   async function run(body:ItemAttempt){
     if(lock.current)return;
     lock.current=true;wait(true);warn("");remember(body);
@@ -141,6 +130,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
   }
   const content=<>
     <header><div><strong>{item.name}</strong>
+      {direction&&<div className="item-aim">{actor.name} · Reaction{advantage?" · Advantage":""}</div>}
       {rule.kind==="attack"&&<div className="item-profile">
         {item.recognition?.attack??weapon?.damage??rule.damage}
         {weapon&&weapon.properties!=="—"&&<small>{weapon.properties}</small>}
@@ -159,12 +149,12 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
     }}>
       <b>{ask.decision.critical?"Critical hit · ":""}{ask.decision.kind} {ask.decision.flat?"+ "+ask.decision.flat:""}</b>
       <div>{ask.decision.pools.flatMap((pool,k)=>Array.from({length:pool.dice},(_,i)=>
-        <label key={k+"-"+i}>d{pool.sides} <input autoFocus={!k&&!i} name="face" type="number" required min={1} max={pool.sides}/></label>))}</div>
+        <label key={k+"-"+i}>{!i&&pool.key==="paid"?"Maneuver ":!i&&pool.key==="optional"?rider+" ":""}d{pool.sides} <input autoFocus={!k&&!i} name="face" type="number" required min={1} max={pool.sides}/></label>))}</div>
       <button type="submit" className="item-step">Resolve →</button>
     </form>:<form onSubmit={e=>{
       e.preventDefault();if(!target)return;
       const f=new FormData(e.currentTarget);
-      void run({wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
+      void run({direction:direction?{...direction,optional:f.has("extra"),nearby:f.get("nearby")?.toString()||undefined}:undefined,wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
         opening:f.get("opening")?Number(f.get("opening")):singleThrow?1:undefined,
         record_ammo:recordAmmo?true:undefined,ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),
         ...(rule.kind==="attack"?{feet:f.get("feet")?Number(f.get("feet")):undefined}:{hands:0,feet:Number(f.get("feet")??0)}),
@@ -182,10 +172,15 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
         {singleThrow?<small>Throw this copy</small>:paid&&(paid.quantity==null
           ?<label key={paid.key}>How many {paid.name} before this attack?<input type="number" name="opening" min="1" max={2147483647} required/></label>
           :<small>Spend 1 · {paid.name} · {paid.quantity} left before attack</small>)}
+        {rider&&<label><input type="checkbox" name="extra" checked={extra} onChange={e=>toggle(e.target.checked)}/>{rider}</label>}
+        {extra&&roll!=="advantage"&&(!advantage||roll==="disadvantage")&&
+          <label>Ally within 5 ft of target<select key={target} name="nearby" required>
+            <option value="">Choose…</option>{allies.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+          </select></label>}
         <details><summary>Attack options</summary>
           <label>Distance (ft) <input type="number" name="feet" min="0" max="100000" placeholder={mode==="melee"?"Reach":"Normal"}/></label>
           {singleThrow&&<label>Stack size <input type="number" name="opening" min="1" max={2147483647} placeholder="1"/></label>}
-          <label>Attack <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
+          <label>{advantage?"Other attack modifiers":"Attack"} <select name="roll" onChange={e=>setRoll(e.target.value)}><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
           <label>{rule.damage} defense <select name="defense"><option>normal</option><option>resistance</option><option>immunity</option><option>vulnerability</option></select></label>
         </details>
       </>}
@@ -196,4 +191,23 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
   </>;
   return createPortal(<dialog aria-label={"Use "+item.name} className="combat-effects attack-wizard item-wizard" ref={dialog}
     onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)cancel()}}>{content}</dialog>,document.body);
+}
+
+export function useItemDialog(dialog:{current:HTMLDialogElement|null},origin:HTMLButtonElement|null){
+  useLayoutEffect(()=>{
+    const node=dialog.current!;
+    node.showModal();
+    const anchor=origin?.closest(".combat-statblock-projection,.combat-mechanics-dialog,.combat-player,.item-wizard");
+    function place(){
+      const rect=anchor?.getBoundingClientRect();
+      if(!rect?.width)return;
+      const width=Math.min(420,Math.max(300,rect.width-16),window.innerWidth-16);
+      node.style.width=width+"px";
+      node.style.marginInline="0";
+      node.style.left=Math.max(8,Math.min(window.innerWidth-width-8,rect.left+(rect.width-width)/2))+"px";
+    }
+    place();
+    window.addEventListener("resize",place);
+    return ()=>{window.removeEventListener("resize",place);node.close();origin?.focus({preventScroll:true})};
+  },[origin]);
 }
