@@ -7,7 +7,8 @@ On entering a pinned player turn, the normal guarded save starts on the next
 task. Acknowledge the turn before loading revision-bound choices. The
 sheet can display printed statistics while the write is pending.
 Retain the normal 650 ms coalescing for other roster edits.
-See [turn and sheet timing](#turn-and-sheet-timing) for evidence and limits.
+See [prepared sheets](#encounter-level-statblock-preparation) and
+[turn and sheet timing](#turn-and-sheet-timing) for evidence and limits.
 
 **[Deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040)** · [Activation checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040/job/162714017954) passed for `908de7c31bbd`.
 Signed-in inspection of Old Bath House showed all twelve choices on
@@ -2594,6 +2595,35 @@ turn starts. Preserve the original AC, both attacks and other reactions.
    measured transfer in the single catalog and research notes.
 
 ### Encounter-level statblock preparation
+
+**[Deployed in #10107](https://github.com/Drakosfire/DungeonMindBuddy/pull/10107)** ·
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52613929808)
+passed on `6fe23d62f81e`. Signed-in Old Bath House stayed saved at revision
+319 on Baergrom’s locked turn. Two passes over eight prepared sheets took
+**9–37 ms** with zero later text, control or geometry changes in all 16
+samples. The initial encounter fetch and time to populate the cache are
+outside this measurement. A reload starts fresh. Back, Next and writes
+were exercised in isolation.
+
+| Document | First pass (ms) | Repeat (ms) |
+| --- | ---: | ---: |
+| Baergrom | 17 | 19 |
+| Bonogo | 17 | 16 |
+| Caelynn | 19 | 18 |
+| Ephanna | 36 | 37 |
+| Ogonob | 12 | 9 |
+| Fleshborn Hybrid | 11 | 16 |
+| Karsemine | 15 | 15 |
+| Stafl | 20 | 17 |
+
+Compare whole viewport captures with timing off. Cropped capture temporarily
+changed the responsive layout during testing, and the timing label itself
+changes on the first frame. In the ordinary view, three captures per switch
+matched byte for byte on 15 of 16 switches. The first enemy capture set
+differed with unchanged sheet text and control geometry. The cause was
+unconfirmed. Three repeats matched. No staged content was observed.
+The delayed fixture at 360 and 1100 px also stayed stable for 1.9 seconds on
+each of eight switches (12–32 ms in the final run).
 
 **Goal.** Prepare the current participant, the next in initiative, then
 the remaining active roster in the background. On a prepared switch,
