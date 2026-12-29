@@ -169,7 +169,7 @@ def _label_relationships(rows):
             )
 
 
-def semantic_frame(host, *, project_managed_images=False):
+def semantic_frame(host, *, project_managed_images=False, world_passages=False):
     """Explicit projection of an owner-reconstructed current native host frame.
 
     Literal/domain payloads are context and never recursively scrubbed. Only typed
@@ -314,7 +314,7 @@ def semantic_frame(host, *, project_managed_images=False):
             )
         )
     bodies = []
-    from .model_markdown import project_model_markdown
+    from .model_markdown import project_model_markdown, retained_quote_locator
 
     for i, row in enumerate(host["native_body_evidence"]["excerpts"]):
         bodies.append(
@@ -337,7 +337,12 @@ def semantic_frame(host, *, project_managed_images=False):
         )
         if row.get("current_build_page"):
             bodies[-1]["current_build_page"] = True
-        if project_managed_images:
+        if world_passages:
+            # Match Pi review. Source coordinates and citation hashes stay on
+            # the original support, never on this model-facing presentation.
+            for key in ("text", "section_title", "source_name"):
+                bodies[-1][key] = retained_quote_locator(row[key], saved_citations=True)[0]
+        elif project_managed_images:
             bodies[-1]["text"] = project_model_markdown(row["text"])
         if "prior_claim" in row:
             bodies[-1]["prior_claim"] = row["prior_claim"]
@@ -470,13 +475,13 @@ def _remove_relationship_labels(frame):
         row["assertion"].pop("directed_relationship", None)
 
 
-def expected_semantic_frame(host, actual, *, project_managed_images=False):
+def expected_semantic_frame(host, actual, *, project_managed_images=False, world_passages=False):
     """Reconstruct retained producing bytes by their closed actual slot shape.
 
     Current producers always use semantic_frame. This reader does not try hashes
     or emit alternate prompts; original request and frame bindings remain exact.
     """
-    expected = semantic_frame(host, project_managed_images=project_managed_images)
+    expected = semantic_frame(host, project_managed_images=project_managed_images, world_passages=world_passages)
     representation = world_context_representation(actual)
     actual_collection = actual.get('native_assertions')
     # Retained requests predating the name join have no directed relationship labels.
