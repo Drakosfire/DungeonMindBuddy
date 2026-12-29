@@ -258,6 +258,11 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
     body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
         passages_only=passages_only or _discussion_passages(execution),
         retained=native_supports(execution) if include_prior else ())
+    from .native_play_source_settlement import is_comparison_page
+    for row, support in zip(body_frame["excerpts"], body_supports):
+        source = support.catalog.source
+        if is_comparison_page(execution, source.artifact, source.revision):
+            row["current_build_page"] = True
     if include_prior:
         # Preserve the original order of fresh reads, previous claims and retained reads.
         end = len(body_supports)
@@ -831,6 +836,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if is_semantic_frame(frame):
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
         expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images)
+        if any(row.get("current_build_page") for row in host["native_body_evidence"]["excerpts"]) and expected != frame:
+            raise ValueError("Comparison evidence differs from the pinned page presentation")
         if project_build_images and retained_build_proof and expected != frame:
             expected = expected_semantic_frame(host, frame)
     schema_frame = output_frame(host,expected)

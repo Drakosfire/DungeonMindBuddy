@@ -330,9 +330,10 @@ class NativeBodyNavigation:
                 or not _navigation_source_context_matches(turn, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self._source_choice_context = None
+        self._focused_pair = None
+        self._page_handles = set()
         self._source_display = None
         self._direct_sources = None
-        self._page_handles = set()
         self._recap_handles = set()
         self._captured_recap_passages = {}
 
@@ -340,6 +341,9 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.build_source_free import scoped_core_page
 
         turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
+        from application_state.agent_conversation.native_play_source_settlement import world_page_only
+        if getattr(turn, "graph_context_execution", None) is not None and world_page_only(turn.graph_context_execution):
+            return turn.graph_context_execution.policy.action.intent
         if turn is not None and scoped_core_page(getattr(turn, "graph_context_execution", None)):
             return turn.graph_context_receipt.work_context.source_basis
         return None
@@ -366,11 +370,17 @@ class NativeBodyNavigation:
                     item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
                 ) in pages)
             labels = source_display_metadata(items, context.authority)
+            from application_state.agent_conversation.native_play_source_settlement import is_comparison_page
+            turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
+            self._focused_pair = None
             self._source_display, self._direct_sources = {}, {}
             self._recap_handles = set()
             for item, label in zip(items, labels):
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
+                if getattr(turn, "graph_context_execution", None) is not None and is_comparison_page(
+                        turn.graph_context_execution, item.source_artifact, item.source_revision):
+                    self._focused_pair = pair
                 recap = is_recap_artifact(item.source_artifact)
                 handle = native_direct_source_handle(
                     context.authority, *pair, item.source_revision.content_sha256, passage_only=True,
@@ -407,6 +417,8 @@ class NativeBodyNavigation:
 
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
+        if self._focused_pair is not None and self._direct_sources[handle][0] == self._focused_pair:
+            name = "Current Build Page · " + name
         if handle in self._page_handles:
             return RetrievalCandidate(handle=handle, label="Read saved page passage: " + name,
                                       kind=DIRECT_PAGE_PASSAGE_KIND)
@@ -419,7 +431,10 @@ class NativeBodyNavigation:
         self._source_choices()
         source = catalog.source
         display = self._source_display.get((source.artifact.source_artifact_id, source.revision.source_revision_id))
-        return source_display_name(display, catalog.sections[0].label)
+        name = source_display_name(display, catalog.sections[0].label)
+        if self._focused_pair == (source.artifact.source_artifact_id, source.revision.source_revision_id):
+            return "Current Build Page · " + name
+        return name
 
     def _read_label(self, catalog, section_id=None):
         name = self._source_name(catalog)
@@ -497,6 +512,8 @@ class NativeBodyNavigation:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
         pairs = preferred_source_pairs(scope_text, self._source_display, opened_reference_pairs=references)
+        if pairs is not None and self._focused_pair is not None:
+            pairs = set(pairs) | {self._focused_pair}
         keywords = self._selected_keywords(view) if search is not None else set()
         query = view.query if view.query is not None else _navigation_query(turn)
         cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)

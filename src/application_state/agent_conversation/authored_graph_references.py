@@ -191,9 +191,10 @@ class WorldSourceUnavailableV1(Closed):
 def world_preparation(execution):
     """The World intent owns the selection. Only settled discovery enables reads."""
     from .native_execution import NativeWorldActionV1
-    from .native_play_source_settlement import NativePlaySourceSettledV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1, world_page_only
     action = getattr(execution.policy, "action", None)
-    if type(action) is NativeWorldActionV1 and action.intent.authored_references is not None:
+    if (type(action) is NativeWorldActionV1 and action.intent.authored_references is not None
+            and not world_page_only(execution)):
         return next((row for row in execution.events if type(row) is NativePlaySourceSettledV1), None)
     return None
 

@@ -351,3 +351,16 @@ to one authorized Core producer. Restrict search and subsequent evidence to
 its passages. If the producer is unavailable, keep the restriction. Never
 broaden a current-page question to the World or fetch the App body as fallback.
 Explicit draft and editing operations keep their own access paths.
+
+### World conversation on a saved Build page
+
+The existing saved-work choices bind to Core for new Build questions. Page-only
+requests resolve the authorized current producer before keyword lookup. They
+offer no Graph, rules, attached-document or other World sources. A comparison
+can use other authorized sources. Only the exact saved producer receives the
+current-page label in the choice list and in the writer's evidence. Validate
+that label again against the retained execution when reopening a request.
+
+Stored choices retain their original meaning. Deploy the matching reader and
+writer together. After new writes, use forward recovery with a reader that
+understands the focus and comparison fields.

@@ -8742,14 +8742,14 @@ def execute_agent_turn(
                 managed_world_id=canonical_world_id, question=request.message,
             )
 
-            def prepare_deferred_discussion_query():
-                if not callable(native_graph_query_resolver):
+            def prepare_deferred_discussion_query(*, page_only=False):
+                if not page_only and not callable(native_graph_query_resolver):
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 return prepare_source_and_graph(
                     canonical_world_id, native_principal,
                     revision_id=getattr(request.graph_request, "revision_pin", None),
-                    resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
+                    resolve_query=None if page_only else lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                     phase=trace.phase, source_phase="world_native_source_authority" if request.world_question else "play_native_source_authority",
                     query_phase="world_native_statement_query" if request.world_question else "play_native_statement_query",
                     allow_selective=(durable_turn is None and request.retry_of is None

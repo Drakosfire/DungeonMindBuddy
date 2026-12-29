@@ -75,6 +75,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    core_focus: Literal["page", "comparison"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: t.WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -97,6 +98,10 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     def separate_suggestion(self):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
+        if self.core_focus and (type(self) is not NativeRetrievalSelectedV1 or self.operation != "discover_more"
+                or self.saved_origin or self.draft_origin or self.world_action or self.optional_research
+                or self.preview_capability or self.graph_guidance or self.selected_handles):
+            raise ValueError("Core Page focus requires its own World read")
         catalog = self.world_action in ("find", "list", "read_saved_lineup")
         if self.world_action == "read_saved_lineup" and self.inventory != "local_v1":
             raise ValueError("Saved lineup requires a local read")
@@ -665,6 +670,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     from .jev_retrieval_contract import optional_research
     if event.optional_research != optional_research(parent, result):
         raise ValueError("Optional research differs from the opening scope")
+    from .jev_retrieval_contract import selected_core_focus
+    if getattr(event, "core_focus", None) != selected_core_focus(parent, result):
+        raise ValueError("Core Page scope differs from the controller choice")
     if event.saved_origin != selected_saved_origin(parent, result):
         raise ValueError("Saved read differs from the controller choice")
     if event.draft_origin != selected_draft_origin(parent, result):

@@ -224,6 +224,10 @@ class PlanJevDriver:
     def offered(self, *, object_catalog=None, source_view=None):
         if self.finished or self._variant_approval() or self._plan_conversation_only():
             return ()
+        if getattr(self.adapter.request, "world_question", False) and self.adapter.fence is not None:
+            from application_state.agent_conversation.native_play_source_settlement import world_page_only
+            if world_page_only(self.adapter.fence.turn.graph_context_execution):
+                return self.native_sources.offered(view=source_view)
         if self._plan_saved_page_only():
             return self._related_saved_page_candidates()
         if self._anchored_variant_draft():
@@ -427,10 +431,33 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'native_retrieval'})
         from .world_conversation_catalog import discover_world_catalogs, prepare_world_search
         prepare_world_search(adapter, pending)
-        context, query, source, authority = adapter.prepare_deferred_discussion_query()
+        if getattr(intent, "core_focus", None) == "page":
+            from application_state.agent_conversation.build_source_free import page_producer_digest
+            from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
+            from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
+
+            context, _, source, authority = adapter.prepare_deferred_discussion_query(page_only=True)
+            basis = execution.policy.action.intent
+            page = pinned_page_source(source, basis) if source is not None else None
+            query = NativePlanQueryUnavailableV1(
+                managed_world_id=basis.world_id, reason="current_page_only",
+                page_producer_sha256=page_producer_digest(
+                    basis, page.source_artifact, page.source_revision) if page else None)
+            pages, sessions, sheets = (), None, ()
+        else:
+            context, query, source, authority = adapter.prepare_deferred_discussion_query()
+            pages, sessions, sheets = discover_world_catalogs(adapter)
         execution = adapter._broker_execution()
-        pages, sessions, sheets = discover_world_catalogs(adapter)
+        comparison = None
+        if getattr(intent, "core_focus", None) == "comparison" and source is not None:
+            from application_state.agent_conversation.build_source_free import page_producer_digest
+            from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
+            basis = execution.policy.action.intent
+            page = pinned_page_source(source, basis)
+            if page is not None:
+                comparison = page_producer_digest(basis, page.source_artifact, page.source_revision)
         settlement = NativePlaySourceSettledV1(
+            comparison_producer_sha256=comparison,
             world_pages=pages, world_sessions=sessions, world_sheets=sheets,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
@@ -441,7 +468,8 @@ class PlanJevDriver:
             self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
-        if adapter.request.world_question and adapter.request.authored_references:
+        if (adapter.request.world_question and adapter.request.authored_references
+                and getattr(intent, "core_focus", None) != "page"):
             from .native_authored_references import acquire, capture_input
             capture_input(adapter)
             acquire(adapter)

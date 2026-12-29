@@ -203,23 +203,33 @@ def current_page_passages(prepared, *, selected_source=None):
 
 
 def pinned_page_source(prepared, basis):
-    """Bind a Build question to one current, authorized Core producer."""
-    from application_state.agent_conversation.types import BuildSourceContextBasisV1
+    """Bind a Build fact request to one current, authorized Core producer."""
+    from application_state.agent_conversation.types import BuildSourceContextBasisV1, WorldQuestionIntentV1
     from application_state.ingest.document_coverage import saved_coordinates
     from ...services.document_coverage import current_page_refs
     from .build_recap_origin import verified_links
 
     authority = prepared.authority
-    if type(basis) is not BuildSourceContextBasisV1 or basis.world_id != authority.managed_world_id:
+    if type(basis) not in (BuildSourceContextBasisV1, WorldQuestionIntentV1) or basis.world_id != authority.managed_world_id:
         raise ValueError("Saved Page scope differs from the authorized World")
     if not prepared.record_catalog:
         return None
     pages, links = saved_coordinates(basis.world_id, authority.native_world_id, catalog=True)
-    identity = basis.document_id, basis.registry_revision, basis.content_sha256
+    if type(basis) is WorldQuestionIntentV1:
+        if basis.surface_id != "build" or basis.origin_work is None or basis.origin_work.work.kind != "build":
+            raise ValueError("Focused World search requires the original Build Page")
+        work = basis.origin_work.work
+        # World sends pin revision and digest. Visibility comes from the current
+        # registry and the authorized Core catalog, never from the client.
+        identity = work.object_id, work.expected_revision, work.expected_content_sha256
+        visibility = None
+    else:
+        identity = basis.document_id, basis.registry_revision, basis.content_sha256
+        visibility = basis.visibility
     exact = [page for page in pages if (
         page["document_id"], page["revision"], page["sha256"]
     ) == identity and page["visibility_state"] in ("internal", "player_safe")
-        and page["visibility_state"] == basis.visibility]
+        and (visibility is None or visibility == page["visibility_state"])]
     if len(exact) != 1:
         return None
     admitted = prepared.admitted_source_metadata

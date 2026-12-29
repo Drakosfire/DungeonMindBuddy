@@ -941,3 +941,76 @@ def test_nonregistry_search_reopens_only_matched_support(
         selected, evidence = batch.read(**options, user_text="fled")
         assert evidence.text == excerpt.text and selected.source.session_scope == "unestablished"
         assert opened == [lane.selection.evidence_ref_id] * 2
+
+
+@pytest.mark.parametrize("recap", [False, True])
+@pytest.mark.parametrize("compare,attach", [(False, False), (True, False), (False, True)])
+def test_world_open_build_page_uses_only_pinned_core_passages(
+        tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request, recap, compare, attach):
+    from application_state.content import pages
+    from apps.live_control_server.services import discussion_origin_read
+    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+    from tests.test_plan_jev_harness import _world_discussion
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    passage = "Éphanna heard the guard."
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=passage + "\n\nThe bell is cracked.")
+    if recap:
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
+    _, other = _committed_source(tmp_path, world=world, provisioned=True, markdown="Éphanna heard the bell.\n\nSecond Page.")
+    replay_checks = []
+    if compare:
+        import json
+        from application_state.agent_conversation import native_writer
+        verify = native_writer._verify_bound_input_records
+
+        def check_replay(receipt, execution, authorization, raw, **kwargs):
+            result = verify(receipt, execution, authorization, raw, **kwargs)
+            if not replay_checks and "current_build_page" in raw:
+                body = json.loads(raw)
+                message, = [m for m in body["input"] if "current_build_page" in m["content"]]
+                frame = json.loads(message["content"])
+                row, = [e for e in frame["native_body_evidence"]["excerpts"] if e.get("current_build_page")]
+                del row["current_build_page"]
+                message["content"] = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+                with pytest.raises(ValueError, match="Comparison evidence"):
+                    verify(receipt, execution, authorization, json.dumps(body),
+                           **dict(kwargs, retained_build_proof=True))
+                replay_checks.append(True)
+            return result
+
+        monkeypatch.setattr(native_writer, "_verify_bound_input_records", check_replay)
+    attached = None
+    if attach:
+        from apps.live_control_server.services import native_authored_references
+        other_saved = native.get_committed_page_snapshot(tmp_path, other.document_id)
+        native.admit_native_world_source(tmp_path, other.document_id, expected_revision=other_saved.loaded_revision,
+            expected_body_sha256=other_saved.content_sha256, expected_campaign_id=world.world_id)
+        ctx = prepare_native_source_context(managed_world_id=world.world_id,
+            principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+        item, = ctx.admitted_source_metadata
+        attached = dict(schema="dmb_authored_references_v2", references=[dict(
+            schema="dmb_authored_source_reference_v1", managed_world_id=world.world_id,
+            native_world_id=ctx.authority.native_world_id, binding_version=ctx.authority.binding_version,
+            knowledge_revision=ctx.authority.revision_id, source_artifact_id=item.source_artifact.source_artifact_id,
+            source_revision_id=item.source_revision.source_revision_id, evidence_ref_id=item.evidence_ref_ids[0],
+            content_sha256=other_saved.content_sha256, selection_kind="full_document", section_id=None, label="Other")])
+        monkeypatch.setattr(native_authored_references, "acquire", lambda *_: pytest.fail("Out-of-scope read"))
+    current = pages.committed_page(page.document_id, world_id=world.world_id)
+    origin = dict(work=dict(kind="build", object_id=page.document_id,
+        expected_revision=current.page.object_revision, expected_content_sha256=current.revision.content_sha256))
+    monkeypatch.setattr(discussion_origin_read, "saved_context", lambda *_: pytest.fail("Direct App text read"))
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "source", request,
+        core_world=world.world_id, lexical=not compare, attached=attached,
+        message_override=("Compare what Éphanna heard on this page and the other page."
+                          if compare else "What did Éphanna hear on this page?"),
+        recap=recap, saved_origin=origin, read_choice="read_saved_work_and_source" if compare else "read_saved_work")
+    selected, = [e for e in turn.graph_context_execution.events if getattr(e, "core_focus", None)]
+    assert bool(replay_checks) == compare
+    assert selected.core_focus == ("comparison" if compare else "page") and selected.saved_origin is None
+    citation, = turn.completion.native_body_citations
+    opened = open_native_body_excerpt(world_id=world.world_id, turn_id=turn.turn_id, citation_index=0,
+        principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+    assert opened.content.strip() == passage
+    assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
