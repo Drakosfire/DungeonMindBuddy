@@ -30,7 +30,7 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
       if(signal.aborted)return;
       try{
         const read=()=>readCharacter(world,catalog,record,false,signal);
-        const saved=request.preview?null:combat?await combatSheetRead(read,()=>!signal.aborted):await read();
+        const saved=request.preview?null:await combatSheetRead(read,()=>!signal.aborted);
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.
         if(saved||combat){set(saved);return;}
