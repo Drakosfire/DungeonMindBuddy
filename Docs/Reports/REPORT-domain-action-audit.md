@@ -52,6 +52,16 @@ In the signed-in test World, a fresh Build question about a linked fact returned
 
 **Open Action conflict.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary. Compare the existing page-only and comparison contrasts with the actual deployed provider and record offered versus executed scope before changing enrollment. Do not attribute these results to a second Jev vote.
 
+### Separate play evidence from the plan
+
+[OverMind #643](https://github.com/Drakosfire/DungeonOverMind/pull/643) compared serving `2c142c9bc` with Jev default `535e6ed12` on populated Elderwyld copies. Quick passed 8/8 each. Check passed 14/16 each. The original positions went from 16/16 to 14/16, the expansion from 6/8 to 8/8. Two independent readers scored opposite orders. The serving R11 grounding split earned no credit. X08 used the wrong encounter on serving. Both saved roster journeys passed on both builds.
+
+On the candidate, the R04 writer put a played event in the same claim as an original plan. The corresponding session note reached the writer. Both builds used Jev on that follow-up. On missing/cold the candidate correctly withheld the outcome but described recap coverage in uncited discussion. Both recaps reached the writer as native body evidence. The raw responses already contained these mistakes. Export and reload preserved them. These are observed failures of evidence use, without attribution to the Action provider.
+
+Keep the selected Action and admitted evidence intact. When the schema offers session claims, split the plan from the play account before selecting citations. When it offers native body claims, cite relevant page facts separately from uncertainty. These instructions cannot guarantee semantic support. The prior scores predate the change.
+
+Across 24 positions per build, median/p95 milliseconds to visible text were 23257/24973 → 22395/23345 and to durable reply 23882/25423 → 22856/23896. Both used 116 calls. Input/output tokens were 671028/94060 → 626225/87046. Estimated cost was $0.06618 → $0.06474. Five Check stream bodies matched only prefixes of their exports. Retain private walkthroughs and receipt limitations. Hold release. Serving advanced via #10096 during measurement. The remaining 81 positions per arm were not sent.
+
 ## Elderwyld evidence
 
 The two isolated Session 32 follow-ups in [registration 377](https://github.com/Drakosfire/DungeonOverMind/pull/377) had the same incoming notes and creation instructions. Each writer received the previous exchange. The difference was what the GM had asked for earlier.

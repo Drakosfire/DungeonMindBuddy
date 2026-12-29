@@ -339,3 +339,27 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+def test_session_claim_scope_follows_available_selectors():
+    def instructions(*kinds, mixed=False):
+        choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+        schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+        if mixed:
+            schema = {"properties": {"base_output": {}}, "$defs": {"Base": schema}}
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       answer_schema=schema).instructions
+
+    for mixed in (False, True):
+        empty = instructions("discussion", mixed=mixed)
+        pages = instructions("discussion", "native_body_claim", mixed=mixed)
+        play = instructions("discussion", "session_record_claim", mixed=mixed)
+        both = instructions("native_body_claim", "session_record_claim", mixed=mixed)
+        for text in (pages, both):
+            assert "cite each relevant page fact with native_body_claim" in text
+        for text in (empty, play):
+            assert "cite each relevant page fact" not in text
+        for text in (play, both):
+            assert "Never attach a play claim to a plan or roster citation" in text
+        for text in (empty, pages):
+            assert "play claim" not in text

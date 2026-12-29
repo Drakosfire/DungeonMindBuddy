@@ -451,7 +451,12 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         schema = answer_schema or {}
         if "base_output" in schema.get("properties", {}):
             schema = schema.get("$defs", {}).get("Base", {})
-        if "session_record_claim" not in _segment_kinds(schema):
+        kinds = _segment_kinds(schema)
+        if "native_body_claim" in kinds:
+            components += (ResponsePromptComponent("session_page_support", "1",
+                "Even when the requested fact is unknown, cite each relevant page fact with native_body_claim. "
+                "Keep the uncertainty in discussion, separate from those facts. Omit unrelated recap lists."),)
+        if "session_record_claim" not in kinds:
             gap = (
                 "The Adventure record supplied no usable passage. Use the saved recap independently. "
                 "Mention the missing record only if it affects the answer."
@@ -475,6 +480,10 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 + ("its selection_id. Buddy supplies the exact quotation. " if session_selection else
                    "its selection_id and a short unique supporting_quote copied from that passage. ")
                 + "Keep other sources, your conclusion and new ideas distinct."),)
+            components += (ResponsePromptComponent("session_play_support", "1",
+                "Never attach a play claim to a plan or roster citation. End the segment before switching "
+                "sources. Cite what happened separately using the play account, even on follow-ups. "
+                "If no passage supports it, leave the outcome open."),)
             if comparable_session_records(session_records):
                 components += (SESSION_COMPARISON,)
         if latest_session_tied(session_records):
