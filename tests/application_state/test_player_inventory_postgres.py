@@ -255,7 +255,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False, "replace", "order"])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
@@ -349,7 +349,12 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
             )
 
     from apps.live_control_server.services import immediate as grants
-    directed = isinstance(printed, str)
+    directed = printed in ("replace", "order")
+    if printed=="adjust":
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        entry, = c.interventions.profiles()
+        monkeypatch.setattr(grants,"adjustment",lambda *_:entry)
     if directed:
         if not os.environ.get("BUDDY_ATTACK_WORKER"):
             pytest.skip("installed worker replay")
@@ -425,6 +430,28 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     def run():
         return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
 
+    if printed=="adjust":
+        for value, kind in [([4],"attack"),([1,3,5],"intervention"),([2],"damage")]:
+            ask=run()
+            assert ask["decision"]["kind"]==kind and remaining()==20
+            op.answers.append(c.Answer(request=ask["request"],value=value))
+        calls=[]
+        def rollback():
+            calls.append(True)
+            if len(calls)==2:
+                raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError,match="late failure"):
+            c.handle(scope,3,None,saved.encounter_id,op,rollback)
+        assert remaining()==20 and not repository_read().draft.expenditures
+        assert run()==run() and remaining()==19
+        final=repository_read()
+        assert final.draft.entities[1].hp==8
+        assert sum(e.units for e in final.draft.expenditures if e.pool=="dice")==2
+        combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=4,undo=op.cast),lambda:None)
+        final=repository_read()
+        assert remaining()==20 and final.draft.entities[1].hp==12
+        assert all(r.voided for r in final.draft.expenditures)
+        return
     if directed:
         ask=run()
         assert ask["status"]=="ask" and remaining()==initial
