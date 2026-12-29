@@ -892,6 +892,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!ownsMount(owner) || requestGeneration !== graphRequestGenerationRef.current) return false;
     graphRef.current = nextGraph;
     setGraph(nextGraph);
+    setLoading(false);
     setSavedRead(null);
     if (!preserveNotice) setNotice(null);
     return true;
@@ -927,6 +928,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     graphRequestGenerationRef.current += 1;
     graphRef.current = nextGraph;
     setGraph(nextGraph);
+    setLoading(false);
     setSavedRead(null);
     setNotice(null);
   }, [setSavedRead]);
@@ -970,7 +972,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       }
       const nodeId = change && "created_node_id" in change ? change.created_node_id : null;
       installServerGraph(current);
-      setLoading(false);
       await clearRecoveredOperation("Saved. The current graph is ready.", owner, operation, current, true, nodeId);
     } catch (error) {
       if (!ownsOperation(owner, operation.operation_id) || graphRequestGenerationRef.current !== request) return;
@@ -993,7 +994,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (next && receipt.change && ownsOperation(owner, operation.operation_id)) {
       const nodeId = "created_node_id" in receipt.change ? receipt.change.created_node_id : null;
       installServerGraph(next);
-      setLoading(false);
       await clearRecoveredOperation("Saved. The current graph is ready.", owner, operation, next, true, nodeId);
       return;
     }
@@ -1220,10 +1220,20 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       const pending = restoreWorldState(context, saved);
       if (pending) await recoverOperation(pending, null, owner);
     } catch (error) {
-      if (!ownsMount(owner) || controller.signal.aborted || graphRef.current) return;
+      if (!ownsMount(owner) || controller.signal.aborted) return;
+      const accessDenied = isGraphAccessDenied(error);
+      if (accessDenied) {
+        // An earlier Graph response cannot restore access after this denial.
+        graphRequestGenerationRef.current += 1;
+        graphRef.current = null;
+        setGraph(null);
+        createContextRef.current = null;
+        setCreateContext(null);
+        setLoading(false);
+      } else if (graphRef.current) return;
       setActivePanel(null);
       setColdCreateOpen(false);
-      setNotice({ kind: "error", text: describeError(error), accessDenied: isGraphAccessDenied(error) });
+      setNotice({ kind: "error", text: describeError(error), accessDenied });
     } finally {
       if (createContextRequestRef.current === controller) createContextRequestRef.current = null;
     }
@@ -1271,7 +1281,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     (api.readInitialGraph?.() ?? api.readGraph(controller.signal)).then(async (loadedGraph) => {
       const draftAlreadyOpen = createContextRef.current?.world_id === loadedGraph.world_id;
       if (!installReadGraph(loadedGraph, graphRequest, owner, draftAlreadyOpen)) return;
-      setLoading(false);
       if (draftAlreadyOpen) return;
       const pending = restoreWorldState(loadedGraph);
       setStorageWarning(false);

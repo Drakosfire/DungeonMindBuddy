@@ -259,6 +259,8 @@ export function createManagedNativeGraphApi(
   });
   let binding: ManagedBinding | null = null;
   let generation = 0;
+  let graphReadSequence = 0;
+  let installedGraphReadSequence = 0;
   let invalidated = false;
   let lastSnapshot: NativeGraph | null = null;
   const activeControllers = new Set<AbortController>();
@@ -598,6 +600,7 @@ export function createManagedNativeGraphApi(
     },
     async readGraph(signal) {
       const startedGeneration = generation;
+      const readSequence = ++graphReadSequence;
       const entry = options.projectionReuse?.entry;
       const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
       let reply: Awaited<ReturnType<typeof send>>;
@@ -635,12 +638,15 @@ export function createManagedNativeGraphApi(
       if (binding && !sameBinding(binding, receivedBinding)) {
         throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
       }
+      // A delayed canvas response cannot replace the display refreshed after Save.
+      if (readSequence < installedGraphReadSequence && lastSnapshot) return lastSnapshot;
       // Only the snapshot already accepted and frozen by this client can skip shape validation.
       const graph = response.status === 204 && envelope.graph === lastSnapshot ? lastSnapshot
         : compact ? readCompactNativeGraph(envelope.graph) : readNativeGraph(envelope.graph);
       if (!graph) throw invalidManagedGraph("The managed graph response did not match the selected World.");
       binding = receivedBinding;
       const snapshot = registerSnapshot(graph, startedGeneration, true);
+      installedGraphReadSequence = readSequence;
       display = openDisplay(snapshot, headers?.get("X-Buddy-Graph-Display"), display);
 
       if (options.projectionReuse) {

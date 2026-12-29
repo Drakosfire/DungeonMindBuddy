@@ -29,6 +29,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
+    NativeGraphExplorerWorldRequest,
 )
 from apps.live_control_server.models.native_graph_inspection import CatalogRequest, GraphRead, InspectionPin, InspectionScope, NativeCompleteObjectRead, NativeRecapPageRequest, NativeRelatedRecapsRequest
 from apps.live_control_server.models.native_source_inspection import (
@@ -74,6 +75,7 @@ _REQUESTS = {
 
     INSPECTION_READ_PATH: TypeAdapter(GraphRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
+    f"{EXPLORER_PREFIX}/create-context": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),
     f"{EXPLORER_PREFIX}/confirm": TypeAdapter(NativeGraphExplorerOperationRequest),

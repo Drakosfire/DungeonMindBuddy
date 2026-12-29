@@ -1686,6 +1686,46 @@ describe("NativeGraphDemo", () => {
     expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
   });
 
+  it("enables canvas controls when cold Add finds an existing object", async () => {
+    const user = userEvent.setup();
+    const initial = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(initial.promise),
+      readCreateContext: vi.fn().mockResolvedValue({
+        world_id: graph.world_id, revision_id: graph.revision_id, capabilities: graph.capabilities,
+      }),
+      prepare: vi.fn(async operation => ({
+        status: "already_exists", operation_id: operation.operation_id, graph: createdGraph, message: "Mira already exists.",
+      })),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText(/Mira already exists/)).toBeVisible();
+    expect(screen.queryByText("Opening the DungeonMind graph…")).toBeNull();
+    expect(graphAction("Refresh")).toBeEnabled();
+    expect(api.confirm).not.toHaveBeenCalled();
+    await act(async () => initial.resolve(graph));
+  });
+
+  it("keeps an Add access denial when the earlier canvas response arrives", async () => {
+    const user = userEvent.setup();
+    const initial = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockReturnValueOnce(initial.promise),
+      readCreateContext: vi.fn().mockRejectedValue(
+        new NativeGraphDemoApiError("World access is required.", "owned_world_access_required", 403),
+      ),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Add object" }));
+    expect(await screen.findByRole("heading", { name: "Graph access unavailable" })).toBeVisible();
+    await act(async () => initial.resolve(graph));
+    expect(screen.getByRole("heading", { name: "Graph access unavailable" })).toBeVisible();
+    expect(screen.queryByTestId("graph-scene")).toBeNull();
+  });
+
   it("keeps the standalone draft and focus while the canvas arrives", async () => {
     const user = userEvent.setup();
     const initial = deferred<NativeGraph>();
