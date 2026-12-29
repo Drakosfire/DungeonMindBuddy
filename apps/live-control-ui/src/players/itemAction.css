@@ -69,3 +69,8 @@ dialog.item-wizard [role=alert]{position:static;scroll-margin-top:9rem;margin:2p
 .turn-balances label{flex:1 1 120px;min-width:0}
 .turn-balances input{display:block;width:100%}
 .turn-balances small{flex-basis:100%;font-size:12px;overflow-wrap:anywhere;color:var(--ui-text-primary)}
+.immediate-row{display:flex;align-items:center;gap:4px 6px;flex-wrap:wrap;padding:4px 0}
+.immediate-row>span:first-child,.immediate-row>small:first-child,.immediate-row>div:first-child{flex:1 1 9rem}
+.immediate-row>div>span{margin-inline-start:6px;font-size:13px}
+dialog.item-wizard .immediate-row button{font-size:13px;padding:3px 7px;min-height:30px}
+.immediate-row button[aria-pressed=true]{background:#263955;border-color:#9ac7ff;color:white}

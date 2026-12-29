@@ -266,6 +266,14 @@ def test_inspect_eligibility(monkeypatch):
     saved.draft.entities[-1].conditions = []
     saved.draft.entities[0].conditions = ["Dazed"]
     assert "Dazed" in read()["choices"][0]["hold"]
+    saved.draft.entities[0].hp = "unknown"
+    assert not read()["choices"]
+    with pytest.raises(Conflict, match="HP"):
+        i.member(saved.draft, saved.draft.entities[0].id)
+    saved.draft.active_turn_entity_id = saved.draft.entities[0].id
+    assert read()["hold"] == "Available on their turn" and not read()["choices"]
+    with pytest.raises(Conflict, match="directing character"):
+        i.prepare(None, None, saved, x)
 
 
 @worker
@@ -338,3 +346,15 @@ def test_off_turn_receipt_replay_and_rider():
     draft.effects.cursor = 4
     draft.active_turn_entity_id = "a"
     assert reaction().choices["respond"]
+
+
+@worker
+def test_order_at_long_range_can_still_use_the_adjacent_ally():
+    saved, sheet, x, items = situation(True)
+    x = x.model_copy(update=dict(
+        direction=x.direction.model_copy(update=dict(optional=True, nearby="owner")),
+        mode="thrown", feet=30
+    ))
+    # Long range cancels the granted advantage. One d20, no leader's die.
+    draft, _, units, _ = run(saved, sheet, x, items, [12], [3, 3, 4, 5])
+    assert draft.last_cast.damage == 19 and units == 1

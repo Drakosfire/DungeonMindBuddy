@@ -630,6 +630,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      directions:visibleRecord.placement?(actor,recipient)=>import("../../combat/combatApi").then(api=>api.directions(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,recipient)):undefined,
       allowances:actor=>import("../../combat/combatApi").then(api=>api.turnAllowances(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor)),
       offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),
       inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
@@ -1035,7 +1036,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>{visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
+                      .catch(e=>setError(e.message))}>{visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || !canBack} title={canBack?"Previous recorded turn":earlier?.pending.length?"Resolve due checks before going back":"No previous recording from this position"}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>

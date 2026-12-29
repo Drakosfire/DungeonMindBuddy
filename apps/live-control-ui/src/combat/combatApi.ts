@@ -257,6 +257,12 @@ export async function castDecision(world:string,id:string,revision:number,body:o
   return reply;
 }
 
+export async function directions(world:string,id:string,revision:number,actor:string,recipient?:string){
+  return readJson<import('../players/Immediate').Projection>(await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,directions:true,recipient}),
+  }));
+}
+
 export async function turnAllowances(world:string,id:string,revision:number,actor:string){
   const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,allowances:true}),
