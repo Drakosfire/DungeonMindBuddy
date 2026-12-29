@@ -225,7 +225,7 @@ def inspect_record_connected(
     return RecordConnectedContext(head, domain, profile)
 
 
-def _inspect_endpoints(request, principal, bound, database, *, resuming, ids, context):
+def _inspect_endpoints(request, principal, bound, database, *, resuming, ids, context=None):
     bound = dict(bound)
     if context is None:
         payload, head, domain, profile = _inspect_head(
