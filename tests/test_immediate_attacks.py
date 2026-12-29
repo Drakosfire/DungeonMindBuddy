@@ -266,6 +266,10 @@ def test_inspect_eligibility(monkeypatch):
     saved.draft.entities[-1].conditions = []
     saved.draft.entities[0].conditions = ["Dazed"]
     assert "Dazed" in read()["choices"][0]["hold"]
+    saved.draft.active_turn_entity_id = saved.draft.entities[0].id
+    assert read()["hold"] == "Available on their turn" and not read()["choices"]
+    with pytest.raises(Conflict, match="directing character"):
+        i.prepare(None, None, saved, x)
 
 
 @worker

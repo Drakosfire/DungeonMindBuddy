@@ -163,15 +163,16 @@ def member(draft, id):
 
 def owner_data(scope, version, saved, owner):
     ensure(
-        owner.id == saved.draft.active_turn_entity_id
-        and saved.placement
+        saved.placement
         and saved.placement.binding_version == version,
         "Choose a saved, placed turn.",
     )
     if owner.player_sheet:
         sheet = pinned(scope, owner)
         entries, _ = evidence(scope, sheet)
-        rows, _ = combat_inventory.reviews(scope, version, sheet.pc_id, saved.placement)
+        rows = []
+        if entries:
+            rows, _ = combat_inventory.reviews(scope, version, sheet.pc_id, saved.placement)
         return entries, vars(sheet.sheet), rows
     if claims_registered_sheet(owner):
         source = read_attached_sheet(world_id=scope.world_id, entity=owner)
@@ -216,6 +217,7 @@ class Direction:
             remaining=self.left,
             resource=self.resource,
             signal=self.program["recipient"].get("any_signal"),
+            action=self.program["cost"].get("action"),
             advantage=self.program.get("advantage", False),
             hold=t.reason(self.op),
             attacks=t.summary()["attacks"],
@@ -426,6 +428,7 @@ def confirm_pins(conn, scope, saved, x):
 
 
 def prepare(scope, version, saved, x):
+    ensure(x.direction.owner == saved.draft.active_turn_entity_id, "Use the directing character’s turn.")
     owner = member(saved.draft, x.direction.owner)
     recipient = member(saved.draft, x.actor)
     offer = Direction(
@@ -440,7 +443,7 @@ def prepare(scope, version, saved, x):
 
 
 def inspect(scope, version, saved, actor):
-    if not saved.placement or saved.draft.active_turn_entity_id != actor:
+    if not saved.placement:
         return []
     row = member(saved.draft, actor)
     data = owner_data(scope, version, saved, row)
@@ -450,6 +453,9 @@ def inspect(scope, version, saved, actor):
     actors = {a.id: a for a in saved.draft.entities}
     for grant in data[0]:
         o = Direction(saved, row, data, grant, "inspect")
+        if saved.draft.active_turn_entity_id != actor:
+            offers.append(dict(o.view, hold="Available on their turn", choices=[]))
+            continue
         choices = []
         try:
             items.actor(row)
@@ -504,7 +510,7 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
             ensure(
                 any(
                     c["actor"] == x.recipient and not c["hold"]
-                    for g in grants
+                    for g in grants if not g["hold"]
                     for c in g["choices"]
                 )
             )
@@ -525,6 +531,14 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
                 for e in saved.draft.expenditures
             ):
                 view["rider"] = rider["name"]
+                bundle = capabilities.bundle()
+                traits = release()["grants"][next(g["grant"] for g in grants if not g["hold"])]["program"]["ports"]["offer"]["optional"]["traits"]
+                view["riderWeapons"] = [
+                    key for key, record in bundle["bindings"].items()
+                    if "weapon" in record and set(traits).intersection(
+                        bundle["programs"][record["program"]]["ports"]["offer"]["weapons"][record["weapon"]]["traits"]
+                    )
+                ]
             authorize()
             return dict(status="loadout", view=view)
         authorize()
