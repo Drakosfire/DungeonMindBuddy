@@ -28,7 +28,7 @@ def test_explicit_sheet_grant(monkeypatch):
 
 @worker
 @pytest.mark.parametrize(
-    "choice,hp,left", [([0], 12, None), ([1, 3, 1], 12, 2), ([1, 3, 4], 5, 2)]
+    "choice,hp,left", [([0], 12, 4), ([1, 1], 12, 3), ([1, 4], 5, 3)]
 )
 def test_shared_balance(choice, hp, left):
     saved, sheet, x, items = setup()
@@ -54,7 +54,7 @@ def test_shared_balance(choice, hp, left):
     draft, _, count, _ = attempt()
     assert count == 1 and draft.entities[1].hp == hp
     assert {r.pool for r in draft.expenditures} == (
-        {"action", "dice"} if left else {"action"}
+        {"action", "dice"} if choice[0] else {"action"}
     )
     after = saved.model_copy(update=dict(draft=draft, revision=x.revision + 1))
     grant = next(
@@ -86,7 +86,23 @@ def test_unlocked_turn_and_existing_balance():
         attempt()
     saved.draft.effects.retcon = "first"
     t = c.economy.Turn(saved, "a", vars(sheet.sheet), [], uuid4(), granted=["maneuver"])
+    from application_state.combat_encounters.types import Expenditure
+
+    saved.draft.expenditures.append(
+        Expenditure(
+            actor="a",
+            event="prior",
+            own=t.windows["own"],
+            turn=t.windows["turn"],
+            pool="dice",
+            window=t.windows["rest"],
+            units=2,
+            operation="opening",
+        )
+    )
+    t = c.economy.Turn(saved, "a", vars(sheet.sheet), [], uuid4(), granted=["maneuver"])
     fact = i.quote(t, key)
+    assert fact["remaining"] == 2
     i.charge(
         t,
         fact,
@@ -126,3 +142,43 @@ def test_edited_source_cannot_grant_all_fighters(tmp_path, monkeypatch):
     i.profiles.cache_clear()
     with pytest.raises(Conflict, match="profile"):
         i.profiles()
+
+
+@worker
+def test_previous_turn_exhaustion_is_shared_and_skips_intervention():
+    from application_state.combat_encounters.types import Expenditure
+    from apps.live_control_server.services import activations
+
+    saved, sheet, x, items = setup()
+    sheet.sheet.classes = "Fighter 6"
+    sheet.sheet.abilities["str"] = 18
+    saved.draft.expenditures.append(
+        Expenditure(
+            actor="a",
+            event="earlier",
+            pool="dice",
+            units=4,
+            operation="opening",
+            window=str(saved.encounter_id),
+            own="prior",
+            turn="prior",
+        )
+    )
+    (ability,) = activations.profiles()
+    _, offer = activations.quote(saved, "a", ability, vars(sheet.sheet), [], "check")
+    assert offer["hold"] == "No dice left."
+    key = next(
+        k
+        for k, g in immediate.release()["grants"].items()
+        if g["operation"] == "replace"
+    )
+    command = immediate.Direction(
+        saved, saved.draft.entities[0], ([key], vars(sheet.sheet), []), key, uuid4()
+    )
+    assert command.view["hold"] == "No dice left."
+    (adjustment,) = i.profiles()
+    attack = c.resolve(saved, sheet, x, items, [], adjustment=adjustment)
+    x.answers.append(c.Answer(request=attack["request"], value=[4]))
+    draft, *_ = c.resolve(saved, sheet, x, items, [], adjustment=adjustment)
+    assert draft.entities[1].hp == 12
+    assert sum(r.units for r in draft.expenditures if r.pool == "dice") == 4

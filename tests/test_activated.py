@@ -20,7 +20,6 @@ def fixture(f=setup):
         cast=uuid4(),
         activate=key,
         commit=True,
-        remaining=3,
         face=5,
         revision=saved.revision,
     )
@@ -33,7 +32,7 @@ def test_shared_spend_and_undo():
     assert draft.expenditures == a.settle(saved, x, stats, []).expenditures
     updated = saved.model_copy(update=dict(draft=draft, revision=saved.revision + 1))
     acct, offer = a.quote(updated, "a", x.activate, stats, [], "next")
-    assert offer["remaining"] == 2 and "spent" in offer["hold"]
+    assert offer["remaining"] == 3 and "spent" in offer["hold"]
     assert acct.summary()["attacks"] == 2
     assert acct.balances["response"]["left"] == 1
     assert [e.name for e in draft.effects.active] == ["Disengaged", "AC +5"]
@@ -58,14 +57,43 @@ def test_shared_spend_and_undo():
     )
 
 
-@pytest.mark.parametrize(
-    "change", [dict(face=9), dict(face=None), dict(remaining=5), dict(remaining=None)]
-)
+@pytest.mark.parametrize("change", [dict(face=9), dict(face=None)])
 def test_bad_inputs(change):
     saved, x, stats = fixture()
     with pytest.raises(Conflict):
         a.settle(saved, x.model_copy(update=change), stats, [])
     assert not saved.draft.expenditures
+
+
+def test_past_debits_and_exhaustion():
+    from application_state.combat_encounters.types import Expenditure
+    from pydantic import ValidationError
+
+    saved, x, stats = fixture()
+    with pytest.raises(ValidationError):
+        a.Use(**x.model_dump(), remaining=4)
+    t, offer = a.quote(saved, x.actor, x.activate, stats, [], "inspect")
+    assert offer["remaining"] == offer["resource"]["capacity"] == 4
+    saved.draft.expenditures.append(
+        Expenditure(
+            actor=x.actor,
+            event="previous",
+            own=t.windows["own"],
+            turn=t.windows["turn"],
+            pool="dice",
+            window=t.windows["rest"],
+            units=3,
+            operation="opening",
+        )
+    )
+    assert (
+        a.quote(saved, x.actor, x.activate, stats, [], "inspect")[1]["remaining"] == 1
+    )
+    draft = a.settle(saved, x, stats, [])
+    assert [e.units for e in draft.expenditures if e.pool == "dice"] == [3, 1]
+    saved.draft.expenditures[0].units = 4
+    with pytest.raises(Conflict, match="No dice"):
+        a.settle(saved, x, stats, [])
 
 
 def test_retcon():
