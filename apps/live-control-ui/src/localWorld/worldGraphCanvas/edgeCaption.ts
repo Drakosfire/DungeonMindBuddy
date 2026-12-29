@@ -9,6 +9,8 @@ export function overlaps(a: CaptionBounds, b: CaptionBounds): boolean {
 }
 
 const placements = [[.5, 8], [.35, 8], [.65, 8], [.2, 8], [.8, 8], [.5, -8]] as const;
+type CaptionCircle = { x: number; y: number; radius: number };
+
 type EdgeCaption = {
   text: string; x: number; y: number; width: number; height: number;
   length: number; radians: number; angle: number; bounds: CaptionBounds;
@@ -62,12 +64,75 @@ export function intersectsCaption(caption: EdgeCaption) {
   const sine = Math.sin(caption.radians);
   const halfWidth = caption.width / 2;
   const halfHeight = caption.height / 2;
-  return (circle: { x: number; y: number; radius: number }) => {
+  return (circle: CaptionCircle) => {
     const dx = circle.x - caption.x, dy = circle.y - caption.y;
     const x = cosine * dx + sine * dy;
     const y = -sine * dx + cosine * dy;
     const outsideX = Math.max(0, Math.abs(x) - halfWidth);
     const outsideY = Math.max(0, Math.abs(y) - halfHeight);
     return outsideX ** 2 + outsideY ** 2 < (circle.radius + 2) ** 2;
+  };
+}
+
+type CaptionObstacle = { bounds: CaptionBounds; circle?: CaptionCircle };
+
+const OBSTACLE_CELL_SIZE = 128;
+const MAX_OBSTACLE_CELLS = 256;
+
+function obstacleCells(bounds: CaptionBounds): string[] | null {
+  const left = Math.floor(bounds.left / OBSTACLE_CELL_SIZE);
+  const right = Math.floor(bounds.right / OBSTACLE_CELL_SIZE);
+  const top = Math.floor(bounds.top / OBSTACLE_CELL_SIZE);
+  const bottom = Math.floor(bounds.bottom / OBSTACLE_CELL_SIZE);
+  if (![left, right, top, bottom].every(Number.isSafeInteger)
+      || right < left || bottom < top
+      || (right - left + 1) * (bottom - top + 1) > MAX_OBSTACLE_CELLS) return null;
+
+  const keys: string[] = [];
+  for (let x = left; x <= right; x++) {
+    for (let y = top; y <= bottom; y++) keys.push(`${x}:${y}`);
+  }
+  return keys;
+}
+
+/** Use local bounds to select possible blockers, then apply the exact collision predicate. */
+export function createCaptionObstacles() {
+  const cells = new Map<string, CaptionObstacle[]>();
+  const all: CaptionObstacle[] = [];
+  const unindexed: CaptionObstacle[] = [];
+
+  function add(obstacle: CaptionObstacle) {
+    all.push(obstacle);
+    const keys = obstacleCells(obstacle.bounds);
+    if (!keys) {
+      unindexed.push(obstacle);
+      return;
+    }
+    for (const key of keys) {
+      const existing = cells.get(key);
+      if (existing) existing.push(obstacle);
+      else cells.set(key, [obstacle]);
+    }
+  }
+
+  return {
+    addBounds(bounds: CaptionBounds) {
+      add({ bounds });
+    },
+    addCircle(circle: CaptionCircle) {
+      const r = Math.abs(circle.radius + 2);
+      add({ circle, bounds: {
+        left: circle.x - r, top: circle.y - r,
+        right: circle.x + r, bottom: circle.y + r,
+      } });
+    },
+    blocks(caption: EdgeCaption) {
+      const intersectsCircle = intersectsCaption(caption);
+      const collision = (obstacle: CaptionObstacle) => obstacle.circle
+        ? intersectsCircle(obstacle.circle) : overlaps(obstacle.bounds, caption.bounds);
+      const keys = obstacleCells(caption.bounds);
+      if (!keys) return all.some(collision);
+      return unindexed.some(collision) || keys.some(key => cells.get(key)?.some(collision));
+    },
   };
 }
