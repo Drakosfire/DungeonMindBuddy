@@ -31,7 +31,13 @@ const info:Record<string,string>={
 function jump(origin:HTMLElement,key:string){
   const scope=origin.closest(".combat-player")??document;
   const panel=scope.querySelector<HTMLDetailsElement>(key==="cast"?".sheet-spells details":"details.sheet-attacks");
-  if(!panel)return false;
+  if(!panel){
+    const pending=key==="cast"&&scope.querySelector<HTMLElement>(".pc-reading-pending");
+    if(!pending)return false;
+    pending.focus({preventScroll:true});
+    pending.scrollIntoView?.({block:"nearest"});
+    return true;
+  }
   panel.open=true;
   panel.querySelector("summary")?.focus({preventScroll:true});
   panel.scrollIntoView({block:"nearest"});

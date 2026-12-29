@@ -733,6 +733,14 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     visibleRecord.draft.round !== visibleDraft.round ||
     (visibleRecord.draft.effects?.cursor ?? 0) !== (visibleDraft.effects?.cursor ?? 0)
   );
+  // A rapid reversal can match the saved turn while a different turn is
+  // already in flight. That revision will be superseded even on a reversal.
+  const submittedTurn = pendingSave.current?.draft;
+  const turnPending = turnChanged || (!!submittedTurn && !!visibleRecord && (
+    submittedTurn.active_turn_entity_id !== visibleRecord.draft.active_turn_entity_id ||
+    submittedTurn.round !== visibleRecord.draft.round ||
+    submittedTurn.effects?.cursor !== visibleRecord.draft.effects?.cursor
+  ));
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter,
     turnChanged && !!active?.player_sheet);
@@ -1147,7 +1155,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <>
                 {assembly}
                 <ArmorProvider world={casting?worldId:null} id={visibleRecord.encounter_id} revision={visibleRecord.revision} draft={visibleDraft} dirty={dirty}>
-                <CombatRosterWorkspace turnPending={turnChanged} casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
+                <CombatRosterWorkspace turnPending={turnPending} casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
                     fold(new Set());

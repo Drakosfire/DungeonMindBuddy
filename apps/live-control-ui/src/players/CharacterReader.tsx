@@ -57,7 +57,7 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
     }}><summary>Actions &amp; features</summary>
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
       data===null?showSource&&<SheetActions world={world} record={record}/>:
-      <p role="status">Loading actions…</p>}
+      <p role="status" tabIndex={-1} className="pc-reading-pending">{combat?"Loading spells and features…":"Loading actions…"}</p>}
     {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
     </details>
   </>;
