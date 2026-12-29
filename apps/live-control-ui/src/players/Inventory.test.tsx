@@ -867,8 +867,16 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     expect(directions).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Abilities · 1")).toBeNull();
     expect(screen.queryByRole("button",{name:"Direct"})).toBeNull();
-    fireEvent.click(await screen.findByText("Check abilities"));
-    expect(screen.getByRole("button",{name:"Retry"})).toBeVisible();
+    const check=await screen.findByText("Check abilities");
+    fireEvent.click(check);
+    let finish!:(value:unknown)=>void;
+    directions.mockReturnValueOnce(new Promise(resolve=>{finish=resolve}));
+    fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("Checking abilities…")).toBeVisible();
+    expect(check).toHaveFocus();
+    finish({status:"directions",grants:[command],menu});
+    expect(await screen.findByRole("button",{name:"Direct"})).toBeVisible();
+    expect(check).toHaveFocus();
   }finally{inventory.mockRestore()}
 });
 

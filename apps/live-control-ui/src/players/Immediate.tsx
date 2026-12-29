@@ -35,16 +35,18 @@ function Offers(props:Context){
   const [abilities,update]=useState<Ability[]>([]);
   const [grants,show]=useState<Grant[]>([]);
   const [open,select]=useState<{grant:Grant;origin:HTMLButtonElement}>();
+  const [resolved,finish]=useState(false);
+  const summary=useRef<HTMLElement>(null);
   const [retry,again]=useState(0),[failed,fail]=useState(false);
   useEffect(()=>{
     let current=true;
-    fail(false);
+    fail(false);finish(false);
     void Promise.resolve().then(async()=>{
       if(!current)return;
       const reply=await read(actor.id);
       if(reply.status!=="directions")throw Error();
       if(current){
-        show(reply.grants);update(reply.abilities??[]);
+        finish(true);show(reply.grants);update(reply.abilities??[]);
         props.onTurn?.({menu:reply.menu,economy:reply.economy});
       }
     }).catch(()=>{if(current){fail(true);props.onTurn?.({})}});
@@ -53,7 +55,7 @@ function Offers(props:Context){
   },[retry]);
   const available=props.casting.standard?abilities.filter(a=>a.resource):abilities;
   const count=available.length+grants.length;
-  const content=failed?<small>Couldn’t check maneuvers. <button type="button" onClick={()=>again(retry+1)}>Retry</button></small>:<>
+  const content=failed?<small>Couldn’t check maneuvers. <button type="button" onClick={()=>{summary.current?.focus();again(retry+1)}}>Retry</button></small>:<>
     <ClassAbilities abilities={available} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
@@ -65,10 +67,10 @@ function Offers(props:Context){
     {open&&<Choose {...props} {...open} close={()=>select(undefined)}/>}
   </>;
   if(!props.compact)return content;
-  if(!failed&&!count)return null;
+  if(!failed&&!count&&!retry)return null;
   return <details className="ability-options">
-    <summary>{failed?"Check abilities":"Abilities · "+count}</summary>
-    {content}
+    <summary ref={summary}>{failed?"Check abilities":resolved?"Abilities · "+count:"Abilities"}</summary>
+    {failed||count?content:<small role="status">{resolved?"No extra abilities this turn.":"Checking abilities…"}</small>}
   </details>;
 }
 
