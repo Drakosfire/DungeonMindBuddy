@@ -50,7 +50,7 @@ def lookup(conn, pin, operation):
 
 def latest_balance(conn, world, native, pc, pool):
     latest = conn.execute("""
-        SELECT (r->>'sequence')::integer, (r->>'remaining')::integer
+        SELECT (r->>'sequence')::integer, CASE WHEN r->>'unrecorded'='true' THEN NULL ELSE (r->>'remaining')::integer END
         FROM combat.encounter e CROSS JOIN LATERAL jsonb_array_elements(e.draft->'pools') r
         WHERE e.world_id=%s AND r->>'native'=%s AND r->>'pc'=%s AND r->>'pool'=%s
           AND NOT EXISTS (SELECT 1 FROM combat.scene_template t WHERE t.encounter_id=e.encounter_id)
@@ -66,7 +66,7 @@ def inspect_pool(pin, operation):
 
 
 def validate_change(card, change):
-    if getattr(change, "spent_turn", None) is not None:
+    if getattr(change, "unrecorded", False) or getattr(change, "spent_turn", None) is not None:
         raise Conflict("Turn evidence belongs to the cast server")
     if (not card or card["version"] != change.reading or card["pool"]["id"] != change.pool
             or change.sequence != card["sequence"] + 1

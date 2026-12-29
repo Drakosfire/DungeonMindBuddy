@@ -1,5 +1,25 @@
 # Players in Buddy
 
+### H4 and H5 · Source grants and recovery
+
+**Goal** · Construct one capability from independent grants. Preserve its
+authority, recipient, payment alternatives and recovery across encounters.
+Supply game quantities, timing and exceptions from the rules. Keep the
+[single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+as the coverage record.
+
+1. Compile Fern's two grants of Speak with Animals. Offer equivalent slot
+   routes once, preserve both sources, and distinguish lineage use and ritual.
+2. Resolve payment, bounded healing and event-driven recovery in RulesEngine.
+   Freeze the operators after Second Wind. Transfer to Rage activation and
+   a shared three-point crew account. Defer Rage consequence automation.
+3. Reuse Buddy's accepted readings, action allowances and persistent pool
+   receipts. Record completed rests explicitly. Preserve correction, undo,
+   replay and cross-encounter balances.
+4. Surface remaining uses and meaningful choices in the shared sheet.
+   Verify the three controls, negative cases and isolated crew comparison.
+   Review, deploy and check the signed-in workflow.
+
 ### H4 and H5 · Character mechanics across games
 
 **[Measured comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/party)** · [Twelve level-one sheets](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/sheets.md) and 988 character-rule rows. All twelve actors projected their own Dash speed through the local worker. Of 33 selected spells, 28 have offline construction evidence. The class permission check held six occurrences. No live character or cast certification. No deployment.

@@ -270,6 +270,8 @@ def save_encounter(
                     ) or any(a.actor == e.source_id and a not in old.anchors
                              and a.id not in seen for a in state.anchors):
                         raise ApplicationStateValidationError("Activation expired. Reload the turn.")
+        if not manual and request.draft.funding_history != before.draft.funding_history:
+            raise ApplicationStateValidationError("Funding receipts belong to the encounter server")
         if not manual and request.draft.expenditures != before.draft.expenditures:
             raise ApplicationStateValidationError("Action receipts belong to the encounter server")
         if not manual and request.draft.last_cast != before.draft.last_cast:
