@@ -1786,6 +1786,27 @@ def _conversation_draft_access(request: Request, world_id: str) -> str:
     return _verified_world_id(world_id)
 
 
+class SearchPublicationStatus(BaseModel):
+    pending: bool
+
+
+@router.get("/worlds/{world_id}/search-publication", response_model=SearchPublicationStatus)
+def get_search_publication_status(world_id: str, request: Request):
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    if principal.role != "gm" or principal.auth_method not in {"hosted_owner", "local_operator"}:
+        raise HTTPException(status_code=403)
+    verified = _verified_world_id(world_id)
+    try:
+        return SearchPublicationStatus(
+            pending=bool(pending_document_search_work(world_id=verified, limit=1)),
+        )
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
 @router.get("/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/variant-approval")
 def get_conversation_variant_approval(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
     verified = _conversation_draft_access(request, world_id)
