@@ -21,6 +21,43 @@ rewinds the World, pays twice or replays damage. No new turn grants.
 Build on [mechanical time](../Design/DESIGN-mechanical-fictional-time.md)
 and [turn allowances](#turn-allowances).
 
+**Deployed** · [Turn spending](https://github.com/Drakosfire/DungeonMindBuddy/pull/9975)
+and [controls](https://github.com/Drakosfire/DungeonMindBuddy/pull/9977)
+shipped in [the serving patch](https://github.com/Drakosfire/DungeonMindBuddy/pull/9980).
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52438699550)
+activated 8a5410dcc56e. Readiness returned 200 and signed-out Players
+returned 401. The first signed-in Combat load reported “Failed to fetch”.
+Reload succeeded. The cause is unknown. Old Bath House opened on round 8,
+Caelynn → Baergrom, with Back, Next turn and the unlock control available.
+Her sheet showed Action spent, Bonus held and Reaction held. Attacks
+remained disabled with an unlock instruction. No live turn was unlocked
+or spent. Revision 297 and the saved position (10 of 13) stayed unchanged.
+
+**At the table** · Use **Back** to visit a recorded turn. The lock beside
+the actor opens that turn for corrections. Use the same sheet to act.
+If an allowance was charged in error, click **Action spent**, enter the
+reason and choose **Restore**. This changes only the allowance. A correction
+uses current HP, ammunition, slots and effects. It does not reconstruct
+a historical snapshot. Lock again or move either way to finish. **Next
+turn** follows recorded turns, then resumes normal play.
+
+**What we learned** · A round and an actor name cannot distinguish two
+starts for the same actor. The recorded occurrence identifies the turn
+even after an initiative reorder. An unlock belongs to that occurrence
+and persists through reload until relocked or navigated away. A missing
+recording cannot be unlocked. Older saves can show an existing spend
+without enough evidence to assign it to one of several starts. Use a
+GM ruling if needed. Resolve pending checks before going back.
+
+**Isolated proof** · Rehearsed the Old Bath House sequence in PostgreSQL
+with the attack worker. From Caelynn, three turns behind, an unlocked
+crossbow miss left 19 of 20 bolts. Retrying the same request left 19.
+After moving forward three turns and back, the four turns were intact
+and reopening Caelynn still showed her Action spent. See
+[allowance tests](../../tests/test_action_economy.py),
+[turn traversal](../../apps/live-control-ui/src/combat/ongoingEffects.test.ts)
+and [roster controls](../../apps/live-control-ui/src/surface/modules/CombatRosterModule.test.tsx).
+
 [Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 proof and H5 scope](#turn-allowances). The active sheet shares allowances across attacks, spells and item uses. Other sheet abilities and off-turn interruptions can be recorded by the GM.
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
@@ -2109,7 +2146,8 @@ leave HP, ammunition and spell slots alone.
   entries became executable merely from learning their casting times.
 - The actor taking the turn and the actor paying can differ. Ordinary
   Reaction refreshes at the owner's next start. A slot limit uses the
-  current turn. Replay behind the processed cursor blocks new spending.
+  selected turn. Earlier turns block new spending until the GM unlocks
+  the recorded turn.
   Returning to the present reuses the original window. Export and restart
   retain the latest start per actor. Rewriting a recorded start without
   progress is rejected. A previous item spend can be recovered from the
@@ -2178,8 +2216,6 @@ The toolbar showed **Action spent**, **Bonus held** and **Reaction held**.
 The crossbow and both daggers were disabled before targeting, along with
 GM corrections. No turn, ruling or payment was submitted in production.
 
-If the sheet says “Return to the current turn before acting”, **Next turn**
-walks forward through already processed positions. Stop when the notice
-clears on the saved sheet. Replaying those positions does not grant fresh
-allowances. The live check covered this lock. The isolated tests covered
-actual spending, corrections and Undo.
+That release required returning to the latest turn to act. The
+[retcon controls](#back-next-turn-and-retcons) now allow the GM to
+unlock a recorded prior turn without refreshing its allowances.
