@@ -8,7 +8,6 @@ from uuid import UUID
 from pydantic import Field
 
 from application_state.combat_encounters.placement import Closed
-from application_state.combat_encounters.types import Expenditure
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_actor_snapshot import digest
 from . import action_economy, attack_worker, cast_commit, interventions
@@ -23,7 +22,6 @@ class Use(Closed):
     activate: str = Field(min_length=1, max_length=128)
     cast: UUID
     face: int | None = Field(default=None, strict=True, ge=1, le=100)
-    remaining: int | None = Field(default=None, strict=True, ge=1, le=100)
     commit: Literal[True]
 
     @property
@@ -137,24 +135,6 @@ def settle(saved, x, stats, rows):
     t, offer = quote(saved, x.actor, x.activate, stats, rows, x.cast)
     if offer["hold"]:
         raise Conflict(offer["hold"])
-    pay = offer["resource"]
-    if pay and offer["remaining"] is None:
-        if x.remaining is None or not pay["units"] <= x.remaining <= pay["capacity"]:
-            raise Conflict("Enter the dice left before use.")
-        t.prior.append(
-            Expenditure(
-                actor=x.actor,
-                event=t.event,
-                own=t.windows["own"],
-                turn=t.windows["turn"],
-                window=t.balances[pay["pool"]]["window"],
-                pool=pay["pool"],
-                units=pay["capacity"] - x.remaining,
-                operation="opening",
-            )
-        )
-    elif x.remaining is not None:
-        raise Conflict("Reopen to check the current balance.")
     state = saved.draft.effects
     pos = state.selected_position() if state else None
     # A retcon bills the selected occurrence. Its visible consequences
