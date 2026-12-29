@@ -391,3 +391,88 @@ def test_free_decision_cannot_consume_help():
     assert act(
         s, "object", "b", object="Stone", test=False, outcome="glows"
     ).draft.effects.active
+
+
+@worker
+def test_held_weapon_response_and_dodge():
+    from apps.live_control_server.services import combat_items as c
+
+    saved, sheet, x, items = setup()
+    saved = act(saved, "reserve", choice="weapon", trigger="door opens")
+    trigger = saved.draft.effects.active[0].id
+    saved.draft.active_turn_entity_id = "b"
+    saved = act(saved, "evade", "b")
+    x = x.model_copy(
+        update=dict(revision=saved.revision, triggered=trigger, visible=True)
+    )
+    q = c.resolve(saved, sheet, x, items, [])
+    assert q["decision"]["pools"][0]["dice"] == 2
+    x.answers.append(c.Answer(request=q["request"], value=[1, 1]))
+    draft, _, units, label = c.resolve(saved, sheet, x, items, [])
+    assert units == 1 and label == "Reaction" and draft.active_turn_entity_id == "b"
+    assert [e.name for e in draft.effects.active] == ["Dodge"]
+    assert draft.expenditures[-1].pool == "response"
+
+
+@worker
+def test_hidden_attacker_first_beam_only():
+    from tests.test_live_attack import fixture, c
+
+    saved, a, pair, sheet = fixture()
+    saved.draft.active_turn_entity_id = "a"
+    saved = act(saved, "conceal", cover="total", unseen=True, roll=die(18))
+    a.selected = True
+    a.revision = saved.revision
+    a.targets = ["b", "b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    binding = c.bind(pair, sheet, a)
+    for count in (2, 1):
+        q = c.evaluate(saved, a, binding)
+        assert q["decision"]["kind"] == "attack"
+        assert (q["decision"]["mode"] == "advantage") == (count == 2)
+        a.answers.append(
+            dict(request=q["request"], value=dict(d20=[1] * count, dice={}))
+        )
+    r = c.evaluate(saved, a, binding)
+    assert "consumed" in r["events"][0] and "consumed" not in r["events"][1]
+    assert not cast_commit.change(saved, a, r).effects.active
+
+
+@worker
+def test_dodge_applies_to_only_one_recipient_in_area():
+    from tests.test_live_attack import fixture, c, Widget
+
+    saved, a, pair, sheet = fixture(False)
+    saved.draft.active_turn_entity_id = "b"
+    saved = act(saved, "evade", "b")
+    saved.draft.active_turn_entity_id = "a"
+    fields = {
+        "spellCastingClass0": "Wizard",
+        "spellSource1": "Wizard",
+        "spellCastingAbility0": "INT",
+        "spellName1": "Acid Splash",
+        "spellPage1": "PHB-2024 239",
+        "spellSaveDC0": "15",
+    }
+    for span in pair[1].evidence.spans:
+        if span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = fields.get(span.locator.field, span.text)
+    sheet.update(classes="Wizard 6", abilities={"int": 18}, attacks="")
+    a.revision = saved.revision
+    a.targets = ["a", "b"]
+    a.rulings = {id: c.Ruling(scope="character", modifier=0) for id in a.targets}
+    binding = c.bind(pair, sheet, a)
+    r = c.evaluate(saved, a, binding)
+    a.answers.append(dict(request=r["request"], value={"faces": [1, 1]}))
+    for _ in range(2):
+        r = c.evaluate(saved, a, binding)
+        q = r["decision"]
+        assert (q["mode"] == "advantage") == (q["target"] == "b")
+        a.answers.append(
+            dict(
+                request=r["request"],
+                value=dict(d20=[1, 20] if q["target"] == "b" else [1], dice={}),
+            )
+        )
+    assert c.evaluate(saved, a, binding)["status"] == "proposal"

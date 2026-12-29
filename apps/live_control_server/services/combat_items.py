@@ -18,6 +18,9 @@ class Answer(Closed):
 
 
 class Use(Closed):
+    triggered: str | None = Field(None,min_length=1,max_length=128,exclude_if=lambda v:v is None)
+    opportunity: Literal["movement","action","bonus_action","reaction"] | None = Field(None,exclude_if=lambda v:v is None)
+    visible: bool | None = Field(None,strict=True,exclude_if=lambda v:v is None)
     direction: immediate.Selection | None = Field(default=None,exclude_if=lambda v:v is None)
     revision: int = Field(strict=True, gt=0)
     cast: UUID
@@ -89,6 +92,8 @@ def check_effects(state, actors, source, dest, mode):
         name = actors[prompt.actor_id].name
         raise Conflict(f"Open Effects and resolve {name}’s {prompt.instruction} first.")
     for effect in state.active:
+        if effect.standard and not (effect.concentration and effect.source_id==dest.id):
+            continue
         if effect.activation:
             continue
         if effect.roll_grant and effect.roll_grant.armor and not effect.concentration:
@@ -121,13 +126,16 @@ def check_effects(state, actors, source, dest, mode):
 
 
 def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=None):
+    from . import standard_actions as actions
     check(bool(offer)==bool(x.direction))
+    reaction = bool(x.triggered or x.opportunity)
+    check(sum(map(bool,(x.triggered,x.opportunity,offer))) <= 1)
     draft = saved.draft
     actors = {row.id: row for row in draft.entities}
     source = actors.get(x.actor)
     dest = actors.get(x.target)
     check(
-        source and dest and (offer is not None or source.id == draft.active_turn_entity_id),
+        source and dest and (offer is not None or reaction or source.id == draft.active_turn_entity_id),
         "Use an item on its owner's turn.",
     )
     check(
@@ -169,7 +177,15 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
 
     item, b, rule = get(x.item)
     attack = rule["kind"] == "attack"
-    check(not offer or attack)
+    check(not (offer or reaction) or attack)
+    consumed=[]
+    if x.triggered:
+        held=actions.readied(draft,x.actor,x.triggered,"weapon")
+        actions.rules.project("weapon",{},held=held)
+        consumed.append(x.triggered)
+    if x.opportunity:
+        check(x.mode=="melee","Choose a melee weapon for an opportunity attack.")
+        actions.opportunity(draft,source,dest,"melee_weapon",x.opportunity)
     check(attack or rule["kind"] == "restore")
     if x.record_ammo:
         check(
@@ -180,15 +196,15 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     if x.opening is not None and not x.record_ammo:
         original=stock_items.get(x.ammunition if rule.get("ammo") else x.item)
         check(original and original["quantity"] is None,"Stock changed. Reopen inventory.")
-    if not offer and not any(r.actor==x.actor for r in draft.expenditures) and not (draft.effects and draft.effects.retcon):
+    if not offer and not reaction and not any(r.actor==x.actor for r in draft.expenditures) and not (draft.effects and draft.effects.retcon):
         legacy=stock.ITEM_COSTS[rule["kind"]]
         check(stock.available(rows,saved.encounter_id,draft.round,legacy),
           f"{source.name} spent their {legacy} in round {draft.round}. Check the action bar.")
     stats=sheet.sheet
     check(not adjustment or (attack and not offer))
     granted = [interventions.profiles()[adjustment]["feature"]] if adjustment else []
-    account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and not offer and economy.limited(b) else None,granted=granted,trigger=str(x.cast) if offer else None)
-    operation="respond" if offer else economy.program()["costs"][rule["kind"]]
+    account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and not offer and not reaction and economy.limited(b) else None,granted=granted,trigger=str(x.cast) if offer or reaction else None)
+    operation="respond" if offer or reaction else economy.program()["costs"][rule["kind"]]
     if reason:=account.reason(operation):
         if attack and account.choices["Attack"]==[] and economy.limited(b) and any(r.resource==x.item and r.window==account.windows["own"] and r.sequence<r.capacity for r in account.receipts):
             raise Conflict("Loading prevents another shot. Choose a different weapon.")
@@ -210,6 +226,10 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
             feet = grants.normal_distance(b.definition, x.mode)
     else:
         check(feet is not None and hands is not None, "Check potion range.")
+    adv=dis=False
+    if attack:
+        adv,dis,links=actions.attack_modifiers(draft,source,dest,x.visible,feet<=5 if x.feet is not None or x.mode=="melee" and feet<=5 else None)
+        consumed.extend(links)
     stack = dict(
         hands=hands, quantity=dict(s=item["quantity"]), ready=dict(s=True), ammo={}
     )
@@ -229,8 +249,8 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
             x.target: dict(
                 eligible=True,
                 feet=feet,
-                advantage=x.roll == "advantage",
-                disadvantage=x.roll == "disadvantage",
+                advantage=adv or x.roll == "advantage",
+                disadvantage=dis or x.roll == "disadvantage",
             )
         },
         ledger=dict(
@@ -353,6 +373,13 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
                 x.opening,
             ]
         )
+    if reaction:
+        # The outer transaction spends a Reaction. Delegate one strike to the
+        # existing weapon port, with no continuation or additional attacks.
+        q["ledger"]["available"]={account.balances["action"]["label"]:True}
+        q["parent"]=str(x.cast)
+        q["index"]=0
+        data["review"]=digest([data["review"],x.triggered,x.opportunity])
     if offer:
         offer.bind(data,source,account,rider=rider,attempt=x,saved=saved)
     if adjustment:
@@ -404,7 +431,7 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         cast=str(x.cast),
         artifact=immediate.PIN if offer else grants.PIN,
         receipt=digest(result),
-        ended=[],
+        ended=consumed,
     )
     changed = cast_commit.change(saved, x, receipt)
     changed.last_cast.item_pc = sheet.pc_id
@@ -492,7 +519,7 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("players:" + scope.world_id,),
         )
-        if offer or adjustment:
+        if offer or adjustment or x.triggered or x.opportunity:
             immediate.confirm_pins(conn,scope,saved,x)
         for key in {x.item, debit["key"]}:
             stock.db.require_uncontested(
