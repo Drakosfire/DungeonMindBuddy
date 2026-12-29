@@ -1,5 +1,23 @@
 # Players in Buddy
 
+### H4 and H5 · Constructing capabilities
+
+**Goal** · Let the same reviewed action run through independent grants.
+Preserve the source, choices, account owner, recipient, effective level,
+turn cost, lifetime and receipts. Bind facts from accepted revisions.
+Use the [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+
+1. Discover capabilities from typed Gold relationships. Reproduce Fern,
+   Second Wind and Rage with their current boundaries.
+2. Fund an existing program or a group of consequences once. Use Ash's
+   Favored Enemy to verify both prices, attacks, tracking, transfer,
+   concentration and expiry. Test independent selection and composition.
+3. Bind the shared sheet and Combat to those decisions. Verify atomic spend,
+   recovery, replay, undo and stale refusal. Preserve release verification.
+4. Freeze code. Admit reviewed data only for four Magic Initiate characters
+   and Kes. Check thirteen spell occurrences, seven spells and one combined
+   action. Reconcile the twelve sheets and document any remaining holds.
+
 ### H4 and H5 · Source grants and recovery
 
 **Delivered** · [First-level scope, tests, release and limitations](../Reports/REPORT-character-grants.md). Rage consequences remain manual.
