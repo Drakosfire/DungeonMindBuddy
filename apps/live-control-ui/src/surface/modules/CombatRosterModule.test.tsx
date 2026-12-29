@@ -1060,7 +1060,7 @@ describe("CombatRosterModule", () => {
     await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
     vi.useFakeTimers();
     try{
-      fireEvent.click(screen.getByRole("button",{name:"Next turn"}));
+      fireEvent.click(screen.getByLabelText("Set Other as current actor"));
       act(()=>vi.advanceTimersByTime(1));
       expect(save).toHaveBeenCalledTimes(1);
       expect(save.mock.calls[0][3].active_turn_entity_id).toEqual(other.id);
