@@ -1,5 +1,63 @@
 # Combat Tracker
 
+## Precision Attack on a miss
+
+On Baergrom’s saved, placed turn open **Attacks → Greataxe → Attack**.
+Choose a target and enter the d20. Only a miss that one die can change
+shows **Accept miss** and **Use Precision Attack** in that same dialog.
+
+- Accept the miss to settle the attack without a die. To intervene,
+  enter the d8. If the shared balance is unknown, enter the number of
+  dice before use as well. The next use reads the balance directly.
+- With +7 against AC 17, a 7 misses by three. A 5 raises 14 to 19.
+  Roll the usual d12. An 8 deals 12 before mitigation. A 1 on the d8
+  leaves the miss intact and still costs one die.
+- The choice never starts another attack. A natural 1, a hit, a miss
+  beyond reach or no dice left skips it. A directed attack stays on
+  its existing path. A second ordinary attack has its own decision.
+- Closing before settlement pays nothing. Retry keeps the request and
+  original rolls. Undo reverses the current attack, damage, stock and
+  shared die entry together. Unlock a prior turn before making a correction.
+  Navigation does not reset the encounter balance.
+
+[Gold and results](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/interventions)
+→ [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/95)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/10007)
+→ [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10012).
+Guided Strike exercised the same frozen worker offline for self only.
+Spell attacks, allied interventions and competing offers remain held.
+
+### Verification
+
+The independently reviewed serving head fc91c85fd20b passed 272 focused
+server cases, 171 UI cases, type checking and eight isolated database
+checks using the main branch's disposable database tooling. All seven
+checks passed on main PR #10007. Review tightened the reserved worker
+inputs, grant profile pin and CI test inventory. The isolated browser
+rehearsal used the real item dialog and worker with synthetic combatants.
+It displayed the shortfall, converted the miss and finished at 12 damage
+with two of three dice left.
+
+Recheck with BUDDY_ATTACK_WORKER set to the attacks executable. Run
+tests/test_interventions.py, tests/test_immediate_attacks.py and the
+recognized attack parameterizations in the disposable application
+database. Run Inventory.test.tsx for both choices and interrupted saves.
+
+[Deployed 45d1cb464e79](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52454756040).
+Readiness returned 200. Unsigned identity and Players requests returned
+401. In a signed-in session Old Bath House rev 297 showed Caelynn on a
+locked prior turn. Baergrom’s sheet showed Fighter 6, the greataxe and
+Commander’s Strike with off-turn actions unavailable. Precision Attack
+appears only after an eligible miss. No live action was submitted.
+
+The deployed service verified both printed features on the existing
+revision 2 sheet. Used the actual recognized greataxe in an in-memory
+encounter against a synthetic AC 17 target. With 7 on the d20, passing
+left the dice unopened. Spending from three with a 1 left two dice and
+zero damage. A 5 followed by 8 on the d12 left two dice and 12 damage.
+Commander’s Strike reported those same balances and one remaining
+attack in every case. No production encounter or inventory writes.
+
 ## Immediate attacks on another turn
 
 [Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · **Delivery goal** · On Baergrom’s turn, choose Commander’s Strike on his sheet
