@@ -2614,6 +2614,33 @@ and an enemy. Preserve the live encounter. Exercise turn writes in isolation.
    timing and visual evidence on desktop and narrow layouts, correct
    remaining misses and record release evidence here.
 
+**Verification.** [Pinned sources #10099](https://github.com/Drakosfire/DungeonMindBuddy/pull/10099)
+reuse exact player and corpus data across edits. [Passive reads #10101](https://github.com/Drakosfire/DungeonMindBuddy/pull/10101)
+keep preparation from closing citations. [Turn projections #10104](https://github.com/Drakosfire/DungeonMindBuddy/pull/10104)
+prepare one active character at a time in a placed standard encounter.
+Inventory, ability, reading and offer results stay in memory. Changes in
+access, World, placement, saved revision and observed graph commits retire
+dependent results. An unfinished ruling or cast defers the tab-return
+refresh until closed. The existing spell index verifies its digest before
+use, and weapon comparisons already ship with the sheet. Saved monster
+sheets need their renderer prepared even though the encounter holds the data.
+
+Use the signed-in Combat URL with `#sheet-timing` appended. Select a
+different participant via a document button. The optional readout measures
+from the click timestamp to a task after the first animation frame containing
+the sheet body. This estimates a paint opportunity, not hardware presentation.
+It compares visible text, button and section geometry and disabled states
+on later DOM changes until the next interaction. Check actual frames too.
+No actor, sheet content or timings leave the page. Remove the fragment and
+reload to return to the ordinary view.
+
+In the delayed fixture below, preloading the paper alone still left
+roughly 0.9–1.3 s of visible changes. Preparing the matching actions too
+produced one stable view on eight switches at 360 and 1100 px (11–36 ms
+to the first sampled frame). Do not conflate a cold open during preparation,
+a failed read or a pending turn save with a fully prepared switch. The
+prior revision cannot authorize the next turn. The server checks each write.
+
 ### Stable Combat sheets
 
 Track visible movement from the first useful sheet through the final

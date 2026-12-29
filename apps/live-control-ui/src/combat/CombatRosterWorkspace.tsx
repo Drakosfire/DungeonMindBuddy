@@ -1,3 +1,5 @@
+import {timeSheet} from "./sheetTiming";
+import {isCombatantInAction} from "./combatTurn";
 import {PreparedActor,usePreparedTurn} from "./preparedTurn";
 import {useEncounterSources,useSource} from "./encounterSources";
 import {ArmorValue} from "./DerivedArmor";
@@ -47,6 +49,8 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   const host=useRef<HTMLDivElement>(null);
   const [targeting,setTargeting]=useState<Targeting|null>(null);
   const aiming=!!targeting;
+  const started=useRef<number|undefined>(undefined);
+  const report=useRef<HTMLOutputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -57,6 +61,8 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   const snapshot = selected?.mechanics_snapshot;
   const bank=useEncounterSources(draft,playerWorld,corpusScope,!!casting);
   const prepared=usePreparedTurn(bank,draft,playerWorld,casting,!!spend,turnPending);
+  const needsRenderer=draft.entities.some(entity=>entity.mechanics_snapshot&&isCombatantInAction(entity));
+  useEffect(()=>{if(needsRenderer)CombatSavedStatblock.preload();},[needsRenderer]);
   const actorId = selected?.id;
   const source=actorId?bank.sources.get(actorId):undefined;
   const {value:markdown,error:corpusError}=useSource(source?.corpus);
@@ -78,6 +84,14 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       panel.current.scrollIntoView?.({block: 'nearest'});
     }
   }, [selection, modal, hasSource, aiming]);
+  useLayoutEffect(()=>{
+    const reader=modal?dialog.current:panel.current;
+    if(reader&&report.current&&started.current!==undefined&&selection?.trigger){
+      const start=started.current;
+      started.current=undefined;
+      return timeSheet(reader,start,report.current);
+    }
+  },[selection,modal]);
   useEffect(() => {
     if (selection && !hasSource) {
       setSelection(null);
@@ -136,8 +150,12 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       : <p role="status">Opening the original corpus sheet…</p>}
   </PreparedActor.Provider>;
 
-  return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
+  return <div ref={workspace} tabIndex={-1}
+    onClickCapture={event=>{
+      if(location.hash==="#sheet-timing")started.current=event.timeStamp;
+    }} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
     onKeyDownCapture={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>
+    {location.hash==="#sheet-timing"&&<output ref={report} className="combat-sheet-timing"/>}
     <div ref={host} hidden={!aiming}/>
     <div className={`combat-roster-workspace-layout${aiming ? ' is-targeting' : hasSource && !modal ? ' has-projection' : ''}`}>
       <TrackerTargets.Provider value={{host,sheet:dialog,set:setTargeting}}>{sheet && (modal

@@ -604,3 +604,15 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 }
 .combat-sheet-controls .combat-window-control span {inset-inline:0 auto}
 .combat-window-control:is(:hover,:focus-visible) span{display:block}
+
+/* Opt-in local frame probe. Never affect layout or intercept interaction. */
+.combat-sheet-timing:not(:empty) {
+  position: fixed;
+  bottom: .5rem;
+  left: .5rem;
+  pointer-events: none;
+  z-index: 20;
+  color: white;
+  background: #151e2d;
+  padding: .25rem .5rem;
+}

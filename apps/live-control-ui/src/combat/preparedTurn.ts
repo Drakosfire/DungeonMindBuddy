@@ -1,3 +1,4 @@
+import {preloadSpellReference} from "../spells/reference";
 import {createContext,useContext,useEffect,useMemo,useState} from "react";
 import {WORLD_GRAPH_REVISION_COMMITTED_EVENT} from "../worldGraph/worldGraphRevisionEvents";
 import {getNativeGraphAccessGeneration} from "../api/liveTransport";
@@ -114,7 +115,10 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
     async function run(){
       for(const id of available){
         if(!current())break;
-        try{await bank.sources.get(id)!.paper!.read();}
+        try{
+          const paper=await bank.sources.get(id)!.paper!.read();
+          if(current()&&paper.record.sheet.spellcasting?.trim())preloadSpellReference();
+        }
         catch{continue;}
         await prepared.get(id)!.warm(current);
       }

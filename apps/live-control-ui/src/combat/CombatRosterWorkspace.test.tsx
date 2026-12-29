@@ -526,3 +526,21 @@ it("forgets a prepared sheet on access change and rejects late results",async()=
     expect(screen.queryByText("Earlier identity")).toBeNull();
   }finally{ui.unmount();setNativeGraphAccessToken(null);}
 });
+
+it("preloads the saved renderer only for active snapshots and measures an opted-in switch",async()=>{
+  const {CombatSavedStatblock}=await import("./CombatMechanicsInspection");
+  const preload=vi.spyOn(CombatSavedStatblock,"preload");
+  const value=draft();
+  const {rerender}=render(board({...value,entities:[{...value.entities[0],defeated:true}]}));
+  expect(preload).not.toHaveBeenCalled();
+  expect(document.querySelector(".combat-sheet-timing")).toBeNull();
+  const url=location.href;
+  history.replaceState(null,"","#sheet-timing");
+  try{
+    rerender(board(value));
+    expect(preload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Project Bridge brute"));
+    await screen.findByText("Ironhide Brute");
+    expect(await screen.findByText(/ms · 0 later changes/)).toBeTruthy();
+  }finally{history.replaceState(null,"",url);}
+});
