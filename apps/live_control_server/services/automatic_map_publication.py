@@ -181,7 +181,9 @@ def _record_map(repo, work, prior, binding, reader):
         head.space_id, head.revision_id, head.source_epoch, request.admission_id, evidence,
         receipt.source_artifact_id, receipt.source_revision_id, request.expected_body_sha256,
     )
-    verified, missing = document._resolve(repo, binding, pin, request.spans)
+    verified, missing = document._resolve(
+        repo, pin, request.spans, allowed=lambda: document._allowed(binding),
+    )
     if missing or verified != {"map-label": evidence}:
         raise ValueError("Map label passage differs from the saved region")
     parent = {"space_id": head.space_id, "revision_id": head.revision_id, "source_epoch": head.source_epoch,

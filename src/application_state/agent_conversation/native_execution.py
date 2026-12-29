@@ -16,7 +16,7 @@ from application_state.build_proposal.types import BuildWriteCapability
 from application_state.build_proposal.image_move_capture import BuildImageMoveCapture
 from . import types as t
 from .build_intentional_response import Capabilities, known_semantics
-from .build_related_pages import PagePointer
+from .build_related_pages import PagePointer, PageReference
 from .build_source_free import BuildAppPageCatalogObservedV1
 from .contextual_followup import ContextualBuildSearchV1
 from .build_contextual_execution import (
@@ -71,6 +71,7 @@ class NativeBuildActionV1(Strict):
     image_move_capture: BuildImageMoveCapture | None = Field(default=None, exclude_if=lambda value: value is None)
     capabilities: Capabilities
     related_page_catalog: tuple[PagePointer, ...] | None
+    core_page_search: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     shared_saved_page_ballot: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_source_char_count: int = Field(ge=0, strict=True)
     requested_work_menu_sha256: Digest
@@ -137,6 +138,8 @@ class NativeBuildActionV1(Strict):
                 raise ValueError("Image movement requires an ordinary clean Build turn")
             validate_work_intent(capture.basis, self.intent)
         catalog = self.related_page_catalog
+        if self.core_page_search and catalog is not None:
+            raise ValueError("Core Build search cannot start with an App catalog")
         if self.shared_saved_page_ballot and (
                 self.intent.authored_references is None or self.intent.reviewed_step is not None or catalog is not None):
             raise ValueError("Shared Build pages require fresh explicit reference work without an opening catalog")
@@ -349,6 +352,67 @@ class BuildPendingExecutionPolicyV1(Strict):
         return self
 
 
+class FocusedRecapRead(Strict):
+    """Private original for passage offsets. Never send the unbounded source."""
+    read_id: UUID
+    page: PageReference
+    markdown: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def exact(self):
+        from hashlib import sha256
+
+        if self.page.recap is None or sha256(self.markdown.encode()).hexdigest() != self.page.content_sha256:
+            raise ValueError("Expected the exact designated recap revision")
+        return self
+
+    @property
+    def role(self):
+        from .build_related_pages import RECAP_ROLE
+        return RECAP_ROLE
+
+    def visible_excerpt(self):
+        from .model_markdown import retained_quote_locator
+
+        title, _ = retained_quote_locator(self.page.title, saved_citations=True)
+        text, _ = retained_quote_locator(self.markdown, saved_citations=True)
+        # The host strips Playable directives separately. Do not attest an
+        # excerpt whose byte mapping we cannot reproduce in this reader.
+        if "dmb-playable-element:" in text or not text.strip() or "\x00" in text + title:
+            raise ValueError("Cannot bind focused recap projection")
+        return title[:512], text[:8000], len(title) > 512 or len(text) > 8000
+
+    def offered_spans(self):
+        """Exact visible passage IDs mapped back to saved character coordinates."""
+        from .evidence_selection import EvidenceSelection
+        from .model_markdown import retained_quote_locator
+
+        visible, locate = retained_quote_locator(self.markdown, saved_citations=True)
+        result = {}
+        for p in EvidenceSelection([("focus", visible[:8000])]).passages.values():
+            span = locate(p.text, passage=p)
+            if self.markdown[slice(*span)] == p.text:
+                result[p.start, p.end] = span
+        return result
+
+    def locate(self, quote):
+        """Map only unambiguous admitted prose back to the saved Markdown."""
+        from .model_markdown import retained_quote_locator
+        from .source_quote_binding import unique_quote_span
+
+        visible, locate = retained_quote_locator(self.markdown, saved_citations=True)
+        if not quote.strip():
+            return None
+        admitted = unique_quote_span(visible[:8000], quote)
+        original = locate(quote)
+        if not admitted or not original:
+            return None
+        # A replacement may span a private locator or a hidden destination.
+        if self.markdown[slice(*original)] != visible[slice(*admitted)]:
+            return None
+        return original
+
+
 class SavedDiscussionExcerpt(Strict):
     """Bounded projection of one authorized saved original. Only prose reaches the writer."""
     world_id: str = Field(min_length=1)
@@ -356,6 +420,21 @@ class SavedDiscussionExcerpt(Strict):
     title: str = Field(max_length=512)
     text: str = Field(min_length=1, max_length=8000)
     truncated: bool = Field(strict=True)
+
+    focused_recap: FocusedRecapRead | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def bind_recap(self):
+        read = self.focused_recap
+        if read is not None:
+            self.target.validate_origin("build")
+            pin = self.target.work
+            if (read.page.world_id != self.world_id or str(read.page.document_id) != pin.object_id
+                    or read.page.registry_revision != pin.expected_revision
+                    or read.page.content_sha256 != pin.expected_content_sha256
+                    or read.visible_excerpt() != (self.title, self.text, self.truncated)):
+                raise ValueError("Focused recap differs from the admitted Build excerpt")
+        return self
 
     def require_target(self, intent):
         if self.world_id != intent.world_id or self.target != intent.origin_work:
@@ -998,6 +1077,9 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             validate_pending_retained_admission(execution, event)
         elif type(event) is BuildAppPageCatalogObservedV1:
             from .build_source_free import pending_source_work
+            action = execution.policy.action
+            if action.core_page_search and event.pages:
+                raise ValueError("Core Build search cannot admit extra App pages")
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
             work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True, app_catalog=True)
@@ -1046,6 +1128,9 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work[0].event_id):
                 raise ValueError("Source settlement requires its unique evidence-seeking work decision")
+            from .build_source_free import scoped_core_page
+            if scoped_core_page(execution) != (getattr(event.native_query, "reason", None) == "current_page_only"):
+                raise ValueError("Build page scope differs from its Graph restriction")
             if (isinstance(event.native_query, NativeGraphQueryV4)
                     and event.native_query.question != execution.policy.action.intent.message):
                 raise ValueError("Settled query changed the pending author request")
@@ -1203,6 +1288,8 @@ class SurfaceNativeExecutionV1(Strict):
                 from .build_source_free import shared_explicit_page_work
 
                 prefix = self.events[:event.sequence]
+                if getattr(action, "core_page_search", None) and event.pages:
+                    raise ValueError("Core Build search cannot admit extra App pages")
                 work = shared_explicit_page_work(self.model_copy(update={"events": prefix}))
                 if (work is None or work.event_id != event.work_event_id or event.shared_ballot is not True
                         or event.pending_context_receipt_sha256 != self.context_receipt_sha256
@@ -1217,6 +1304,10 @@ class SurfaceNativeExecutionV1(Strict):
                 from .native_plan_graph_need import NativePlanGraphQueryClosedV1
                 from .native_plan_opening import NativePlanAuthorScopeObservedV1
 
+                if event.pages and any(
+                        type(row) is NativePlanAuthorScopeObservedV1
+                        and row.scope_observation.uses_core_for_pages for row in prefix):
+                    raise ValueError("Core Plan search cannot admit App page pointers")
                 source_needed = any(type(row) is NativePlanAuthorScopeObservedV1
                                     and row.scope_observation.source_use == "source_needed" for row in prefix)
                 saved_page_intents = [row for row in prefix if type(row) is NativePlanAuthorScopeObservedV1

@@ -21,6 +21,9 @@ from .native_source_keywords import (KEYWORD_PREFIX, KEYWORD_KIND, KEYWORD_GUIDA
 
 MODEL = "jev-1.14.0"
 PROVIDER = "typesafe"
+SAVED_RECAP_PREFIX = "Saved recap page for session "
+DIRECT_SOURCE_PASSAGE_KIND = "Bounded Core source passage; metadata choice, not evidence"
+DIRECT_PAGE_PASSAGE_KIND = "Bounded saved page passage; metadata choice, not evidence"
 DIRECT_RECAP_PASSAGE_KIND = "Bounded recap read; metadata choice, not evidence"
 Operation = Literal["select_candidates", "discover_more", "finish_retrieval"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$", strict=True)]
@@ -139,13 +142,14 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         default=(), exclude_if=lambda values: not values)
     presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
+    core_build_focus: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_menu: Literal["v1", "v2", "lineup_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -162,6 +166,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         if self.inventory_menu and (self.world_opening_version != "v4" or not self.source_scope
                                     or self.revision_objective or self.reference_kinds):
             raise ValueError("Inventory requires an ordinary authorized World opening")
+        if self.core_build_focus and self.saved_origin != "build":
+            raise ValueError("Core Page focus requires a saved Build origin")
         if self.focus_scope and (
                 self.world_opening_version != "v4" or not self.saved_origin
                 or self.revision_objective or self.reference_kinds):
@@ -171,10 +177,6 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 or self.revision_objective or self.reference_kinds or not self.authoring_intent
                 or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
             raise ValueError("Named document reading requires an ordinary World opening with both edit choices")
-        if self.draft_action_wording and (
-                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
-                or self.authoring_intent != "request_v2" or "edit_document" not in self.capabilities):
-            raise ValueError("Draft action wording requires an ordinary World follow-up with both document actions")
         if self.graph_domain_wording and (
                 self.world_opening_version != "v4" or self.source_scope != "optional_v1"
                 or self.revision_objective or self.reference_kinds or "graph_add" not in self.capabilities):
@@ -187,6 +189,10 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 self.world_opening_version != "v4" or "edit_document" not in self.capabilities
                 or self.revision_objective or self.reference_kinds):
             raise ValueError("Play field wording requires an ordinary World edit offer")
+        if self.draft_action_wording and (
+                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
+                or self.authoring_intent != "request_v2" or "edit_document" not in self.capabilities):
+            raise ValueError("Draft action wording requires an ordinary World follow-up with both document actions")
         if self.authoring_intent == "initial_destination_v1":
             if (self.dialogue or self.source_scope != "optional_v1"
                     or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
@@ -573,7 +579,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 'If every relevance vote excludes, the separate fallback question alone decides what happens.')))
     navigation_kinds = {
         "Explicit admitted full-source read; metadata choice, not evidence",
-        DIRECT_RECAP_PASSAGE_KIND,
+        DIRECT_RECAP_PASSAGE_KIND, DIRECT_PAGE_PASSAGE_KIND, DIRECT_SOURCE_PASSAGE_KIND,
         "Select passage from inspected source",
     }
     expanded_relevance = (
@@ -672,7 +678,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "or no smaller section is available. Exclude it when offered or already acquired sections "
             "address those details. Full-document access is a separate explicit choice; ordinary section "
             "votes never authorize it. Do not select both merely because they concern the same subject.")
-    if any(c.kind in {"Explicit admitted full-source read; metadata choice, not evidence", DIRECT_RECAP_PASSAGE_KIND}
+    if any(c.kind in {"Explicit admitted full-source read; metadata choice, not evidence", DIRECT_RECAP_PASSAGE_KIND, DIRECT_PAGE_PASSAGE_KIND, DIRECT_SOURCE_PASSAGE_KIND}
            for c in request.candidates):
         state["source_catalogue_guidance"] = (
             "These admitted source names are metadata, not acquired evidence. For explicitly named sources, "
@@ -686,6 +692,13 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "Whole recap reads are for exploration. They supply no writer evidence. "
             "Search and select each exact source section that supports the answer before finishing."
         )
+        if any(c.kind.startswith(SAVED_RECAP_PREFIX) for c in (*request.candidates, *request.examined_candidates)):
+            state["writer_passage_guidance"] = (
+                "Selecting a saved recap page supplies its verified text to the writer. "
+                "Use it for recorded events and participation. Labels alone supply no evidence. "
+                "For indexed sources a whole recap read only aids exploration. "
+                "Select the exact supporting source sections for those claims."
+            )
     focus = [c for c in request.examined_candidates if c.kind == RETAINED_KEYWORD_KIND]
     if focus:
         if type(request) not in _NATIVE_TYPES and not _planned_input(request):
@@ -768,7 +781,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         if not world_opening or not request.inventory_menu or request.revision_objective is not None:
             raise ValueError("Flash outside Remember")
         from .surface_action_catalog import GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE
-        read = result.choice.action in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE)
+        read = (result.choice.action in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE)
+                or selected_core_focus(request, result) is not None)
         return RetrievalSelection(operation="discover_more" if read else "finish_retrieval", selected_handles=())
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if world_opening and request.source_scope:
@@ -808,7 +822,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
                                            document_read=request.document_read):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
-            operation="discover_more" if work in (
+            operation="discover_more" if selected_core_focus(request, result) or work in (
                 "read_source", DOCUMENT_PREVIEW, GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE, *SUGGESTIONS_WITH_SOURCE,
             ) else "finish_retrieval",
             selected_handles=(),
@@ -856,9 +870,22 @@ def selected_draft_origin(request, result):
     return _selected_context(request, result, getattr(request, "draft_origin", None), (DRAFT_ONLY, DRAFT_WITH_SOURCE))
 
 
+def selected_core_focus(request, result):
+    """Keep the requested scope without granting a direct App text read."""
+    from .surface_action_catalog import SAVED_ONLY, SAVED_WITH_SOURCE
+
+    if not getattr(request, "core_build_focus", None):
+        return None
+    if not _selected_context(request, result, request.saved_origin, (SAVED_ONLY, SAVED_WITH_SOURCE)):
+        return None
+    return "page" if result.answers["requested_work"].selected == SAVED_ONLY else "comparison"
+
+
 def selected_saved_origin(request, result):
     """A saved read cannot change the target of a pending revision."""
     from .surface_action_catalog import SAVED_ONLY, SAVED_WITH_SOURCE
+    if getattr(request, "core_build_focus", None):
+        return None
     return _selected_context(request, result, getattr(request, "saved_origin", None), (SAVED_ONLY, SAVED_WITH_SOURCE))
 
 

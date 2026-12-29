@@ -52,7 +52,7 @@ def discover_pending_app_pages(adapter):
         raise ValueError('Pending App navigation requires its live claim and App access owner')
     from application_state.agent_conversation.build_source_free import direct_page_work
     catalog = effective_pending_app_catalog(adapter._broker_receipt(), execution)
-    if direct_page_work(execution.events) is None:
+    if execution.policy.action.core_page_search or direct_page_work(execution.events) is None:
         if catalog is None:
             _discover(adapter, adapter.pending_build_access)
         return
@@ -78,5 +78,8 @@ def _discover(adapter, access):
     from .build_related_pages import discover
 
     _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
-        discover_pages=lambda turn: discover(adapter.request),
+        # Keep the empty eligibility checkpoint even without a usable Core head.
+        # Explicit current-page reads have their own exact, revision-bound grant.
+        discover_pages=lambda turn: [] if turn.graph_context_execution.policy.action.core_page_search
+                       else discover(adapter.request),
         authorize_current_access=access)

@@ -23,6 +23,7 @@ from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
+from application_state.agent_conversation.build_related_pages import PageReference
 from application_state.content.page_presentation import PagePresentation
 from application_state.agent_conversation.native_writer import json_container_count as _json_node_count
 from application_state.agent_conversation.surface_source_answer import SOURCE_ATTRIBUTION_INSTRUCTIONS
@@ -1453,6 +1454,8 @@ class BuildSavedSourceBasis:
     visibility_state: str
     markdown: str
     page_presentation: PagePresentation | None = None
+    # Host evidence only. The legacy Build invocation retains its original shape.
+    recap_reference: PageReference | None = None
 
     def invocation_message(self, question: str) -> str:
         # This is source data; runtime capability admission remains the permission boundary.
@@ -8739,14 +8742,14 @@ def execute_agent_turn(
                 managed_world_id=canonical_world_id, question=request.message,
             )
 
-            def prepare_deferred_discussion_query():
-                if not callable(native_graph_query_resolver):
+            def prepare_deferred_discussion_query(*, page_only=False):
+                if not page_only and not callable(native_graph_query_resolver):
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 return prepare_source_and_graph(
                     canonical_world_id, native_principal,
                     revision_id=getattr(request.graph_request, "revision_pin", None),
-                    resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
+                    resolve_query=None if page_only else lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                     phase=trace.phase, source_phase="world_native_source_authority" if request.world_question else "play_native_source_authority",
                     query_phase="world_native_statement_query" if request.world_question else "play_native_statement_query",
                     allow_selective=(durable_turn is None and request.retry_of is None
@@ -9284,15 +9287,14 @@ def execute_agent_turn(
             and (durable_turn is None or getattr(getattr(durable_policy, "action", None),
                                                  "shared_saved_page_ballot", None) is True)
         )
-        deferred_pages = pending_build or shared_authored_pages or (
-            prepare_deferred_build_query is not None and deferred_explicit_reference
-            and (durable_turn is None
-                 or durable_turn.graph_context_execution.policy.action.related_page_catalog is None)
-        )
-        budget = (selected_runtime.configured_budget(request, defer_related_pages=True)
-            if deferred_pages and isinstance(selected_runtime, BuildJevHarness)
-            else selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
-            else _policy_request_budget())
+        budget = (selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
+                  else _policy_request_budget())
+        if isinstance(selected_runtime, BuildJevHarness) and durable_policy is not None:
+            # Reopen exactly the previously admitted catalog. Never enumerate today's pages.
+            retained_pages = getattr(getattr(durable_policy, "action", None), "related_page_catalog", None)
+            if retained_pages is not None:
+                budget["buildJevActions"]["related_page_catalog"] = [
+                    page.model_dump(mode="json", by_alias=True) for page in retained_pages]
         if shared_authored_pages:
             budget["buildJevActions"]["shared_saved_page_ballot"] = True
         if pending_build and not isinstance(selected_runtime, BuildJevHarness):

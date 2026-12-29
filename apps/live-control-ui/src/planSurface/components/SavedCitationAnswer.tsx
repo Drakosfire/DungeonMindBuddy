@@ -15,6 +15,7 @@ export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope
     && preview.answer_segments.every(segment => segment.kind === "proposal")) {
     return <AdventureIdeas segments={preview.answer_segments}/>;
   }
+  const sessions=new Set(preview.answer_segments.flatMap((s,i)=>isSessionPreview(s,worldId)?[i]:[]));
   let next=0;
   const displaySegments:string[]=[],targets:string[]=[];
   const statements=preview.answer_segments.map((segment,index)=>{
@@ -26,7 +27,7 @@ export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope
     displaySegments.push(segment.text);
     return {text:segment.text,choices:[
     ...nativeChoices(preview,worldId,turnId,index),
-    ...(isSessionPreview(segment,worldId)?[sessionRecordChoice(segment,turnId,index)]:[]),
+    ...(isSessionPreview(segment,worldId)?[sessionRecordChoice(segment,turnId,index,sessions)]:[]),
     ...(isRelatedPageClaim(segment,worldId)?[relatedPageChoice(segment,worldId,turnId,index)]:[]),
     ...(preview.source_basis?nativeSavedChoices(preview,preview.source_basis,worldId,turnId,index):[]),
   ].map(choice=>({...choice,segmentIndex:index,number:++next}))};});

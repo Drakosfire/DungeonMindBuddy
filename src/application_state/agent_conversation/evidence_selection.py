@@ -84,6 +84,12 @@ def page_wire(work, saved=None):
         return work
     catalog = page_catalog(work)
     choices = catalog.by_source()
+    focus = getattr(saved, "focused_recap", None)
+    if focus is not None:
+        alias = work["saved_work"]["read_id"]
+        allowed = focus.offered_spans()
+        choices[alias] = {key: p.text for key, p in catalog.passages.items()
+                          if p.source == alias and (p.start, p.end) in allowed}
     pages = []
     for original in related["pages"]:
         page = dict(original)

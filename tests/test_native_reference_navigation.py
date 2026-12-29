@@ -7,7 +7,7 @@ import pytest
 
 from application_state.agent_conversation import native_corpus as bodies
 from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
-from tests.test_native_corpus_source_access import lane as lane, admit, capture, GM
+from tests.test_native_corpus_source_access import lane as lane, admit, archived_capture, GM
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
 
 BODY = "# Opening\nA source-local opening.\n# Episode\nThe selected source-local episode. 🌿\n"
@@ -17,7 +17,7 @@ def navigation(lane, *, full=False, human=True, search=True, failure=False, pend
     admit(lane, 'first', body=body)
     if two_sources:
         admit(lane, 'second', body=body)
-    snapshot = capture(lane)
+    snapshot = archived_capture(lane)
     catalogs = tuple(bodies.build_native_body_catalog(snapshot.authority, member, body)
         for member in snapshot.members)
     catalog = catalogs[0]

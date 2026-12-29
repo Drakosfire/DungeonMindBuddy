@@ -772,9 +772,14 @@ class PlanJevWriter:
             from application_state.agent_conversation.adventure_reservation import suggestion_opening
             from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
-            from application_state.agent_conversation.evidence_selection import selected_sessions
+            from application_state.agent_conversation.build_related_pages import RECAP_ROLE
+            related = self.provider_work.get("related_authored_pages") or {}
+            recap_pages = (receipt.work_context.surface_id == "world" and related.get("role") == "see_each_page"
+                           and any(page.get("role") == RECAP_ROLE for page in related["pages"]))
+            from application_state.agent_conversation.evidence_selection import indexed, selected_sessions
             prompt = compose_response_prompt(
                 session_selection=selected_sessions(self.provider_work),
+                recap_pages=recap_pages, page_selection=indexed(self.provider_work),
                 answer_schema=self.output_format["schema"],
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"
@@ -793,13 +798,14 @@ class PlanJevWriter:
                 world_discussion=receipt.work_context.surface_id == "world",
                 direct_dialogue=direct_dialogue,
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
+                session_records=(self.provider_work.get("completed_sessions") or {}).get("records", ()),
                 world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 saved_work=self.provider_work.get("saved_work") if receipt.work_context.surface_id == "world" else None,
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
-                related_page_instructions=_page_response_guidance(self.provider_work),
+                related_page_instructions=None if recap_pages else _page_response_guidance(self.provider_work),
                 single_variant_base=single_variant_base,
                 build_clarification_choices=(self.shared and task == 'clarify'
                                              and receipt.work_context.surface_id == 'build'),

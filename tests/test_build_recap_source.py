@@ -179,3 +179,150 @@ def test_build_sources_freeze_document_names_across_later_renames(tmp_path, sour
     assert new_recap.source_artifact_id != recap.source_artifact_id
     assert new_worldbuilding.source_artifact_id != worldbuilding.source_artifact_id
     assert page_text(tmp_path, record.document_id) == text
+
+
+def test_build_recap_support_follows_page_access(tmp_path, source, context):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from application_state.content import pages
+    from application_state.source.service import get_source_revision_metadata
+    from dungeonmind.contracts.vnext.common import LabelsAllVisibility
+    from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import (
+        document_support_restrictions, project_current_document_sources,
+    )
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    origin = NativeTextSourceOriginV1(namespace="dungeonbuddy.app-recap-source.v1",
+                                      object_id=key, revision_id=str(revision.source_revision_id))
+
+    def access():
+        restriction, = document_support_restrictions("native-a", [(origin, digest)])
+        return restriction
+
+    assert access().labels == [GM_LABEL]
+    assert document_support_restrictions("native-a", [(origin, "0" * 64)]) == (False,)
+    assert document_support_restrictions("another", [(origin, digest)]) == (False,)
+    save_page(tmp_path, record.document_id, "Replacement.\n")
+    assert access().labels == [GM_LABEL]  # Historical access to the immutable revision.
+    original = SourceArtifactV3.model_construct(status="active", visibility=LabelsAllVisibility(labels=[GM_LABEL]))
+    pinned = SourceRevisionV2.model_construct(content_sha256=digest)
+
+    def project():
+        projected, = project_current_document_sources("native-a", [(original, pinned, origin)])
+        return projected
+
+    current = pages.get_page(record.document_id, world_id="managed-a")
+    visible = pages.update_page(
+        record.document_id, world_id="managed-a", expected_revision=current.page.object_revision,
+        metadata=current.metadata.model_copy(update={"visibility_state": "player_safe"}),
+    )
+    assert access() is None
+    assert project() is original
+    pages.update_page(record.document_id, world_id="managed-a",
+                      expected_revision=visible.page.object_revision, status="discarded")
+    assert access() is False
+    assert project().status == "retracted"
+
+
+def test_fresh_recap_selection_rechecks_page_even_without_core_epoch_change(tmp_path, source, context, monkeypatch):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from application_state.source.service import get_source_revision_metadata
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.integrations.dungeonmind.build_recap_origin import unavailable_pairs
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    item = SimpleNamespace(
+        origin=SimpleNamespace(namespace="dungeonbuddy.app-recap-source.v1", object_id=key,
+                               revision_id=str(revision.source_revision_id)),
+        source_artifact=SimpleNamespace(source_artifact_id="core-doc"),
+        source_revision=SimpleNamespace(source_revision_id="core-rev", content_sha256=digest),
+    )
+    from apps.live_control_server.integrations.dungeonmind import build_recap_origin
+
+    reads = []
+    app_reads = []
+    original = build_recap_origin.active_build_recap_links
+    other = SimpleNamespace(origin=item.origin, source_revision=item.source_revision,
+                            source_artifact=SimpleNamespace(source_artifact_id="second"))
+
+    def links(world, artifacts):
+        app_reads.append(artifacts)
+        return original(world, artifacts)
+
+    monkeypatch.setattr(build_recap_origin, "active_build_recap_links", links)
+
+    def metadata(_):
+        reads.append("catalog")
+        return SimpleNamespace(sources=(item, other))
+
+    monkeypatch.setattr(core, "list_admitted_native_text_sources", metadata)
+
+    def prepare():
+        return core.NativeCorpusContext(SimpleNamespace(native_world_id="native-a"), None,
+            SimpleNamespace(source_view=SimpleNamespace(epoch=7)), None, None, None)
+
+    prepared = prepare()
+    selection = ("core-doc", "core-rev", digest)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(prepared, prepared.authority, scope)
+        assert batch._eligible_source(prepare(), selection) is item
+        app_reads.clear()
+        assert batch._eligible_sources(prepare(), (selection, ("second", "core-rev", digest))) == (item, other)
+        assert app_reads == [{key}]
+        save_page(tmp_path, record.document_id, "Replacement.\n")
+        assert batch._eligible_source(prepare(), selection) is None
+        assert reads == ["catalog"]
+        assert prepare().admitted_source_metadata == ()
+        assert unavailable_pairs("native-a", [item], historical=True) == set()
+
+
+def test_recap_reopen_checks_each_origin_even_with_cached_passages(tmp_path, source, context, monkeypatch):
+    from types import SimpleNamespace as Row
+
+    from application_state.content import pages
+    from application_state.source.service import get_source_revision_metadata
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    record, _, _, digest = source
+    artifact = register(tmp_path, source, context)
+    key = artifact.source_artifact_id
+    revision, = get_source_revision_metadata(bindings=[(key, digest)], world_id="native-a")
+    first = Row(origin=Row(namespace="dungeonbuddy.app-recap-source.v1", object_id=key,
+                           revision_id=str(revision.source_revision_id)),
+                source_artifact=Row(source_artifact_id="core-doc"),
+                source_revision=Row(source_revision_id="core-rev", content_sha256=digest),
+                evidence_ref_ids=("old",))
+    other = Row(origin=None, source_artifact=Row(source_artifact_id="other"),
+                source_revision=Row(source_revision_id="other-rev"), evidence_ref_ids=("valid",))
+    authority = Row(managed_world_id="managed-a", native_world_id="native-a")
+    fresh = Row(authority=authority, binding=context, resolve_identity=lambda _: context, access=None)
+    monkeypatch.setattr(core, "_refresh_native_context", lambda *a, **kw: fresh)
+    monkeypatch.setattr(core, "_guest_access", lambda *a: None)
+    monkeypatch.setattr(core, "list_admitted_native_text_sources",
+                        lambda _, evidence_ref_ids: Row(sources=(first, other)))
+    monkeypatch.setattr(core, "open_admitted_native_span", lambda *_: Row(source_body_size=40, text="Original"))
+
+    def catalog(ref):
+        pin = Row(evidence_ref_id=ref)
+        return Row(authority=authority, source=pin, span_pin=pin, body_bytes=40)
+
+    old, valid = catalog("old"), catalog("valid")
+    save_page(tmp_path, record.document_id, "Replacement.\n")
+    assert core.reopen_published_recap_passages(
+        fresh, authority=authority, catalogs=(old, valid), principal=None,
+        captured_passages={"old": (old, "Original"), "valid": (valid, "Available")},
+    ) == (None, "Available")
+    assert core.reopen_published_recap_passage(fresh, authority=authority, catalog=old, principal=None) == "Original"
+    page = pages.get_page(record.document_id, world_id="managed-a")
+    pages.update_page(record.document_id, world_id="managed-a",
+                      expected_revision=page.page.object_revision, status="discarded")
+    assert core.reopen_published_recap_passage(fresh, authority=authority, catalog=old, principal=None) is None

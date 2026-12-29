@@ -80,6 +80,19 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
             adapter.turn = adapter.fence.finish_shared_opening()
         prepare_corpus = (type(adapter.native_source_authority) is NativePlanSourcePendingV1
                           and scope.source_use == 'source_needed')
+        if (prepare_corpus and scope.uses_core_for_pages
+                and observed.choice != "uncertain"):
+            from .world_conversation_catalog import prepare_page_search
+
+            acquire = prepare_graph
+
+            def prepare_graph(retained_authority=None, *, source_only=False):
+                if retained_authority is not None:
+                    return acquire(retained_authority)
+                prepare_page_search(adapter.root, adapter.request, adapter.native_principal,
+                                    adapter.authorize_conversation, adapter.native_source_authority)
+                return acquire(source_only=True) if source_only else acquire()
+
         clarification = settle_graph_need(adapter, observed, prepare_graph=prepare_graph,
                                           prepare_corpus=prepare_corpus)
         if clarification is not None:
@@ -99,7 +112,9 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
             event = PlanPageCatalogObservedV1(
                 sessions=sessions,
                 event_id=uuid4(), sequence=len(execution.events), source_decision_event_id=source_decision.event_id,
-                pages=tuple(PagePointer.model_validate(row) for row in discover(adapter.request)),
+                # Connected-page origin selection and retained decisions use the App catalog.
+                pages=(() if scope.uses_core_for_pages else
+                       tuple(PagePointer.model_validate(row) for row in discover(adapter.request))),
             )
             adapter.turn = _require_fresh_execution_append(
                 adapter.fence.append('record_plan_page_catalog', 'event', event))

@@ -84,8 +84,8 @@ def shared_build_read_events(prefix, receipt, execution, *, fault):
     admit(memory)
     context = native_corpus_source.prepare_native_source_context(managed_world_id=memory.bound.managed_world_id,
         principal=GM, repository=memory.repo, resolve_identity=lambda _: memory.bound)
-    member, = native_corpus_source.capture_native_sources(managed_world_id=memory.bound.managed_world_id,
-        principal=GM, prepared=context).members
+    from tests.archived_native_sources import archived_sources
+    member, = archived_sources(context).members
     authority = NativeBuildSourceSettledV1.model_validate_json(json.dumps(prefix[-1])).source_authority
     catalog = native_corpus.build_native_body_catalog(authority, member, BODY)
     target = dict(source_artifact_id=member.artifact.source_artifact_id,
@@ -1885,7 +1885,7 @@ def test_real_build_runtime_freezer_keeps_historical_shared_path_separate():
     assert execution.policy.policy_version == 'surface_native_execution_v1'
 
 
-def test_pending_budget_defers_discovery_but_preserves_actual_authoring_capabilities(monkeypatch):
+def test_build_budget_omits_app_catalog_but_preserves_actual_authoring_capabilities(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     from apps.live_control_server.services import build_related_pages
@@ -1906,13 +1906,11 @@ def test_pending_budget_defers_discovery_but_preserves_actual_authoring_capabili
         return catalog
     monkeypatch.setattr(build_related_pages, 'discover', discover)
     harness = BuildJevHarness(accounting=kwargs['accounting'], world_context=True, named_citations=True, related_pages=True)
-    deferred = harness.configured_budget(request, defer_related_pages=True)
-    assert not calls and 'related_page_catalog' not in deferred['buildJevActions']
     ordinary = harness.configured_budget(request)
-    assert calls == [request] and ordinary['buildJevActions']['related_page_catalog'] == catalog
-    assert policy_capabilities(SimpleNamespace(**deferred['buildJevActions'])) == policy_capabilities(SimpleNamespace(**ordinary['buildJevActions']))
+    assert not calls and 'related_page_catalog' not in ordinary['buildJevActions']
+    assert policy_capabilities(SimpleNamespace(**ordinary['buildJevActions'])).operations
     for key in ['collaboration_output_policy', 'connected_page_review_policy', 'relationship_review_policy', 'source_quote_binding_policy']:
-        assert deferred['buildJevActions'][key] == ordinary['buildJevActions'][key]
+        assert ordinary['buildJevActions'][key]
 
 
 def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides=None):
@@ -1926,6 +1924,7 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
     conversation_id = kwargs['conversation_observation'].conversation_id
     pointer = t.WorldPointer(world_id=kwargs['submitted_intent'].world_id,
         active_conversation_id=None if empty_pointer else conversation_id, revision=3)
+    request._admission = SimpleNamespace(pointer=pointer, question_turn=None)
     state = SimpleNamespace(pointer=pointer, created=0, history_reads=0, access_calls=0)
     history = [{'turn_id': str(uuid4()), 'user': f'Question {i}', 'assistant': f'Existing context {i}'} for i in range(40)]
     def get_pointer(world):
@@ -1944,9 +1943,9 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
         assert conversation == state.pointer.active_conversation_id
         return get_active(world)
     def dialogue(world, conversation, *, with_objective, statement_authorizer):
-        assert callable(statement_authorizer)
         assert world == pointer.world_id and conversation == state.pointer.active_conversation_id
         assert with_objective is True
+        assert statement_authorizer == adapter.authorize_statement_dialogue
         state.history_reads += 1
         return history, None
     def access(*args):
@@ -1966,9 +1965,14 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
 @pytest.mark.parametrize('empty_pointer', [False, True])
 def test_pending_adapter_driver_prepares_full_semantic_work_without_core_or_catalog(empty_pointer):
     adapter, state = pending_adapter_driver_case(empty_pointer=empty_pointer)
+    if empty_pointer:
+        with pytest.raises(ValueError, match="requires its admitted conversation"):
+            adapter.create_build_jev_driver()
+        assert state.created == state.history_reads == state.access_calls == 0
+        return
     driver = adapter.create_build_jev_driver()
     assert driver._native and adapter.native_source_authority is None and adapter.bootstrap is None
-    assert state.created == int(empty_pointer) and state.history_reads == 1 and state.access_calls == 0
+    assert state.created == 0 and state.history_reads == 1 and state.access_calls == 0
     assert adapter.pending_build_conversation_observation.conversation_id == state.pointer.active_conversation_id
     assert adapter.pending_build_conversation_observation.pointer_revision == state.pointer.revision
     assert adapter.expected_conversation_id == state.pointer.active_conversation_id
@@ -2038,6 +2042,7 @@ def test_pending_driver_preserves_original_conversation_observation_after_reset_
     adapter.pending_build_conversation_observation = capture_pending_conversation(state.pointer,
         world_id=state.pointer.world_id, conversation_id=state.pointer.active_conversation_id)
     state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 2})
+    adapter.request._admission.pointer = state.pointer
     with pytest.raises(ValueError, match='original observation'):
         adapter.create_build_jev_driver()
     assert state.history_reads == 0
@@ -2057,7 +2062,7 @@ def test_pending_empty_pointer_rejects_stale_capture_before_conversation_creatio
     else:
         # These host captures are rejected before their fields can be consumed.
         setattr(adapter.request, 'build_write_capability' if capture == 'write' else 'build_image_move_capture', object())
-    with pytest.raises(ValueError, match='cannot create a replacement'):
+    with pytest.raises(ValueError, match='requires its admitted conversation'):
         adapter.create_build_jev_driver()
     assert state.created == state.history_reads == 0 and state.pointer.active_conversation_id is None
 
@@ -5867,13 +5872,15 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     import asyncio
     from types import SimpleNamespace
 
-    from application_state.agent_conversation import build_pending_native, native_retrieval
+    from application_state.agent_conversation import native_retrieval
     from apps.live_control_server.services import (
-        native_retrieval_runtime, native_source_navigation,
+        corpus_source_navigation,
+        native_retrieval_runtime,
+        native_source_navigation,
         plan_jev_driver as runtime,
     )
 
-    query, receipt, turn = object(), object(), object()
+    query, turn = object(), object()
     attempt, selection_id = uuid4(), uuid4()
     auth = native_retrieval.NativeRetrievalAuthorizedV1.model_construct(provider_attempt_id=attempt)
     selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
@@ -5881,10 +5888,10 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     execution = SimpleNamespace(events=[auth, selection])
     adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query, failure=None)
     opened = []
-    monkeypatch.setattr(native_retrieval, "owner", lambda actual: (receipt, execution))
-    settlement = SimpleNamespace(native_query=query)
-    monkeypatch.setattr(build_pending_native, "pending_native_owner", lambda _: (receipt, execution, settlement))
-    monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
+    view = SimpleNamespace(turn=turn, query=query, admitted_execution=execution,
+                           scope_sha256="0" * 64, authority=None)
+    monkeypatch.setattr(corpus_source_navigation, "_navigation_view", lambda turn, *, fence: view)
+    monkeypatch.setattr(native_retrieval, "_current_selection_from_execution", lambda _: selection)
 
     def closed(actual_adapter, actual_selection):
         assert (actual_adapter, actual_selection) == (adapter, selection_id)

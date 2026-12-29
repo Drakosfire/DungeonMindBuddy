@@ -196,6 +196,10 @@ def _opening_source_version(action, editor_focus):
     return 'v5'
 
 
+def _saved_read_fields(surface):
+    return {"saved_origin": surface, **({"core_build_focus": True} if surface == "build" else {})}
+
+
 class PlanJevDispatch:
     """One actual GE call, durable dispatch gate and typed-result admission.
 
@@ -326,7 +330,7 @@ class PlanJevDispatch:
                             fields["authoring_intent"] = "initial_destination_v1"
                         fields["document_read"] = "named_v2"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
-                    fields["saved_origin"] = adapter.request.surface.surface_id
+                    fields.update(_saved_read_fields(adapter.request.surface.surface_id))
                     if fields.get("source_scope") == "optional_v1":
                         fields["focus_scope"] = "reference_v1"
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
@@ -484,7 +488,7 @@ class PlanJevDispatch:
             return complete(self.adapter, None)
         if event.inventory_query is not None:
             from .world_inventory import typed_lookup
-            result = typed_lookup(self.adapter, self.world_work, event.inventory_query)
+            result = await typed_lookup(self.adapter, self.world_work, event.inventory_query)
         else:
             result = await lookup(self.adapter, dialogue, self.world_work, calls)
         return complete(self.adapter, result)
@@ -587,7 +591,8 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=source_version, capabilities=capabilities) if intent_opening else None)
+                source_use_version=source_version, capabilities=capabilities,
+                core_page_search=True if source_version else None) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
@@ -948,9 +953,10 @@ class PlanJevDispatch:
                     event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
                 else:
                     from application_state.agent_conversation.jev_retrieval_contract import (
-                        optional_research, selected_draft_origin, selected_saved_origin, selected_world_action,
+                        optional_research, selected_core_focus, selected_draft_origin, selected_saved_origin, selected_world_action,
                     )
                     selected_fields["optional_research"] = optional_research(self.parent, result)
+                    selected_fields["core_focus"] = selected_core_focus(self.parent, result)
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
@@ -1008,7 +1014,7 @@ class PlanJevDispatch:
                         self.world_work = result.answers["requested_work"].selected
                         # Source lookup can survive a split vote on proposing an edit.
                         # Only the retained action authorizes placement.
-                        if (self.world_work in (GRAPH_LOOKUP, DOCUMENT_PREVIEW)
+                        if (event.core_focus == "page" or self.world_work in (GRAPH_LOOKUP, DOCUMENT_PREVIEW)
                                 or (self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action)):
                             self.world_work = "read_source"
                     else:

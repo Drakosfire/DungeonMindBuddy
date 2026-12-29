@@ -137,23 +137,35 @@ def test_legacy_helpers_exclude_extent_evidence(lane, monkeypatch):
     seen = []
     def capture(_access, refs, **_kwargs):
         seen.append(tuple(refs))
-        return SimpleNamespace(passages=(), complete=True)
+        return SimpleNamespace(passages=(None,) * len(refs), complete=False)
     monkeypatch.setattr(corpus, 'open_admitted_native_evidence_spans', capture)
+    # The memory repository has no bounded term search. Inspect nominations
+    # at the Core boundary and return a miss so no direct text can open.
+    searched = []
+    def search(_access, refs, tokens, **_kwargs):
+        assert 'dragon' in tokens
+        searched.append(tuple(refs))
+        return SimpleNamespace(matches=(), complete=True)
+    monkeypatch.setattr(corpus, 'search_admitted_native_spans', search)
     def exercise():
+        seen.clear()
         _, access = backfill.native.access_context(lane.repo, SPACE)
         source, _ = next(backfill.inspect_recaps(access))
-        fresh = SimpleNamespace(access=access)
-        corpus._capture_named_recap_passages(fresh, access, {'recap': source})
-        corpus._read_recap_passage(fresh, source, 'dragon')
-        return source, seen[-2:]
+        fresh = SimpleNamespace(access=access, source_presentation={})
+        corpus._capture_named_recap_passages(fresh, access, {('a', 'r'): source}, 'dragon')
+        corpus._read_selected_passage(fresh, source, 'dragon')
+        assert not seen
+        return source, list(searched)
     source_before, before = exercise()
-    assert before[0] == before[1] == tuple(sorted(source_before.evidence_ref_ids))
+    # Direct lookup cannot charge a passage before backfill establishes bounds.
+    assert before == [tuple(sorted(source_before.evidence_ref_ids))]
+    searched.clear()
     backfill.apply(backfill.prepare(lane.repo, 'managed', lane.binding), lane.repo, lane.repo)
     source_after, after = exercise()
     metadata_ids = set(source_after.evidence_ref_ids) - set(source_before.evidence_ref_ids)
     assert len(metadata_ids) == 1
-    assert after == before
-    assert not metadata_ids.intersection(after[0])
+    assert after == before * 2
+    assert not metadata_ids.intersection(searched[0])
 
 
 def test_prepare_rejects_wrong_preexisting_extent(lane):
