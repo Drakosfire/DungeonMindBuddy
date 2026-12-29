@@ -162,31 +162,19 @@ def admitted_supports(access, sources):
 def current_page_passages(prepared, *, selected_source=None):
     """Return only proper Core ranges for current ordinary Build revisions.
 
-    With a selection, completeness describes only that exact admitted source.
-    Always use the authorized catalog entry for metadata reads.
     Missing or stale origins have no eligible ranges. A coverage gap must
     never turn into permission to open the complete document.
     """
-    from application_state.ingest.document_coverage import saved_coordinates
-    from ...services.document_coverage import current_page_refs
-    from .native_world_source_admission import ORIGIN_NAMESPACE
-
     authority = prepared.authority
     access = prepared.access
     catalog = _catalog(access)
-    admitted = [item for item in catalog.sources if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
-    pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
-    ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
-    metadata_catalog = dict(catalog_complete=catalog.complete, sources=[_identity(item) for item in admitted])
-    indices = current_page_refs(ordinary, (), metadata_catalog, require_complete=False)
-    complete = catalog.complete and len(indices) == len(ordinary)
-    result = {}
-    selected = (admitted[index] for group in indices.values() for index in group)
+    selected, complete = current_page_sources(prepared, catalog.sources, complete=catalog.complete)
     if selected_source is not None:
         selected = tuple(item for item in selected if item == selected_source)
         complete = len(selected) == 1
         if not complete:
             selected = ()
+    result = {}
     for item, refs, records in _batches(access, selected):
         ranges = {}
         metadata = _source(access, item, refs, records, passage_ids=ranges)
@@ -200,6 +188,24 @@ def current_page_passages(prepared, *, selected_source=None):
         raise ValueError("Page search binding changed")
     corpus.check_record_source_release(prepared)
     return result, complete
+
+
+def current_page_sources(prepared, items, *, complete=False):
+    """Intersect a fresh selection or the entire Core inventory with committed revisions."""
+    from application_state.ingest.document_coverage import saved_coordinates
+    from ...services.document_coverage import current_page_refs
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+
+    authority = prepared.authority
+    admitted = [item for item in items if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
+    if not admitted and not complete:
+        return (), False
+    pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
+    ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
+    metadata_catalog = dict(catalog_complete=complete, sources=[_identity(item) for item in admitted])
+    indices = current_page_refs(ordinary, (), metadata_catalog, require_complete=False)
+    complete = complete and len(indices) == len(ordinary)
+    return tuple(admitted[index] for group in indices.values() for index in group), complete
 
 
 def pinned_page_source(prepared, basis):

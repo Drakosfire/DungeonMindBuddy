@@ -52,6 +52,7 @@ from application_state.agent_conversation.native_source_catalog import recap_cov
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
+from .build_recap_origin import is_build_recap, unavailable_pairs
 from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SECTION_TAIL_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
 
 
@@ -86,7 +87,11 @@ class NativeCorpusContext:
         """Offer metadata pinned to this context's Graph revision and source epoch."""
         if self._selected_metadata is not None:
             return (self._selected_metadata,)
-        return list_admitted_native_text_sources(self.access).sources
+        sources = list_admitted_native_text_sources(self.access).sources
+        denied = unavailable_pairs(self.authority.native_world_id, sources)
+        return tuple(row for row in sources if (
+            row.source_artifact.source_artifact_id, row.source_revision.source_revision_id
+        ) not in denied)
 
     @cached_property
     def direct_source_index(self):
@@ -387,7 +392,7 @@ def read_authored_source(prepared, reference, *, reserve_transfer=None):
         and row.source_revision.source_revision_id == reference.source_revision_id
         and row.source_revision.content_sha256 == reference.content_sha256
         and reference.evidence_ref_id in row.evidence_ref_ids]
-    if len(eligible) != 1:
+    if len(eligible) != 1 or unavailable_pairs(authority.native_world_id, eligible):
         raise ValueError("Selected source is absent from its original revision; choose it again")
     source, = eligible
     is_recap = is_recap_artifact(source.source_artifact)
@@ -547,6 +552,15 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
+        # Exclude obsolete Build recaps even when App edits precede the next Core epoch.
+        if pairs and isinstance(prepared, NativeCorpusContext):
+            cached = "admitted_source_metadata" in vars(prepared)
+            admitted = {(item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
+                        for item in prepared.admitted_source_metadata}
+            stale = unavailable_pairs(authority.native_world_id, prepared.admitted_source_metadata) if cached else set()
+            for pair in pairs.keys() - (admitted - stale):
+                del pairs[pair]
+                unavailable += 1
         selection_text = source_scope_text if source_scope_text is not None else user_text
         recaps, named_recaps, published_sources, section_tails = _recap_search_sources(prepared, pairs, selection_text)
         if selected_page is not None:
@@ -684,7 +698,8 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
                 or evidence.source_span_ref_id != member.access_span_id):
             raise ValueError("Retained source member differs from original revision membership")
         catalog = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=(member.evidence_ref_id,))
-        if not catalog.complete or len(catalog.sources) != 1:
+        if (not catalog.complete or len(catalog.sources) != 1
+                or unavailable_pairs(authority.native_world_id, catalog.sources, historical=True)):
             raise ValueError("Retained source member is no longer authorized")
         entry, = catalog.sources
         if (entry.evidence_ref_ids != (member.evidence_ref_id,)
@@ -2060,17 +2075,24 @@ class DirectNativeSourceBatch:
             check_record_source_release(fresh)
             return result
 
-    def _eligible_source(self, fresh, key):
+    def _eligible_sources(self, fresh, keys):
         original_index = self.prepared.direct_source_index
-        if key not in original_index:
+        if any(key not in original_index for key in keys):
             raise ValueError("Direct source choice is absent from its original admitted catalogue")
         epoch = fresh.access.source_view.epoch
         if epoch == self.prepared.access.source_view.epoch:
-            return original_index[key]
-        if epoch != self.fresh_epoch:
-            self.fresh_index = fresh.direct_source_index
-            self.fresh_epoch = epoch
-        return self.fresh_index.get(key)
+            index = original_index
+        else:
+            if epoch != self.fresh_epoch:
+                self.fresh_index = fresh.direct_source_index
+                self.fresh_epoch = epoch
+            index = self.fresh_index
+        selected = tuple(index.get(key) for key in keys)
+        # App edits can precede Core publication. Recheck the selected origins together.
+        if not any(is_build_recap(getattr(item, "origin", None)) for item in selected):
+            return selected
+        denied = unavailable_pairs(fresh.authority.native_world_id, selected)
+        return tuple(None if key[:2] in denied else item for key, item in zip(keys, selected, strict=True))
 
     def group_kind(self, key):
         source = self.prepared.direct_source_index.get(key)
@@ -2116,7 +2138,7 @@ class DirectNativeSourceBatch:
                 self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
             )
             recaps = []
-            sources = [self._eligible_source(fresh, key) for key in keys]
+            sources = self._eligible_sources(fresh, keys)
             if ordinary:
                 if not query or any(source is None or _registry_page(source) or
                         source.source_artifact.source_classification != 'dungeonbuddy.source:worldbuilding'
@@ -2192,7 +2214,7 @@ class DirectNativeSourceBatch:
 
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         key = (source_artifact_id, source_revision_id, content_sha256)
-        eligible = self._eligible_source(fresh, key)
+        eligible, = self._eligible_sources(fresh, (key,))
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
@@ -2217,10 +2239,34 @@ def read_direct_native_source(prepared, *, authority, source_artifact_id, source
         )
 
 
+def _accessible_recap_refs(fresh, catalogs, *, historical=False):
+    refs = tuple(row.span_pin.evidence_ref_id for row in catalogs)
+    if not refs:
+        return set()
+    items = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=refs).sources
+    denied = unavailable_pairs(fresh.authority.native_world_id, items, historical=historical)
+    if not historical:
+        from .native_source_coverage import current_page_sources
+        from .native_world_source_admission import ORIGIN_NAMESPACE
+
+        current, _ = current_page_sources(fresh, items)
+        current_pairs = {(row.source_artifact.source_artifact_id, row.source_revision.source_revision_id)
+                         for row in current}
+        denied.update((row.source_artifact.source_artifact_id, row.source_revision.source_revision_id)
+                      for row in items if row.origin and row.origin.namespace == ORIGIN_NAMESPACE
+                      and (row.source_artifact.source_artifact_id, row.source_revision.source_revision_id)
+                      not in current_pairs)
+    return {ref for item in items
+            if (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id) not in denied
+            for ref in item.evidence_ref_ids}
+
+
 def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
     """Read only the published bytes behind the saved citation."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        if catalog.span_pin.evidence_ref_id not in _accessible_recap_refs(fresh, [catalog], historical=True):
+            return None
         opened = open_admitted_native_span(fresh.access, catalog.span_pin)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during passage reopening')
@@ -2238,10 +2284,13 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
     """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        allowed = _accessible_recap_refs(fresh, catalogs)
         texts = [None] * len(catalogs)
         misses = []
         budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
         for index, catalog in enumerate(catalogs):
+            if catalog.span_pin.evidence_ref_id not in allowed:
+                continue
             captured = (captured_passages or {}).get(catalog.source.evidence_ref_id)
             if (captured is not None and captured[0] == catalog and catalog.authority == fresh.authority
                     and (budget is None or budget.covers_pin(catalog.span_pin))):

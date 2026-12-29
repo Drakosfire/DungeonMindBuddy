@@ -760,8 +760,10 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
     assert lookup("Indigo", catalog_enabled=False) == []
 
 
-def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+@pytest.mark.parametrize("recap", [False, True])
+def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, recap):
     from types import SimpleNamespace
+    from application_state.content import pages
     from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from uuid import UUID
     from application_state.ingest.document_search_work import pending_document_search_work
@@ -773,6 +775,9 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
     before = "Unrelated note.\n\nIndigo arrived."
     after = "Unrelated note.\n\nViolet arrived."
     world, page = _committed_source(tmp_path, provisioned=True, markdown=before)
+    if recap:
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
     principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
 
     def forbidden(*args, **kwargs):
@@ -818,15 +823,22 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
         assert reader.reopen_published_recap_passage(context, authority=context.authority,
             catalog=catalog, principal=principal) == excerpt.text
         assert not pending_document_search_work()
-        return context
+        return context, catalog
 
-    def check_stale(context, query):
+    def check_stale(snapshot, query):
+        context, catalog = snapshot
+        assert reader.reopen_published_recap_passages(context, authority=context.authority,
+            catalogs=(catalog,), principal=principal) == (None,)
         result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
                                                prepared=context, user_text=query)
         assert not result.bodies and not result.published_recaps
         assert result.published_recaps_incomplete
 
     original = check("Indigo", "Violet")
+    if recap:
+        from apps.live_control_server.services import recap_ingest_context as context
+        binding = context.resolve_managed_source_identity(world.world_id)
+        context.register_recap_campaign(binding, "river-campaign")
     edit = prepare(monkeypatch, world.world_id, UUID(page.document_id), after)
     edit.commit()
     assert edit.current().markdown == after
@@ -1014,3 +1026,43 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
         principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
     assert opened.content.strip() == passage
     assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
+
+
+def test_search_drops_removed_page_even_with_open_context(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from uuid import UUID
+
+    from application_state.content import pages
+    from application_state.content.deletion import document_deletion
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    scope = dict(managed_world_id=world.world_id,
+                 principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+
+    def refresh():
+        assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        return prepare_native_source_context(**scope)
+
+    def search(context):
+        result = reader.capture_native_sources(**scope, prepared=context, user_text="Indigo")
+        assert not result.bodies
+        return [excerpt.text for _, excerpt in result.published_recaps]
+
+    original = refresh()
+    assert search(original) == ["Indigo arrived."]
+    hidden = pages.update_page(page.document_id, world_id=world.world_id,
+                               expected_revision=page.revision, status="discarded")
+    assert search(original) == []
+    assert search(refresh()) == []
+    pages.update_page(page.document_id, world_id=world.world_id,
+                      expected_revision=hidden.page.object_revision, status="active")
+    restored = refresh()
+    assert search(restored) == ["Indigo arrived."]
+
+    target = dict(page=True, world_id=world.world_id, document_id=UUID(page.document_id), authorize=lambda: None)
+    preview = document_deletion(**target)
+    assert document_deletion(**target, confirmation=preview["confirmation"])["deleted"]
+    assert search(restored) == []
+    assert search(refresh()) == []
