@@ -1076,10 +1076,9 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             from .build_source_free import validate_pending_retained_admission
             validate_pending_retained_admission(execution, event)
         elif type(event) is BuildAppPageCatalogObservedV1:
-            from .build_source_free import current_page_only, pending_source_work
+            from .build_source_free import pending_source_work
             action = execution.policy.action
-            if (action.core_page_search and event.pages and
-                    not current_page_only(execution.events[:event.sequence])):
+            if action.core_page_search and event.pages:
                 raise ValueError("Core Build search cannot admit extra App pages")
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
@@ -1129,6 +1128,9 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work[0].event_id):
                 raise ValueError("Source settlement requires its unique evidence-seeking work decision")
+            from .build_source_free import scoped_core_page
+            if scoped_core_page(execution) != (getattr(event.native_query, "reason", None) == "current_page_only"):
+                raise ValueError("Build page scope differs from its Graph restriction")
             if (isinstance(event.native_query, NativeGraphQueryV4)
                     and event.native_query.question != execution.policy.action.intent.message):
                 raise ValueError("Settled query changed the pending author request")

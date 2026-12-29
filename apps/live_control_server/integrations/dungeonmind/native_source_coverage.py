@@ -200,3 +200,35 @@ def current_page_passages(prepared, *, selected_source=None):
         raise ValueError("Page search binding changed")
     corpus.check_record_source_release(prepared)
     return result, complete
+
+
+def pinned_page_source(prepared, basis):
+    """Bind a Build question to one current, authorized Core producer."""
+    from application_state.agent_conversation.types import BuildSourceContextBasisV1
+    from application_state.ingest.document_coverage import saved_coordinates
+    from ...services.document_coverage import current_page_refs
+    from .build_recap_origin import verified_links
+
+    authority = prepared.authority
+    if type(basis) is not BuildSourceContextBasisV1 or basis.world_id != authority.managed_world_id:
+        raise ValueError("Saved Page scope differs from the authorized World")
+    if not prepared.record_catalog:
+        return None
+    pages, links = saved_coordinates(basis.world_id, authority.native_world_id, catalog=True)
+    identity = basis.document_id, basis.registry_revision, basis.content_sha256
+    exact = [page for page in pages if (
+        page["document_id"], page["revision"], page["sha256"]
+    ) == identity and page["visibility_state"] in ("internal", "player_safe")
+        and page["visibility_state"] == basis.visibility]
+    if len(exact) != 1:
+        return None
+    admitted = prepared.admitted_source_metadata
+    refs = current_page_refs(
+        exact, verified_links(basis.world_id, authority.native_world_id, links),
+        {"sources": [_identity(item) for item in admitted]}, require_complete=False,
+    ).get(identity[0], ())
+    # Do not combine duplicate publications to increase the readable allowance.
+    if not refs:
+        return None
+    return min((admitted[i] for i in refs), key=lambda item: (
+        item.source_artifact.source_artifact_id, item.source_revision.source_revision_id))

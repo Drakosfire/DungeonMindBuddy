@@ -343,3 +343,11 @@ Drain outstanding direct selections before activation. A cold pending unmarked o
 For fresh Adventure discussion and writing, authorize the World, reconcile outstanding saves before selecting the Core revision, then offer Core passages. The App catalog cannot supply page pointers. A connected-page review may identify an explicit edit origin. Retry and pinned reads retain their original boundary.
 
 General Build questions must never enumerate App pages. An unavailable Core head leaves the page catalog empty. A deferred read must check World ownership again before publishing and before selecting the Core revision.
+
+### Current-page Build questions
+
+Resolve the saved document ID, registry revision, content hash and visibility
+to one authorized Core producer. Restrict search and subsequent evidence to
+its passages. If the producer is unavailable, keep the restriction. Never
+broaden a current-page question to the World or fetch the App body as fallback.
+Explicit draft and editing operations keep their own access paths.

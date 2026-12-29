@@ -35,7 +35,16 @@ class NativePlanQueryUnavailableV1(Strict):
     schema_: Literal['dmb_native_plan_query_unavailable_v1'] = Field(
         default='dmb_native_plan_query_unavailable_v1', alias='schema')
     managed_world_id: str = Field(min_length=1)
-    reason: Literal['native_graph_binding_unavailable', 'native_graph_head_unavailable']
+    page_producer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$",
+                                            exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def check_page_scope(self):
+        if self.page_producer_sha256 and self.reason != "current_page_only":
+            raise ValueError("Page producer requires current Page scope")
+        return self
+
+    reason: Literal['native_graph_binding_unavailable', 'native_graph_head_unavailable', 'current_page_only']
 
 
 class NativePlanStatementMatchV1(Strict):

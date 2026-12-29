@@ -493,7 +493,7 @@ def _capture_event_passages(prepared, sources, source_order=()):
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
                            source_scope_text=None, recap_session_cutoff=None, cutoff_balance_request=None,
-                           reserve_transfer=None):
+                           reserve_transfer=None, page_basis=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -507,10 +507,26 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         raise ValueError("Prepared native source authority differs from requested World")
     if revision_id is not None and authority.revision_id != revision_id:
         raise ValueError("Prepared native source authority differs from requested revision")
+    selected_page = None
+    if page_basis is not None:
+        from .native_source_coverage import pinned_page_source
+        if reserve_transfer is None:
+            reserve_transfer = NativeRecapTransferBudget(lambda: access)
+        if not isinstance(reserve_transfer, NativeRecapTransferBudget):
+            raise ValueError("Scoped search requires the attempt transfer budget")
+        selected_page = pinned_page_source(prepared, page_basis)
+        if selected_page is None:
+            check_record_source_release(prepared)
+            return NativeCorpusCapture(authority, (), {}, 1, published_recaps_incomplete=True)
+        selected_pair = (selected_page.source_artifact.source_artifact_id,
+                         selected_page.source_revision.source_revision_id)
     # Include source-only admissions: an assertion supporter is not a condition
     # for source inspection. Unavailable pairs are not exposed as model labels.
     pairs = {}
     for evidence in access.parsed.evidence_by_id.values():
+        if selected_page is not None and (
+                evidence.source_artifact_id, evidence.source_revision_id) != selected_pair:
+            continue
         if (evidence.source_revision_id is not None
                 and evidence.source_span_ref_id is not None
                 and evidence.can_open_source and evidence.can_highlight_span):
@@ -533,6 +549,9 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     pairs.pop((artifact, revision), None)
         selection_text = source_scope_text if source_scope_text is not None else user_text
         recaps, named_recaps, published_sources, section_tails = _recap_search_sources(prepared, pairs, selection_text)
+        if selected_page is not None:
+            event_offers_enabled = False
+            named_recaps.clear()
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
@@ -553,7 +572,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         ordinary = [other[key] for key in sorted(other.keys() - registered)]
         supports = admitted_supports(access, ordinary) if ordinary and user_text else {}
         if registered and user_text and prepared.record_catalog:
-            pages, complete = current_page_passages(prepared)
+            pages, complete = current_page_passages(prepared, selected_source=selected_page)
             published_recaps_incomplete |= not complete
             for pair in registered & pages.keys():
                 item, refs, size = pages[pair]
@@ -644,6 +663,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                         ))
                     capture = replace(capture, published_recaps=published_recaps + event_recaps)
             capture = replace(capture, event_passages=events)
+        if selected_page is not None and pinned_page_source(prepared, page_basis) != selected_page:
+            capture = NativeCorpusCapture(authority, (), {}, 1, published_recaps_incomplete=True)
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)

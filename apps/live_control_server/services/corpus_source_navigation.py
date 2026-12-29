@@ -336,7 +336,18 @@ class NativeBodyNavigation:
         self._recap_handles = set()
         self._captured_recap_passages = {}
 
+    def _page_basis(self):
+        from application_state.agent_conversation.build_source_free import scoped_core_page
+
+        turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
+        if turn is not None and scoped_core_page(getattr(turn, "graph_context_execution", None)):
+            return turn.graph_context_receipt.work_context.source_basis
+        return None
+
     def _source_choices(self):
+        if self._page_basis() is not None:
+            self._source_display = {}
+            return {}
         # Existing Core catalogue is metadata only. Source bodies require the
         # later explicit, durable controller selection and refreshed Core read.
         context = self.adapter.native_corpus_context
@@ -467,6 +478,8 @@ class NativeBodyNavigation:
         return source_expansion_selected(view.turn, scope_sha256=view.scope_sha256)
 
     def _scoped_offers(self, rows, search, *, view, event_nominations=frozenset()):
+        if self._page_basis() is not None:
+            return tuple(row for row in rows if row.kind == "Exact source section")
         turn = view.turn
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
@@ -610,7 +623,7 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 
             query = view.query
-            if build_owned and not required_initial:
+            if build_owned and not required_initial and self._page_basis() is None:
                 # The direct recap reader already nominates exact passages.
                 # Leave lexical search on the ballot for additional evidence.
                 from .native_source_candidate_scope import explicit_source_pairs, verified_recap_session
@@ -654,7 +667,7 @@ class NativeBodyNavigation:
                 principal=context.principal, prepared=context, user_text=query,
                 source_scope_text=contextual.query if contextual is not None else query,
                 recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
-                reserve_transfer=reserve_transfer)
+                reserve_transfer=reserve_transfer, page_basis=self._page_basis())
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         if isinstance(reserve_transfer, NativeRecapTransferBudget):
@@ -758,6 +771,8 @@ class NativeBodyNavigation:
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(sha256(query.encode()).hexdigest()),
                 label="Search admitted native source sections for the current question",
                 kind="Source lexical navigation; not evidence or semantic completeness"))
+            if self._page_basis() is not None:
+                return tuple(rows)
             rows.extend(self._keyword_offers(view))
             return self._scoped_offers(rows, search, view=view)
         surface = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None)

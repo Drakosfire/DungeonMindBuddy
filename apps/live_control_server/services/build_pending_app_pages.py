@@ -52,7 +52,7 @@ def discover_pending_app_pages(adapter):
         raise ValueError('Pending App navigation requires its live claim and App access owner')
     from application_state.agent_conversation.build_source_free import direct_page_work
     catalog = effective_pending_app_catalog(adapter._broker_receipt(), execution)
-    if direct_page_work(execution.events) is None:
+    if execution.policy.action.core_page_search or direct_page_work(execution.events) is None:
         if catalog is None:
             _discover(adapter, adapter.pending_build_access)
         return

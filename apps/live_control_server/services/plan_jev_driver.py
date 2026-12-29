@@ -1124,7 +1124,9 @@ class PlanJevDriver:
             raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
-        if view.authority is None:
+        from application_state.agent_conversation.build_source_free import scoped_core_page
+        page_only = scoped_core_page(execution)
+        if view.authority is None or page_only:
             # Saved pages remain useful without a Core source scope.
             rules = None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
@@ -1242,7 +1244,12 @@ class PlanJevDriver:
                 offers = object_candidates(object_catalog, **attempts)
                 examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
             source_offers, source_examined = sources.ballot_rows(view=view)
-            candidates = [*offers, *source_offers, *self._saved_statblock_candidates()]
+            if page_only:
+                if any(row.kind != "Exact source section" for row in source_offers):
+                    raise ValueError("Current Page discussion cannot offer other sources")
+                candidates = list(source_offers)
+            else:
+                candidates = [*offers, *source_offers, *self._saved_statblock_candidates()]
             reviewed = [*examined, *source_examined]
             for read in mechanics_reads():
                 entry = self.saved_statblocks.get(read.handle)

@@ -1400,6 +1400,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
     quoted_offer = failure in {"quoted_native_offer", "quoted_competing"}
+    if failure == "current_page_passages":
+        native_source_text = source.markdown
     if stafl_target:
         _publish_timeline_recaps(lane, world, monkeypatch,
             [(sha256(native_source_text.encode()).hexdigest(), native_source_text), *native_corpus_sources])
@@ -1435,7 +1437,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             original = save_page(tmp_path, original.document_id, human_text)
             native_origin = dict(namespace="dungeonbuddy.workspace-document-registry",
                 object_id=original.document_id, revision_id=f"registry-revision:{original.revision}")
-        if direct_source in {"ordinary-passages", "covered-batch"}:
+        if failure == "current_page_passages":
+            from application_state.content import pages
+            from apps.live_control_server.services.saved_page_passages import support_spans
+            current_page = pages.committed_page(page.document_id, world_id=world)
+            native_origin = dict(namespace="dungeonbuddy.workspace-document-registry",
+                object_id=page.document_id, revision_id=f"registry-revision:{current_page.page.object_revision}")
+            spans = list(support_spans(raw))
+        if direct_source in {'ordinary-passages', 'covered-batch'}:
             from apps.live_control_server.services.saved_page_passages import support_spans
             spans.extend(support_spans(raw))
         def publish_selected_text(request):
@@ -2073,6 +2082,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids)] if saved else []),
                 limitations=getattr(self, "limitations", []),
                 requested_detail_gaps=getattr(self, "detail_gaps", []), collaboration=self.review)
+            if failure == "current_page_passages":
+                exposed = frame["native_body_evidence"]["excerpts"]
+                assert len(exposed) == 1 and "proposed conversation" in exposed[0]["text"]
+                candidate["answer_segments"] = [dict(kind="native_body_claim",
+                    text="The saved page proposes a conversation.", excerpt_handles=[exposed[0]["excerpt_handle"]])]
             if failure == "corpus_gap":
                 assert not work.get("related_pages")
                 candidate["answer_segments"] = [dict(kind="discussion", text="I cannot confirm that from the available evidence.")]
@@ -8106,6 +8120,7 @@ def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monke
 
 
 @pytest.mark.parametrize("mutation", [None, "content", "revision", "catalog", "rules_checkpoint", "writer_checkpoint"])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp_path, monkeypatch, mutation):
     from apps.live_control_server.services import build_related_pages, build_pending_source, build_pending_app_pages
     from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
@@ -8224,8 +8239,8 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     assert len(case.decisions.calls) == 1
     request = json.loads(case.writer.calls[0].content)
     assert "The current saved Build page only." in request["input"][0]["content"]
-    assert "use related_page_claim" in request["instructions"]
-    assert "Set read_id to that page's selection" in request["instructions"]
+    assert "by passage_id in related_page_claim" in request["instructions"]
+    assert "Buddy supplies exact quotations" in request["instructions"]
     claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
     assert claim.read_id == read.read_id
     opened = case.client.get(
@@ -8269,6 +8284,7 @@ def test_current_page_only_respects_prior_retrieval_exclusion(lane, tmp_path, mo
 
 @pytest.mark.parametrize("missing,attached,scope", [
     (False, False, "source_lookup"), (True, False, "source_lookup"), (False, True, "source_lookup"),
+    (True, False, "current_page_only"), (False, False, "current_page_only"),
 ])
 def test_build_factual_lookup_excludes_app_catalog_even_without_core(lane, tmp_path, monkeypatch, missing, attached, scope):
     from application_state.agent_conversation.native_execution import validate_context_binding
@@ -8313,6 +8329,15 @@ def test_build_factual_lookup_excludes_app_catalog_even_without_core(lane, tmp_p
     catalog, = [e for e in ex.events if e.kind == "build_app_page_catalog_observed_v1"]
     assert not catalog.pages
     assert not any(isinstance(e, t.RelatedPageRead) for e in ex.events)
+    if scope == "current_page_only":
+        queries = [e.native_query for e in ex.events if e.kind == "native_build_source_settled_v1"]
+        assert [q.reason for q in queries] == ([] if missing else ["current_page_only"])
+        searches = [e for e in ex.events if e.kind == "native_body_search_observed_v1"]
+        assert len(searches) == (0 if missing else 1)
+        for call in [*case.decisions.calls, *case.writer.calls]:
+            assert b"A proposed conversation." not in call.content
+            assert b"unrelated lore" not in call.content
+            assert b"public_rules_lookup" not in call.content
     from application_state.agent_conversation.build_related_pages import PagePointer
     from uuid import uuid4
     page = PagePointer(document_id=uuid4(), world_id=case.world, title="Other",
@@ -8358,3 +8383,85 @@ def test_build_rebinding_stops_before_publication_and_pin(lane, tmp_path, monkey
                        message="Describe A and B.", capture_pending=True)
     assert case.response.status_code >= 400 and not case.writer.calls
     assert steps == (["sweep"] if when == "during" else []) + ["Pending source ownership changed before preparation"]
+
+
+def test_build_current_page_only_uses_core_passage(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import build_related_pages, native_graph_reads, plan_source_turn
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Current Page request opened a World or App catalog")
+
+    prepare = plan_source_turn.prepare
+
+    def prepare_records(*args, **kwargs):
+        context, authority = prepare(*args, **kwargs)
+        return _page_passage_fixture(monkeypatch, context), authority
+
+    monkeypatch.setattr(plan_source_turn, "prepare", prepare_records)
+    monkeypatch.setattr(native_graph_reads, "prepare_query", forbidden)
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(build_related_pages, "materialize", forbidden)
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "current_page_passages", True, False, False,
+        message="What conversation is proposed here?", requested_work="discuss",
+        source_need="current_page_only", dispatch=send, capture_pending=True, read_optional_page=True,
+        direct_source="lexical-world", finish_after_reads=True)
+    assert case.response.status_code == 200, case.response.text
+    assert len(case.turn.completion.native_body_citations) == 1
+    for call in [*case.decisions.calls, *case.writer.calls]:
+        assert b"Optional lore" not in call.content
+        assert b"# Working page" not in call.content
+        assert b"public_rules_lookup" not in call.content
+    assert not any(isinstance(e, t.RelatedPageRead) for e in case.turn.graph_context_execution.events)
+    opened = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0")
+    assert opened.status_code == 200, opened.text[:300]
+    assert opened.json()["content"].strip() == "A proposed conversation."
+    from application_state.agent_conversation.build_source_free import _check_scoped_page_events
+
+    basis = case.turn.graph_context_receipt.work_context.source_basis
+    with pytest.raises(ValueError, match="frozen Build Page"):
+        _check_scoped_page_events(case.turn.graph_context_execution.events,
+                                  basis.model_copy(update={"content_sha256": "0" * 64}))
+    before = len(case.decisions.calls), len(case.writer.calls)
+    replay = case.client.post("/api/live/agent/turn", json=case.request)
+    assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
+    assert (len(case.decisions.calls), len(case.writer.calls)) == before
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+    from application_state.agent_conversation.build_source_free import page_producer_digest
+    from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
+
+    events = case.turn.graph_context_execution.events
+    member = next(e.catalogs[0].source for e in events if isinstance(e, NativeBodySearchObservedV1) and e.catalogs)
+    foreign = member.artifact.model_copy(update={"source_artifact_id": "other-producer"})
+    substituted = page_producer_digest(basis, foreign, member.revision)
+    changed = [e.model_copy(update={"native_query": e.native_query.model_copy(
+        update={"page_producer_sha256": substituted})}) if isinstance(e, NativeBuildSourceSettledV1)
+        else e for e in events]
+    with pytest.raises(ValueError, match="frozen Build Page"):
+        _check_scoped_page_events(changed, basis)
+
+
+def _page_passage_fixture(monkeypatch, context):
+    """Simulate the record metadata and span ports on the in-memory Core store."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    def metadata(view, keys):
+        rows = []
+        for artifact, revision, span in keys:
+            source = view.get_native_text_source(source_artifact_id=artifact,
+                source_revision_id=revision, span_id=span)
+            rows.append(None if source is None else SimpleNamespace(
+                artifact=source.source_artifact, revision=source.source_revision,
+                proof=source.span_proof, body_size=len(source.body_bytes)))
+        return tuple(rows)
+
+    view_type = type(context.access.source_view)
+    install_recap_passage_reader(monkeypatch, view_type, [])
+    monkeypatch.setattr(view_type, "get_native_span_metadata", metadata, raising=False)
+    return replace(context, record_catalog=True)
