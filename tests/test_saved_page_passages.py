@@ -1133,12 +1133,28 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     origin = dict(work=dict(kind="build", object_id=page.document_id,
         expected_revision=current.page.object_revision, expected_content_sha256=current.revision.content_sha256))
     monkeypatch.setattr(discussion_origin_read, "saved_context", lambda *_: pytest.fail("Direct App text read"))
+    from application_state.agent_conversation import native_retrieval
+    verify_read = native_retrieval.verify_selection
+    checked = []
+
+    def check_read(turn, event, *args, **kwargs):
+        if getattr(event, "selected_read", None) == "read_saved_work_and_source":
+            swapped = event.model_copy(update={"selected_read": "read_source"})
+            with pytest.raises(ValueError, match="Writer read differs"):
+                verify_read(turn, swapped, *args, **kwargs)
+            checked.append(True)
+        return verify_read(turn, event, *args, **kwargs)
+
+    if compare:
+        monkeypatch.setattr(native_retrieval, "verify_selection", check_read)
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "source", request,
         core_world=world.world_id, lexical=not compare, attached=attached,
         message_override=("Compare what Éphanna heard on this page and the other page."
                           if compare else "What did Éphanna hear on this page?"),
         writer_limitations=("partial_retrieval",) if explicit else (),
         recap=recap, saved_origin=origin, read_choice="read_saved_work_and_source" if compare else "read_saved_work")
+    if compare:
+        assert checked
     selected, = [e for e in turn.graph_context_execution.events if getattr(e, "core_focus", None)]
     notices = [s.code for s in turn.completion.answer_segments if s.kind == "limitation"]
     assert ("partial_retrieval" in notices) == (compare or explicit)
