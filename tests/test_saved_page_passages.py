@@ -579,7 +579,7 @@ def test_server_backfills_without_graph_or_question(
     assert open_admitted_native_span(context.access, hit.pin).text.strip() == "Indigo arrived."
 
 
-def test_immediate_page_catalog(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+def test_page_catalog_waits_for_publication(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from application_state.content import pages
     from apps.live_control_server.services import core_page_catalog as catalog
 
@@ -593,8 +593,24 @@ def test_immediate_page_catalog(tmp_path, monkeypatch, application_state_dsn, re
     def titles():
         return catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None)
 
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    def publish_pending():
+        assert not reconcile_page_search(
+            tmp_path, world_id=world.world_id, authorize_world=lambda _: None,
+        ).pending
+
+    pending = pending_document_search_work(world_id=world.world_id)
+    assert len(pending) == 2
+    assert titles() is None
+    assert pending_document_search_work(world_id=world.world_id) == pending
+    publish_pending()
     assert sorted(titles()) == ["Arrival", "Test Source"]
+
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="River")
+    assert titles() is None
+    publish_pending()
     assert sorted(titles()) == ["Arrival", "River"]
     monkeypatch.setattr(catalog, "membership", lambda _: dict(sources=[], catalog_complete=True))
     assert titles() is None
@@ -854,13 +870,11 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
 
 @pytest.mark.parametrize("recap", [False, True])
 def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, recap):
-    from types import SimpleNamespace
     from application_state.content import pages
-    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from uuid import UUID
     from application_state.ingest.document_search_work import pending_document_search_work
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
-    from apps.live_control_server.services.world_conversation_catalog import prepare_world_search
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
     from tests.application_state.test_document_journal import prepare
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -882,24 +896,8 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
         pending, = pending_document_search_work()
         assert str(pending.source_id) == page.document_id
         wid = world.world_id
-        query = NativePlayWorldPendingV1(managed_world_id=wid, question=expected)
-        request = SimpleNamespace(world_question=True, message=expected, retry_of=None,
-                                  graph_request=SimpleNamespace(world_id=wid),
-                                  owner_scope=SimpleNamespace(kind="world", world_id=wid))
-        adapter = SimpleNamespace(root=tmp_path, request=request, native_principal=principal,
-                                  authorize_saved_context=lambda _: False)
-        with pytest.raises(PermissionError, match="Page search access denied"):
-            prepare_world_search(adapter, query)
-        assert tuple(pending_document_search_work()) == (pending,)
-
-        authorized = []
-        adapter.authorize_saved_context = authorized.append
-        request.conversation_baseline = SimpleNamespace(retry_discussion=object())
-        prepare_world_search(adapter, query)
-        assert not authorized and tuple(pending_document_search_work()) == (pending,)
-        request.conversation_baseline = None
-        prepare_world_search(adapter, query)
-        assert set(authorized) == {wid}
+        progress = reconcile_page_search(tmp_path, world_id=wid, authorize_world=lambda _: None)
+        assert progress.acknowledged == 1 and not progress.pending
         assert not pending_document_search_work()
         context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
 
@@ -948,7 +946,8 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
 @pytest.mark.parametrize("lexical", [True, False])
 def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
-    from apps.live_control_server.services import build_related_pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services import build_related_pages, page_search_backfill
     from tests.test_plan_jev_harness import _world_discussion
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -963,9 +962,19 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
     def forbidden(*args, **kwargs):
         pytest.fail("World read bypassed Core passages")
 
+    def authorize(world_id):
+        assert world_id == world.world_id
+
+    assert not page_search_backfill.reconcile_page_search(
+        tmp_path, world_id=world.world_id, authorize_world=authorize,
+    ).pending
     if lexical:
         _committed_source(tmp_path, world=world, provisioned=True,
                           markdown="The bell is cracked.\n\nNo witnesses.")
+    else:
+        _committed_source(tmp_path, world=world, provisioned=True, markdown="A new note awaits indexing.")
+    pending, = pending_document_search_work(world_id=world.world_id)
+    monkeypatch.setattr(page_search_backfill, "_sweep", forbidden)
     monkeypatch.setattr(build_related_pages, "discover", forbidden)
     monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
     monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
@@ -973,6 +982,8 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
                       core_world=world.world_id, lexical=lexical,
                       message_override="What did Éphanna hear?", recap=recap,
                       review_move="clarify" if surface == "workspace" else None)
+    assert pending_document_search_work(world_id=world.world_id) == [pending]
+
     from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
 
     principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")

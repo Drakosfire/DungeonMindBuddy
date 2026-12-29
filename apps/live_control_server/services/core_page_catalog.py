@@ -6,14 +6,11 @@ from ..integrations.dungeonmind.native_source_coverage import membership
 from ..models.native_graph_inspection import InspectionScope
 from .document_coverage import current_page_refs
 from .native_source_inspection import _pinned, _response
-from .page_search_backfill import reconcile_page_search
 
 
-def current_titles(root, world, principal, authorize_world):
-    progress = reconcile_page_search(root, world_id=world, authorize_world=authorize_world)
-    if progress.pending:
-        return None
-
+def current_titles(_root, world, principal, authorize_world):
+    if authorize_world(world) is not None:
+        raise PermissionError("Catalog access denied")
     try:
         context, pin = _pinned(InspectionScope(managed_world_id=world), principal)
     except NativeSourceHeadUnavailable:
