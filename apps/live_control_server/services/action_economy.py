@@ -179,6 +179,7 @@ def limited(binding):
 class Turn:
     def __init__(self, saved, actor, sheet, rows, event, resource=None, *, granted=(), trigger=None):
         self.saved = saved
+        self.stats = sheet
         self.actor = actor
         self.event = str(event)
         self.windows = turns(saved, actor)

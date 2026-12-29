@@ -1,14 +1,16 @@
 import {useRef,useState} from "react";
 import type {Casting} from "../combat/AttackCast";
 import "./funding.css";
+import {CapabilityDialog,explain,type Program,type Damage} from "./CapabilityDialog";
+import type {CombatEncounterDraft} from "../combat/combatTypes";
 
 type Account={label:string;capacity:number;left:number|null;recover:Record<string,number|"full">};
-type Route={sources?:string[];action:string;label:string;key:string;operation:string;turns:number;pool:string|null;ready:boolean;hold?:string|null;
-  effect:{kind:string;sides?:number;add?:number;forbid?:string;rounds?:number;route?:{category:string;recall_hours:number}}};
-export type Funding={witnesses?:Record<string,string>;token:string;routes:Route[];accounts:Record<string,Account>};
-type Decision={choice?:string;occurrence?:string;correct?:string;remaining?:number;face?:number;elapsed?:number;clear?:true};
+export type Route={attack?:number;dc?:number;sources?:string[];action:string;label:string;key:string;operation:string;turns:number;pool:string|null;ready:boolean;hold?:string|null;
+  effect:{program?:Program;effects?:{kind:string;amount?:number}[];kind:string;sides?:number;add?:number;forbid?:string;rounds?:number;route?:{category:string;recall_hours:number}}};
+export type Funding={links?:{id:string;target:string;choice:string;move:boolean;remaining:number}[];witnesses?:Record<string,string>;token:string;routes:Route[];accounts:Record<string,Account>};
+export type Decision={facts?:Record<string,unknown>;choice?:string;occurrence?:string;correct?:string;remaining?:number;face?:number;elapsed?:number;clear?:true};
 export type Fund=Decision&{actor:string;cast:string;funding:string};
-type Host={refresh?:()=>void;actor:{id:string};casting:Casting};
+export type Host={draft?:CombatEncounterDraft;refresh?:()=>void;actor:{id:string};casting:Casting};
 
 const words=(s:string)=>s.replaceAll("_"," ");
 const balance=(a:Account)=>a.left===null?"unrecorded":a.left+"/"+a.capacity;
@@ -24,6 +26,8 @@ export function Funded({view,host}:{view?:Funding|null;host?:Host}){
 
 function Controls({view,host}:{view:Funding;host?:Host}){
   const {accounts,routes}=view;
+  const [open,pick]=useState<{route:Route;origin:HTMLButtonElement;link?:NonNullable<Funding["links"]>[number]}>();
+  const [damage,ask]=useState<Damage>();
   const [busy,wait]=useState(false),[error,warn]=useState("");
   const [inputs,set]=useState<Record<string,string>>({});
   const lock=useRef(false),pending=useRef<Fund|undefined>(undefined);
@@ -42,6 +46,9 @@ function Controls({view,host}:{view:Funding;host?:Host}){
       pending.current={...body,cast:crypto.randomUUID()};
     try{
       const reply=await host.casting.send(pending.current!);
+      if(reply.status==="ask"&&open){
+        ask(reply.decision);lock.current=false;wait(false);return;
+      }
       if(reply.status!=="saved")throw Error("Refresh the sheet to check uses.");
     }catch(e){
       warn(e instanceof Error?e.message:"Check the saved turn.");
@@ -54,13 +61,24 @@ function Controls({view,host}:{view:Funding;host?:Host}){
       const first=options[0],die=first.effect.sides;
       const via=[...new Set(options.flatMap(r=>r.sources??[]).map(s=>view.witnesses?.[s]).filter(s=>s&&s!==first.label))];
       return <div key={id}>
-        <b>{first.label}</b> · {first.operation==="bonus"?"Bonus action":"Action"}
+        <b>{first.label}</b> · {first.operation.startsWith("bonus")?"Bonus action":"Action"}
         {via.length>0&&<small>{via.join(" · ")}</small>}
-        <small>{description(first)}</small>
+        <small>{explain(first)??description(first)}</small>
+        {host&&view.links?.map(link=>{
+          const route=options.find(o=>o.key===link.choice);
+          return route&&<button type="button" className="item-verb" key={link.id} onClick={e=>pick({route,link,origin:e.currentTarget})}>
+            {link.move?"Track or move":"Track"} · {host.draft?.entities.find(a=>a.id===link.target)?.name}
+          </button>
+        })}
         {options.map(r=>{
           const account=r.pool?accounts[r.pool]:null;
           const choice=options.length===1?"Use":account?.label??"Ritual";
-          const cost=account?balance(account):"+"+r.turns+" turns of concentration";
+          const cost=account?balance(account):!r.turns?"No charge":"+"+r.turns+" turns of concentration";
+          if(r.effect.program||r.effect.effects)return <div key={r.key} className="sheet-strike">
+            <span>{account?account.label+" · ":""}{cost}</span>
+            {host&&(r.hold?<small>{r.hold}</small>:!r.ready?<small>{account?.left==null?"Set uses below":"Spent"}</small>:
+              <button type="button" className="item-verb" disabled={busy} onClick={e=>pick({route:r,origin:e.currentTarget})}>{r.effect.program?"Cast":"Use"}</button>)}
+          </div>;
           return <form key={r.key} className="sheet-strike" onSubmit={e=>{
             e.preventDefault();
             void send({choice:r.key,...(die?{face:Number(inputs[r.key])}:{}),...(r.turns?{elapsed:r.turns}:{}),...(r.effect.forbid?{clear:true as const}:{})});
@@ -93,6 +111,7 @@ function Controls({view,host}:{view:Funding;host?:Host}){
         </button>;
       })}</div>
     </details>}
-    {error&&<small role="alert">{error}{host?.refresh&&<button type="button" onClick={host.refresh}>Refresh</button>}</small>}
+    {open&&host&&<CapabilityDialog {...open} host={host} view={view} send={send} busy={busy} damage={damage} error={error} close={()=>{pick(undefined);ask(undefined);warn("")}}/>}
+    {!open&&error&&<small role="alert">{error}{host?.refresh&&<button type="button" onClick={host.refresh}>Refresh</button>}</small>}
   </div>;
 }

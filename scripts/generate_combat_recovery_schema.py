@@ -17,6 +17,10 @@ def build_schema():
     for key, node in [("", schema), *schema['$defs'].items()]:
         if 'properties' in node:
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
+            if key in {'CombatEntity', 'BeforeHit'}:
+                optional.add('temp_expires')
+            if key == 'OngoingEffect':
+                optional.add('capability')
             if key in {'CombatEncounterRecord', 'ManualEncounterRecord'}:
                 optional.add('placement')
             if key == 'PoolReceipt':

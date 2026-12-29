@@ -64,3 +64,20 @@ it("refreshes the quote after a different encounter spent the last use",async()=
   fireEvent.click(screen.getByText("finish long rest"));
   expect(send.mock.calls[1][0]).toMatchObject({funding:"next"});
 });
+
+it("asks for a recipient then submits the chosen payment and sight observation",async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {view,send,host}=fixture();
+  view.routes=[{...view.routes[0],label:"Trace",operation:"bonus",
+    effect:{kind:"program",program:{level:1,components:"V",feet:90,ports:{subscriptions:{granted:{finding:["Search"]},hit:{pool:{kind:"Force",count:1,sides:6}}}}}}}];
+  const draft={entities:[{name:"Wolf",hp:11,id:"b"}]} as import("../combat/combatTypes").CombatEncounterDraft;
+  render(<Funded view={view} host={{...host,draft}}/>);
+  fireEvent.click(screen.getByText("Cast"));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Wolf"));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"30"}});
+  fireEvent.click(screen.getByLabelText("Visible"));
+  fireEvent.click(screen.getAllByText("Cast").at(-1)!);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({choice:"line",facts:{target:"b",distance:30,visible:true}}));
+});

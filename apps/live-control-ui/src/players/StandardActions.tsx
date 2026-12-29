@@ -12,7 +12,7 @@ export type Menu={
   movement:{speed:number|null;extra:number;used:number};
   grants:{key:string;name:string;roots:string[];hold:string|null}[];
 };
-export type Use={actor:string;form:string;cast:string;facts:Record<string,unknown>;
+export type Use={contribution?:number[];actor:string;form:string;cast:string;facts:Record<string,unknown>;
   target?:string;grant?:string;triggered?:string;opportunity?:boolean};
 export type Props={actor:CombatEntity;draft:CombatEncounterDraft;casting:Casting;skills?:Record<string,number|null>};
 type Selection={origin:HTMLButtonElement;forms:string[];title:string;grant?:string;triggered?:string;opportunity?:boolean;hold?:string|null};
@@ -116,6 +116,7 @@ function ActionDialog(props:Props&{menu:Menu;selection:Selection;close:()=>void}
   const [error,warn]=useState("");
   const lock=useRef(false);
   const request=useRef<Use|null>(null);
+  const [extra,ask]=useState<{kind:string;count:number;sides:number}>();
   const dialog=useRef<HTMLDialogElement>(null);
   useItemDialog(dialog,s.origin);
   const entry=menu.forms[form];
@@ -124,14 +125,17 @@ function ActionDialog(props:Props&{menu:Menu;selection:Selection;close:()=>void}
   async function submit(data:FormData){
     if(lock.current||reason)return;
     lock.current=true;wait(true);warn("");
+    if(!extra){
     const target=data.get("target")?.toString()||undefined;
     const facts=observations(data);
     const body={actor:actor.id,form,facts,target,grant:s.grant,triggered:s.triggered,opportunity:s.opportunity};
     if(!request.current||JSON.stringify({...request.current,cast:undefined})!==JSON.stringify(body)){
       request.current={...body,cast:crypto.randomUUID()};
     }
+    }else if(request.current)request.current.contribution=data.getAll("dice").map(Number);
     try{
-      const r=await casting.send(request.current);
+      const r=await casting.send(request.current!);
+      if(r.status==="ask"){ask(r.decision);lock.current=false;wait(false);return;}
       if(r.status!=="saved")throw Error(r.status==="hold"?r.reason:"Refresh this turn.");
       close();
     }catch(e){warn(e instanceof Error?e.message:"Check the turn.");lock.current=false;wait(false)}
@@ -143,11 +147,14 @@ function ActionDialog(props:Props&{menu:Menu;selection:Selection;close:()=>void}
     {s.forms.length>1&&<div className="action-tabs">{s.forms.map(k=>
       <button key={k} type="button" aria-pressed={form===k} disabled={busy} onClick={()=>{
         if(k==="weapon"){close();jump(s.origin,k);return;}
-        choose(k);warn("");
+        ask(undefined);request.current=null;choose(k);warn("");
       }}>{names[k]??menu.forms[k].label}</button>)}</div>}
     {s.opportunity&&<p>React just before a visible creature leaves your reach. A teleport or forced movement without its own movement or action doesn’t provoke.</p>}
     {entry&&<>{info[form]&&<p>{info[form]}</p>}
-      {reason?<p role="status">{reason}</p>:<form key={form} onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
+      {extra?<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
+        <b>{extra.kind}</b>{Array.from({length:extra.count},(_,i)=><label key={i}>d{extra.sides}<input type="number" name="dice" required min={1} max={extra.sides}/></label>)}
+        {error&&<div role="alert">{error}</div>}
+        <button className="item-step" disabled={busy}>Apply</button></form>:reason?<p role="status">{reason}</p>:<form key={form} onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
         <fieldset disabled={busy}><ActionFields {...props} form={form} opportunity={!!s.opportunity} error={error}
           submit={busy?"Saving…":s.triggered||s.opportunity?"Use Reaction":form==="reserve"?"Ready":"Apply"}/>
         </fieldset>
