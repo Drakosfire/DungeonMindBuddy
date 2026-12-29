@@ -1,6 +1,6 @@
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {expect,it,vi} from "vitest";
-import {ImmediateActions} from "./Immediate";
+import {ImmediateActions,ClassAbilities} from "./Immediate";
 import type {Casting} from "../combat/AttackCast";
 import type {CombatEncounterDraft,CombatEntity} from "../combat/combatTypes";
 
@@ -31,4 +31,25 @@ it("collects one paid roll, keeps its operation on retry and shows a spent budge
   v.rerender(<ImmediateActions actor={actor} draft={draft} casting={{...casting,key:"2",directions:vi.fn().mockResolvedValue({status:"directions",grants:[],abilities:[{...grant,hold:"Bonus Action spent this turn."}]})}}/>);
   expect(await screen.findByText(/spent this turn/)).toBeTruthy();
   expect(screen.queryByText("Use")).toBeNull();
+});
+
+it("shows manual choices and applies a no-input ability directly with stable retry", async()=>{
+  const actor={id:"member",hp:20} as CombatEntity;
+  const draft={} as CombatEncounterDraft;
+  const grant={grant:"option",name:"Cunning Action · Disengage",action:"Bonus Action",resource:null,
+    hold:null,remaining:null,manual:["Dash","Hide"],reference:"PHB-2024 130",
+    effects:[{kind:"nonprovoking" as const,until:"turn_end" as const}]};
+  const v=render(<ClassAbilities abilities={[grant]}/>);
+  expect(screen.getByText("Manual · Dash / Hide")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  v.unmount();
+  const send=vi.fn().mockRejectedValueOnce(Error("Reload")).mockResolvedValue({status:"saved"});
+  const casting={key:"1",send,directions:vi.fn().mockResolvedValue({status:"directions",grants:[],abilities:[grant]})} as Casting;
+  render(<ImmediateActions {...{actor,draft,casting}}/>);
+  fireEvent.click(await screen.findByText("Use"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(await screen.findByText("Retry"));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[0][0]).toEqual({actor:"member",activate:"option",cast:expect.any(String)});
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
 });

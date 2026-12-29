@@ -164,7 +164,7 @@ def test_previous_turn_exhaustion_is_shared_and_skips_intervention():
             turn="prior",
         )
     )
-    (ability,) = activations.profiles()
+    ability, = [k for k, p in activations.profiles().items() if p.get("payment")]
     _, offer = activations.quote(saved, "a", ability, vars(sheet.sheet), [], "check")
     assert offer["hold"] == "No dice left."
     key = next(
