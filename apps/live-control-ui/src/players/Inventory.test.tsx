@@ -835,7 +835,7 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
   const menu={status:"standard",roots:["Dash"],forms:{extend:{root:"Dash",label:"Dash",operation:"ordinary",skills:[],hold:null}},
     movement:{speed:30,extra:0,used:0},grants:[]};
   const standard=vi.fn().mockResolvedValue(menu);
-  const directions=vi.fn().mockResolvedValueOnce({status:"directions",menu,grants:[],economy:{
+  const directions=vi.fn().mockResolvedValueOnce({status:"directions",menu,grants:[command],economy:{
     active:true,balances:[{key:"action",label:"Action",left:1}],rulings:[]}})
     .mockRejectedValueOnce(Error("Feature unavailable"));
   function sheet(revision:number){
@@ -852,6 +852,10 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     fireEvent.click(screen.getByText("Standard actions"));
     await screen.findByRole("button",{name:"Action ready"});
     expect(screen.getByText("Checking equipment…")).toBeVisible();
+    const abilities=await screen.findByText("Abilities · 1");
+    expect(screen.getByRole("button",{name:"Direct"})).not.toBeVisible();
+    fireEvent.click(abilities);
+    expect(await screen.findByRole("button",{name:"Direct"})).toBeVisible();
     expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
     expect(standard).not.toHaveBeenCalled();
     expect(directions).toHaveBeenCalledTimes(1);
@@ -861,5 +865,146 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
     expect(standard).toHaveBeenCalledTimes(1);
     expect(directions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Abilities · 1")).toBeNull();
+    expect(screen.queryByRole("button",{name:"Direct"})).toBeNull();
+    const check=await screen.findByText("Check abilities");
+    fireEvent.click(check);
+    let finish!:(value:unknown)=>void;
+    directions.mockReturnValueOnce(new Promise(resolve=>{finish=resolve}));
+    fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("Checking abilities…")).toBeVisible();
+    expect(check).toHaveFocus();
+    finish({status:"directions",grants:[command],menu});
+    expect(await screen.findByRole("button",{name:"Direct"})).toBeVisible();
+    expect(check).toHaveFocus();
   }finally{inventory.mockRestore()}
+});
+
+it("keeps the turn row and inventory commands in place without reading the previous turn",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
+  const directions=vi.fn().mockReturnValue(new Promise(()=>{}));
+  const host={actor:{id:"a",hp:12},draft:{},casting:{key:"a",directions,standard:vi.fn(),allowances:vi.fn()}};
+  const sheet=(turnPending:boolean)=>{
+    const saved={encounter_id:"fight",world_id:"test",revision:turnPending?1:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+    return <EncounterInventory.Provider value={{saved}}><ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+      <Inventory {...props} turnPending={turnPending} showAttacks/>
+    </ItemHost.Provider></EncounterInventory.Provider>;
+  };
+  try{
+    const page=render(sheet(true));
+    const nav=within(screen.getByRole("navigation"));
+    expect(nav.getByRole("status")).toHaveTextContent("Waiting for the turn to save");
+    expect(nav.getByRole("button",{name:"Refresh inventory"})).toBeDisabled();
+    expect(screen.getByText("Standard actions")).toBeVisible();
+    expect(read).not.toHaveBeenCalled();
+    expect(directions).not.toHaveBeenCalled();
+    page.rerender(sheet(false));
+    expect(nav.getByRole("status")).toHaveTextContent("Checking turn");
+    expect(nav.queryByRole("button",{name:"Action ready"})).toBeNull();
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls[0][0].revision).toBe(2);
+    expect(directions).toHaveBeenCalledTimes(1);
+  }finally{read.mockRestore()}
+});
+
+it("keeps save feedback outside the layout in prepared encounters without turn balances",async()=>{
+  const combat=await import("../combat/combatApi");
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
+  const saved={encounter_id:"fight",world_id:"test",revision:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const sheet=(turnPending:boolean)=><EncounterInventory.Provider value={{saved}}>
+    <Inventory {...props} turnPending={turnPending} showAttacks/>
+  </EncounterInventory.Provider>;
+  try{
+    const page=render(sheet(true));
+    expect(screen.getByText("Waiting for the turn to save…")).toHaveClass("sr-only");
+    expect(page.container.querySelector(".turn-balances")).toBeNull();
+    page.rerender(sheet(false));
+    await waitFor(()=>expect(read).toHaveBeenCalledOnce());
+    expect(page.container.querySelector(".turn-balances")).toBeNull();
+  }finally{read.mockRestore()}
+});
+
+it("adds controls to exact printed rows without sorting, conflating duplicates or moving focus",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor]};
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const record={...props.record,sheet:{...props.record.sheet,attacks:"Unarmed Strike\nCrossbow, Light · +5 · 1d8+2 Piercing\nCrossbow, Light · +9 · 1d8+6 Piercing"}};
+  const data={...recognized,campaign:"a",session:3,encounter_id:"fight",revision:290,can_review:false,
+    items:[printedWeapon,bolts,{...printedWeapon,key:"sheet:3:9"}]};
+  let finish!:(view:import("./Inventory").View)=>void;
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  try{
+    const page=render(<EncounterInventory.Provider value={{saved}}><ItemHost.Provider
+      value={{draft,actor,casting:{send:vi.fn()}} as unknown as React.ContextType<typeof ItemHost>}>
+      <Inventory {...props} record={record} showAttacks/>
+    </ItemHost.Provider></EncounterInventory.Provider>);
+    const before=Array.from(page.container.querySelectorAll(".printed-strike"));
+    expect(before).toHaveLength(3);
+    expect(before[0]).toHaveTextContent("Unarmed Strike");
+    screen.getByText("Inventory").focus();
+    expect(screen.queryByRole("button",{name:"Attack"})).toBeNull();
+    finish(data as unknown as import("./Inventory").View);
+    const attack=await screen.findByRole("button",{name:"Attack"});
+    expect(screen.getByText("Inventory")).toHaveFocus();
+    expect(before[1]).toContainElement(attack);
+    expect(before[2]).toHaveTextContent("+9 · 1d8+6 Piercing");
+    expect(before[2]).not.toContainElement(attack);
+    fireEvent.click(screen.getByRole("button",{name:"+ 1 weapon"}));
+    expect(screen.getAllByRole("button",{name:"Attack"})).toHaveLength(2);
+    expect(read).toHaveBeenCalledOnce();
+  }finally{read.mockRestore()}
+});
+
+it("keeps inspected Combat gear in printed order and in focus when World items arrive",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:9,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  let done!:(v:Awaited<ReturnType<typeof combat.readEncounterInventory>>)=>void;
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(resolve=>{done=resolve}));
+  const gear={...item,key:"sheet:3:1",name:"Rope",history:[],source:"sheet",state:"unknown",reviews:[]};
+  try{
+    render(<EncounterInventory.Provider value={{saved}}>
+      <Inventory {...props} record={{...props.record,sheet:{...props.record.sheet,inventory:"Rope\nBag"}}} showAttacks/>
+    </EncounterInventory.Provider>);
+    open();
+    const world=await screen.findByText("World items");
+    const rope=screen.getByRole("button",{name:/Rope/});
+    const bag=screen.getByRole("button",{name:/Bag/});
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rope.focus();
+    fireEvent.click(rope);
+    await act(async()=>done({...view,session:3,encounter_id:"fight",revision:9,can_review:false,
+      items:[item,{...gear,key:"sheet:3:2",name:"Bag"},gear]} as Parameters<typeof done>[0]));
+    expect(screen.getByText("World items")).toBe(world);
+    expect(screen.getByText("Gem")).not.toBeVisible();
+    expect(rope).toHaveFocus();
+    expect(rope).toHaveAttribute("aria-expanded","true");
+    expect(screen.getByRole("button",{name:/Rope/})).toBe(rope);
+    expect(screen.getByRole("button",{name:/Bag/})).toBe(bag);
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(world);
+    expect(screen.getByText("Gem")).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+  }finally{read.mockRestore()}
+});
+
+it("retains an expanded World group on refresh after a normal Combat open",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:9,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const result={...view,session:3,encounter_id:"fight",revision:9,can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValueOnce(result)
+    .mockResolvedValueOnce({...result,items:[{...item,name:"Ruby"}]});
+  try{
+    render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} showAttacks/></EncounterInventory.Provider>);
+    await screen.findByText("Gem");
+    open();
+    expect(screen.getByText("Gem")).toBeVisible();
+    const world=screen.getByText("World items");
+    fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
+    expect(await screen.findByText("Ruby")).toBeVisible();
+    expect(screen.getByText("World items")).toBe(world);
+  }finally{read.mockRestore()}
 });

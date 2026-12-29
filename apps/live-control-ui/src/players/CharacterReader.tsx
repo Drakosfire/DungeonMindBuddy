@@ -9,7 +9,8 @@ import {SheetActions} from "./SheetActions";
 
 export type ReaderProps={
   world:string;catalog:Catalog;record:Snapshot;
-  combatSpells?:(reading:SavedReading["reading"])=>React.ReactNode;
+  turnPending?:boolean;
+  combatSpells?:(reading?:SavedReading["reading"])=>React.ReactNode;
 };
 export function CharacterReader(props:ReaderProps){
   const {world,catalog,record}=props;
@@ -17,13 +18,15 @@ export function CharacterReader(props:ReaderProps){
   return <Reader key={key} {...props}/>;
 }
 
-function Reader({world,catalog,record,combatSpells}:ReaderProps){
+function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
   const combat=!!combatSpells;
-  const [data,set]=useState<SavedReading|null>();
+  const [savedData,set]=useState<SavedReading|null>();
+  const data=turnPending?undefined:savedData;
   const [error,fail]=useState("");
   const [showSource,reveal]=useState(!combat);
   const [request,retry]=useState({preview:false});
   useEffect(()=>{
+    if(turnPending){fail("");set(undefined);return;}
     const controller=new AbortController();
     const {signal}=controller;
     // Avoid duplicate requests on StrictMode mount.
@@ -47,11 +50,10 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
       }catch(e){if(!signal.aborted)fail(message(e));}
     });
     return ()=>controller.abort();
-  },[world,catalog,record,request,combat]);
+  },[world,catalog,record,request,combat,turnPending]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
   if(!data)return <>
-    {(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
-    {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
+    {combatSpells?combatSpells():(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
     <details key="actions" open={data!==null||showSource} onToggle={e=>{
       if(data===null&&e.currentTarget.open)reveal(true);
     }}><summary>Actions &amp; features</summary>
@@ -60,6 +62,7 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
       <p role="status" tabIndex={-1} className="pc-reading-pending">{combat?"Loading spells and features…":"Loading actions…"}</p>}
     {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
     </details>
+    {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
   </>;
   return <>
     {combatSpells?combatSpells(data.reading):<Spells raw={record.sheet.spellcasting} reading={data.reading}/>}

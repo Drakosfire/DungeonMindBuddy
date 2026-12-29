@@ -53,3 +53,20 @@ it("shows manual choices and applies a no-input ability directly with stable ret
   expect(send.mock.calls[0][0]).toEqual({actor:"member",activate:"option",cast:expect.any(String)});
   expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
 });
+
+it("keeps ability recovery open on repeated failure and an empty result",async()=>{
+  const directions=vi.fn().mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce({status:"directions",grants:[]});
+  const actor={id:"fighter",hp:20} as CombatEntity;
+  const casting={key:"1",send:vi.fn(),directions} as Casting;
+  render(<ImmediateActions actor={actor} draft={{} as CombatEncounterDraft} casting={casting} compact/>);
+  const summary=await screen.findByText("Check abilities");
+  fireEvent.click(summary);
+  fireEvent.click(screen.getByText("Retry"));
+  const retry=await screen.findByText("Retry");
+  expect(retry).toBeVisible();
+  expect(summary).toHaveFocus();
+  fireEvent.click(retry);
+  expect(await screen.findByText("No extra abilities this turn.")).toBeVisible();
+  expect(summary).toHaveFocus();
+});

@@ -30,20 +30,24 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
   });
 }
 
-export function Spells({reading,raw,action,description}:{reading?:Reading;raw:string;
+export function Spells({reading,raw,action,description,balance,combat}:{reading?:Reading;raw:string;balance?:React.ReactNode;combat?:boolean;
   description?:(id:string)=>string|undefined;
   action?:(id:string)=>SpellAction|undefined}){
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   if(!rows.length&&!lines.length)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
-  return <section className="sheet-spells" aria-label="Spells">
-    <details open><summary>Spells</summary>
+  // The printed position preserves inspection and keyboard focus only.
+  // Every action still comes from the verified span and current offer.
+  const printed=lines.filter(line=>!header(line));
+  const key=(i:number,name:string)=>JSON.stringify([i,name]);
+  return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
+    <details open><summary>Spells{balance}</summary>
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
-    {rows.length?rows.map(spell=>
-      <SpellRow key={spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
-      lines.filter(line=>!header(line)).map((name,i)=><SpellRow key={i} spell={{name}}/>)}
-    {!!rows.length&&raw&&<details><summary>Recorded spellcasting</summary><div className="pc-lines">{raw}</div></details>}
+    {rows.length?rows.map((spell,i)=>
+      <SpellRow key={combat&&printed[i]===spell.name?key(i,spell.name):spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
+      printed.map((name,i)=><SpellRow key={key(i,name)} spell={{name}}/>)}
+    {(combat||!!rows.length)&&raw&&<details><summary>Recorded spellcasting</summary><div className="pc-lines">{raw}</div></details>}
     </details>
   </section>;
 }

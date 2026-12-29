@@ -163,3 +163,27 @@
 @container (min-width:355px){
   .combat-player .pc-abilities{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
+
+/* The reader must not collapse to a one-line loading message between turns.
+   The existing host-specific max-height still limits each scrollport. */
+.combat-statblock-projection:has(> .combat-player){height:70dvh}
+.combat-mechanics-dialog:has(> .combat-player){height:calc(100dvh - 2rem)}
+:is(.combat-statblock-projection,.combat-mechanics-dialog):has(> .combat-player){scrollbar-gutter:stable}
+.combat-player .pc-sheet-commands{align-self:flex-start}
+@container (max-width:315px){
+  .combat-player .pc-sheet-nav .pc-identity{order:-2;flex-basis:calc(100% - 78px)}
+  .combat-player .pc-sheet-commands{order:-1}
+}
+@container (min-width:316px) and (max-width:350px){
+  .combat-player .pc-sheet-nav .pc-identity{flex-basis:6rem}
+}
+/* A classic scrollbar can leave a 320px viewport with 285px of paper. */
+@container (max-width:315px){
+  .pc.combat-player .attack-list[open]>summary .weapon-cost{
+    display:inline-block;max-width:calc(100% - 5.25rem);vertical-align:middle;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  }
+  .pc.combat-player .attack-list .printed-strike{grid-template-columns:minmax(0,1fr) 63%}
+  .pc.combat-player .printed-strike .strike-options button.item-verb{padding-inline:1px}
+}
+.combat-player .pc-reading-pending{margin:6px 0}
