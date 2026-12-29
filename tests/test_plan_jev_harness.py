@@ -1334,7 +1334,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=()):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = draft_choice == "read_saved_lineup"
     domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
@@ -1406,6 +1406,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         evidence = "offer"
     source = source_placement or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
     lane = request.getfixturevalue("published_lane") if published else None
+    if native_pages:
+        from tests.test_native_corpus_source_access import admit
+        from apps.live_control_server.services.saved_page_passages import support_spans
+        lane = request.getfixturevalue("source_lane")
+        for page, text in native_pages:
+            admit(lane, name=page.title, body=text, spans=list(support_spans(text.encode())),
+                  origin=dict(namespace="dungeonbuddy.workspace-document-registry",
+                              object_id=page.document_id, revision_id=f"registry-revision:{page.revision}"))
     if source and not core_world:
         from tests.test_native_corpus_source_access import admit, BODY
         lane = request.getfixturevalue("source_lane")
@@ -1445,8 +1453,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
         core = native_corpus_source.prepare_native_source_context(
             managed_world_id=world, principal=GM, repository=lane.repo,
-            resolve_identity=lambda _: lane.bound if source else SimpleNamespace(managed_world_id=world,
+            resolve_identity=lambda _: lane.bound if source or native_pages else SimpleNamespace(managed_world_id=world,
                 native_world_id=world, binding_version=1, provisioning_id="world-discussion"))
+        if native_pages or (accepting and source):
+            from tests.test_surface_native_build_ordinary import _page_passage_fixture
+            core = _page_passage_fixture(monkeypatch, core)
         return core, core.authority
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
@@ -1478,7 +1489,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
     world_page = evidence in {"world_page", "world_page_stale"}
     sheet = evidence in {"sheet", "sheet_stale", "sheet_offline"}
-    research = published or source or evidence == "unavailable" or world_page or sheet
+    research = bool(native_pages) or published or source or evidence == "unavailable" or world_page or sheet
     reply_relation = None
     third_read = review_move == "third_read"
     review_timeout = review_move == "timeout"
@@ -1723,6 +1734,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         else:
                             item.update(choice="exclude", probabilities={"include": 0., "exclude": 1.})
                         continue
+                    if native_pages:
+                        wanted = "Canals" if len(self.calls) == 2 else "Canals ledger"
+                        include = candidate["kind"].startswith("Bounded saved page passage") and candidate["label"].endswith(": " + wanted + " · campaign: managed")
+                        item.update(choice="include" if include else "exclude",
+                                    probabilities={"include": float(include), "exclude": float(not include)})
+                        continue
+                    if accepting and source:
+                        target = "Bounded saved page passage"
                     if candidate["kind"].startswith(target) or (source and
                             candidate["kind"] == "Select passage from inspected source"
                             and relevant):
@@ -1797,12 +1816,19 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     seen = json.loads(output["output"])
                     observed, = seen["saved_pages"]
                     assert observed["title"] == "Canals"
-                    assert [x["label"] for x in seen["remaining"]] == ["Canals ledger"]
+                    remaining = [x["label"] for x in seen["remaining"]]
+                    if native_pages:
+                        expected = ["Search admitted native source sections for the current question"]
+                        if len(native_pages) == 2:
+                            expected.insert(0, "Read saved page passage: Canals ledger · campaign: managed")
+                        assert remaining == expected
+                    else:
+                        assert remaining == ["Canals ledger"]
                     scripted_move = {
                         "Névé hid the silver bell.": "finish",
                         "Névé hid the silver bell.\n\nTwo accounts disagree about which canal.": "clarify",
-                        "The unhelpful first read.": "read_source",
-                    }[observed["text"]]
+                        "Névé left no clue. The unhelpful first read.": "read_source",
+                    }[observed["text"].strip()]
                     assert scripted_move == review_move
                     assert "dialogue_reference" not in output["output"]
                 if reconsider:
@@ -1969,6 +1995,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
                                passage_id=next(k for k,v in page["passages"].items() if "silver bell" in v))
+            elif native_pages:
+                frames = [json.loads(m["content"]) for m in packet["input"]]
+                excerpts = next(row["native_body_evidence"]["excerpts"] for row in frames if "native_body_evidence" in row)
+                assert len(excerpts) == 1 + (review_move == "read_source")
+                assert "silver bell" in excerpts[-1]["text"]
+                assert "Irrelevant background" not in str(excerpts)
+                segment = dict(kind="native_body_claim", text="Névé hid the silver bell.",
+                               excerpt_handles=[excerpts[-1]["excerpt_handle"]])
             elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
@@ -2514,6 +2548,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert not any(e["kind"] == "draft_requested" for e in events)
         initial = wire.adapter.fence.turn
         first_read = review_move = None
+        native_pages = ()
         world_page = research = False
         again = asyncio.run(post(stream=True, overrides=dict(client_work_state="none", working_text=None,
             surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
@@ -2616,13 +2651,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or source or world_page or session_kind in ("review", "compare_records", "without_notes"))
-    if evidence in {"source", "graph"} and (source or published):
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or source or bool(native_pages) or world_page or session_kind in ("review", "compare_records", "without_notes"))
+    if native_pages:
+        assert "Névé hid the silver bell." in saved["assistant_text"]
+        assert all(b"silver bell" not in call.content for call in decisions.calls)
+    if native_pages or (evidence in {"source", "graph"} and (source or published)):
         from application_state.agent_conversation.library import read_active_messages
         preview = saved["citation_preview"]
         assert preview == read_active_messages(saved["world_id"])["messages"][-1]["citation_preview"]
         assert preview["surface_id"] == surface
-        assert preview["native_body_citations" if source else "native_assertion_citations"]
+        assert preview["native_body_citations" if source or native_pages else "native_assertion_citations"]
     if evidence == "direct":
         assert "citation_preview" not in saved
     replay_stream = asyncio.run(post(stream=True, continuation=continuation))
@@ -2902,7 +2940,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if review_move == "clarify":
             assert frame["unresolved_question"]["detail"] == "Which canal?"
         if review_move == "read_source":
-            assert len(frame["related_authored_pages"]["pages"]) == (3 if third_read else 2)
+            if not native_pages:
+                assert len(frame["related_authored_pages"]["pages"]) == (3 if third_read else 2)
             assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
             if third_read:
                 assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
@@ -3188,8 +3227,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert followup.dialogue[-2].provider_message()["proposed_work"] == (
             semantic_pairs(build_history)[-1]["proposed_work"]
         ) == json.loads(messages[-1]["content"])["proposed_work"]
-    assert bool(turn.completion.native_body_citations) == source
-    assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
+    assert bool(turn.completion.native_body_citations) == (source or bool(native_pages))
+    assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == (source or bool(native_pages))
     assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False
     assert replay["plan_context"]["delivery_replay"] is True
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
@@ -4400,13 +4439,15 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
                 return start(self, *args)
         monkeypatch.setattr(EvidenceReview, "start", revoke)
     known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
-    observed = {"read_source": "The unhelpful first read.",
+    observed = {"read_source": "Névé left no clue. The unhelpful first read.",
                 "clarify": known + "\n\nTwo accounts disagree about which canal."}.get(move, known)
+    native_pages = []
     for title, body in [("Canals", observed), ("Canals ledger", known)]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, page.document_id, body)
+        body += "\n\n" + "Irrelevant background. " * 20
+        native_pages.append((save_page(tmp_path, page.document_id, body), body))
     from hashlib import sha256
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
@@ -4424,7 +4465,7 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         evidence.append(json.loads(wire))
         return sha256(wire).hexdigest()
 
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "native_pages", request, native_pages=native_pages,
         first_read="read", review_move=move, message_override="What did Névé hide and where?",
         experiment=(profile, [], retain))
     first, = [r["data"] for r in evidence if r["kind"] == "first_read"]
@@ -4552,9 +4593,10 @@ def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page" if read else "direct",
-                      request, check_empty_frame=not read, experiment=(profile, wires, retain),
+        body = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).\n\n" + "Irrelevant background. " * 20
+        native_pages = [(save_page(tmp_path, page.document_id, body), body)]
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "native_pages" if read else "direct",
+                      request, native_pages=native_pages if read else (), review_move="finish" if read else None, check_empty_frame=not read, experiment=(profile, wires, retain),
                       first_read="read" if read else None, message_override="What did Névé hide?" if read else None)
     observed = []
     for chunks in exports.values():
@@ -4805,7 +4847,7 @@ def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
     second.undo()
     assert service.open_conversation_draft(**scope)["markdown"] == added
     first.undo()
-    assert service.open_conversation_draft(**scope)["markdown"] == source
+    assert service.open_conversation_draft(**scope)["markdown"] == (source or bool(native_pages))
 
 
 @pytest.mark.parametrize("choice", ["find", "list"])
