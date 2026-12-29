@@ -1,3 +1,4 @@
+import {StandardActions} from "./StandardActions";
 import {ImmediateActions,ClassAbilities,type Ability} from "./Immediate";
 import {AllowanceBar,type Allowances} from "./AllowanceBar";
 import {combatSheetRead} from "./combatSheetRead";
@@ -272,6 +273,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
   return <>
+    {host?.casting?.standard&&<StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills}/>}
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
     {host?<ImmediateActions {...host}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
     {toolbar&&createPortal(<>

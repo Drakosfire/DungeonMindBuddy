@@ -630,6 +630,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      standard:visibleRecord.placement?actor=>import("../../combat/combatApi").then(api=>api.standardMenu(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor)):undefined,
       directions:visibleRecord.placement?(actor,recipient)=>import("../../combat/combatApi").then(api=>api.directions(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,recipient)):undefined,
       allowances:actor=>import("../../combat/combatApi").then(api=>api.turnAllowances(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor)),
       offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),

@@ -77,7 +77,7 @@ function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend
       action={id=>{
         const row=rows?.find(r=>r.occurrence===id);
         if(row?.state==='hold'&&!row.paid)return {note:<p>{row.reason?.endsWith(".")?row.reason:"Check "+row.reason+"."}</p>};
-        if(row&&row.state!=='facts'&&props.casting&&reading)return {trigger:inspecting=><AttackCast state={row.state} inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
+        if(row&&row.state!=='facts'&&props.casting&&reading)return {trigger:inspecting=><AttackCast held={row.held} state={row.state} inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>};
         const cost=live?.occurrence===id?"paid":bound?.occurrence===id?"magic":undefined;

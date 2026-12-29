@@ -1,0 +1,19 @@
+.pc .standard-actions .sheet-strike{justify-content:flex-start;gap:2px 4px;padding:4px 0}
+.pc .standard-actions small{font:400 13px var(--ui-font-body);color:#654529}
+.pc .standard-actions button.item-verb{font-size:14px}
+.standard-dialog .action-tabs,.standard-dialog .action-options,.standard-dialog .action-roll,.standard-dialog fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.standard-dialog .action-tabs,.standard-dialog fieldset{padding-block:8px}
+.standard-dialog .action-options,.standard-dialog .action-roll,.standard-dialog .item-targets{width:100%}
+.standard-dialog p{margin:6px 0;font-size:14px}
+.standard-dialog button[aria-pressed=true]{border-color:#9ac7ff;background:#263955}
+.standard-dialog form label{display:flex;align-items:center;gap:4px;min-height:30px;max-width:100%}
+.standard-dialog input[type=radio]{width:1rem;height:1rem;accent-color:#efbc5b}
+.standard-dialog input[type=text]{max-width:100%;min-width:0}
+.standard-dialog button.item-step{margin-left:auto}
+.standard-dialog fieldset{min-width:0}
+.standard-dialog :focus-visible{outline:2px solid #efbc5b;outline-offset:1px}
+
+.standard-dialog header{display:flex;justify-content:space-between;align-items:flex-start}
+.standard-dialog .save-label{width:100%}
+.standard-dialog button.item-step:disabled{opacity:.55}
+.standard-dialog .action-tabs button{font-size:14px;padding:4px 6px}
