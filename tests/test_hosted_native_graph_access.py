@@ -3860,8 +3860,26 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
         assert unchanged.json()["markdown"] == before.json()["markdown"]
     saved = hosted.client.request("POST", f"{editor}/commit", json=commit)
     assert saved.status_code == 200, saved.text
-    snapshot = hosted.client.request("GET", f"/api/live/workspace-documents/{plan.document_id}/snapshot")
-    assert snapshot.status_code == 200, snapshot.text
+
+    from application_state.content import service as content_service
+
+    body_checks = []
+    load_body = content_service._snapshot_body
+
+    def count_body(conn, obj):
+        body_checks.append(str(obj.work_object_id))
+        return load_body(conn, obj)
+
+    snapshot_path = f"/api/live/workspace-documents/{plan.document_id}/snapshot"
+    with monkeypatch.context() as count:
+        count.setattr(content_service, "_snapshot_body", count_body)
+        snapshot = hosted.client.request("GET", snapshot_path)
+        assert snapshot.status_code == 200, snapshot.text
+        assert body_checks == [plan.document_id]
+        body_checks.clear()
+        assert hosted.client.request("GET", snapshot_path, session="other-session").status_code == 403
+        assert body_checks == []
+
     assert snapshot.json()["record"]["title"] == "After"
     assert snapshot.json()["markdown"] == body["markdown"]
     path = f"/api/live/workspace-documents/{plan.document_id}/committed-revision"
@@ -3875,9 +3893,23 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
     assert hosted.client.request("GET", path, session="other-session").status_code == 403
     assert hosted.client.request("GET", path + "?world_id=managed").status_code == 403
 
-    if with_artwork:
-        from application_state.content import service as content_service
+    if not with_artwork:
+        read_snapshot = workspace_documents.get_workspace_document_snapshot
+        original_world = hosted.records["managed"]
 
+        def transfer_after_snapshot(*args):
+            result = read_snapshot(*args)
+            hosted.records["managed"] = original_world.model_copy(update={"owner_subject": OTHER_OWNER})
+            return result
+
+        with monkeypatch.context() as transfer:
+            transfer.setattr(workspace_documents, "get_workspace_document_snapshot", transfer_after_snapshot)
+            denied = hosted.client.request("GET", snapshot_path)
+            assert denied.status_code == 403
+            assert "A saved Plan." not in denied.text
+        hosted.records["managed"] = original_world
+
+    if with_artwork:
         title_only = {**body, "title": "Renamed", "expected_revision": snapshot.json()["loaded_revision"]}
         prepared_title = hosted.client.request("POST", f"{editor}/prepare", json=title_only)
         assert prepared_title.status_code == 200, prepared_title.text
