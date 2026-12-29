@@ -1099,7 +1099,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
         from .action_economy import Turn
         from .player_inventory import stock
         prior=[]
-        if saved.placement and binding_version is not None and not any(r.actor==attempt.actor for r in saved.draft.expenditures):
+        if saved.placement and binding_version is not None:
             prior=stock.db.history(scope,binding_version,pin.pc_id,saved.placement.campaign,conn=conn)
         account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"))
         if isinstance(attempt, Inspect):

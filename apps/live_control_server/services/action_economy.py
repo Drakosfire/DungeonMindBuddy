@@ -126,36 +126,13 @@ def weapon_profile(sheet):
 
 def legacy(saved, actor, rows, windows):
     draft = saved.draft
-    if any(r.actor == actor for r in draft.expenditures):
-        return []
-    # Import every relevant old round on the first write. Otherwise a
-    # correction in R7 could mask a legacy R8 payment (and vice versa).
-    by_round = {}
-    state = draft.effects
-    if state and state.history and (rows or draft.pools):
-        for i in state.turn_positions():
-            tick = state.history.ticks[i]
-            if tick.actor != actor or tick.number is None:
-                continue
-            if tick.kind == "turn.start":
-                key = digest([str(saved.encounter_id), state.history.stream, tick.id])
-            else:
-                key = digest([str(saved.encounter_id), actor, "initial"])
-                for a in reversed(state.anchors):
-                    if a.actor == actor:
-                        key = digest([str(saved.encounter_id), a.stream, a.id])
-                        break
-            by_round[tick.number] = dict(own=key, turn=key)
-    by_round.setdefault(draft.round, windows)
-    return [
-        entry
-        for number, scope in by_round.items()
-        for entry in legacy_round(saved, actor, rows, number, scope)
-    ]
-
-
-def legacy_round(saved, actor, rows, number, windows):
-    draft = saved.draft
+    # Older stock entries only prove a round. Keep that conservative hold
+    # on each ambiguous occurrence until the GM corrects the selected one.
+    # A newer payment (even a voided one) already has its own exact window.
+    number = draft.round
+    receipts = [r for r in draft.expenditures if r.actor == actor]
+    events = {r.event for r in receipts}
+    rows = [r for r in rows if r.get("operation") not in events]
     prior = stock.item_turn(rows, saved.encounter_id, number)
     keys = [
         "action" if k == "attack" else "bonus"
@@ -178,6 +155,12 @@ def legacy_round(saved, actor, rows, number, windows):
             turn=windows["turn"],
         )
         for k in keys
+        if not any(
+            r.pool == k
+            and r.window == windows["turn" if k == "slot" else "own"]
+            and r.event.startswith("legacy-")
+            for r in receipts
+        )
     ]
 
 
@@ -394,19 +377,20 @@ def draft_activation(conn, saved, draft):
     from application_state.combat_encounters.effects import preserve_starts
 
     preserve_starts(old, draft)
-    if (old.effects and old.effects.retcon) != (draft.effects and draft.effects.retcon):
+
+    def selection(d):
+        f = d.effects
+        return (d.round, f.cursor if f else 0, f.processed if f else 0, f and f.retcon)
+
+    if selection(old) != selection(draft):
         raise Conflict("Save the turn selection before casting.")
-    if (old.effects.processed if old.effects else 0) != (
-        draft.effects.processed if draft.effects else 0
-    ):
-        raise Conflict("Save the current turn before casting.")
     actor, operation = actions[0]
     row = next((a for a in old.entities if a.id == actor), None)
     if not row or not row.player_sheet or (old.effects and old.effects.pending):
         raise Conflict("Check the caster and resolve outstanding checks first.")
     pin = row.player_sheet
     prior = []
-    if saved.placement and not any(r.actor == actor for r in old.expenditures):
+    if saved.placement:
         scope = Scope(world_id=saved.world_id, native_world_id=pin.native_world_id)
         p = saved.placement
         prior = stock.db.history(

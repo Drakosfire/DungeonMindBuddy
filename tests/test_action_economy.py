@@ -267,9 +267,7 @@ def test_unlock_retroactive_crossbow_no_duplicate_or_later_refill():
     change, _, count, _ = c.resolve(saved, sheet, x, items, [])
     assert count == 1
     assert change.effects.history == state.history
-    reloaded = type(change).model_validate_json(
-        change.model_dump_json(by_alias=True)
-    )
+    reloaded = type(change).model_validate_json(change.model_dump_json(by_alias=True))
     saved = saved.model_copy(update={"draft": reloaded, "revision": saved.revision + 1})
     assert account().reason("Attack") == "Action spent this turn."
     with pytest.raises(e.Conflict, match="Already recorded"):
@@ -336,7 +334,7 @@ def test_first_retcon_preserves_later_legacy_payment():
         "later",
         9,
     )
-    later = e.Turn(saved, x.actor, {}, [], uuid4())
+    later = e.Turn(saved, x.actor, {}, rows, uuid4())
     assert later.reason("Attack") and not later.reason("bonus")
 
 
@@ -347,3 +345,62 @@ def test_opening_turn_does_not_reuse_future_receipts():
     selected = e.turns(saved, "a")
     saved.draft.effects = None
     assert e.turns(saved, "a") == selected
+
+
+def test_same_round_legacy_hold_is_local_and_new_stock_is_not_reimported():
+    saved, _, x, _ = replay_fixture()
+    state = saved.draft.effects
+    state.history.ticks[-2].number = 8
+    state.retcon = "first"
+    rows = [
+        dict(
+            version=1,
+            operation="old",
+            stock_event=dict(
+                encounter=str(saved.encounter_id), activation="Action", turn=8
+            ),
+        )
+    ]
+
+    def quote():
+        return e.Turn(saved, x.actor, {}, rows, uuid4())
+
+    correction = e.Decision(
+        actor=x.actor,
+        revision=1,
+        cast=uuid4(),
+        adjust="action",
+        spend=False,
+        reason="Used on second turn",
+        commit=True,
+    )
+    saved.draft.expenditures = quote().adjudicate(correction).expenditures
+    assert not quote().reason("Attack")
+    state.cursor, state.retcon = 12, "later"
+    assert quote().reason("Attack")
+    rows.clear()
+    e.Turn(saved, x.actor, {}, [], "new").commit(saved.draft, "Attack")
+    rows.append(
+        dict(
+            version=2,
+            operation="new",
+            stock_event=dict(
+                encounter=str(saved.encounter_id), activation="Action", turn=8
+            ),
+        )
+    )
+    assert not quote().prior
+    state.cursor, state.retcon = 10, "first"
+    assert not quote().reason("Attack")
+
+
+def test_draft_cast_must_not_travel_between_turns():
+    from types import SimpleNamespace as N
+
+    saved, *_ = replay_fixture()
+    saved.draft.effects.cursor = 13
+    after = saved.draft.model_copy(deep=True)
+    after.pools.append(N(actor="a", operation="cast"))
+    after.effects.cursor = 10
+    with pytest.raises(e.Conflict, match="turn selection"):
+        e.draft_activation(None, saved, after)
