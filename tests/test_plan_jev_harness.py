@@ -1784,7 +1784,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     return httpx.Response(200, request=req, headers={"content-type":"text/event-stream"},
                         text="".join("data: "+json.dumps(chunk)+"\n\n" for chunk in chunks))
             if packet["text"]["format"]["name"] == "world_evidence_review":
-                assert review_move and not self.calls
+                assert review_move and review_move != "skipped" and not self.calls
                 if recap:
                     observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
                     if review_move == "finish" or core_world:
@@ -2951,7 +2951,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
             if third_read:
                 assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
-    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or lexical or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+    extra_decision = (
+        review_move in ("read_source", "skipped") or lexical or (evidence == "world_page_stale" and not first_read)
+        or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"}
+    )
+    assert len(decisions.calls) == int(research) + (4 if third_read else 1 + int(extra_decision))
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         expected_state = {"surface": "world", "user_utterance": request.message}
@@ -4078,11 +4082,11 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         title = "A" * 176 + f" [prior](/play?world=private-scope&run={uuid4()}&evidence_revision=2)"
         monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(
             markdown=f"# {title}\n\n{V2_SOURCE_MARKDOWN}"))
-    reasoning = kind == "reason"
-    if reasoning:
+    skip_review = kind == "reason"
+    if skip_review:
         kind = "review"
     thought = "The Watcher stayed home."
-    if reasoning:
+    if skip_review:
         thought += " [prior](/adventure?documentId=22222222-2222-4222-8222-222222222222)"
     run = sessions.ended_session("The ferryman joined. The boat left.", thought)
     actual = campaign_session.read_campaign_session
@@ -4108,16 +4112,42 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
             application_state_dsn, monkeypatch, tmp_path, surface,
             "world_page" if kind == "mixed" else "unavailable", request,
             message_override="What happened last session and what did Névé hide?",
-            hosted=boundary, session_kind=kind, review_move="finish" if reasoning else None)
+            hosted=boundary, session_kind=kind, review_move="skipped" if skip_review else None)
     read, = opened
     assert str(read["run_id"]) == run and read["world_id"] == "managed" and read["review_revision"] == 1
     assert read["include_plan"] == (kind == "plan")
     assert read["include_preparation"] == (kind == "preparation")
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
-    if reasoning:
-        stop, = (e.scheduler_stop for e in execution.events if e.kind == "native_read_batch_concluded_v1")
-        assert stop.review.move == "finish" and stop.review.basis_event_id == event.event_id
+    if skip_review:
+        from types import SimpleNamespace
+
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+        from application_state.agent_conversation.neighborhood_replay import ExcludedReplayCandidate
+        from application_state.agent_conversation.world_session_selection import DESCRIPTIONS
+        from apps.live_control_server.services.pi_evidence_review import _has_review_lead
+
+        batch, final = (e for e in execution.events if type(e) is NativeRetrievalSelectedV2)
+        assert batch.post_read_plan == "review_after_reads"
+        excluded = batch.exclusion_replay.candidates
+        assert {DESCRIPTIONS["plan"], DESCRIPTIONS["preparation"]} <= {row.kind for row in excluded}
+        assert final.operation == "finish_retrieval" and final.native_follow_up is None
+        assert not any(e.kind == "native_read_batch_concluded_v1" for e in execution.events)
+
+        parent = SimpleNamespace(candidates=excluded, allowed_operations=("select_candidates", "finish_retrieval"))
+        settled = execution.events[:final.sequence]
+        assert not _has_review_lead(parent, batch, settled)
+        empty_record = event.record.model_copy(update={"source": event.record.source.model_copy(update={"passages": ()})})
+        empty_read = event.model_copy(update={"record": empty_record})
+        assert _has_review_lead(parent, batch, [empty_read if row is event else row for row in settled])
+
+        passage = ExcludedReplayCandidate(handle="native-direct-source:another", label="River crossing",
+                                         kind="Exact source section")
+        revisitable = [*excluded, passage]
+        expanded = batch.model_copy(update={"exclusion_replay": batch.exclusion_replay.model_copy(
+            update={"candidates": revisitable, "total": len(revisitable)})})
+        assert _has_review_lead(SimpleNamespace(candidates=revisitable, allowed_operations=parent.allowed_operations),
+                                expanded, settled)
     if kind == "review":
         claim, = turn.completion.answer_segments
         assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined. The boat left."
@@ -4137,9 +4167,10 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
                        and e.selection_event_id == event.selection_event_id for e in execution.events)
         return
     assert event.record.source.kind == ("review" if kind == "mixed" else kind)
-    closure, = (e for e in execution.events if e.kind == "native_read_batch_concluded_v1")
-    assert event.event_id in closure.read_event_ids and event.selection_event_id == closure.selection_event_id
-    assert len(closure.read_event_ids) == (2 if kind == "mixed" else 1)
+    if not skip_review:
+        closure, = (e for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+        assert event.event_id in closure.read_event_ids and event.selection_event_id == closure.selection_event_id
+        assert len(closure.read_event_ids) == (2 if kind == "mixed" else 1)
     from application_state.agent_conversation import world_session_selection as selection
     if kind == "review" and surface == "workspace":
         from types import SimpleNamespace
