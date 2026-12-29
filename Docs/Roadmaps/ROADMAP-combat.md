@@ -2,7 +2,7 @@
 
 ## Next H5 slice · Immediate attacks on another turn
 
-**Proposed** · On Baergrom’s turn, choose Commander’s Strike on his sheet
+[Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · **Delivery goal** · On Baergrom’s turn, choose Commander’s Strike on his sheet
 and offer Bonogo a strike. If Bonogo accepts, use his weapon, target and
 rolls in the existing attack panel. Return to Baergrom with his remaining
 attacks visible. Initiative never moves.
@@ -210,7 +210,7 @@ Preserve the GM-only projection boundary and historical evidence.
 ## H5 resume
 
 [Turn navigation and retcons](#back-next-turn-and-retcons) shipped.
-Next proposed scope is [immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn).
+Next scope is [immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn).
 The [standing spell goal](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells) retains spell coverage and verification.
 
 ### Historical H5.1–H5.3 handoff
@@ -326,7 +326,7 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 
 | Priority | Gap | Exit test |
 | --- | --- | --- |
-| Proposed next · H5 | [Immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn) | Bonogo can strike during Baergrom’s turn, paying his own Reaction. Transfer to the officer grant without changing initiative. |
+| In progress · H5 | [Immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn) | Bonogo can strike during Baergrom’s turn, paying his own Reaction. Transfer to the officer grant without changing initiative. |
 | Follow-up · Combat loading | One signed-in encounter load failed and recovered on reload. Cause unknown. | Reproduce from a cold open and distinguish encounter loading from subsequent sheet reads before changing retry behavior. |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
