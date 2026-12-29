@@ -4414,9 +4414,13 @@ def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path,
     page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
         kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
         authority_state="draft", visibility_state="internal")
-    save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    text = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
+    text += "\n\n" + "Irrelevant background. " * 20
+    saved = save_page(tmp_path, page.document_id, text)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
-        "world_page" if mode=="read" else "direct", request, first_read=mode,
+        "native_pages" if mode == "read" else "direct", request, first_read=mode,
+        native_pages=[(saved, text)] if mode == "read" else (),
+        review_move="finish" if mode == "read" else None,
         message_override="What did Névé hide?" if mode=="read" else "Invent a complication.")
 
 
