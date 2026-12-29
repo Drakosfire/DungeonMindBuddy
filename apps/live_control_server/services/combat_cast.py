@@ -1116,9 +1116,10 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
                 and not last.undone
                 else None
             )
-            return cast_commit.save(
-                conn, saved, cast_commit.undo(saved, attempt.undo, refund), authorize
-            )
+            from . import funding
+            draft = cast_commit.undo(saved, attempt.undo, refund)
+            funding.undo(conn, saved, attempt.undo, draft)
+            return cast_commit.save(conn, saved, draft, authorize)
         row = next((a for a in saved.draft.entities if a.id == attempt.actor), None)
         sheet = row and row.player_sheet
         if not sheet or sheet.native_world_id != scope.native_world_id:
