@@ -8,14 +8,16 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from . import attack_worker
 
 PIN = "b5441d65273e30feeb041b1d18cf755b8f5962f108f210188f7667082adcd74e"
+SOURCE_PIN = "6f05a7ff32259b14cf938b09f31ba618b61605a1b236c51ac02b827184c03bdc"
 
 
 @cache
 def profiles():
     raw = (attack_worker.BUNDLE / "interventions.json").read_bytes()
-    rows = json.loads(
-        (attack_worker.BUNDLE.parent / "intervention_sources.json").read_bytes()
-    )
+    evidence = (attack_worker.BUNDLE.parent / "intervention_sources.json").read_bytes()
+    if sha256(evidence).hexdigest() != SOURCE_PIN:
+        raise Conflict("The printed roll adjustment profile changed.")
+    rows = json.loads(evidence)
     if sha256(raw).hexdigest() != PIN:
         raise Conflict("The installed roll adjustments changed.")
     grants = json.loads(raw)["grants"]

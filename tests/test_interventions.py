@@ -106,3 +106,23 @@ def test_unlocked_turn_and_existing_balance():
     draft, *_ = attempt()
     assert sum(e.units for e in draft.expenditures if e.pool == "dice") == 4
     assert draft.effects.retcon == "first"
+
+
+def test_edited_source_cannot_grant_all_fighters(tmp_path, monkeypatch):
+    import json
+
+    folder = tmp_path / "bundle"
+    folder.mkdir()
+    original = i.attack_worker.BUNDLE
+    (folder / "interventions.json").write_bytes(
+        (original / "interventions.json").read_bytes()
+    )
+    changed = json.loads((original.parent / "intervention_sources.json").read_bytes())
+    (row,) = changed.values()
+    row["source"]["passages"] = []
+    assert not immediate.match(row["source"], ["", ""], {"fighter": 6})
+    (tmp_path / "intervention_sources.json").write_text(json.dumps(changed))
+    monkeypatch.setattr(i.attack_worker, "BUNDLE", folder)
+    i.profiles.cache_clear()
+    with pytest.raises(Conflict, match="profile"):
+        i.profiles()
