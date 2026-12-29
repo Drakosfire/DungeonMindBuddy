@@ -362,6 +362,7 @@ class DamageOccurrence(BaseModel):
 
 
 class CastReceipt(BaseModel):
+    ability: str | None = Field(default=None, min_length=1, max_length=160, exclude_if=lambda v: v is None)
     item_pc: str | None = Field(default=None, min_length=1,max_length=256,exclude_if=lambda v:v is None)
     impacts: list[DamageOccurrence] = Field(default_factory=list, max_length=7, exclude_if=lambda v: not v)
     consequences: list[AreaNotice | ForcedMove] = Field(default_factory=list, max_length=8, exclude_if=lambda v: not v)

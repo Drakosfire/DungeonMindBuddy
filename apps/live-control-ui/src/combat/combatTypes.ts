@@ -108,7 +108,7 @@ export type CastConsequence =
   | {kind:"push_unsecured_inside_away"|"audible";feet:number};
 
 export interface CombatEncounterDraft {
-  last_cast?: {item_pc?:string;impacts?:{index:number;source:string;target:string;taken:number}[];consequences?:CastConsequence[];before?:Record<string,{hp:number}>;artifact?:string;payment?:import("./stagedSave").Receipt;revision:number;cast:string;hits:number;damage:number;undone:boolean};
+  last_cast?: {ability?:string;item_pc?:string;impacts?:{index:number;source:string;target:string;taken:number}[];consequences?:CastConsequence[];before?:Record<string,{hp:number}>;artifact?:string;payment?:import("./stagedSave").Receipt;revision:number;cast:string;hits:number;damage:number;undone:boolean};
   expenditures?: {actor:string;event:string;operation?:string;pool:string;units:number;voided:boolean}[];
   pools?: import("./stagedSave").Receipt[];
   effects?: EncounterEffects | null;

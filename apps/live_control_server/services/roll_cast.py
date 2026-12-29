@@ -293,14 +293,34 @@ def armor_sources(state):
     return result
 
 
+def activation_terms(state, actor):
+    # Identical grants never stack. Distinct additions precede spell floors.
+    best = {}
+    for e in state.active if state else []:
+        a = e.activation
+        if a and a.kind == "armor" and e.source_id == actor:
+            if a.grant not in best or a.value >= best[a.grant]["value"]:
+                best[a.grant] = dict(id=e.id, operator="add", value=a.value)
+    return list(best.values())
+
+
+def activation_bonus(state, actor):
+    return sum(t["value"] for t in activation_terms(state, actor))
+
+
 def project_armor(saved):
     state = saved.draft.effects
     bindings(state)
     sources = armor_sources(state)
     projections = {}
     for row in saved.draft.entities:
-        if row.id in sources and type(row.ac) is int and row.ac >= 0:
-            projections[row.id] = attack_worker.ask({"derived_ac":dict(
-                recorded=row.ac, grants=sources[row.id]
+        terms = activation_terms(state, row.id)
+        if (terms or row.id in sources) and type(row.ac) is int and row.ac >= 0:
+            base = row.ac + sum(t["value"] for t in terms)
+            result = attack_worker.ask({"derived_ac":dict(
+                recorded=base, grants=sources.get(row.id, [])
             )})
+            if type(result.get("effective")) is not int:
+                raise Conflict("Check active armor before continuing.")
+            projections[row.id] = dict(result, recorded=row.ac, applied=terms + result["applied"])
     return dict(status="armor", projections=projections)

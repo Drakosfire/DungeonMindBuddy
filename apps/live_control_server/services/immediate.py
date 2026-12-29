@@ -14,7 +14,7 @@ from application_state.combat_encounters.types import Expenditure
 from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
-from . import interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
+from . import activations, interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
 from .combat_corpus_sheets import claims_registered_sheet, read_attached_sheet
 from .player_inventory import capabilities
 
@@ -120,6 +120,7 @@ def verified(world, pc, revision, operation, pin, ranks):
         ],
         next((r for r in release()["riders"] if test(r)), None),
         [k for k, row in interventions.profiles().items() if test(row["source"])],
+        [k for k, row in activations.profiles().items() if test(row["source"])],
     )
 
 
@@ -504,7 +505,7 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
     with checked_unit_of_work() as conn:
         saved = _standard(conn, scope.world_id, encounter_id)
     last = saved.draft.last_cast
-    if isinstance(x, Decline) and last and last.cast == x.cast:
+    if isinstance(x, (Decline, activations.Use)) and last and last.cast == x.cast:
         ensure(
             not last.undone
             and last.revision == saved.revision
@@ -550,8 +551,15 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
                 ]
             authorize()
             return dict(status="loadout", view=view)
+        abilities = activations.inspect(scope, version, saved, x.actor)
         authorize()
-        return dict(status="directions", grants=grants)
+        return dict(status="directions", grants=grants, abilities=abilities)
+    if isinstance(x, activations.Use):
+        draft = activations.use(scope, version, saved, x)
+        with checked_unit_of_work() as conn:
+            ensure(_standard(conn, scope.world_id, encounter_id) == saved)
+            confirm_pins(conn, scope, saved, x)
+            return cast_commit.save(conn, saved, draft, authorize)
     offer = prepare(scope, version, saved, x)
     recipient = member(saved.draft, x.actor)
     pinned(scope, recipient)

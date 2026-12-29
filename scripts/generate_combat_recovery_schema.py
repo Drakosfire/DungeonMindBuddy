@@ -22,7 +22,7 @@ def build_schema():
             if key == 'PoolReceipt':
                 optional.add('spent_turn')
             if key == 'CastReceipt':
-                optional.update({'payment', 'consequences', 'impacts', 'item_pc'})
+                optional.update({'ability', 'payment', 'consequences', 'impacts', 'item_pc'})
             if key == 'CombatEntity':
                 optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
@@ -30,7 +30,7 @@ def build_schema():
             if key == 'CombatEncounterDraft':
                 optional.update({'pools', 'last_cast','expenditures'})
             if key == 'OngoingEffect':
-                optional.update({'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
+                optional.update({'activation', 'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
             if key == 'RollGrant':
                 optional.update(('retry', 'armor'))
             if key == 'Lifetime':
