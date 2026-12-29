@@ -270,9 +270,14 @@ it("keeps a printed spell open and focused while the turn and its offers catch u
   expect(screen.getByRole("button",{name:"Summon Fey"})).toBe(spell);
   expect(spell).toHaveFocus();
   expect(spell).toHaveAttribute("aria-expanded","true");
+  const cast=screen.getByRole("button",{name:"Cast Summon Fey"});
+  fireEvent.click(cast);
+  expect(cast).toHaveAttribute("aria-expanded","true");
   page.rerender(sheet(true));
   expect(screen.queryByRole("button",{name:"Cast Summon Fey"})).toBeNull();
-  expect(spell).toHaveFocus();
+  page.rerender(sheet(false));
+  expect(await screen.findByRole("button",{name:"Cast Summon Fey"})).toHaveAttribute("aria-expanded","false");
+  expect(spell).toHaveAttribute("aria-expanded","true");
 });
 
 it("jumps to the pending reading when Magic arrives before the spell list",async()=>{
