@@ -102,6 +102,27 @@ describe("managed native graph API", () => {
     await expect(api.readCreateContext!()).rejects.toBeInstanceOf(NativeGraphDemoApiError);
   });
 
+  it("keeps the newer display projection when the earlier canvas response is delayed", async () => {
+    let releaseOld!: (value: Response) => void;
+    const olderResponse = new Promise<Response>(resolve => { releaseOld = resolve; });
+    const newerValidator = "d".repeat(64);
+    const newer = response(graphEnvelope("revision-2"));
+    newer.headers.set("X-Buddy-Graph-Projection", newerValidator);
+    const older = response(envelope());
+    older.headers.set("X-Buddy-Graph-Projection", "a".repeat(64));
+    const fetcher = vi.fn().mockReturnValueOnce(olderResponse).mockResolvedValueOnce(newer)
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { "X-Buddy-Graph-Projection": newerValidator } }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse: {} });
+
+    const initial = api.readGraph();
+    const current = await api.readGraph();
+    expect(current.revision_id).toBe("revision-2");
+    releaseOld(older);
+    expect(await initial).toBe(current);
+    expect(await api.readGraph()).toBe(current);
+    expect(new Headers(fetcher.mock.calls[2][1].headers).get("X-Buddy-Graph-Projection")).toBe(newerValidator);
+  });
+
   it("does not serialize cold, revalidated or new revision snapshots", async () => {
     const validator = "c".repeat(64);
     const headers = { "X-Buddy-Graph-Projection": validator };
