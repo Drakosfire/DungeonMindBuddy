@@ -32,7 +32,7 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
   renderRow: (entity: CombatEntity, projection: CombatProjectionControl) => ReactNode;
   corpusScope?: {worldId: string; encounterId: string};
 }) {
-  const turn = JSON.stringify([draft.active_turn_entity_id, draft.round, draft.effects?.cursor]);
+  const turn = JSON.stringify(draft.active_turn_entity_id ? [draft.active_turn_entity_id, draft.round] : null);
   const [selection, setSelection] = useState<{turn:string; id:string; trigger?:HTMLButtonElement} | null>(null);
   // Replace a manual inspection only on a new turn. Sync before mounting any
   // sheet readers so a stale actor never receives the incoming turn's draft.
