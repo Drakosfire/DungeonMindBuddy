@@ -122,7 +122,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             concentration=bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
             notes=notes,
             instructions=terms.pop("instructions", []),
-            rounds_left=None,
+            rounds_left=terms.pop("rounds_left", None),
             **terms,
         )
     )
