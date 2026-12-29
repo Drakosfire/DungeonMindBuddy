@@ -421,11 +421,42 @@ def install_passage_reader(monkeypatch, view_type, requested):
                 source_artifact_id=artifact, source_revision_id=revision, span_id=span,
             )
             rows.append(None if source is None else SimpleNamespace(
+                artifact=source.source_artifact, revision=source.source_revision, epoch=source.authority_epoch,
                 proof=source.span_proof, body_size=len(source.body_bytes),
             ))
         return tuple(rows)
 
     monkeypatch.setattr(view_type, 'get_native_span_metadata', span_metadata, raising=False)
+
+
+def test_graph_first_page_assertion_keeps_coverage_after_reclaim(lane, monkeypatch):
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV1
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    publish(lane, qualified=True)
+    context, _ = query(lane)
+    access = context.pinned[1]
+    install_passage_reader(monkeypatch, type(access.source_view), [])
+    budget = NativeRecapTransferBudget(lambda: access)
+    auth = grant(context)
+    reads, missing = read_selected(context, auth, GM, reserve_transfer=budget)
+    assert reads and not missing
+    before = dict(budget._charged)
+    assert before and read_selected(context, auth, GM, reserve_transfer=budget) == (reads, missing)
+    assert budget._charged == before
+    event = NativePlanAssertionReadObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=auth.event_id,
+        reads=reads, unavailable_assertion_ids=(), status="complete")
+    reclaimed = NativeRecapTransferBudget(lambda: access)
+    reclaimed.restore_checkpoint(SimpleNamespace(events=(event,)))
+    span = reads[0].spans[0]
+    ref = access.parsed.get_evidence(span.evidence_ref_id)
+    source = access.source_view.get_native_text_source(source_artifact_id=span.source_artifact_id,
+        source_revision_id=span.source_revision_id, span_id=ref.source_span_ref_id)
+    remainder = SimpleNamespace(start_byte=span.end_byte, end_byte=len(source.body_bytes))
+    assert 0 < remainder.start_byte < remainder.end_byte
+    assert reclaimed.reuse_transfer is None
+    for allowance in (budget, reclaimed):
+        assert not allowance.reserve(source.source_artifact, source.source_revision, remainder, remainder.end_byte)
 
 
 def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypatch):
