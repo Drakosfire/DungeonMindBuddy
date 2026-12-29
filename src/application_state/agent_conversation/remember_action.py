@@ -8,7 +8,7 @@ CHOICES = {
 }
 
 
-def remember(action, domain, *, lineup=None):
+def remember(action, domain, *, lineup=None, page_scope=False):
     if domain != "remember":
         return action
     work, *rest = action.questions
@@ -18,6 +18,19 @@ def remember(action, domain, *, lineup=None):
             or set(work.options) != set(work.option_descriptions)):
         raise ValueError("Expected the original Remember menu")
     descriptions = dict(work.option_descriptions)
+    if page_scope:
+        descriptions["read_saved_work"] = (
+            "Answer from the open saved page. When the question asks what this page says, "
+            "a named person, place or event is the subject within it. A quote or citation "
+            "from this page needs only this action.")
+        descriptions["read_saved_work_and_source"] = (
+            "Only when the user asks for BOTH the open page AND independent evidence, "
+            "such as comparing this page with a separate session recap. A subject name "
+            "or a request to cite the passage does not request another source.")
+        descriptions["read_source"] = (
+            "Search World records or rules for facts without using the open page. "
+            "Use this for a named document requested independently of the current page. "
+            "If the question is about a subject on this page, choose read_saved_work.")
     choices = dict(CHOICES)
     if lineup == "lineup_v2":
         descriptions["read_source"] = (

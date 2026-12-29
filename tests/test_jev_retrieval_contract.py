@@ -2337,3 +2337,46 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
             vote.validate_menu(recorded, captured=flash.body(swapped))
     with pytest.raises(ValueError):
         vote.validate_menu(absent, captured=flash.body(absent))
+
+
+@pytest.mark.parametrize("domain", ["remember", "decide"])
+def test_saved_build_scope_changes_only_remember_read_descriptions(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, domain_question, prepare_action_v1
+    from application_state.agent_conversation import hybrid_action as flash
+    from tests.test_typed_remember import stream
+
+    source, _, _ = _domain_pair()
+    with pytest.raises(ValueError, match="saved Build page"):
+        type(source).model_validate_json(source.model_copy(update={
+            "domain_menu": "document_v4", "inventory_menu": "page_v3",
+        }).model_dump_json(by_alias=True))
+    base = source.model_copy(update=dict(domain_menu="document_v4", inventory_menu="v2",
+        saved_origin="build", draft_origin="build", suggestion_origin="build",
+        core_build_focus=True, focus_scope="reference_v1"))
+    before = domain_question(base)
+    q, = before.questions
+    wire = json.dumps(dict(model=before.model, state=before.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)
+    })).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+    actions = []
+    for version in ("v2", "page_v3"):
+        saved = base.model_copy(update={"inventory_menu": version}).model_dump_json(by_alias=True)
+        parent = type(base).model_validate_json(saved)
+        assert domain_question(parent) == before
+        link = bind_domain_v1(parent, wire, response)
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        actions.append(prepare_action_v1(action, link))
+    old, current = actions
+    if domain != "remember":
+        assert old == current
+        return
+    assert old.questions[0].options == current.questions[0].options
+    changes = {k for k, v in flash.menu(old).items() if flash.menu(current)[k] != v}
+    assert changes == {"read_source", "read_saved_work", "read_saved_work_and_source"}
+    selection = flash.decode(stream(dict(action="read_saved_work")))
+    for recorded, swapped in ((old, current), (current, old)):
+        selection.validate_menu(recorded, captured=flash.body(recorded))
+        with pytest.raises(ValueError, match="Changed Flash request"):
+            selection.validate_menu(recorded, captured=flash.body(swapped))

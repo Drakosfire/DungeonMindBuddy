@@ -145,7 +145,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     core_build_focus: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2", "page_v3", "lineup_v1", "lineup_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     make_action_wording: Literal["save_scope_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -171,6 +171,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         if self.inventory_menu and (self.world_opening_version != "v4" or not self.source_scope
                                     or self.revision_objective or self.reference_kinds):
             raise ValueError("Inventory requires an ordinary authorized World opening")
+        if self.inventory_menu == "page_v3" and not self.core_build_focus:
+            raise ValueError("Page scope wording requires a saved Build page")
         if self.core_build_focus and self.saved_origin != "build":
             raise ValueError("Core Page focus requires a saved Build origin")
         if self.focus_scope and (

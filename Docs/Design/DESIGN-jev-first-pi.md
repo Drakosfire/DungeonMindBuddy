@@ -542,6 +542,13 @@ through follow-ups. A matching encounter title or roster cannot establish
 what was prepared historically. Recover recorded decisions with the menu
 that was offered. Deploy readers for `lineup_v2` before relying on new records.
 
+On a saved Build page, Remember uses `page_v3` to distinguish the subject of
+a question from its source. A named subject or request for a citation on this
+page stays with `read_saved_work`. An independent document uses `read_source`.
+Only requests needing both sources use `read_saved_work_and_source`. Preserve
+the same authorized options, Domain question and evidence checks. Replay v2
+with its original descriptions. New records require a page_v3-aware reader.
+
 The host owns authorization and document identity. A model title is a lookup
 hint only. An evidence question preserves the current constraints and prior
 referent. Neither field establishes a fact. Optional research for discussion
