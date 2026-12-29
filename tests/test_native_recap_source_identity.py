@@ -392,3 +392,28 @@ def test_tiny_recap_fails_closed_for_unsplittable_scalar_and_preserves_crlf():
     for span in spans:
         assert not (0 < span.start_byte < len(raw) and raw[span.start_byte - 1:span.start_byte + 1] == b'\r\n')
         assert not (0 < span.end_byte < len(raw) and raw[span.end_byte - 1:span.end_byte + 1] == b'\r\n')
+
+
+def test_large_recap_sentence_groups_retain_exact_bytes_and_authority(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_recap_source_admission as admission
+
+    played = "# Played\r\n" + "x" * 1800 + "\r\n\r\n"
+    prep = "Planning notes: " + ("Élodie " + "y" * 300 + "!” ") * 10 + "\r\n"
+    raw = (played + prep).encode()
+    digest = sha256(raw).hexdigest()
+    coverage, *spans = _recap_source_spans(raw.decode(), raw, digest)
+    primary = [s for s in spans if s.domain_metadata[0].payload["context_type"] == "recap_passage"]
+    assert coverage.domain_metadata[0].payload["complete"]
+    assert len(primary) > 2
+    assert primary[0].end_byte == len(played.encode())
+    assert b"".join(raw[s.start_byte:s.end_byte] for s in primary) == raw
+    for i, span in enumerate(primary):
+        piece = raw[span.start_byte:span.end_byte]
+        assert piece.decode().strip()
+        assert span.expected_slice_sha256 == sha256(piece).hexdigest()
+        assert span.domain_metadata[0].payload["planned"] is (i > 0)
+    monkeypatch.setattr(admission, "MAX_NATIVE_TEXT_SPANS", 3)
+    coverage, first, last = _recap_source_spans(raw.decode(), raw, digest)
+    assert coverage.domain_metadata[0].payload["complete"]
+    assert first.end_byte == last.start_byte == len(played.encode())
+    assert last.end_byte == len(raw)
