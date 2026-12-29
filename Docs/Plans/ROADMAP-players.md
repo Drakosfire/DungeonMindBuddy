@@ -1,5 +1,13 @@
 # Players in Buddy
 
+**Precision Attack** · [Combat settlement](../Roadmaps/ROADMAP-combat.md#precision-attack-on-a-miss).
+Players supplies the revision, class rank and immutable printed feature.
+The Fighter 6 profile checks the maneuver and die evidence on page 2
+and reuses the same verified extraction as Commander’s Strike. A class,
+actor name or partial text alone cannot grant it. New layouts or ranks
+need separately verified evidence. The current opening balance belongs
+to this encounter. The sheet and its reading remain unchanged.
+
 [Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · [Shipped in standard Combat](../Roadmaps/ROADMAP-combat.md#immediate-attacks-on-another-turn). Resolve grants from the exact pinned revision. Keep printed capacity and class ranks separate from remaining dice and the interrupted turn. A changed or ambiguous sheet needs fresh evidence. Do not accept a whole reading implicitly.
 
 [Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [Combat owns turn allowances](../Roadmaps/ROADMAP-combat.md#turn-allowances). The pinned sheet supplies class ranks and occurrences. Editing a slot count or restoring a shared pool does not consume an Action. A GM allowance correction never changes shared inventory or slots.
