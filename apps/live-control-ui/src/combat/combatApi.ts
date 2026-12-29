@@ -257,6 +257,15 @@ export async function castDecision(world:string,id:string,revision:number,body:o
   return reply;
 }
 
+export async function standardMenu(world:string,id:string,revision:number,actor:string){
+  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,standard:true}),
+  });
+  const result=await readJson<import('../players/StandardActions').Menu>(response);
+  if(result.status!=="standard"||!Array.isArray(result.roots)||!result.forms)throw Error("Reopen the sheet to check actions.");
+  return result;
+}
+
 export async function directions(world:string,id:string,revision:number,actor:string,recipient?:string){
   return readJson<import('../players/Immediate').Projection>(await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,directions:true,recipient}),

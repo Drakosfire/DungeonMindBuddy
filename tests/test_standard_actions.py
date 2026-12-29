@@ -330,6 +330,9 @@ def test_grant_reuses_term():
         s = setup()[0]
         first = act(s, key, stats=BONOGO, grant=grant, **facts)
         assert first.draft.expenditures[0].pool == "bonus"
+        t = action_economy.Turn(first, "a", BONOGO, [], "inspect", granted=[grant])
+        view = actions.inspect(t, first.draft.entities[0], BONOGO, [grant])
+        assert view["grants"][0]["hold"] == "Bonus Action spent this turn."
         normal = act(s, key, stats=BONOGO, **facts)
         assert (
             normal.draft.effects.active[0].standard
@@ -590,3 +593,39 @@ def test_held_spell_prepaid_at_ready_only(monkeypatch):
     assert run(c.Undo(revision=current[0].revision, undo=a.cast))["status"] == "saved"
     assert current[0].draft.effects.active == [held]
     assert latest(None, None, None, None, "slot:2") == (2, 0)
+
+
+@worker
+def test_level_one_attack_and_magic_providers():
+    from tests.test_live_attack import fixture, c
+    from tests.test_item_actions import c as items
+
+    saved, fighter, op, equipment = setup()
+    vars(fighter.sheet).update(FIGHTER | dict(abilities={"str": 16, "dex": 16}))
+    del equipment[0]["reviews"][0]["observation"]["binding"]["rider"]
+    for values in [[9], [4]]:
+        ask = items.resolve(saved, fighter, op, equipment, [])
+        op.answers.append(items.Answer(request=ask["request"], value=values))
+    draft, stack, remaining, cost = items.resolve(saved, fighter, op, equipment, [])
+    assert draft.entities[1].hp == 5 and cost == "Action"
+    assert stack["key"] == "stack" and remaining == 1
+
+    saved, attempt, pair, sheet = fixture(False)
+    sheet.update(WIZARD | dict(abilities={"int": 16}, attacks="Fire Bolt · +5 · 1d10 Fire"))
+    for span in pair[1].evidence.spans:
+        span.text = {
+            "ProfBonus": "+2", "spellCastingClass0": "Wizard",
+            "spellCastingAbility0": "INT", "spellSource1": "Wizard",
+            "spellSaveHit1": "+5", "spellAtkBonus0": "+5",
+        }.get(span.id, span.text)
+    with pytest.raises(Conflict):
+        c.bind(pair, vars(fighter.sheet), attempt)
+    binding = c.bind(pair, sheet, attempt)
+    assert c.evaluate(saved, attempt, binding)["decision"]["count"] == 1
+    attempt.targets = ["b"]
+    attempt.rulings = {"b": c.Ruling(scope="character")}
+    for value in [dict(d20=[10], dice={}), dict(faces=[4], apply=False)]:
+        result = c.evaluate(saved, attempt, binding)
+        attempt.answers.append(dict(request=result["request"], value=value))
+    result = c.evaluate(saved, attempt, binding)
+    assert result["events"][0]["life"]["hp"] == 36

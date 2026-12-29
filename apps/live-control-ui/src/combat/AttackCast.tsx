@@ -10,8 +10,8 @@ import './EffectPanel.css';
 import './AttackCast.css';
 
 type Cover="none"|"half"|"three_quarters";
-type Ruling={distance_ft?:number;defenses?:Record<string,string>;type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
-type Attempt={
+type Ruling={sees_attacker?:boolean;distance_ft?:number;defenses?:Record<string,string>;type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Attempt={ready?:string;triggered?:string;
   label_review?:string;
   origin_ability?:string;
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;willing?:boolean;consume_material?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
@@ -19,17 +19,17 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-export type Decision={roll_grant?:{modifier?:{operator:"add"|"minimum";value:number};requires_willing?:boolean;casting_time?:string;range?:string;concentration?:boolean;creature_type?:string;on_failure?:{name:string};signed_die:number;range_feet:number;visible:boolean;components:string;seconds:number};timed?:boolean;requires_willing?:boolean;material?:{minimum_gp:number;consumed:boolean}|null;change?:{feet:number};seconds?:number;delayed?:{base:number;sides:number;trigger:string};next_attack?:{mode:"disadvantage"};perception?:"see_or_hear";terrain?:{terrain:string;extra_foot_per_foot:number};roll_pools?:{type:string;count:number;sides:number}[];mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'next_attack'}|{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+export type Decision={can_ready?:boolean;roll_grant?:{modifier?:{operator:"add"|"minimum";value:number};requires_willing?:boolean;casting_time?:string;range?:string;concentration?:boolean;creature_type?:string;on_failure?:{name:string};signed_die:number;range_feet:number;visible:boolean;components:string;seconds:number};timed?:boolean;requires_willing?:boolean;material?:{minimum_gp:number;consumed:boolean}|null;change?:{feet:number};seconds?:number;delayed?:{base:number;sides:number;trigger:string};next_attack?:{mode:"disadvantage"};perception?:"see_or_hear";terrain?:{terrain:string;extra_foot_per_foot:number};roll_pools?:{type:string;count:number;sides:number}[];mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'next_attack'}|{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'review';labels:string[];token:string}|{status:'choice';abilities:string[];origin:string}|{status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
-export type Offer={state?:'facts'|'hold'|'review'|'empty'|'choice';reason?:string;occurrence:string;name:string;paid:boolean};
-export type Casting={key:string;directions?:(actor:string,recipient?:string)=>Promise<import("../players/Immediate").Projection>;allowances?:(actor:string)=>Promise<import("../players/AllowanceBar").Allowances>;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:import("../players/AllowanceBar").Ruling|Attempt|import('../players/ItemAction').ItemAttempt|import("../players/Immediate").Decline|import("../players/Immediate").Activate|{undo:string})=>Promise<Reply>};
-type Props={state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
+export type Offer={held?:{link:string;slot:number|null;trigger:string};state?:'facts'|'hold'|'review'|'empty'|'choice';reason?:string;occurrence:string;name:string;paid:boolean};
+export type Casting={key:string;standard?:(actor:string)=>Promise<import('../players/StandardActions').Menu>;directions?:(actor:string,recipient?:string)=>Promise<import("../players/Immediate").Projection>;allowances?:(actor:string)=>Promise<import("../players/AllowanceBar").Allowances>;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:import("../players/StandardActions").Use|import("../players/AllowanceBar").Ruling|Attempt|import('../players/ItemAction').ItemAttempt|import("../players/Immediate").Decline|import("../players/Immediate").Activate|{undo:string})=>Promise<Reply>};
+type Props={held?:Offer['held'];state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
-  const label=props.state==='empty'||props.state==='hold'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
+  const label=props.held?'React':props.state==='empty'||props.state==='hold'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
   const [pools,update]=useState<Pool[]>();
   const {actor,occurrence,version,paid,casting}=props;
   const key=casting.key;
@@ -58,15 +58,16 @@ export function AttackCast(props:Props){
     {open&&createPortal(<Wizard {...props} storage={storage} clear={clear} dismiss={()=>show(false)}/>,document.body)}
   </>;
 }
-function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear,dismiss}:Props&{storage:string;clear:()=>void;dismiss:()=>void}){
+function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,clear,dismiss}:Props&{storage:string;clear:()=>void;dismiss:()=>void}){
   const tracker=useContext(TrackerTargets);
+  const [trigger,when]=useState("");
   const dialog=useRef<HTMLDialogElement>(null);
   const choiceKey=JSON.stringify(["combat.feature",actor.player_sheet,version,occurrence]);
   const [start]=useState<Attempt>(()=>{
     try{const saved=sessionStorage.getItem(storage);if(saved)return JSON.parse(saved)}catch{/* start fresh */}
     let selected=false;
     try{selected=sessionStorage.getItem(choiceKey)==="selected"}catch{/* require explicit ruling */}
-    return {actor:actor.id,occurrence,version,cast:crypto.randomUUID(),selected,targets:[],rulings:{},reviewed:{},sequential_srd:true,answers:[]};
+    return {triggered:held?.link,slot:held?.slot??undefined,actor:actor.id,occurrence,version,cast:crypto.randomUUID(),selected,targets:[],rulings:{},reviewed:{},sequential_srd:true,answers:[]};
   });
   const [input,setInput]=useState(start);
   const [reply,setReply]=useState<Reply>();
@@ -106,7 +107,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const forced=(id:string)=>q?.type_save?.op==='fail'&&input.rulings[id]?.type_answer?.matches;
   const needsBonus=(id:string)=>!!q?.type_save&&!input.rulings[id]?.type_answer||!forced(id)&&!Number.isInteger(input.rulings[id]?.modifier);
   const counts=new Set(input.targets);
-  const effects=draft.effects?.active.filter(e=>!e.delayed&&!e.next_attack&&!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
+  const effects=draft.effects?.active.filter(e=>!e.standard&&!e.activation&&!e.delayed&&!e.next_attack&&!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
     if(!add&&q?.selection&&id===input.targets[0]){
       setInput({...input,targets:[],rulings:{},reviewed:{},requirements_checked:undefined});
@@ -161,11 +162,17 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       options={q?.options??[]} reason={reply.status==='hold'?reply.reason:undefined}
       choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
       save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
-    {input.slot&&<small>Level {input.slot} · 1 slot on completion
+    {held&&<small>Reaction · {held.trigger}{held.slot?" · Level "+held.slot+" paid":""}</small>}
+    {!held&&input.slot&&<small>Level {input.slot} · 1 slot on completion
       {(q?.kind==='targets'||q?.kind==='temporary')&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,willing:undefined,consume_material:undefined,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
+      {q.can_ready&&!input.targets.length&&<details><summary>Ready this spell</summary>
+        <label>When<input type="text" placeholder="The door opens" maxLength={160} value={trigger} onChange={e=>when(e.target.value)}/></label>
+        <small>Concentrate until the trigger or your next turn. Release with a Reaction.</small>
+        <button type="button" disabled={!trigger.trim()} onClick={()=>void run({...input,ready:trigger.trim()})}>{input.slot?"Spend slot & ready":"Ready spell"}</button>
+      </details>}
       {q.roll_grant?.modifier?<legend>AC {q.roll_grant.modifier.operator==='add'?'+':'minimum '}{q.roll_grant.modifier.value} · One creature</legend>:q.roll_grant?.on_failure?<legend>{q.ability} save · {q.roll_grant.on_failure.name} · Up to {q.count}</legend>:q.roll_grant?<legend>{q.roll_grant.signed_die>0?'+':'−'}d{Math.abs(q.roll_grant.signed_die)} · Attacks & saves · Up to {q.count}</legend>:q.timed?<legend>{q.requires_willing?"Sight ":"Speed +"}{q.change?.feet} ft · {q.seconds && q.seconds%3600===0?q.seconds/3600+' hr':q.seconds+' sec'}</legend>:q.removal?<legend>{q.amount?'Restore up to '+q.amount+' HP':'End one condition'} · {q.casting_time}</legend>:q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{q.selection?'Up to '+q.count+' distinct targets':singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.mixed?.height?q.radius+' ft radius × '+q.mixed.height+' ft high cylinder':q.mixed?.points?q.mixed.points+' × '+q.radius+' ft radius spheres':q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.delayed||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
       {q.mixed&&<small>{q.mixed.points?'Choose distinct visible ground points in range. Include each creature once, even in overlapping spheres. ':''}One save. Full damage on failure. On success, halve each type separately and round down before defenses.</small>}
@@ -229,7 +236,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
             </div>}
             {q.area&&(!q.type_save||r.type_answer)&&!forced(id)&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
             {!q.on_failure&&focus&&(!sameSave||forced(id))&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {!q.area&&effects.some(e=>e.roll_grant?.retry&&e.target_ids.includes(id))&&<label>Distance to target (ft) <input required type="number" min="0" value={r.distance_ft??''} onChange={e=>rule(id,{distance_ft:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {!q.area&&draft.effects?.active.some(e=>e.standard?.kind==="evasion"&&e.target_ids.includes(id))&&
+              <label>Can see attacker {["Yes","No"].map(v=><label key={v}><input type="radio" name={"see-"+id} checked={r.sees_attacker===(v==="Yes")} onChange={()=>rule(id,{sees_attacker:v==="Yes"})}/>{v}</label>)}</label>}
+            {!q.area&&draft.effects?.active.some(e=>(e.roll_grant?.retry||e.standard?.kind==="prone")&&e.target_ids.includes(id))&&<label>Distance to target (ft) <input required type="number" min="0" value={r.distance_ft??''} onChange={e=>rule(id,{distance_ft:e.target.value===''?undefined:+e.target.value})}/></label>}
             {q.on_hit?.kind==='condition'&&<label><input type="checkbox" checked={!!r.condition_immune} onChange={e=>rule(id,{condition_immune:e.target.checked})}/> Immune to {q.on_hit.name}</label>}
             {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>{q.on_hit?.kind==='condition'?'Modifiers & damage defenses':'Modifiers & defenses'}</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
