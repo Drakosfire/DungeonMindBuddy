@@ -24,6 +24,7 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
+    rank_native_span_matches,
     search_admitted_native_spans,
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
@@ -1316,7 +1317,7 @@ def _published_term_matches(access, candidates, tokens):
             raise ValueError("Core term search crossed a source snapshot")
         matches.extend(result.matches)
         complete &= result.complete
-    # Restore Core's stable term order across batches, retaining candidate order on ties.
+    # Preserve the default Core search order across batches for scoped navigation.
     matches.sort(key=lambda match: -len(match.matched_terms))
     return tuple(matches), complete
 
@@ -1327,7 +1328,6 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from collections import Counter
     from itertools import zip_longest
-    from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS,
@@ -1364,6 +1364,9 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                  for match in matches}
     scope_text = source_scope_text or user_text
     priority, explicit_route = chronological_passage_handles(scope_text, hits, addresses, displays)
+    if not priority and not explicit_route and recap_session_cutoff is None:
+        # Rank across all authorized batches before transfer constraints.
+        matches = rank_native_span_matches(matches)
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
     eligible = tuple(match for match in matches if budget.allows_pin(match.pin)) if budget else matches
     over_limit = len(eligible) > MAX_NATIVE_SPAN_SEARCH_MATCHES
@@ -1378,10 +1381,6 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
             priority = rare_named_section_handles(user_text, hits)
             if not explicit_route and recap_session_cutoff is None:
                 priority |= opening_named_passages(scope_text, eligible, hits, addresses, displays)
-                # Count a literal once per source revision so finer publication
-                # does not make that source's terms seem more common.
-                weights = {term: 1 / count for term, count in _source_match_counts(hits, addresses).items()}
-                eligible = sorted(eligible, key=lambda match: -fsum(weights[term] for term in match.matched_terms))
         prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
                        if priority else eligible)
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
