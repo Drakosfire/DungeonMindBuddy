@@ -14,7 +14,7 @@ from application_state.combat_encounters.types import Expenditure
 from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
-from . import action_economy as economy, attack_worker, cast_commit, combat_inventory
+from . import interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
 from .combat_corpus_sheets import claims_registered_sheet, read_attached_sheet
 from .player_inventory import capabilities
 
@@ -119,10 +119,11 @@ def verified(world, pc, revision, operation, pin, ranks):
             if "class" in g["source"] and test(g["source"])
         ],
         next((r for r in release()["riders"] if test(r)), None),
+        [k for k, row in interventions.profiles().items() if test(row["source"])],
     )
 
 
-def evidence(scope, sheet):
+def _features(scope, sheet):
     return verified(
         scope.params(),
         sheet.pc_id,
@@ -131,6 +132,19 @@ def evidence(scope, sheet):
         sheet.digest,
         tuple(economy.ranks_for(vars(sheet.sheet)).items()),
     )
+
+
+def evidence(scope, sheet):
+    return _features(scope, sheet)[:2]
+
+
+def adjustment(scope, sheet):
+    ranks = economy.ranks_for(vars(sheet.sheet))
+    if not any(ranks.get(r["source"]["class"]) == r["source"]["level"]
+               for r in interventions.profiles().values()):
+        return None
+    verified_grants = _features(scope, sheet)[2]
+    return verified_grants[0] if len(verified_grants) == 1 else None
 
 
 def pinned(scope, row):
@@ -205,12 +219,7 @@ class Direction:
         self.resource = self.program["cost"].get("resource")
         self.left = None
         if self.resource:
-            balance = t.balances["dice"]
-            ensure(balance["capacity"] == self.resource["capacity"])
-            if any(
-                r.pool == "dice" and r.window == balance["window"] for r in t.receipts
-            ):
-                self.left = balance["left"]
+            self.left = interventions.remaining(t, "dice", self.resource)
         self.view = dict(
             grant=grant,
             name=g["name"],
@@ -409,11 +418,11 @@ def confirm_pins(conn, scope, saved, x):
         ("players:" + scope.world_id,),
     )
     seen = set()
-    for actor in (x.direction.owner, x.actor):
+    for actor in ((x.direction.owner, x.actor) if x.direction else (x.actor,)):
         row = member(saved.draft, actor)
         p = row.player_sheet
         if p is None:
-            ensure(actor == x.direction.owner)
+            ensure(x.direction and actor == x.direction.owner)
             continue
         ensure(p.native_world_id == scope.native_world_id and p.pc_id not in seen)
         seen.add(p.pc_id)
