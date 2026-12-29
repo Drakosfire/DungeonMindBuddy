@@ -44,6 +44,8 @@ def project(form, facts, *, grant=None, verified=(), held=None):
         reply.get("status") != "projected"
         or reply.get("proof") != PIN
         or reply.get("root") != entry["root"]
+        or "operation" not in reply
+        or not isinstance(reply.get("result"), dict)
         or reply.get("operation") != expected
     ):
         raise Conflict(

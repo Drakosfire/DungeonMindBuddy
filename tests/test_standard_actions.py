@@ -93,3 +93,17 @@ def test_conceal_and_find():
         "discover", dict(roll=roll, target="a", hidden_dc=16, skill="Perception")
     )
     assert outcome["kind"] == "found" and op == "ordinary"
+
+
+def test_held_and_free_forms(monkeypatch):
+    held = dict(choice="ward", triggered=True, active=True)
+    assert standard.project("ward", {}, held=held)[1] == "respond"
+    with pytest.raises(Conflict):
+        standard.project("ward", {}, held=held | dict(triggered=False))
+    assert standard.project("release", dict(owns=True))[1] is None
+    ok = dict(status="projected", proof=standard.PIN,
+              root=standard.program()["forms"]["release"]["root"])
+    for partial in (dict(operation=None), dict(result={})):
+        monkeypatch.setattr(standard.attack_worker, "ask", lambda *_: ok | partial)
+        with pytest.raises(Conflict):
+            standard.project("release", dict(owns=True))
