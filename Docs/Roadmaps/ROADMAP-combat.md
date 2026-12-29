@@ -1,36 +1,70 @@
 # Combat Tracker
 
-## Next H5 slice · Immediate attacks on another turn
+## Immediate attacks on another turn
 
 [Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · **Delivery goal** · On Baergrom’s turn, choose Commander’s Strike on his sheet
 and offer Bonogo a strike. If Bonogo accepts, use his weapon, target and
 rolls in the existing attack panel. Return to Baergrom with his remaining
 attacks visible. Initiative never moves.
 
-**Why now** · [Recorded turns](#back-next-turn-and-retcons) identify whose
-turn it is. [Allowances](#turn-allowances) can charge a different actor’s
-Reaction. The [H4 proof](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/direction/README.md)
-settled 28 cases and refused 47 across two grants. Buddy’s installed item
-bundle exposes only ordinary Attack through that interface. Combat still
-needs to bind a verified grant, offer the choice and save both actors’
-costs and the result together.
+**At the table** · Open the leader’s sheet on a saved, placed turn.
+Choose Attacks → Commander’s Strike → Direct. Enter the remaining dice
+before the first use in this encounter. Choose Bonogo and how he sees
+or hears the direction. Choose one of his weapons and a target. Add
+Sneak Attack if eligible. Supply a nearby ally if relying on one, even
+if advantage might be cancelled. Enter the requested rolls.
 
-1. Check the pinned sheets for the grant, remaining superiority dice
-   and eligible weapons. Ask the GM only for missing observations. A
-   class level or a matching name alone cannot authorize the maneuver.
-2. Use the [existing offer contract](https://github.com/Drakosfire/RulesEngine/blob/main/contracts/action-factory.md#immediate-attack-offers-in-offline-h4).
-   Opening or cancelling costs nothing. A legal direction replaces one
-   attack and spends one die even on decline or miss. Only acceptance
-   spends Bonogo’s Reaction. A hit adds the maneuver die to damage.
-3. Prove transfer with Commander Thalia. Her Bonus Action grants an ally
-   a weapon attack with Advantage. The same flow must read both costs
-   and benefits from Gold without branching on names.
+- Closing before settlement spends nothing. Decline spends Baergrom’s
+  attack and one die. Acceptance also spends Bonogo’s Reaction, including
+  on a miss. A hit adds the maneuver die. The other attack remains
+  available if Baergrom started with both attacks.
+- The exact registered Commander Thalia sheet offers the same action with
+  a Bonus Action and advantage. No superiority die or signal prompt.
+  Both activation and the damage contribution come from the
+  [installed programs](https://github.com/Drakosfire/RulesEngine/blob/main/contracts/action-factory.md#installed-immediate-attack-sessions).
+- A recipient’s next recorded turn resets their Reaction. Optional
+  damage belongs to the interrupted turn. Back and Next turn navigate
+  history. Unlock a prior turn to correct it. Receipts remain spent as
+  recorded. Undo the latest action together, including stock and damage.
 
-**Exit test** · On disposable encounters verify decline, miss, hit, a
-spent Reaction, reset at the recipient’s next turn, retry, stale replies,
-reload and Undo. Revisit the turn with Back and Next turn. Verify that
-no cost or damage repeats and later turns survive. Keep production
-party checks read-only. Defer general interrupt automation and rest tracking.
+**Delivery** · [Evidence and packaging](https://github.com/Drakosfire/RulesIngestion/pull/349)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/94)
+→ [settlement](https://github.com/Drakosfire/DungeonMindBuddy/pull/9986)
+and [pin checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/9987)
+→ [sheets and dialog](https://github.com/Drakosfire/DungeonMindBuddy/pull/9990)
+→ [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/9992).
+The final reviewed port 156800e15714 passed 266 focused backend cases,
+seven isolated database cases, 169 UI cases and type checking. Both
+dialog variants were rehearsed locally, including narrow targeting at
+360 px. Reproduce the binding, settlement and transfer controls from
+[the H5 notes](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5-results-and-reproducibility).
+An empty PR number selected the current branch and merged #9986 early.
+Its checks subsequently passed. Review found missing pin rechecks and
+late eligibility failures. #9987 fixed both before release. Review of
+the final UI and serving port found no remaining blockers.
+
+**Limits** · Standard Combat only. Live recipients need a unique pinned
+player sheet and a supported weapon. No unarmed strikes, nested
+interrupts, automatic rests or extra custom weapon dice in this flow.
+Exact printed passages and class levels or a registered source digest
+are required. Changed layouts may withhold a valid ability. Never infer
+proximity, willingness, current dice or an entire accepted reading.
+
+**Production** · [Deployment 52445725097](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52445725097)
+activated 4ec95f3b949e. Readiness returned 200. Signed-out identity and
+Players returned 401. Signed in, Old Bath House showed Commander’s Strike
+under Baergrom’s Attacks with “Available on their turn” and Bonogo’s
+Dagger at +7, 1d4+4 Piercing. The saved position remained round 8 on
+Caelynn (10 of 13), revision 297 with no new expenditure.
+
+The deployed worker separately replayed in memory using the two pinned
+v2 sheets, a fresh turn, a test target at AC 13 and example balances.
+The full maneuver and Rogue contribution matched the printed sources.
+Bonogo dealt 25 including Sneak Attack with Baergrom and 7 with the
+packaged Thalia grant. Both retained the leader as active. Thalia’s
+transfer used the verified program and a synthetic leader. No officer
+was added or live attack committed. Settlement and rollback were tested
+only in disposable PostgreSQL.
 
 ## Back, Next turn and retcons
 
@@ -210,7 +244,7 @@ Preserve the GM-only projection boundary and historical evidence.
 ## H5 resume
 
 [Turn navigation and retcons](#back-next-turn-and-retcons) shipped.
-Next scope is [immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn).
+[Immediate attacks](#immediate-attacks-on-another-turn) shipped on the same turn history.
 The [standing spell goal](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells) retains spell coverage and verification.
 
 ### Historical H5.1–H5.3 handoff
@@ -326,7 +360,6 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 
 | Priority | Gap | Exit test |
 | --- | --- | --- |
-| In progress · H5 | [Immediate attacks](#next-h5-slice--immediate-attacks-on-another-turn) | Bonogo can strike during Baergrom’s turn, paying his own Reaction. Transfer to the officer grant without changing initiative. |
 | Follow-up · Combat loading | One signed-in encounter load failed and recovered on reload. Cause unknown. | Reproduce from a cold open and distinguish encounter loading from subsequent sheet reads before changing retry behavior. |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
@@ -533,7 +566,7 @@ through Gold alone with a Bonus Action and Advantage. The recipient
 owns the optional Reaction and strike. Keep the interrupted turn for
 once-per-turn contributions. All 339 spell decisions are unchanged.
 The two nonspell roots settled 28 cases and refused 47. Host facts
-and supported weapon profiles remain required. H5 stays separate.
+and supported weapon profiles remain required. [H5 now consumes both grants](#immediate-attacks-on-another-turn).
 [Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/direction/README.md)
 
 **[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Magic Circle and Private Sanctum qualified. Forcecage
