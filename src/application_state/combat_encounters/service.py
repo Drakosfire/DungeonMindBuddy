@@ -250,6 +250,19 @@ def save_encounter(
                 (request.draft.effects and request.draft.effects.retcon)):
             from .effects import preserve_starts
             preserve_starts(before.draft, request.draft)
+        if request.draft.effects:
+            old = before.draft.effects
+            prior = {e.id: e for e in old.active if e.activation} if old else {}
+            for e in request.draft.effects.active:
+                if e.activation and (manual or prior.get(e.id) != e):
+                    raise ApplicationStateValidationError("Use the character sheet to activate an ability")
+                if e.activation:
+                    state = request.draft.effects
+                    ticks = state.history.ticks if state.history else []
+                    seen = {t.id for t in old.history.ticks} if old.history else set()
+                    kind = "turn.end" if e.activation.until == "turn_end" else "turn.start"
+                    if any(t.id not in seen and t.actor == e.source_id and t.kind == kind for t in ticks):
+                        raise ApplicationStateValidationError("Activation expired. Reload the turn.")
         if not manual and request.draft.expenditures != before.draft.expenditures:
             raise ApplicationStateValidationError("Action receipts belong to the encounter server")
         if not manual and request.draft.last_cast != before.draft.last_cast:

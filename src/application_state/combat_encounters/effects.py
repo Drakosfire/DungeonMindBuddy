@@ -152,7 +152,17 @@ class RollGrant(_State):
     awaiting_source: bool
 
 
+class ActivatedTerm(_State):
+    grant: Identity
+    proof: str = Field(pattern=r"^[0-9a-f]{64}$")
+    event: Identity
+    kind: Literal["nonprovoking", "armor"]
+    until: Literal["turn_end", "next_start"]
+    value: int | None = Field(ge=1, le=100)
+
+
 class OngoingEffect(_State):
+    activation: ActivatedTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     roll_grant: RollGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     delayed: LaterDamage | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -194,6 +204,15 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.activation and (
+            self.target_ids != [self.source_id] or self.summon_ids or self.owner_id
+            or self.concentration or self.instructions or self.rounds_left is not None
+            or self.end_queued_for or self.round_queued or self.roll_grant or self.delayed
+            or self.next_attack or self.terrain or self.prevention or self.condition
+            or self.sense or self.speed or self.stages
+            or (self.activation.kind == "armor") != (self.activation.value is not None)
+        ):
+            raise ValueError("Invalid self activation")
         retry = self.roll_grant.retry if self.roll_grant else None
         if retry:
             if (not set(self.target_ids) <= retry.bonuses.keys()

@@ -742,3 +742,19 @@ it('keeps a defeat while replaying and avoids replacing an unrecorded live selec
   expect(result.active_turn_entity_id).toBe('target');
   expect(result.effects).toEqual(live.effects);
 });
+
+it("expires movement at departure and preserves rolled armor until the next own start",()=>{
+  const shared={...focus,concentration:false,summon_ids:[],target_ids:["caster"]};
+  const link={grant:"ability",event:"event",proof:"f".repeat(64)};
+  const active:OngoingEffect[]=[
+    {...shared,id:"move",activation:{...link,kind:"nonprovoking",until:"turn_end",value:null}},
+    {...shared,id:"ac",activation:{...link,kind:"armor",until:"next_start",value:5}},
+  ];
+  const start=withEffects(encounter(),{...due(focus),active,pending:[]});
+  const away=step(start);
+  expect(away.effects?.active.map(e=>e.id)).toEqual(["ac"]);
+  const replay=step(step(away,"previous"));
+  expect(replay.effects?.active).toEqual(away.effects?.active);
+  expect(step(replay).effects?.active).toEqual(away.effects?.active);
+  expect(step(step(replay)).effects?.active).toEqual([]);
+});
