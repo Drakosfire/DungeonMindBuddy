@@ -481,13 +481,22 @@ def preserve_starts(before, after):
     anchors=old.anchors if old else []
     retained=new.anchors if new else []
     advance=(new.processed if new else 0)-(old.processed if old else 0)
-    if old and old.history and new and not new.history:
-        by_actor={}
-        for a in [*anchors,*prior]:
-            by_actor.pop(a.actor,None)
-            by_actor[a.actor]=a
-        if retained==[a for a in by_actor.values() if any(e.id==a.actor for e in after.entities)] and advance==0:
-            return
-    elif anchors==retained and current[:len(prior)]==prior and len(current)-len(prior)<=advance:
+    if anchors == retained and current[:len(prior)] == prior and len(current)-len(prior) <= advance:
         return
+    # Export/restart can share an autosave batch with turns on either side.
+    # Only a compacted suffix of newly observed starts may change the anchors.
+    if old and old.history and new and (not new.history or new.history.stream != old.history.stream):
+        by_actor = {}
+        actors = {e.id for e in after.entities}
+        for a in [*anchors, *prior]:
+            by_actor.pop(a.actor, None)
+            if a.actor in actors:
+                by_actor[a.actor] = a
+        suffix = [a for a in retained if by_actor.get(a.actor) != a]
+        changed = {a.actor for a in suffix}
+        kept = [a for a in by_actor.values() if a.actor not in changed]
+        if (retained == kept + suffix and len(suffix) == len(changed)
+                and changed <= actors and all(a.stream == old.history.stream for a in suffix)
+                and len(suffix)+len(current) <= advance):
+            return
     raise ApplicationStateConflictError("Turn history changed. Reload before advancing or correcting an allowance.")

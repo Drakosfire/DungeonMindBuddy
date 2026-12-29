@@ -26,6 +26,7 @@
       "tests/test_player_inventory.py",
       "tests/test_inventory_binding.py",
       "tests/test_item_actions.py",
+      "tests/test_action_economy.py",
       "tests/test_equipment_recognition.py",
       "tests/test_character_weapons.py",
       "tests/test_character_review.py",

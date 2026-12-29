@@ -164,6 +164,16 @@ def test_cannot_rewrite_or_invent_saved_start():
         preserve_starts(before, after)
     after.effects.anchors = [TurnAnchor(actor="a", stream="log", id="one")]
     preserve_starts(before, after)
+    for before_export in (True, False):
+        batch = after.model_copy(deep=True)
+        batch.effects.processed = batch.effects.cursor = 2
+        if before_export:
+            batch.effects.anchors.append(TurnAnchor(actor="b", stream="log", id="two"))
+        else:
+            batch.effects.history = before.effects.history.model_copy(deep=True)
+            batch.effects.history.stream = "next"
+            batch.effects.history.ticks[0].actor = "b"
+        preserve_starts(before, batch)
     edited = after.model_copy(deep=True)
     edited.effects.anchors = []
     with pytest.raises(e.Conflict):
