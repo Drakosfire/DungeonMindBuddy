@@ -26,7 +26,8 @@ export function ItemTurnStatus({turn}:{turn:ItemTurn}){
 
 export type ItemAttempt={direction?:Direction;record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
-type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
+type Intervention={name:string;total:number;needed:number;ac:number;remaining:number|null;capacity:number;sides:number};
+type Ask={request:string;decision:Partial<Intervention>&{adjustment?:{name:string;total:number;ac:number};kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
 function binding(item:Entry){
   if(item.recognition&&item.quantity!==0)return item.recognition.binding;
   if(item.available&&!item.stale&&!item.uncertain&&item.state==="carried"&&item.quantity){
@@ -129,6 +130,13 @@ function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mod
     }catch(e){warn(e instanceof Error?e.message:"Reopen the encounter to check the result.")}
     finally{lock.current=false;wait(false)}
   }
+  function answer(value:number[]){
+    if(!ask||!request)return;
+    // Replace the current reply after a failed send. Earlier faces stay fixed.
+    const answers=request.answers.filter(a=>a.request!==ask.request);
+    void run({...request,answers:[...answers,{request:ask.request,value}]});
+  }
+  const choice=ask?.decision.kind==="intervention"?ask.decision:undefined;
   const content=<>
     <header><div><strong>{item.name}</strong>
       {direction&&<div className="item-aim">{actor.name} · Reaction{advantage?" · Advantage":""}</div>}
@@ -143,11 +151,25 @@ function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mod
     {ask&&rule.ammo&&<small>Spend 1 · {paid?.name??rule.ammo} · {paid?.quantity??request?.opening} before attack</small>}
     {error&&<div role="alert" ref={issue} tabIndex={-1}>{error} {ask&&request&&<button disabled={busy} onClick={()=>void run(request)}>Retry</button>}</div>}
     <fieldset disabled={busy} onChange={()=>warn("")}>
-    {ask&&request?<form key={ask.request} onSubmit={e=>{
+    {ask&&request&&choice?<form className="adjust-roll" key={ask.request} onSubmit={e=>{
       e.preventDefault();
-      const value=new FormData(e.currentTarget).getAll("face").map(Number);
-      void run({...request,answers:[...request.answers.slice(0,request.answers.findIndex(a=>a.request===ask.request)<0?request.answers.length:-1),{request:ask.request,value}]});
+      answer([1,...new FormData(e.currentTarget).getAll("face").map(Number)]);
     }}>
+      <div><strong>Miss by {choice.needed}</strong> · {choice.total} vs AC {choice.ac}</div>
+      <small>Spend one d{choice.sides} even if you still miss.{choice.remaining!=null&&` ${choice.remaining} left.`}</small>
+      <div className="adjust-faces">
+        {choice.remaining==null&&<label>Dice left before use <input name="face" type="number" autoFocus required min={1} max={choice.capacity}/></label>}
+        <label>d{choice.sides} roll <input name="face" type="number" autoFocus={choice.remaining!=null} required min={1} max={choice.sides}/></label>
+      </div>
+      <div className="adjust-options">
+        <button type="button" onClick={()=>answer([0])}>Accept miss</button>
+        <button type="submit" className="item-step">Use {choice.name}</button>
+      </div>
+    </form>:ask&&request?<form key={ask.request} onSubmit={e=>{
+      e.preventDefault();
+      answer(new FormData(e.currentTarget).getAll("face").map(Number));
+    }}>
+      {ask.decision.adjustment&&<div className="item-aim">{ask.decision.adjustment.name} · Hit {ask.decision.adjustment.total} vs AC {ask.decision.adjustment.ac}</div>}
       <b>{ask.decision.critical?"Critical hit · ":""}{ask.decision.kind} {ask.decision.flat?"+ "+ask.decision.flat:""}</b>
       <div>{ask.decision.pools.flatMap((pool,k)=>Array.from({length:pool.dice},(_,i)=>
         <label key={k+"-"+i}>{!i&&pool.key==="paid"?"Maneuver ":!i&&pool.key==="optional"?rider+" ":""}d{pool.sides} <input autoFocus={!k&&!i} name="face" type="number" required min={1} max={pool.sides}/></label>))}</div>
