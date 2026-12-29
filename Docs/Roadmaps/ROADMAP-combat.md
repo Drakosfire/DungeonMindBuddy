@@ -2,6 +2,54 @@
 
 ### H4 and H5 · Character capability projection
 
+**[Deployed and verified](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52563865411)** ·
+Signed-in Players and Combat both showed Bonogo’s turn-long protection,
+page 130 and the manual alternatives. Combat held use on Baergrom’s turn.
+His Evasive Footwork displayed four dice left and asked only for a d8.
+The deployed service read all six pinned sheets. On an in-memory copy,
+Disengage spent only the Bonus Action and added one term through turn end.
+Evasive Footwork with a 5 raised AC from 19 to 24 and left three dice.
+Undo reversed both isolated tests. The saved encounter stayed at revision 301.
+
+**Using the projection** · In Players, open the current character sheet.
+Expand the ability to inspect its effect and source. In a saved, placed
+Combat encounter, open the same sheet from its participant row. Under
+**Class abilities**, choose **Use** beside **Cunning Action · Disengage**
+on the Rogue’s turn. No roll or confirmation is required. Dash and Hide
+remain manual. Check the Bonus allowance and the Disengaged pill before
+moving. The GM adjudicates movement. The effect expires on departure.
+Reviewing an old turn needs an unlock to change it.
+
+[Reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/10040)
+· [Shared actions](https://github.com/Drakosfire/DungeonMindBuddy/pull/10043)
+· [Continuation guard](https://github.com/Drakosfire/DungeonMindBuddy/pull/10045)
+· [Reproduction and single catalog evidence](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/activated/projection)
+
+**What transferred** · The progression supplies the minimum class rank.
+A reviewed title, edition, complete feature block and class agree before
+the feature can contribute its options. The character is Rogue 5 / Fighter 1.
+Every party member has Disengage in the standard actions. Neither that
+summary nor the total level establishes a Bonus Action. The Fighter’s
+independent Superiority Dice evidence remains required. The shared
+reader caches verified keys for an immutable source and release. Combat
+checks the current pin, turn and payment again at use.
+
+The six-sheet check covered 204 cited blocks and two supported self
+activations. That count excludes other action families. Short additional
+pages need the actual footer, continuation text and equipment boundary.
+A previous pass lost three entries. Free Patient Defense transferred in
+isolation using only a changed data package on Buddy d44b8dff. A Monk 1 /
+Fighter 1 control failed. The release retains the two real-party bindings.
+New layouts and wording need reviewed evidence. No general PDF inference.
+
+**Verification** · Main passed 305 focused server checks, the serving
+branch passed 304, and both passed typecheck and 237 UI cases. Ten
+additional PostgreSQL cases covered late refusal, duplicate requests,
+payment, saved terms and Undo. The local Chromium transfer used a
+synthetic PDF, the real Rust worker and in-memory settlement. Verify
+the current roster with read-only transactions and use a deep copy
+for turn advancement, expenditure and reversal.
+
 **Goal** · Open a pinned sheet in standard Combat and offer the supported
 options granted by its verified features. A generic action list, class name
 or repeated heading alone cannot grant an option. Use the existing action
@@ -28,7 +76,7 @@ program, allowance ledger and fictional clock. Keep the original reading.
 ## Evasive Footwork on your turn
 
 Open the pinned sheet in a saved, placed Combat encounter. Under
-**Attacks**, choose **Evasive Footwork → Use**. Enter the d8 result.
+**Class abilities**, choose **Evasive Footwork → Use**. Enter the d8 result.
 Combat starts the encounter with the verified capacity and subtracts
 recorded spends, including any earlier starting adjustment. Commander’s
 Strike, Precision Attack and Evasive Footwork share that balance. There
@@ -157,7 +205,7 @@ rolls in the existing attack panel. Return to Baergrom with his remaining
 attacks visible. Initiative never moves.
 
 **At the table** · Open the leader’s sheet on a saved, placed turn.
-Choose Attacks → Commander’s Strike → Direct. Choose Bonogo and how he sees
+Below Attacks, choose Commander’s Strike → Direct. Choose Bonogo and how he sees
 or hears the direction. Choose one of his weapons and a target. Add
 Sneak Attack if eligible. Supply a nearby ally if relying on one, even
 if advantage might be cancelled. Enter the requested rolls.

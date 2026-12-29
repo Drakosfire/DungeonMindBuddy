@@ -2,6 +2,17 @@
 
 ### H4 and H5 · Character capability projection
 
+**Reading the sheet** · Expand **Class abilities** for supported options,
+their costs, effects and source. Players shows the verified grant. Combat
+checks whether the character can use it on the selected turn.
+
+All six Old Bath House sheets list Disengage. Only the Rogue’s full feature
+and rank establish Cunning Action. Of 204 cited feature blocks, two grant
+supported self activations. A short continuation page can contain the only
+complete evidence, so retain it and verify its boundaries. See the
+[Combat verification](../Roadmaps/ROADMAP-combat.md#h4-and-h5--character-capability-projection)
+and [frozen transfer results](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/activated/projection).
+
 **Goal** · Open a pinned sheet in standard Combat and offer the supported
 options granted by its verified features. A generic action list, class name
 or repeated heading alone cannot grant an option. Use the existing action
