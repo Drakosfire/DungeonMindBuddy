@@ -163,6 +163,19 @@ def test_private_grants(application_state_dsn):
         engine.dispose()
 
 
+def project_for_storage(query):
+    """The isolated storage job has no installed execution worker."""
+    q=query["economy"]
+    choices={}
+    balances={"slot":{"left":1}}
+    for k,label,op in [("action","Action","Attack"),("bonus","Bonus Action","bonus"),("response","Reaction","respond")]:
+        left=int(not any(r["pool"]==k for r in q["receipts"]))
+        balances[k]=dict(label=label,left=left)
+        choices[op]=[dict(receipts=[dict(actor=q["actor"],pool=k,event=q["event"],
+            window=q["windows"]["own"],units=1,capacity=1,parent=q["event"],sequence=1)])] if left else []
+    return dict(status="quoted",choices=choices,balances=balances)
+
+
 def test_item_transaction(application_state_dsn, monkeypatch):
     """Pay, fail CAS, retry, reopen and undo against a real isolated App database."""
     from datetime import UTC, datetime
@@ -204,6 +217,8 @@ def test_item_transaction(application_state_dsn, monkeypatch):
     monkeypatch.setattr(c.inventory,"read",projection)
     op=x.model_copy(update=dict(mode="drink",target="a",item="dose",feet=0,ammunition=None,revision=3,stock_pin=projection()["stock_pin"]))
     def worker(data):
+        if "economy" in data:
+            return project_for_storage(data)
         ledger=data["item"]["snapshot"]["ledger"]
         ledger["stock"]["a"]["quantity"]["s"]=1
         return dict(status="settled",ledger=ledger,restored=4,after=dict(state=dict(hp=9)))
@@ -240,7 +255,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
@@ -256,6 +271,8 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     )
     from application_state.unit_of_work import checked_unit_of_work
     from apps.live_control_server.services import combat_cast, combat_items as c
+    if not os.environ.get("BUDDY_ATTACK_WORKER"):
+        monkeypatch.setattr(c.attack_worker, "ask", project_for_storage)
     from tests.test_player_inventory import assertion
 
     _seed_worlds()
@@ -331,6 +348,16 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
                 ),
             )
 
+    from apps.live_control_server.services import immediate as grants
+    directed = isinstance(printed, str)
+    if directed:
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        key = next(k for k, g in grants.release()["grants"].items() if g["operation"] == printed)
+        monkeypatch.setattr(grants, "owner_data", lambda *_: ([key], dict(classes="Fighter 6"), []))
+        draft.entities.append(CombatEntity(id="leader", name="Leader", order=3, hp=15, max_hp=15, team="ally"))
+        draft.active_turn_entity_id = "leader"
+
     saved = place()
     other = place()
     facts = [assertion("pc", "pc", "classification", "player_character")]
@@ -388,8 +415,47 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         answers=[],
     )
 
+    if directed:
+        quoted = grants.inspect(scope,3,saved,"leader")
+        assert quoted[0]["choices"] == [{"actor":"a","hold":None}]
+        choice = grants.Selection(owner="leader", grant=key, signal="hear" if printed=="replace" else None,
+                                  remaining=3 if printed=="replace" else None)
+        op=op.model_copy(update={"direction":choice})
+
     def run():
         return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
+
+    if directed:
+        ask=run()
+        assert ask["status"]=="ask" and remaining()==initial
+        op.answers.append(c.Answer(request=ask["request"], value=[12] if printed=="replace" else [1,12]))
+        damage=run()
+        op.answers.append(c.Answer(request=damage["request"],value=[2,3] if printed=="replace" else [2]))
+        calls=[]
+        def fail():
+            calls.append(True)
+            if len(calls)==2:
+                raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError,match="late failure"):
+            c.handle(scope,3,None,saved.encounter_id,op,fail)
+        assert remaining()==20 and not repository_read().draft.expenditures
+        assert run()==run() and remaining()==19
+        final=repository_read()
+        assert final.draft.entities[1].hp==(5 if printed=="replace" else 8)
+        assert final.draft.active_turn_entity_id=="leader"
+        assert {r.actor for r in final.draft.expenditures}=={"leader","a"}
+        with pytest.raises(ApplicationStateConflictError):
+            c.handle(scope,3,None,saved.encounter_id,op.model_copy(update={"cast":uuid4()}),lambda:None)
+        combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=4,undo=op.cast),lambda:None)
+        final=repository_read()
+        assert remaining()==20 and final.draft.entities[1].hp==12
+        assert all(r.voided for r in final.draft.expenditures)
+        decline=grants.Decline(actor="a",direction=choice,revision=final.revision,cast=uuid4(),decline=True,commit=True)
+        for _ in range(2):
+            grants.handle(scope,3,saved.encounter_id,decline,lambda:None)
+        assert {r.actor for r in repository_read().draft.expenditures if not r.voided}=={"leader"}
+        assert remaining()==20
+        return
 
     if os.environ.get("BUDDY_ATTACK_WORKER"):
         prompt = run()
@@ -398,6 +464,8 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     else:
 
         def miss(data):
+            if "economy" in data:
+                return project_for_storage(data)
             ledger = data["item"]["snapshot"]["ledger"]
             ledger["stock"]["a"]["ammo"]["Bolt"] -= 1
             return dict(status="settled", ledger=ledger, strike={})
@@ -412,8 +480,15 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         with pytest.raises(ApplicationStateConflictError, match="late failure"):
             c.handle(scope, 3, None, saved.encounter_id, op, stop)
         assert not db.history(scope, 3, "pc", "a")
+    ready = view(saved)["item_turn"]
+    assert ready == dict(round=saved.draft.round,
+                        attack=dict(cost="Action", spent=False),
+                        restore=dict(cost="Bonus Action", spent=False))
     assert remaining() == initial and run() == run() and remaining() == 19
+    assert view(repository_read())["item_turn"] == dict(ready, attack=dict(cost="Action", spent=True))
+    assert view(other)["item_turn"] == ready
     undo = combat_cast.Undo(revision=4, undo=op.cast)
     for _ in range(2):
         combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
         assert remaining() == 20
+        assert view(repository_read())["item_turn"] == ready

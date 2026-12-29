@@ -564,21 +564,28 @@ def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored
 def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
 
-    left = SimpleNamespace(evidence_ref_ids={f'a{i:02d}' for i in range(64)})
-    right = SimpleNamespace(evidence_ref_ids={f'b{i:02d}' for i in range(65)})
+    revision = SimpleNamespace(content_sha256='digest')
+    left = SimpleNamespace(source_revision=revision, evidence_ref_ids={f'a{i:02d}' for i in range(64)})
+    right = SimpleNamespace(source_revision=revision, evidence_ref_ids={f'b{i:02d}' for i in range(65)})
     evidence = SimpleNamespace(domain_metadata=())
     scoped_access = SimpleNamespace(parsed=SimpleNamespace(get_evidence=lambda _: evidence))
-    sample = SimpleNamespace(text='A published passage.', pin=SimpleNamespace(
-        evidence_ref_id='a00', source_artifact_id='a', source_revision_id='revision', start_byte=1, end_byte=21))
+    pin = SimpleNamespace(evidence_ref_id='b64', source_artifact_id='b', source_revision_id='revision',
+                          start_byte=1, end_byte=21)
+    sample = SimpleNamespace(text='A published passage.', pin=pin)
+
+    def search(access, refs, tokens):
+        assert refs == (*tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab'), 'b64')
+        return (SimpleNamespace(pin=pin, matched_terms=('dragon',)),), True
 
     def open_batch(access, refs, *, reserve_transfer):
-        assert reserve_transfer is None
-        assert refs == tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab')
+        assert refs == ('b64',)
         return SimpleNamespace(passages=(sample,), complete=True)
 
+    monkeypatch.setattr(core, '_published_term_matches', search)
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda prepared, source, passage: passage)
-    passages, incomplete = core._capture_named_recap_passages(None, scoped_access, {'a': left, 'b': right})
+    passages, incomplete = core._capture_named_recap_passages(SimpleNamespace(source_presentation={}), scoped_access,
+        {('a', 'revision'): left, ('b', 'revision'): right}, 'dragon')
     assert passages == (sample,)
     assert incomplete
 
@@ -1025,9 +1032,9 @@ def test_corpus_rejects_missing_batched_provenance(lane, monkeypatch):
         capture(lane, prepared=prepared)
 
 
-@pytest.mark.parametrize('session_cutoff, expect_rare', [(None, True), (14, False)])
+@pytest.mark.parametrize('session_cutoff', [None, 14])
 def test_published_recap_search_keeps_literal_rank_with_explicit_session_cutoff(
-    monkeypatch, session_cutoff, expect_rare,
+    monkeypatch, session_cutoff,
 ):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
 
@@ -1053,14 +1060,14 @@ def test_published_recap_search_keeps_literal_rank_with_explicit_session_cutoff(
         recap_session_cutoff=session_cutoff,
     )
 
-    expected = (refs[-1], *refs[:31]) if expect_rare else tuple(refs[:32])
+    expected = tuple(refs[:32])
     assert opened == expected
     assert incomplete
 
 
 @pytest.mark.parametrize('count', [31, 32, 33])
 @pytest.mark.parametrize('core_complete', [True, False], ids=['complete-index', 'partial-index'])
-def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(monkeypatch, count, core_complete):
+def test_published_recap_search_keeps_core_order_across_cutoff(monkeypatch, count, core_complete):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
 
     sources = {}
@@ -1089,7 +1096,9 @@ def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(m
         SimpleNamespace(source_presentation={}), object(), sources, 'What signal reached the watch tower?',
     )
 
-    matches = rare + common if count > 32 else common + rare
+    # A single rare term cannot displace two matching terms just because
+    # the index grew past the transfer cutoff. Core resolves equal scores.
+    matches = common + rare
     assert opened == tuple(match.pin.evidence_ref_id for match in matches[:32])
     assert incomplete is (count > 32 or not core_complete)
 
@@ -1740,3 +1749,27 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
     forged["catalog_sha256"] = sha256(records.canonical(forged).encode()).hexdigest()
     with pytest.raises(ValueError, match="registered recap campaign"):
         type(unknown).model_validate(forged)
+
+
+def test_core_ranks_recap_ties_across_batches_before_transfer(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    monkeypatch.setattr(core, 'MAX_NATIVE_SPAN_SEARCH_CANDIDATES', 2)
+    monkeypatch.setattr(core, 'MAX_NATIVE_TEXT_PASSAGE_WAVES', 1)
+    terms = {'a': ('tower',), 'b': ('signal',), 'c': ('tower',), 'd': ('tower', 'gate')}
+
+    def search(access, refs, tokens, **kwargs):
+        matches = [SimpleNamespace(pin=SimpleNamespace(source_artifact_id=ref,
+            source_revision_id='r', evidence_ref_id=ref), matched_terms=terms[ref]) for ref in refs]
+        return SimpleNamespace(matches=matches, complete='d' not in refs,
+                               graph_revision_id='graph', source_authority_epoch=1)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    sources = {(ref, 'r'): (SimpleNamespace(source_revision=SimpleNamespace(content_sha256=ref)),
+                             (ref,), True) for ref in terms}
+    monkeypatch.setattr(core, '_open_recap_passages', lambda _prepared, _access, _sources, order, **kw: (order, True))
+    for cutoff, expected in [(None, ('d', 'b', 'a', 'c')), (10, ('d', 'a', 'b', 'c'))]:
+        opened, incomplete = core._search_published_recaps(SimpleNamespace(source_presentation={}),
+            object(), sources, 'tower signal gate', recap_session_cutoff=cutoff)
+        assert opened == expected
+        assert incomplete

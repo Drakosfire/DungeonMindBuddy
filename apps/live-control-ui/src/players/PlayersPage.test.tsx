@@ -6,7 +6,7 @@ import {Players} from "./PlayersPage";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
-vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),readingInventory:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockImplementation(async(_w,_c,_s,preview)=>preview?{base:"auto",reading:comparison(2,"Signals"),exceptions:[]}:null),original:vi.fn(),save:vi.fn()}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),api:vi.fn(async()=>Response.json({campaign:"",campaigns:[],items:[],can_review:true})),roster:vi.fn(),readingInventory:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockImplementation(async(_w,_c,_s,preview)=>preview?{base:"auto",reading:comparison(2,"Signals"),exceptions:[]}:null),original:vi.fn(),save:vi.fn()}));
 
 const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
@@ -866,13 +866,13 @@ it("respects folding actions before the saved reading arrives",async()=>{
 it("keeps inventory recovery and sheet commands together above the paper",async()=>{
   const api=await import("./api");
   vi.mocked(roster).mockResolvedValueOnce(data);
-  const inventory=vi.spyOn(api,"api").mockRejectedValueOnce(Error("Offline"))
+  const inventory=vi.spyOn(api,"api").mockClear().mockRejectedValueOnce(Error("Offline"))
     .mockResolvedValueOnce(Response.json({campaign:"a",campaigns:["a"],can_review:true,items:[]}));
   render(<Players world="test" name="Demo"/>);
   const nav=within(await screen.findByRole("navigation",{name:"Character sheet"}));
   expect(nav.getByText("Edit sheet")).toBeVisible();
   expect(nav.getByText("Add to combat")).toBeVisible();
-  expect(inventory).not.toHaveBeenCalled();
+  expect(inventory).toHaveBeenCalledTimes(1);
   fireEvent.click(nav.getByText("↓ Inventory"));
   expect(await screen.findByText("Offline")).toBeVisible();
   expect(screen.getByText("Inventory")).toHaveFocus();
@@ -891,4 +891,28 @@ it("keeps inventory recovery and sheet commands together above the paper",async(
   await waitFor(()=>expect(nav.queryByText("+ Item")).toBeNull());
   expect(inventory).toHaveBeenCalledTimes(2);
   inventory.mockRestore();
+});
+
+it("recovers the same saved Combat reading without staging a preview",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const read=vi.spyOn(await import("./api"),"readCharacter")
+    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+  render(<CharacterReader world="test" catalog={data} record={records[0]} combatSpells={()=>null}/>);
+  expect(await screen.findByText(/Review this revision in Players/)).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+  expect(read.mock.calls[1][3]).toBe(false);
+  read.mockRestore();
+});
+
+it("reconnects the saved Players read but never replays a preview",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const read=vi.spyOn(await import("./api"),"readCharacter").mockClear()
+    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new TypeError("Preview interrupted"));
+  try{
+    render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
+    expect(await screen.findByText("Preview interrupted")).toBeVisible();
+    expect(read.mock.calls.map(call=>call[3])).toEqual([false,false,true]);
+  }finally{read.mockRestore();}
 });

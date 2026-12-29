@@ -11,7 +11,8 @@ import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
-import {effectBoundary} from '../../combat/effectTiming';
+import {priorTurn} from '../../combat/ongoingEffects';
+import {traverseRecorded} from '../../combat/combatTurn';
 import {damageCheck} from '../../combat/effectResolution';
 import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../combat/CombatDuplicate';
 import {CombatReference} from "../../players/CombatReference";
@@ -80,6 +81,8 @@ function activeActor(draft: CombatEncounterDraft | null): CombatEntity | null {
 
 function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
   if (!draft) return null;
+  const recorded = traverseRecorded(draft,'next');
+  if (recorded) return draft.entities.find(e=>e.id===recorded.active_turn_entity_id) ?? null;
   const living = draft.entities.filter(isCombatantInAction);
   if (living.length === 0) return null;
   const activeIndex = living.findIndex((entity) => entity.id === draft.active_turn_entity_id);
@@ -451,6 +454,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     });
   },[reveal,active?.id]);
   const next = useMemo(() => nextActor(visibleDraft), [visibleDraft]);
+  const earlier = visibleDraft?.effects;
+  const replaying = !!earlier && earlier.cursor < earlier.processed;
+  const selected = visibleDraft && priorTurn(visibleDraft);
+  const canBack = visibleDraft && !!traverseRecorded(visibleDraft,'previous');
+  const lockTitle = !selected ? 'No recorded turn here. Use Next turn to continue.'
+    : earlier?.retcon ? 'Lock this turn' : 'Unlock this turn to make changes';
+
+  function toggleRetcon() {
+    updateDraft(current=>{
+      const tick=priorTurn(current);
+      if (!tick || !current.effects) return current;
+      const state={...current.effects};
+      if (state.retcon) delete state.retcon;
+      else state.retcon=tick.id;
+      return {...current,effects:state};
+    });
+  }
 
   function updateDraft(update: (current: CombatEncounterDraft) => CombatEncounterDraft): boolean {
     const current = draftRef.current, base = recordRef.current;
@@ -459,7 +479,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
-      const nextDraft = groupCompanions(finishSummons(update(current)));
+      let nextDraft = groupCompanions(finishSummons(update(current)));
+      if (nextDraft.effects?.retcon && !priorTurn(nextDraft)) {
+        const state = {...nextDraft.effects};
+        delete state.retcon;
+        nextDraft = {...nextDraft,effects:state};
+      }
       guardLinks(nextDraft);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
       effects.track(current,nextDraft);
@@ -605,6 +630,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      directions:visibleRecord.placement?(actor,recipient)=>import("../../combat/combatApi").then(api=>api.directions(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,recipient)):undefined,
+      allowances:actor=>import("../../combat/combatApi").then(api=>api.turnAllowances(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor)),
       offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),
       inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
       async send(body){
@@ -646,7 +673,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       const saved=await saveWorldCombatEncounter(worldId,encounter_id,revision,after);
       if(generation!==worldRequestGeneration.current)throw Error("World changed.");
       if(saved.world_id!==worldId||saved.encounter_id!==encounter_id||saved.revision!==revision+1||
-        !combatDraftEqual(saved.draft,after)||draftRef.current!==before)
+        !confirmedResourceDraft(saved.draft,after,before,revision)||draftRef.current!==before)
         throw Error('Reload the encounter to confirm the save.');
       recordRef.current=saved;draftRef.current=saved.draft;
       setRecord(saved);setDraft(saved.draft);setError(null);
@@ -759,6 +786,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function setActive(entityId: string) {
+    if (replaying) {setError("Use Back or Next turn to select a recorded turn.");return;}
     updateDraft((current) => current.entities.some((entity) => entity.id === entityId && isCombatantInAction(entity))
       ? { ...current, active_turn_entity_id: entityId, round_start_entity_id: current.round_start_entity_id ?? entityId }
       : current);
@@ -769,7 +797,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       effects.advance(stepCombatTurn(visibleDraft,direction),resolved=>stepCombatTurn(resolved,"next"));
       return;
     }
-    updateDraft(current => effectBoundary(current,stepCombatTurn(current,direction),direction));
+    updateDraft(current => traverseRecorded(current,'previous') ?? current);
   }
 
   function sortInitiative(rollEnemies = false) {
@@ -993,12 +1021,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
+          {replaying&&casting&&<button type="button" className="combat-retcon-lock"
+            title={lockTitle} aria-label={lockTitle} aria-pressed={!!earlier?.retcon}
+            disabled={replacingDraft||!selected||(!earlier?.retcon&&visibleRecord.draft.effects?.processed!==earlier?.processed)}
+            onClick={toggleRetcon}>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="12" rx="3"/>
+              <path d={earlier?.retcon?'M7 10V7a5 5 0 0 1 9-3':'M7 10V7a5 5 0 0 1 10 0v3'}/>
+              <path d="M12 15v2"/>
+            </svg>
+          </button>}
           {light.rail}{effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>{visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
-          <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
+                      .catch(e=>setError(e.message))}>{visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
+          <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || !canBack} title={canBack?"Previous recorded turn":earlier?.pending.length?"Resolve due checks before going back":"No previous recording from this position"}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
       </>}
@@ -1163,4 +1202,21 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     </div>
     </EncounterInventory.Provider>
   );
+}
+
+
+// Only the resource transaction may append server-produced action receipts.
+function confirmedResourceDraft(saved:CombatEncounterDraft,after:CombatEncounterDraft,before:CombatEncounterDraft,revision:number) {
+  const previous=before.expenditures??[], actual=saved.expenditures??[];
+  const appended=actual.slice(previous.length);
+  const cast=after.pools?.find(p=>p.operation==='cast'&&!before.pools?.includes(p));
+  const summon=after.entities.find(a=>a.companion_card&&!before.entities.some(b=>a.id===b.id));
+  const actor=cast?.actor??summon?.companion?.controller_id;
+  if(!actor)return combatDraftEqual(saved,after);
+  const {expenditures,...body}=saved;
+  const {expenditures:prior,...expected}=after;
+  return combatDraftEqual(body,expected)&&combatDraftEqual(previous,actual.slice(0,previous.length))&&
+    appended.every(r=>r.actor===actor&&(r.event.startsWith('legacy-')||r.event==='draft-'+revision))&&
+    appended.some(r=>r.event==='draft-'+revision&&r.units===1&&r.pool==='action'&&!r.voided)&&
+    (!cast||appended.some(r=>r.event==='draft-'+revision&&r.pool==='slot'&&r.units===1&&!r.voided));
 }

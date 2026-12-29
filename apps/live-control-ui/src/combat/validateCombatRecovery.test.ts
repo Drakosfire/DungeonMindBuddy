@@ -130,3 +130,21 @@ it('preserves ordered impacts across roster edits and rejects corrupt receipts',
     expect(valid(a,{...b,...patch})).toBe(false);
   expect(isCombatRecoveryDraft({...draft,last_cast:{...last,undone:true,impacts:[a,b]}})).toBe(false);
 });
+
+it('reopens an item receipt with its inventory owner and still accepts ordinary casts',()=>{
+  const pin='a'.repeat(64);
+  const last={cast:'01234567-1234-1234-1234-123456789abc',revision:2,request:pin,
+    receipt:pin,artifact:pin,before:{},effects:null,undone:false,hits:0,damage:0};
+  const accepts=(extra:object)=>isCombatRecoveryDraft({...draft,last_cast:{...last,...extra}});
+  expect(accepts({item_pc:'pc:archer'})).toBe(true);
+  expect(accepts({})).toBe(true);
+  for(const item_pc of ['',12,'a'.repeat(257)])expect(accepts({item_pc})).toBe(false);
+  expect(accepts({other_pc:'pc:archer'})).toBe(false);
+});
+
+it("keeps paid and nested attack receipts through recovery",()=>{
+  const receipt={actor:"actor",window:"tick",turn:"tick",own:"tick",units:0,event:"id",pool:"action",
+    resource:null,sequence:2,capacity:2,parent:"p",voided:false,operation:"Attack",ruling:null};
+  expect(isCombatRecoveryDraft({...draft,expenditures:[receipt]})).toBe(true);
+  expect(isCombatRecoveryDraft({...draft,expenditures:[{...receipt,units:-1}]})).toBe(false);
+});

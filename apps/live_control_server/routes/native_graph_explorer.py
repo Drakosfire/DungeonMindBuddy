@@ -18,6 +18,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
+    NativeGraphExplorerWorldRequest,
 )
 from apps.live_control_server.services.agent_graph_auth import (
     NativeGraphPrincipal,
@@ -128,6 +129,14 @@ class _ConditionalGraph:
             self._proofs.move_to_end(key)
             if len(self._proofs) > 16:
                 self._proofs.popitem(last=False)
+
+
+@router.post("/create-context")
+def create_context(
+    body: NativeGraphExplorerWorldRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+):
+    return _call(service.create_context, body, principal, service_guards_read=True)
 
 
 @router.post("/graph")

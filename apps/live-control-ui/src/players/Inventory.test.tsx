@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
-import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import {act,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
-import {useState,type ComponentProps} from "react";
+import {StrictMode,useState,type ComponentProps} from "react";
 import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
 import {api} from "./api";
 import type {Snapshot} from "./api";
@@ -287,13 +287,55 @@ it("recovers a dropped Combat inventory read at the same placement without anoth
   read.mockRestore();
 });
 
-it("stops after one reconnect, labels incomplete inventory and leaves manual recovery available",async()=>{
-  const get=vi.mocked(api).mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch"))
-    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(json(view));
-  render(<Inventory {...props}/>);open();
-  expect(await screen.findByRole("alert")).toHaveTextContent("World items unavailable");
+it("keeps the shared Combat read through two drops and stops on a sheet switch",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"a",session:32}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const read=vi.spyOn(combat,"readEncounterInventory").mockRejectedValue(new TypeError("offline"));
+  vi.useFakeTimers();
+  try{
+    const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} showAttacks/></EncounterInventory.Provider>);
+    await act(()=>vi.advanceTimersByTimeAsync(500));
+    expect(read).toHaveBeenCalledTimes(2);
+    open();
+    await act(()=>vi.advanceTimersByTimeAsync(2500));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Reconnecting to World inventory…")).toBeVisible();
+    page.unmount();
+    await act(()=>vi.advanceTimersByTimeAsync(8000));
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{vi.useRealTimers();read.mockRestore();}
+});
+
+it("shows pinned gear immediately and shares one Players read with Attacks and Inventory",async()=>{
+  let finish!:(response:Response)=>void;
+  const get=vi.mocked(api).mockReset().mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  render(<StrictMode><Inventory {...props} showAttacks/></StrictMode>);
+  expect(get).toHaveBeenCalledTimes(1);
+  open();
   expect(screen.getByText("Rope")).toBeVisible();
-  expect(get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Update item")).toBeNull();
+  expect(screen.queryByText("Attack")).toBeNull();
+  finish(json(view));
+  expect(await screen.findByText("Gem")).toBeVisible();
+  expect(screen.queryByText("Rope")).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("gives Players the same reconnect schedule and leaves manual recovery available",async()=>{
+  const get=vi.mocked(api).mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.useFakeTimers();
+  try{
+    render(<Inventory {...props} showAttacks/>);open();
+    await act(()=>vi.advanceTimersByTimeAsync(499));
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(()=>vi.advanceTimersByTimeAsync(2501));
+    expect(get).toHaveBeenCalledTimes(3);
+    await act(()=>vi.advanceTimersByTimeAsync(8000));
+    expect(screen.getByRole("alert")).toHaveTextContent("World items unavailable");
+    expect(screen.getByText("Rope")).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(4);
+  }finally{vi.useRealTimers();}
+  get.mockReset().mockResolvedValueOnce(json(view));
   fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   expect(await screen.findByText("Gem")).toBeVisible();
 });
@@ -373,6 +415,8 @@ it("requires an explicit finesse choice and posts the selected occurrence",async
   expect(JSON.parse(String(get.mock.calls[1][2]?.body))).toMatchObject({key:"graph:a",observation:{binding:{definition:"blade",ability:"Dexterity",trained:true,ready:false}}});
 });
 
+const readyTurn={round:8,attack:{cost:"Action",spent:false},restore:{cost:"Bonus Action",spent:false}};
+
 it("targets inside a modal over the sheet and uses the exact reviewed stack through damage",async()=>{
   const {ItemAction,ItemHost}=await import("./ItemAction");
   const {TrackerTargets}=await import("../combat/TrackerTargets");
@@ -380,9 +424,9 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const bow={...item,key:"bow",name:"Custom crossbow",state:"carried",quantity:1,reviews:[{observation:{binding:{definition:"ranged",ready:true}}}]};
   const stack={...bow,key:"my bolts",name:"Bolt",quantity:4,reviews:[{observation:{binding:{definition:"ammo/ranged",ready:true}}}]};
-  const data={...view,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
+  const data={...view,item_turn:readyTurn,stock_pin:"p",items:[bow,stack],definitions:{ranged:{name:"Bow",modes:["ranged"],ammo:"Bolt",kind:"attack"}}};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Opponent",ac:12,hp:20}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:"ask",request:"r2",decision:{kind:"damage",pools:[{dice:1,sides:8},{dice:1,sides:4}]}}).mockResolvedValueOnce({status:"saved"});
   const set=vi.fn();
@@ -395,16 +439,16 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   expect(set).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog",{name:"Use Custom crossbow"})).toBeVisible();
   fireEvent.click(screen.getByText("Opponent"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Attack options"));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"120"}});
+  fireEvent.click(screen.getByText("Enter roll →"));
   fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"15"}});
   fireEvent.click(screen.getByText("Resolve →"));
   fireEvent.change(await screen.findByLabelText("d8"),{target:{value:"5"}});
   fireEvent.change(screen.getByLabelText("d4"),{target:{value:"1"}});
   fireEvent.click(screen.getByText("Resolve →"));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(3));
-  expect(send.mock.calls[2][0]).toMatchObject({actor:"a",target:"b",item:"bow",ammunition:"my bolts",
+  expect(send.mock.calls[2][0]).toMatchObject({actor:"a",target:"b",item:"bow",ammunition:"my bolts",feet:120,
     answers:[{request:"r1",value:[15]},{request:"r2",value:[5,1]}]});
   unmount();node.remove();
 });
@@ -413,7 +457,7 @@ const printedWeapon={...item,name:"Crossbow, Light",key:"sheet:3:1",source:"shee
   weapon:"Light Crossbow",quantity:1,recognition:{attack:"+5 · 1d8+2 Piercing",ammo:"Bolt",
     binding:{definition:"bow",ability:"Dexterity",trained:true,ready:true}}};
 const bolts={...printedWeapon,key:"sheet:3:2",name:"Crossbow Bolts",quantity:20,weapon:undefined,recognition:{for_weapons:["bow"]}};
-const recognized={...view,stock_pin:"p",items:[printedWeapon,bolts],definitions:{bow:{
+const recognized={...view,item_turn:readyTurn,stock_pin:"p",items:[printedWeapon,bolts],definitions:{bow:{
   kind:"attack",name:"Light Crossbow",modes:["ranged"],ammo:"Bolt",damage:"Piercing",abilities:["Dexterity"]}}};
 
 it("shows the checked printed attack, properties and compatible stack on the shared sheet",async()=>{
@@ -437,7 +481,7 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   const actor={id:"a",name:"Scout"};
   const data={...recognized,items:[printedWeapon,{...bolts,quantity}]};
   const body=(id:string)=>{
-    const draft={active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
+    const draft={round:8,active_turn_entity_id:id,entities:[actor,{id:"b",name:"Target",ac:12,hp:10}]};
     return <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
       <ItemAction view={data as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
     </ItemHost.Provider>;
@@ -447,12 +491,14 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   r.rerender(body("a"));
   fireEvent.click(screen.getByText("Attack"));
   fireEvent.click(screen.getByText("Target"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
+  expect(screen.queryByLabelText(/hands/i)).toBeNull();
+  expect(screen.getByLabelText("Distance (ft)")).not.toBeVisible();
   if(quantity===null)fireEvent.change(screen.getByLabelText(/How many Crossbow Bolts/),{target:{value:"7"}});
   else expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Enter roll →"));
   await waitFor(()=>expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0][0].feet).toBeUndefined();
+  expect(send.mock.calls[0][0].hands).toBeUndefined();
   expect(send.mock.calls[0][0]).toMatchObject({opening:quantity===null?7:undefined,item:printedWeapon.key,ammunition:bolts.key,target:"b"});
 });
 
@@ -461,7 +507,7 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor={id:"a",name:"Scout"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"First",ac:12,hp:10},{id:"c",name:"Second",ac:12,hp:12}]};
   const send=vi.fn().mockRejectedValueOnce(Error("Check hands")).mockResolvedValue({status:"saved"});
   const data={...recognized,items:[printedWeapon,bolts,{...bolts,key:"other",quantity:null}]};
   render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
@@ -469,17 +515,15 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   </ItemHost.Provider>);
   fireEvent.click(screen.getByText("Attack"));
   fireEvent.click(screen.getByText("First"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:"other"}});
   fireEvent.change(screen.getByLabelText(/How many/),{target:{value:"4"}});
-  fireEvent.click(screen.getByText("Attack →"));
-  await screen.findByText("Check hands");
+  fireEvent.click(screen.getByText("Enter roll →"));
+  expect(await screen.findByText("Check hands")).toHaveFocus();
   fireEvent.click(screen.getByText("Second"));
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:bolts.key}});
   expect(screen.queryByText("Retry")).toBeNull();
   expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Attack →"));
+  fireEvent.click(screen.getByText("Enter roll →"));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[1][0]).toMatchObject({target:"c",ammunition:bolts.key,opening:undefined});
 });
@@ -505,7 +549,7 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   const data={...recognized,definitions:{bow:{...recognized.definitions.bow,grip:2}},items:[weapon],campaign:"b",session:32,encounter_id:"fight",revision:290,can_review:false};
   const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
   const actor={id:"a",name:"Scout",team:"pc"};
-  const draft={active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"friend",name:"Bard",hp:10,team:"pc"},
     {id:"x",name:"Unknown",hp:8,team:"enemy",ac:"varies"},{id:"y",name:"Zero",hp:7,team:"enemy",ac:0},
     {id:"b",name:"Hybrid",hp:10,team:"enemy",ac:13},{id:"gone",name:"Defeated",hp:2,team:"enemy",defeated:true}]};
   const send=vi.fn().mockResolvedValueOnce({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
@@ -531,14 +575,194 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   expect(dialog.getByText("Bard")).not.toBeVisible();
   expect(dialog.queryByText("Defeated")).toBeNull();
   fireEvent.click(dialog.getByText("Hybrid"));
-  fireEvent.change(dialog.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.click(dialog.getByLabelText("Two hands free"));
+  expect(dialog.queryByLabelText(/hands/i)).toBeNull();
+  expect(dialog.getByLabelText("Distance (ft)")).not.toBeVisible();
   fireEvent.change(dialog.getByLabelText(/Record bolt count/),{target:{value:"7"}});
-  fireEvent.click(dialog.getByText("Attack →"));
+  fireEvent.click(dialog.getByText("Enter roll →"));
   await dialog.findByLabelText("d20");
   expect(dialog.getByText("+4 · 1d8+1 Piercing")).toBeVisible();
   expect(dialog.getByText(/80\/320/)).toBeVisible();
   expect(send.mock.calls[0][0]).toMatchObject({target:"b",opening:7,record_ammo:true});
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
+});
+
+it.each([
+  ["Attack","melee",undefined],
+  ["Throw","thrown",1],
+  ["Throw","thrown",3],
+] as const)("uses the selected dagger for %s (%s, opening %s)",async(label,mode,opening)=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",team:"enemy",name:"Target",ac:12,hp:10}]};
+  const send=vi.fn().mockResolvedValue({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
+  const dagger={...printedWeapon,name:"Dagger",quantity:null,recognition:{binding:{definition:"blade",ready:true}}};
+  const data={...recognized,items:[dagger,{...dagger,key:"second"}],definitions:{blade:{
+    kind:"attack",name:"Dagger",modes:["melee","thrown"],grip:1,damage:"Piercing"}}};
+  render(<ItemHost.Provider value={{draft,actor,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={data as unknown as import("./Inventory").View} item={data.items[1] as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByText("Target"));
+  expect(screen.queryByLabelText(/hands|how many/i)).toBeNull();
+  for(const input of screen.getAllByRole("spinbutton"))expect(input).not.toBeVisible();
+  if(opening===3){
+    fireEvent.click(screen.getByText("Attack options"));
+    fireEvent.change(screen.getByLabelText("Stack size"),{target:{value:"3"}});
+  }
+  fireEvent.click(screen.getByText("Enter roll →"));
+  expect(await screen.findByLabelText("d20")).toBeVisible();
+  expect(send.mock.calls[0][0]).toMatchObject({target:"b",item:"second",mode,opening});
+});
+
+it("shows separate costs in Combat and blocks spent actions before targeting from either section",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"b",session:32}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const weapon={...printedWeapon,name:"Dagger",recognition:{binding:{definition:"blade",ready:true}}};
+  const potion={...weapon,name:"Potion",key:"p",recognition:{binding:{definition:"dose",ready:true}}};
+  const data={...recognized,definitions:{
+    blade:{kind:"attack",name:"Dagger",modes:["melee","thrown"]},
+    dose:{kind:"restore",name:"Potion of Healing"}},
+    items:[weapon,potion],campaign:"b",session:32,encounter_id:"fight",can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory");
+  function sheet(revision:number,turn:typeof readyTurn){
+    const actor={id:"a",name:"Scout"};
+    const draft={active_turn_entity_id:"a",round:turn.round,entities:[actor]};
+    read.mockResolvedValueOnce({...data,revision,item_turn:turn} as unknown as import("./Inventory").View);
+    return <EncounterInventory.Provider value={{saved:{...saved,revision}}}>
+      <ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+        <Inventory {...props} showAttacks/>
+      </ItemHost.Provider>
+    </EncounterInventory.Provider>;
+  }
+  const send=vi.fn();
+  try{
+    const page=render(sheet(290,{...readyTurn,attack:{cost:"Action",spent:true}}));
+    const nav=within(screen.getByRole("navigation"));
+    expect(await nav.findByText("Action spent")).toBeVisible();
+    expect(nav.getByText("Bonus Action ready")).toBeVisible();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Dagger Sheet/}));
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    expect(screen.getByText("Action spent · Round 8")).toBeVisible();
+    const blocked=screen.getAllByRole("button",{name:/^(Attack|Throw)$/});
+    expect(blocked).toHaveLength(4);
+    for(const button of blocked){
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByText("Drink")).toBeEnabled();
+    page.rerender(sheet(291,{...readyTurn,restore:{cost:"Bonus Action",spent:true}}));
+    expect(await nav.findByText("Action ready")).toBeVisible();
+    expect(nav.getByText("Bonus Action spent")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Attack"})).toBeEnabled();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    for(const label of ["Drink","Administer"])expect(screen.getByText(label)).toBeDisabled();
+    page.rerender(sheet(292,{...readyTurn,round:9}));
+    expect(await nav.findByText("Items · R9")).toBeVisible();
+    expect(nav.queryByText(/spent/)).toBeNull();
+    expect(screen.getByText("Weapons · 1 Action")).toBeVisible();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    expect(screen.getByText("1 Bonus Action")).toBeVisible();
+    expect(screen.getByText("Drink")).toBeEnabled();
+    expect(screen.getByText("Administer")).toBeEnabled();
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{read.mockRestore()}
+});
+
+it("offers a recorded ruling for a reaction off turn, without opening targets",async()=>{
+  const {AllowanceBar}=await import("./AllowanceBar");
+  const send=vi.fn().mockResolvedValue({status:"saved"});
+  render(<AllowanceBar actor="a" casting={{key:"v2",send}} value={{active:false,replay:false,hold:null,
+    paid:"Off turn",magic:"Off turn",attacks:0,locked:[],rulings:[],balances:[
+      {key:"action",label:"Action",left:1},{key:"response",label:"Reaction",left:1}]}}/>);
+  expect(screen.getByRole("button",{name:/Action —/})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Reaction ready"}));
+  expect(screen.getByText("Record use")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("GM ruling · Reaction"),{target:{value:"Opportunity attack"}});
+  fireEvent.click(screen.getByText("Record use"));
+  await waitFor(()=>expect(send).toHaveBeenCalledWith({actor:"a",adjust:"response",reason:"Opportunity attack",spend:true,cast:expect.any(String)}));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps staged slot management when an Action is spent without offering targets",async()=>{
+  const {StagedCast}=await import("../combat/StagedCast");
+  const actor={id:"a",name:"Scout",player_sheet:{native_world_id:"n",pc_id:"p"}};
+  const spend=vi.fn().mockResolvedValue(undefined);
+  const data={actor,draft:{entities:[actor]},close:vi.fn(),dismiss:vi.fn(),spend,
+    card:{name:"Sleep",version:"r",remaining:1,sequence:2,pool:{id:"pact",label:"Pact",capacity:2,level:3,refresh:"Rest"}}};
+  render(<StagedCast {...data as unknown as ComponentProps<typeof StagedCast>} hold="Action spent this turn."/>);
+  expect(screen.queryByText("Choose targets")).toBeNull();
+  expect(screen.queryByText(/Cast · Level/)).toBeNull();
+  fireEvent.click(screen.getByText("Manage slots"));
+  fireEvent.click(screen.getByText("Rest · Restore 2"));
+  expect(spend).toHaveBeenCalledWith(data.draft,expect.objectContaining({pools:[expect.objectContaining({operation:"rest"})]}),false);
+});
+
+const leader={id:"leader",name:"Leader",team:"pc",hp:30};
+const responder={id:"friend",name:"Scout",team:"pc",hp:21};
+const opposition={id:"foe",name:"Enemy",team:"enemy",hp:11,ac:14};
+const commandDraft={round:8,active_turn_entity_id:leader.id,entities:[leader,responder,opposition]};
+const weaponView={...recognized,item_turn:{...readyTurn,attack:{cost:"Action",spent:true}},
+  rider:"Extra damage",riderWeapons:["bow"]};
+const command={grant:"opaque",name:"Direct Strike",signal:["see","hear"],resource:{capacity:4,units:1,sides:8},
+  remaining:null,choices:[{actor:"friend"},{actor:"foe",hold:"Reaction spent"}]};
+async function openOffer(g:object,send=vi.fn()){
+  const {ImmediateActions}=await import("./Immediate");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const directions=vi.fn(async(_id:string,to?:string)=>to?{status:"loadout",view:weaponView}:{status:"directions",grants:[g]});
+  const context={actor:leader,draft:commandDraft,casting:{key:"r2",send,directions}};
+  await act(async()=>{render(<ImmediateActions {...context as unknown as ComponentProps<typeof ImmediateActions>}/>)});
+  return {directions,send};
+}
+it.each([true,false])("uses scoped off-turn equipment and optional damage with a paid die %s",async(paid)=>{
+  const {send,directions}=await openOffer(paid?command:{...command,resource:null,signal:null,advantage:true,action:"Bonus Action"});
+  send.mockResolvedValue({status:"ask",request:"r",decision:{kind:"attack",pools:[{dice:paid?1:2,sides:20}]}});
+  fireEvent.click(await screen.findByText("Direct"));
+  expect(screen.getByText("Reaction spent").closest("button")).toBeDisabled();
+  fireEvent.click(screen.getByText("Scout"));
+  if(paid){
+    fireEvent.change(screen.getByLabelText(/Dice left/),{target:{value:"3"}});
+    fireEvent.click(screen.getByText("Hears Leader"));
+  }else expect(screen.queryByLabelText(/Dice left/)).toBeNull();
+  fireEvent.click(await screen.findByText("Attack"));
+  expect(screen.getByText("Scout · Reaction"+(paid?"":" · Advantage"))).toBeVisible();
+  fireEvent.click(screen.getByText("Enemy"));
+  fireEvent.click(screen.getByLabelText("Extra damage"));
+  expect(screen.getByLabelText(/Ally within/).hasAttribute("required")).toBe(paid);
+  fireEvent.change(screen.getByLabelText(/Ally within/),{target:{value:"leader"}});
+  fireEvent.click(screen.getByText("Enter roll →"));
+  expect(await screen.findAllByLabelText("d20")).toHaveLength(paid?1:2);
+  expect(directions).toHaveBeenLastCalledWith("leader","friend");
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({actor:"friend",target:"foe",item:printedWeapon.key,
+    ammunition:bolts.key,direction:{grant:"opaque",owner:"leader",signal:paid?"hear":undefined,
+      remaining:paid?3:undefined,optional:true,nearby:"leader"}}));
+});
+it("distinguishes dismissing, declining and retrying the same offer",async()=>{
+  const {send}=await openOffer({...command,remaining:2});
+  send.mockRejectedValueOnce(Error("Lost response")).mockResolvedValue({status:"saved"});
+  fireEvent.click(await screen.findByText("Direct"));
+  fireEvent.click(screen.getByLabelText("Cancel direction"));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Direct"));
+  fireEvent.click(screen.getByText("Scout"));
+  fireEvent.click(screen.getByText("Sees Leader"));
+  fireEvent.click(await screen.findByText("Decline"));
+  fireEvent.click(await screen.findByText("Retry decline"));
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+  expect(send.mock.calls[0][0]).toMatchObject({actor:"friend",decline:true,direction:{grant:"opaque",signal:"see"}});
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+});
+it("explains off-turn holds in the sheet",async()=>{
+  await openOffer({...command,hold:"Available on their turn"});
+  expect(await screen.findByText("Available on their turn")).toBeVisible();
+  expect(screen.queryByText("Direct")).toBeNull();
 });

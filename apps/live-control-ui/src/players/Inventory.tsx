@@ -1,4 +1,7 @@
-import {ItemAction,attackDefinition} from "./ItemAction";
+import {ImmediateActions} from "./Immediate";
+import {AllowanceBar,type Allowances} from "./AllowanceBar";
+import {combatSheetRead} from "./combatSheetRead";
+import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
 import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
 import {createPortal} from "react-dom";
 import {createContext,useContext,useEffect,useId,useRef,useState, type FormEvent} from "react";
@@ -27,7 +30,7 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -101,6 +104,7 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
   // Only elide the identical printed line. Preserve every unrelated attack,
   // even if it has the same label, and keep distinct item occurrences.
   const lines=(raw||"").split(/\r?\n/).filter(Boolean);
+  const host=useContext(ItemHost);
   const weapons=view?.items.filter(i=>attackDefinition(i,view))??[];
   const actions=weapons.map(item=>{
     const rule=attackDefinition(item,view!)!;
@@ -114,7 +118,10 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
       <div className="strike-options"><ItemAction compact item={item} view={view!}/></div>
     </div>;
   });
-  return <details open className="sheet-attacks"><summary>Attacks</summary>
+  const cost=host?.casting&&view?.item_turn?.attack;
+  return <details open className="sheet-attacks"><summary>Attacks{cost&&weapons.length>0&&
+    <small className="weapon-cost">{view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost}</small>}</summary>
+    {host&&<ImmediateActions {...host}/>}
     {actions}
     {lines.length>0?<div className="pc-lines">{lines.join("\n")}</div>:!actions.length&&<small>No attacks recorded</small>}
     {busy&&<small>Checking equipment…</small>}
@@ -128,8 +135,10 @@ export function Inventory(props:Props){
   const saved=combat?.saved;
   const printed=useRef<HTMLDetailsElement>(null);
   const id=useId();
+  const host=useContext(ItemHost);
   const unplaced=combat&&(!saved?.placement||saved.world_id!==world);
   if(unplaced||props.historical&&!combat)return <>
+    {unplaced&&props.toolbar&&host?.casting?.allowances&&createPortal(<FallbackTurn key={host.casting.key}/>,props.toolbar)}
     {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
     {props.toolbar&&createPortal(<button type="button" aria-controls={id} onClick={()=>jumpTo(printed.current)}>↓ Inventory</button>,props.toolbar)}
     <details key={record.operation_id} id={id} ref={printed} className="pc-inventory">
@@ -141,6 +150,21 @@ export function Inventory(props:Props){
   </details></>;
   const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run]);
   return <BoundInventory key={key} {...props}/>;
+}
+
+// Unplaced encounters have no World inventory request to carry the balance.
+function FallbackTurn(){
+  const host=useContext(ItemHost)!;
+  const [turn,set]=useState<Allowances|null>();
+  useEffect(()=>{
+    let current=true;
+    void host.casting!.allowances!(host.actor.id).then(value=>{
+      if(current){set(value);host.publish?.(value);}
+    }).catch(()=>{if(current)set(null);});
+    return ()=>{current=false;};
+  },[host.actor.id,host.casting?.key]);
+  return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
+    <small>{turn===null?"Reopen sheet to check turn":"Checking turn…"}</small>;
 }
 
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
@@ -161,7 +185,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   // The key above pins this instance to one actor, encounter and revision.
   // A mount, Strict Mode replay and the inventory shortcut share one read.
   const reading=useRef(false);
-  const preload=showAttacks&&!!saved;
+  const host=useContext(ItemHost);
+  const preload=!!showAttacks||!!host?.casting;
   useEffect(()=>{if(preload)void load();},[preload]);
   async function load(campaign?:string,time="",write?:object){
     if(reading.current)return;
@@ -182,16 +207,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       const read=async():Promise<View>=>saved
         ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
         :await (await api(world,"/inventory?"+q)).json();
-      let result:View;
-      try{
-        result=await read();
-      }catch(error){
-        // Fetch rejects with TypeError on a dropped connection. Application
-        // errors (including access, stale revisions and invalid JSON) stand.
-        if(!(error instanceof TypeError)||!panel.current||(!panel.current.open&&!preload))throw error;
-        recover(true);
-        result=await read();
-      }
+      const result=await combatSheetRead(read,
+        ()=>!!panel.current&&(preload||panel.current.open),()=>recover(true));
       if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
         result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
         throw Error("Encounter changed. Reload inventory.");
@@ -210,6 +227,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
         return {...item,place:unknown?"":item.place,
           name:item.key==="graph:"+item.name?"Unnamed item":item.name};
       });
+      if(result.economy&&panel.current)host?.publish?.(result.economy);
       show({...result,items});select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
@@ -231,7 +249,9 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   }
   // Render one authoritative list. Use a printed fallback only on failure.
   // Match the saved sheet occurrence keys without inventing any custody.
-  const printed:Entry[]=through||busy||!error?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
+  // Printed occurrences are already pinned. Show them while World custody
+  // loads, with no stock, approvals or actions until the scoped read succeeds.
+  const printed:Entry[]=through||view||(!open&&!preload&&!error)?[]:(record.sheet.inventory??"").split(/\r?\n/).flatMap((line,index)=>
     line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
       place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
   const rows=view?.items??printed;
@@ -255,6 +275,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   return <>
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
     {toolbar&&createPortal(<>
+      {saved&&host?.casting&&(view?.economy?<AllowanceBar key={host.casting.key} value={view.economy} casting={host.casting} actor={host.actor.id}/>:
+        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
       {(open||preload&&retry)&&<>
         <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}

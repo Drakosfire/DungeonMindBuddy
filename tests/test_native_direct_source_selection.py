@@ -174,12 +174,33 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
                         lambda *_: pytest.fail('recap opened a whole body'))
     selection = dict(source_artifact_id=receipt.source_artifact_id,
                      source_revision_id=receipt.source_revision_id, content_sha256=sha256(raw).hexdigest())
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.corpus_source_navigation import (
+        NativeBodyNavigation,
+    )
+
+    nav = NativeBodyNavigation(SimpleNamespace(
+        fence=None, native_corpus_context=context, native_source_authority=context.authority,
+        request=SimpleNamespace(message="Who repaired the bridge?"),
+    ))
+    legacy = native_direct_source_handle(context.authority, **selection)
+    marked = native_direct_source_handle(context.authority, passage_only=True, **selection)
+    offered = {row.handle for row in nav.offered()}
+    assert marked in offered and legacy not in offered
+    selection_event = SimpleNamespace(selected_handles=(legacy,))
+    assert not nav.legacy_recap_sources(selection_event, eligible=set())
+    recovered = nav.legacy_recap_sources(selection_event, eligible=offered)
+    assert recovered[legacy] == nav._source_choices()[marked]
+    assert legacy not in nav._source_choices()
+    assert not requested
     result = core.read_direct_native_source(context, authority=context.authority,
         user_text='Who repaired the bridge?' if match else 'Where is the observatory?', **selection)
-    assert requested
     if not match:
         assert result is None
+        assert not requested
         return
+    assert len(requested) == 1 and len(requested[0]) == 1
     catalog, excerpt = result
     assert excerpt.text.encode('utf-8') == fragment
     assert (catalog.span_pin.start_byte, catalog.span_pin.end_byte, catalog.span_pin.slice_sha256) == (
@@ -230,6 +251,109 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     # Citation reopening is a separate user action with its original proof.
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
+
+
+def test_adjacent_prefix_late_match(monkeypatch):
+    refs = list(range(core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES + 1))
+    waves = []
+    pin = SimpleNamespace(evidence_ref_id=refs[-1], start_byte=refs[-1], end_byte=refs[-1]+2,
+                          source_artifact_id='a', source_revision_id='r', content_sha256='s')
+
+    def search(access, batch, tokens, *, max_matches):
+        waves.extend(batch)
+        match = SimpleNamespace(pin=pin, matched_terms=tokens)
+        return SimpleNamespace(matches=[match] if refs[-1] in batch else [])
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, '_recap_annotations', lambda access, ref: [
+        dict(context_type=core.ADJACENT_RECAP_PASSAGE, parent_start_byte=0, parent_end_byte=5000,
+             start_byte=ref, end_byte=ref+2)])
+    budget = SimpleNamespace(allows_adjacent_prefix=lambda *args: True)
+    assert core._nominate_adjacent_recap_prefix(None, refs, ('a','r','s'), {(0,5000)}, [('gate',)], budget) == pin
+    assert waves == refs
+
+
+@pytest.mark.parametrize('grouped', [False, True])
+def test_direct_legacy_recap_searches_past_first_wave_before_opening_text(lane, monkeypatch, grouped):
+    from datetime import timedelta
+    from hashlib import sha256
+    from itertools import batched
+
+    from dungeonmind.application.vnext import publish_native_source_evidence_extension
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_SPANS, NativeSourceEvidenceExtensionV1
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from tests.test_native_corpus_source_access import NOW
+
+    lines = [f"Landmark{i:03d} lies here.\n" for i in range(core.MAX_NATIVE_SPAN_SEARCH_CANDIDATES + 1)]
+    body = "".join(lines) + "Unrelated closing notes."
+    raw = body.encode()
+    digest = sha256(raw).hexdigest()
+    spans = [_recap_source_spans(body, raw, digest)[0]]
+    offset = 0
+    tags = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                 payload={'context_type': 'recap_passage', 'planned': False})] if grouped else []
+    for i, line in enumerate(lines):
+        data = line.encode()
+        spans.append(dict(client_ref=f"entry-{i}", domain_metadata=tags, evidence_role="support",
+                          start_byte=offset, end_byte=offset + len(data),
+                          expected_slice_sha256=sha256(data).hexdigest()))
+        offset += len(data)
+
+    options = {}
+    if grouped:
+        options['origin'] = dict(namespace='dungeonbuddy.app-recap-source.v1', object_id='large', revision_id='1')
+        spans.append(dict(client_ref="legacy", evidence_role="support", start_byte=offset, end_byte=len(raw),
+                          expected_slice_sha256=sha256(raw[offset:]).hexdigest()))
+    batches = batched(spans, MAX_NATIVE_TEXT_SPANS)
+    receipt = admit(lane, "legacy-recap", body=body, recap=True, spans=list(next(batches)), **options)
+    bindings = list(receipt.bindings[1:])
+    previous = receipt
+    for i, chunk in enumerate(batches, 1):
+        previous = publish_native_source_evidence_extension(repository=lane.repo, domain_contract=lane.domain,
+            semantic_profile=lane.profile, audience_labels=[GM_LABEL],
+            request=NativeSourceEvidenceExtensionV1(space_id='world:test', extension_id=f'additional-{i}',
+                original_admission_id=receipt.admission_id, source_artifact_id=receipt.source_artifact_id,
+                source_revision_id=receipt.source_revision_id, expected_body_sha256=digest,
+                expected_parent_revision_id=lane.repo.get_head("world:test").head_revision_id,
+                expected_source_authority_epoch=previous.source_authority_epoch, created_at=NOW + timedelta(seconds=i),
+                spans=list(chunk)))
+        bindings.extend(previous.bindings)
+    by_entry = {f"entry-{i}": line for i, line in enumerate(lines)}
+    by_ref = {b.evidence_ref_id: by_entry[b.client_ref] for b in bindings if b.client_ref in by_entry}
+    last = max(by_ref)
+    assert len(by_ref) == len(lines)
+    expected = by_ref[last]
+    if grouped:
+        other_body = 'North gate.\n\nThe bells are silent.\n'
+        other_raw = other_body.encode()
+        other_digest = sha256(other_raw).hexdigest()
+        other = admit(lane, 'smaller', body=other_body, recap=True,
+            origin=dict(namespace='dungeonbuddy.app-recap-source.v1', object_id='small', revision_id='1'),
+            spans=_recap_source_spans(other_body, other_raw, other_digest))
+        keys = ((receipt.source_artifact_id, receipt.source_revision_id, digest),
+                (other.source_artifact_id, other.source_revision_id, other_digest))
+    context = prepared(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    if grouped:
+        budget = core.NativeRecapTransferBudget(lambda: context.access)
+        with ExitStack() as scope:
+            batch = core.DirectNativeSourceBatch(context, context.authority, scope,
+                reserve_transfer=budget.reserve, transfer_budget=budget)
+            assert batch.read_published_group(keys, user_text='closing').results == (None, None)
+            assert not requested
+            result, absent = batch.read_published_group(keys, user_text=expected.split()[0]).results
+            assert absent is None
+    else:
+        result = core.read_direct_native_source(context, authority=context.authority,
+            source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
+            content_sha256=digest, user_text=expected.split()[0])
+    assert result is not None
+    catalog, excerpt = result
+    assert catalog.span_pin.evidence_ref_id == last and excerpt.text == expected
+    assert len(requested) == 1 and len(requested[0]) == 1
+    assert requested[0][0][2] == catalog.span_pin.span_id
 
 
 def prepared(lane):
@@ -350,7 +474,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         catalog=next_catalog, principal=GM) == next_excerpt.text
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'clarified-name', 'clarified-placement',
+@pytest.mark.parametrize('route', ['named-legacy', 'named-miss', 'named-scope-only', 'named-specific', 'clarified-name', 'clarified-placement',
     'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
@@ -363,7 +487,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     from apps.live_control_server.services import native_source_display
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
-    published = route != 'named-legacy' and not route.startswith('clarified-')
+    published = not route.startswith('named-') and not route.startswith('clarified-')
     event_offers = route.startswith('event-')
     body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
@@ -436,7 +560,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
             return EventPassageResult(prepared.authority.revision_id, prepared.authority.acquisition_epoch,
                 True, (hit,))
         monkeypatch.setattr(core, '_capture_event_passages', event_metadata)
-    question = ('Where did the caravan disappear?' if route == 'event-only'
+    question = ('Where was the missing caravan in Session 9 recap?' if route == 'named-miss'
+                else 'Who saw the guard in Session 9 recap?' if route == 'named-specific'
+                else 'Where did the caravan disappear?' if route == 'event-only'
                 else 'What happened to the bridge?' if published
                 else 'What happened to the bridge in Session 9 recap?')
     if route.startswith('clarified-'):
@@ -450,6 +576,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
         request = contextual_source_request(Record(policy=Record(action=action), events=()), inputs[-1])
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=request.lexical_query, source_scope_text=request.query)
+    elif route == 'named-scope-only':
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=None, source_scope_text='Session 9 recap')
     elif route == 'contextual-published':
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text='Éphanna repaired',
@@ -457,8 +586,13 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     else:
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text=question)
+    if route in {'named-miss', 'named-scope-only'}:
+        assert not requested and not capture.published_recaps and capture.published_recaps_incomplete
+        return
     assert requested and capture.published_recaps_incomplete
     expected = fragments[:1] if route in {'event-only', 'contextual-published'} else fragments
+    if route == 'named-specific':
+        expected = fragments[1:]
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(expected)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
     assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies
@@ -705,6 +839,28 @@ def test_actual_sdk_shared_input_closes_direct_source_and_existing_citations(lan
 
 
 @pytest.mark.parametrize('surface',['build','plan'])
+def test_passage_choice_rejects_original_full_body_even_at_same_revision(lane, surface):
+    _, execution, grant, _ = direct_case(surface, lane)
+    validate_native_body_events(execution)
+    assert 'passage_only' not in grant.model_dump(mode="json")
+    bounded = grant.model_copy(update={'passage_only': True})
+    assert bounded.selected_handle() != grant.selected_handle()
+    events = list(execution.events)
+    selector = events[grant.sequence - 1]
+    events[grant.sequence - 1] = selector.model_copy(update={
+        "selected_handles": (bounded.selected_handle(), grant.selected_handle()),
+    })
+    with pytest.raises(ValueError, match="controller selection"):
+        validate_native_body_events(execution.model_copy(update={"events": events}))
+    events[grant.sequence - 1] = selector.model_copy(update={"selected_handles": (bounded.selected_handle(),)})
+    with pytest.raises(ValueError, match="controller selection"):
+        validate_native_body_events(execution.model_copy(update={'events': events}))
+    events[grant.sequence] = bounded
+    with pytest.raises(ValueError, match="Passage-only"):
+        validate_native_body_events(execution.model_copy(update={'events': events}))
+
+
+@pytest.mark.parametrize('surface',['build','plan'])
 def test_direct_grants_close_pending_reads_and_reject_changed_selection(lane,surface):
     _, execution, grant, observed = direct_case(surface,lane)
     validate_native_body_events(execution)
@@ -724,7 +880,7 @@ def test_direct_grants_close_pending_reads_and_reject_changed_selection(lane,sur
 @pytest.fixture
 def publication_lane(application_state_dsn,tmp_path,monkeypatch):
     from tests.test_source_statements import make_lane
-    return make_lane(tmp_path,monkeypatch,narrow=True)
+    return make_lane(tmp_path, monkeypatch, narrow=True, historical_page_writer=False)
 
 
 @pytest.mark.parametrize('judgment',['direct_support','qualification_or_conflict','uncertain','irrelevant'])
@@ -750,6 +906,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
+    pytest.param('direct-legacy-recovery', False, id='direct-legacy-recovery'),
     pytest.param('direct-published-hint', False, id='direct-published-hint'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
@@ -774,6 +931,46 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
+    legacy_recovery = route == "direct-legacy-recovery"
+    if legacy_recovery:
+        from apps.live_control_server.services.corpus_source_navigation import (
+            NativeBodyNavigation,
+        )
+        from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+        route = "direct-published"
+        prior = set()
+        recovered = []
+        original_choices = NativeBodyNavigation._source_choices
+        advance = PlanJevDriver._advance_settled_build
+
+        def old_menu(nav):
+            choices = original_choices(nav)
+            for handle in tuple(nav._recap_handles):
+                pair, digest, _ = choices[handle]
+                old = native_direct_source_handle(nav.adapter.native_corpus_context.authority, *pair, digest)
+                prior.add(old)
+                nav._recap_handles.remove(handle)
+                nav._recap_handles.add(old)
+                choices[old] = choices.pop(handle)
+            return choices
+
+        def resume(driver, previous, *, source_view=None):
+            if previous is not None and prior.intersection(previous.selection_event.selected_handles):
+                active = driver.adapter.fence.turn
+                saved = driver.adapter.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
+                assert previous.selection_event in saved.graph_context_execution.events
+                assert not any(type(e) is NativeDirectSourceAuthorizedV1 for e in saved.graph_context_execution.events)
+                recovered.append(saved.turn_id)
+                monkeypatch.setattr(NativeBodyNavigation, "_source_choices", original_choices)
+                driver.native_sources = None
+                driver.adapter._native_source_navigator = None
+                return advance(driver, None)
+            return advance(driver, previous, source_view=source_view)
+
+        monkeypatch.setattr(NativeBodyNavigation, "_source_choices", old_menu)
+        monkeypatch.setattr(PlanJevDriver, "_advance_settled_build", resume)
+    bounded = route == "direct-published"
     authored_full = route == 'broad-with-attachment'
 
     def send(client, _world, body, _decisions):
@@ -1047,7 +1244,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
     else:
-        assert not nominations
+        (evidence_ids, result), = nominations
+        assert evidence_ids == (published[0].bindings[0].evidence_ref_id,)
+        assert result.complete and result.scanned_spans == len(result.matches) == 1
     if lexical_then_direct:
         search, = (e for e in execution.events if e.kind == 'native_body_search_observed_v1')
         grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))
@@ -1100,7 +1299,21 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
         assert opened.status_code == 200 and opened.json()['content'] == additional
 
-    if with_draft:
+    if legacy_recovery:
+        assert recovered == [case.turn.turn_id]
+        grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
+        assert any(g.selected_handle() in prior for g in grants)
+        assert all(g.passage_only is None for g in grants)
+    elif bounded:
+        grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
+        marked = {g.event_id for g in grants if g.passage_only}
+        assert marked and len(marked) < len(grants)
+        reads = [e for e in case.turn.graph_context_execution.events
+                 if type(e) is NativeDirectSourceObservedV1 and e.authorization_event_id in marked]
+        assert {r.authorization_event_id for r in reads} == marked
+        assert any(r.excerpt and r.excerpt.text.encode() == fragment for r in reads)
+        assert all(r.catalog is None or r.catalog.span_pin for r in reads)
+    if with_draft or bounded:
         calls = len(case.decisions.calls), len(case.writer.calls)
         replay = case.client.post('/api/live/agent/turn', json=case.request)
         assert replay.status_code == 200, replay.text
@@ -1447,6 +1660,8 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
 
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+    install_recap_passage_reader(monkeypatch,
+        type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), [])
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='covered-batch')
     execution = case.turn.graph_context_execution
@@ -1523,7 +1738,7 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
         assert not nav._fulfilled_in_current_selection(handle)
 
 
-def direct_grant_case(dsn, *, second_selection=False, boundary=False, count=3):
+def direct_grant_case(dsn, *, passage_only=False, second_selection=False, boundary=False, count=3):
     """Actual SDK selection; metadata grants do not claim that fake sources were read."""
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from tests.application_state.test_surface_native_decisions import sdk_case
@@ -1534,8 +1749,9 @@ def direct_grant_case(dsn, *, second_selection=False, boundary=False, count=3):
             case.grants = tuple(dict(event_id=uuid4(), source_artifact_id=f'artifact:{i}',
                 source_revision_id=f'revision:{i}', content_sha256=f'{i:064x}') for i in range(count))
         rows = tuple(RetrievalCandidate(handle=native_direct_source_handle(authority,
-            row['source_artifact_id'], row['source_revision_id'], row['content_sha256']),
-            label=f'Source {i}', kind='Explicit admitted full-source read; metadata choice, not evidence')
+            row['source_artifact_id'], row['source_revision_id'], row['content_sha256'], passage_only=passage_only),
+            label=f'Source {i}', kind=('Bounded recap read; metadata choice, not evidence'
+                if passage_only else 'Explicit admitted full-source read; metadata choice, not evidence'))
             for i, row in enumerate(case.grants))
         if boundary:
             from hashlib import sha256
@@ -1570,13 +1786,35 @@ def commit_grants(case, grants=None, **overrides):
             grants=case.grants if grants is None else grants) | overrides))
 
 
-def test_direct_grants_commit_together_and_complete_replay_does_not_advance(application_state_dsn):
-    case = direct_grant_case(application_state_dsn)
+@pytest.mark.parametrize("grouped", [False, True])
+def test_passage_grant_rejects_body_before_commit(application_state_dsn, lane, grouped):
+    from application_state.agent_conversation import native_reads
+
+    _, _, _, body = direct_case("build", lane)
+    case = direct_grant_case(application_state_dsn, count=1, passage_only=True)
+    turn, _ = commit_grants(case)
+    auth_id = case.grants[0]["event_id"]
+    result = body.catalog, body.excerpt
+    with pytest.raises(ValueError, match="Passage-only"):
+        if grouped:
+            native_reads.observe_direct_sources_locked(turn, reads=(
+                {"event_id": uuid4(), "authorization_event_id": auth_id, "result": result},
+            ))
+        else:
+            native_reads.observe_direct_source_locked(
+                turn, event_id=uuid4(), authorization_event_id=auth_id, read=lambda _: result,
+            )
+
+
+@pytest.mark.parametrize("passage_only", [False, True])
+def test_direct_grants_commit_together_and_complete_replay_does_not_advance(application_state_dsn, passage_only):
+    case = direct_grant_case(application_state_dsn, passage_only=passage_only)
     before = case.turn
     case.turn, fresh = commit_grants(case)
     assert fresh and case.turn.revision == before.revision + 1
     appended = case.turn.graph_context_execution.events[len(before.graph_context_execution.events):]
     assert len(appended) == 3 and all(type(e) is NativeDirectSourceAuthorizedV1 for e in appended)
+    assert all((e.passage_only is True) == passage_only for e in appended)
     assert [e.event_id for e in appended] == [row['event_id'] for row in case.grants]
     assert [e.sequence for e in appended] == list(range(appended[0].sequence, appended[0].sequence + 3))
     checkpoint = grant_snapshot(case)
@@ -1584,9 +1822,9 @@ def test_direct_grants_commit_together_and_complete_replay_does_not_advance(appl
     assert not fresh and replay == case.turn and grant_snapshot(case) == checkpoint
 
 
-@pytest.mark.parametrize('count', [1, 2, 9, 10])
-def test_group_sizes_keep_individual_unavailable_observations(application_state_dsn, count):
-    case = direct_grant_case(application_state_dsn, count=count)
+@pytest.mark.parametrize(("count", "bounded"), [(1, False), (2, False), (9, False), (10, False), (1, True)])
+def test_group_sizes_keep_individual_unavailable_observations(application_state_dsn, count, bounded):
+    case = direct_grant_case(application_state_dsn, count=count, passage_only=bounded)
     before = case.turn
     case.turn, fresh = commit_grants(case)
     assert fresh and case.turn.revision == before.revision + 1
@@ -1605,6 +1843,7 @@ def test_group_sizes_keep_individual_unavailable_observations(application_state_
     assert len(grants) == len(observed) == count
     assert [e.authorization_event_id for e in observed] == [e.event_id for e in grants]
     assert all(e.catalog is None and e.failure_code for e in observed)
+    assert case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id) == case.turn
 
 
 @pytest.mark.parametrize('mutation', ['duplicate_id', 'duplicate_source', 'foreign', 'reordered', 'partial_replay', 'stale'])
@@ -1712,10 +1951,11 @@ def test_observation_rejects_unselected_lexical_grant_atomically(application_sta
     assert grant_snapshot(case) == before
 
 
-def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_state_dsn):
+@pytest.mark.parametrize("bounded", [False, True])
+def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_state_dsn, bounded):
     from application_state.errors import ApplicationStateValidationError
 
-    case = direct_grant_case(application_state_dsn, count=7)
+    case = direct_grant_case(application_state_dsn, count=7, passage_only=bounded)
     granted, _ = commit_grants(case)
     reads = tuple(dict(event_id=uuid4(), authorization_event_id=row['event_id'], result=None)
                   for row in case.grants)

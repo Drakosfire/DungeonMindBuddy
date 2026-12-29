@@ -72,8 +72,8 @@ export async function readCharacter(world:string,c:Catalog,s:Revision,preview=fa
   }):await api(world,"/reading?"+params,{signal});
   const result:SavedReading|null=await response.json();
   if(result){
-    const source=result.reading.evidence.source;
-    if(source.pc!==s.pc_id||source.revision!==s.revision||source.sha256!==s.digest||
+    const source=result.reading?.evidence?.source;
+    if(!source||source.pc!==s.pc_id||source.revision!==s.revision||source.sha256!==s.digest||
        source.native_world!==c.native_world_id||source.managed_world!==world)
       throw Error("The source changed. Reopen the roster.");
   }

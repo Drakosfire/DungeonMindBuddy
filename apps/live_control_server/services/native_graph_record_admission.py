@@ -46,6 +46,9 @@ if TYPE_CHECKING:
     from dungeonmind.infrastructure.postgres.record_head import RecordHead
 
 
+ENDPOINT_WITNESS_PREDICATE = "dnd5e:name"
+
+
 @dataclass(frozen=True)
 class RecordWriteContext:
     head: RecordHead
@@ -171,6 +174,7 @@ def inspect_record_link(
     bound: dict,
     database,
     resuming: bool = False,
+    context: RecordWriteContext | None = None,
 ) -> RecordLinkContext:
     """Admit only the two endpoints and check the exact direction and label."""
     graph._require_gm(principal)
@@ -183,6 +187,7 @@ def inspect_record_link(
         database,
         resuming=resuming,
         ids=frozenset((request.source_id, request.target_id)),
+        context=context,
     )
     return RecordLinkContext(
         head, domain, profile, graph._existing_edge(payload, value)
@@ -196,6 +201,7 @@ def inspect_record_connected(
     bound: dict,
     database,
     resuming: bool = False,
+    context: RecordWriteContext | None = None,
 ) -> RecordConnectedContext:
     """Check the object kind and the existing endpoints of the requested changes."""
     graph._require_gm(principal)
@@ -212,22 +218,30 @@ def inspect_record_connected(
     elif type(request) is not graph.NativeGraphExplorerCreateAndConnectRequest:
         raise ValueError("connected creation required")
     head, domain, profile, _, value = _inspect_endpoints(
-        request, principal, bound, database, resuming=resuming, ids=frozenset(ids)
+        request, principal, bound, database, resuming=resuming, ids=frozenset(ids), context=context
     )
     if followup is not None:
         graph._validate_write_capability(graph._normalize_request(followup), value)
     return RecordConnectedContext(head, domain, profile)
 
 
-def _inspect_endpoints(request, principal, bound, database, *, resuming, ids):
+def _inspect_endpoints(request, principal, bound, database, *, resuming, ids, context=None):
     bound = dict(bound)
-    payload, head, domain, profile = _inspect_head(
-        request, principal, bound, database, resuming=resuming
-    )
+    if context is None:
+        payload, head, domain, profile = _inspect_head(
+            request, principal, bound, database, resuming=resuming
+        )
+        revision = head.revision_id
+    else:
+        # A review already resolved these descriptors. The scoped read checks
+        # the exact current revision and admits facts under its own source epoch.
+        payload = graph._normalize_request(request)
+        head, domain, profile = context.head, context.domain, context.profile
+        revision = request.expected_revision_id
     projection = build_dungeonbuddy_projection_request(
         DungeonBuddyVNextProjectionInput(
             world_id=head.space_id,
-            revision_id=head.revision_id,
+            revision_id=revision,
             scope_mode="world",
             role=principal.role,
         ),
@@ -252,6 +266,7 @@ def _inspect_endpoints(request, principal, bound, database, *, resuming, ids):
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_projection=project_current_document_sources,
             authorize=authorize,
+            visibility_witness_predicate=ENDPOINT_WITNESS_PREDICATE,
         )
     except KnowledgeStaleParentRevisionError as exc:
         raise graph.NativeGraphExplorerError(
@@ -261,7 +276,18 @@ def _inspect_endpoints(request, principal, bound, database, *, resuming, ids):
         ) from exc
     finally:
         graph._assert_binding(bound, principal, authorize_after_read=True)
-    if selection.head != head or not selection.entity_ids.issubset(ids):
+    selected_head = selection.head
+    if context is None:
+        same_head = selected_head == head
+    else:
+        same_head = (
+            selected_head.space_id == head.space_id
+            and selected_head.revision_id == revision
+            and selected_head.graph_schema == head.graph_schema
+            and selected_head.domain_contract_ref == head.domain_contract_ref
+            and selected_head.semantic_profile_ref == head.semantic_profile_ref
+        )
+    if not same_head or not selection.entity_ids.issubset(ids):
         raise ValueError("Graph endpoint selection changed")
     value = {
         "graph": {
@@ -279,7 +305,7 @@ def _inspect_endpoints(request, principal, bound, database, *, resuming, ids):
         }
     }
     graph._validate_write_capability(payload, value)
-    return head, domain, profile, payload, value
+    return selected_head, domain, profile, payload, value
 
 
 @dataclass(frozen=True)

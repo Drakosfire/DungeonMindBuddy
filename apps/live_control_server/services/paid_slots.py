@@ -32,10 +32,10 @@ def capacities(fields, page, spec):
 def turn(draft, actor):
     if draft.active_turn_entity_id != actor:
         return None
-    # The supported standard roster has one turn per actor per round.
-    # Backfill shifts the cursor, and checkpoints discard individual tick IDs.
+    # Legacy receipt key and eligibility only. Live payments use the
+    # mechanical window from the installed economy, including across exports.
     state = draft.effects
-    if state and state.cursor < state.processed:
+    if state and state.replay_locked:
         return None
     return digest([draft.round, actor])
 
@@ -67,7 +67,6 @@ def replace(draft, receipt):
 
 def apply(saved, pin, attempt, rows, grant):
     draft = saved.draft
-    now = turn(draft, attempt.actor)
     prior = {
         r.pool: r
         for r in draft.pools
@@ -114,9 +113,6 @@ def apply(saved, pin, attempt, rows, grant):
     if attempt.slot is not None and attempt.sequences is None:
         raise Conflict("Choose a current slot.")
     grant["occurrence"] = digest([grant["occurrence"], rows])
-    grant["turn_spends"] = int(
-        bool(now and any(r.spent_turn == now for r in prior.values()))
-    )
     grant["remaining"] = {
         str(r["level"]): r["remaining"]
         for r in rows
@@ -127,7 +123,8 @@ def apply(saved, pin, attempt, rows, grant):
 
 def charge(saved, pin, attempt, rows, result):
     row = next((r for r in rows if r["level"] == attempt.slot), None)
-    tick = turn(saved.draft, attempt.actor)
+    from .action_economy import turns
+    tick = turns(saved, attempt.actor)["turn"] if turn(saved.draft, attempt.actor) else None
     if (
         not tick
         or not row

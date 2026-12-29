@@ -176,6 +176,8 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
 }
 
 export interface EncounterEffects {
+  retcon?: string;
+  anchors?: {actor:string;stream:string;id:string}[];
   history?: MechanicalHistory;
   active: OngoingEffect[];
   pending: EffectPrompt[];
@@ -185,10 +187,28 @@ export interface EncounterEffects {
   processed: number;
 }
 
+/** Index from the newest recorded start, never from initiative order.
+ * The opening turn may only have a recorded end. */
+export function recordedTurns(state: EncounterEffects) {
+  const turns: Boundary[] = [];
+  for (const tick of state.history?.ticks ?? []) {
+    if (tick.kind === 'turn.start' || (!turns.length && tick.kind === 'turn.end')) turns.push(tick);
+  }
+  return turns;
+}
+
+export function priorTurn(draft: {effects?: EncounterEffects|null; active_turn_entity_id?: string|null; round?: number}) {
+  const state = draft.effects;
+  if (!state || state.cursor >= state.processed) return;
+  const tick = recordedTurns(state).at(-1 - (state.processed - state.cursor));
+  if (tick?.actor && tick.actor === draft.active_turn_entity_id && tick.number === draft.round) return tick;
+}
+
 /** Check relationships only after checking the generated JSON shape. */
 export function validEffectState(draft: {schema?: string; effects?: EncounterEffects | null; entities: {id: string}[]}) {
   const state = draft.effects;
   if (state == null) return true;
+  if (state.retcon && priorTurn(draft)?.id !== state.retcon) return false;
   const actors = new Set(draft.entities.map(actor => actor.id));
   if (actors.size !== draft.entities.length) return false;
   try {

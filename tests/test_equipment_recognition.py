@@ -58,7 +58,8 @@ def resolve(case, *faces):
     not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker"
 )
 @pytest.mark.parametrize("ref", WEAPONS, ids=lambda r: r["name"])
-def test_transfer(ref):
+@pytest.mark.parametrize("ordinary", [True, False])
+def test_transfer(ref, ordinary):
     assert len({w["name"] for w in WEAPONS}) == 38
     name = ref["name"]
     base, kind = ref["damage"].split()
@@ -79,7 +80,10 @@ def test_transfer(ref):
     case = (
         saved,
         sheet,
-        x.model_copy(update=dict(mode=mode, feet=10 if ranged else 5)),
+        c.Use.model_validate(dict(
+            x.model_dump(exclude={"hands", "feet"} if ordinary else set()),
+            mode=mode, **({} if ordinary else {"feet": 10 if ranged else 5}),
+        )),
         items,
     )
     rec.recognize(items, sheet, [])
@@ -269,3 +273,34 @@ def test_reuse_successful_printed_counts_only_for_same_pinned_source(monkeypatch
     rec.source_counts(scope, sheet)
     rec.source_counts(scope.model_copy(update={"world_id": "two"}), sheet)
     assert calls == ["one", "one", "one", "two"]
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+@pytest.mark.parametrize("mode", ["melee", "thrown"])
+def test_selected_copy_only(mode):
+    saved, sheet, x, items = printed("Dagger\nDagger", "Dagger · +5 · 1d4+2 Piercing")
+    rec.recognize(items, sheet, [])
+    op = c.Use.model_validate(dict(
+        x.model_dump(exclude={"hands", "feet", "ammunition"}),
+        mode=mode, item=items[1]["key"], opening=1 if mode == "thrown" else None,
+    ))
+    draft, paid, units, _ = resolve((saved, sheet, op, items), [1])
+    assert draft.entities[1].hp == 12
+    assert paid["key"] == items[1]["key"] and units == int(mode == "thrown")
+    assert items[0]["quantity"] is None
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+def test_table_range_and_critical():
+    saved, sheet, x, items = printed("Crossbow, Light\nCrossbow Bolts (20)")
+    rec.recognize(items, sheet, [])
+    op = c.Use.model_validate(x.model_dump(exclude={"hands", "feet"}))
+    assert "feet" not in op.model_dump() and "hands" not in op.model_dump()
+    long = op.model_copy(update={"feet": 120})
+    assert c.resolve(saved, sheet, long, items, [])["decision"]["pools"][0]["dice"] == 2
+    for change in ({"feet": 321}, {"hands": 1}, {"mode": "melee"}):
+        with pytest.raises(Conflict):
+            c.resolve(saved, sheet, op.model_copy(update=change), items, [])
+    draft, _, units, _ = resolve((saved, sheet, op, items), [20], [8, 8])
+    assert units == 1 and draft.last_cast.damage == 18
+    assert draft.last_cast.item_pc == sheet.pc_id

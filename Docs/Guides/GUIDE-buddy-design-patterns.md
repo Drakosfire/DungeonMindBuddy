@@ -69,7 +69,12 @@ the property picker. A comparison never grants an action or a light source.
 For a verified sheet attack, show its printed total and compatible ammunition
 inside the existing item disclosure. Keep the action with the item and wrap
 on narrow screens. Off turn, show when the action becomes available.
-Use the tracker to target and the roll dialog for missing inputs. Preserve
+In the Combat sheet navbar, show the three turn balances together.
+Use text for spent and ready. Open GM corrections only on selection.
+Block targeting at the source and keep slot management available.
+Use compact text actions on the paper. Keep Attack and Throw distinct.
+Group targets by side in the sheet dialog. Keep the roll step beside
+the closed roll options when space allows. Focus any blocker. Preserve
 the user's ability to override a match in Players.
 
 ## Shared navigation and page identity

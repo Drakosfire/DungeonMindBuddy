@@ -182,7 +182,7 @@ def applicability(saved, attempt, spec, grant, pools):
     return None
 
 
-def available(pair, sheet, query, context=None):
+def available(pair, sheet, query, context=None, account=None):
     """Read-only, occurrence-keyed. Rebind against the saved pin on every cast."""
     if (
         not pair
@@ -232,6 +232,12 @@ def available(pair, sheet, query, context=None):
             )
             if pools:
                 paid_slots.apply(saved, pin, probe, pools, grant)
+            if account:
+                grant["turn_spends"]=int(account.balances["slot"]["left"]==0)
+                if reason:=account.reason(account.spell(spec)):
+                    row.update(state="hold",reason=reason)
+                    rows.append(row)
+                    continue
             decision = applicability(saved, probe, spec, grant, pools)
             if not decision and grant.get("turn_spends"):
                 try:
@@ -700,8 +706,8 @@ def evaluate(saved, attempt, binding):
             continue
         if roll := effect.next_attack:
             if "save" not in spec:
-                if state.cursor < state.processed:
-                    raise Conflict("Return to the current turn before rolling.")
+                if state.replay_locked:
+                    raise Conflict("Unlock this turn before rolling.")
                 term = roll.model_dump(exclude={"action", "program", "turn_started"})
                 if digest(term) != roll.program:
                     raise Conflict("Check the next attack modifier.")
@@ -790,8 +796,8 @@ def evaluate(saved, attempt, binding):
     }
     base = interaction_snapshot(record, facts, context)
     if "save" in spec:
-        if save.get("perception") and state and state.cursor < state.processed:
-            raise Conflict("Return to the current turn before casting.")
+        if save.get("perception") and state and state.replay_locked:
+            raise Conflict("Unlock this turn before casting.")
         if rows[actor].waiting_to_enter or (state and state.pending):
             raise Conflict("Resolve pending turns first.")
         # Preserve concentration ownership and the pinned original record.
@@ -890,7 +896,7 @@ def evaluate(saved, attempt, binding):
         return first
     rider = spec.get("on_hit")
     if rider or spec.get("delayed"):
-        if state and (state.pending or state.cursor < state.processed):
+        if state and (state.pending or state.replay_locked):
             raise Conflict("Resolve pending decisions or return to the current turn.")
         if targets and not attempt.requirements_checked:
             raise Conflict("Confirm casting range and components.")
@@ -999,7 +1005,7 @@ def saved_light(scope, version, principal, encounter_id, request, authorize):
     return result
 
 
-def handle(scope, owner, encounter_id, attempt, authorize):
+def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None):
     world = scope.world_id
     with checked_unit_of_work() as conn:
         saved = _standard(conn, world, encounter_id)
@@ -1023,6 +1029,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             reply = settle(saved, attempt)
             authorize()
             return reply
+        from .action_economy import Decision, Inspect
+        if isinstance(attempt, Decision) and attempt.revision+1==saved.revision and any(
+                r.event==str(attempt.cast) and r.operation==digest(attempt.model_dump(mode="json"))
+                for r in saved.draft.expenditures):
+            authorize()
+            return dict(status="saved",record=saved.model_dump(mode="json",by_alias=True))
         last = saved.draft.last_cast
         if last and last.revision == saved.revision:
             if isinstance(attempt, Undo):
@@ -1084,9 +1096,20 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         ).fetchone()
         if not found:
             raise Conflict("Pinned sheet changed.")
+        from .action_economy import Turn
+        from .player_inventory import stock
+        prior=[]
+        if saved.placement and binding_version is not None:
+            prior=stock.db.history(scope,binding_version,pin.pc_id,saved.placement.campaign,conn=conn)
+        account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"))
+        if isinstance(attempt, Inspect):
+            authorize()
+            return dict(status="allowances",economy=account.summary())
+        if isinstance(attempt, Decision):
+            return cast_commit.save(conn,saved,account.adjudicate(attempt),authorize)
         pair = storage._history(conn, pin)
         if isinstance(attempt, Offers):
-            reply = available(pair, found[0], attempt, (saved, conn, pin))
+            reply = available(pair, found[0], attempt, (saved, conn, pin),account)
             authorize()
             return reply
         binding = bind(pair, found[0], attempt)
@@ -1097,6 +1120,11 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)
+        operation=account.spell(spec)
+        grant["turn_spends"]=int(account.balances["slot"]["left"]==0)
+        if reason:=account.reason(operation):
+            authorize()
+            return dict(status="hold",reason=reason,pools=rows)
         decision = applicability(saved, attempt, spec, grant, rows)
         if decision and decision["status"] != "empty":
             authorize()
@@ -1112,6 +1140,7 @@ def handle(scope, owner, encounter_id, attempt, authorize):
                     else None
                 )
                 draft = cast_commit.change(saved, attempt, result, payment)
+                account.commit(draft,operation)
                 return cast_commit.save(conn, saved, draft, authorize)
         except (ValueError, TypeError) as exc:
             raise Conflict(

@@ -21,7 +21,7 @@ from .player_inventory.projection import (
 )
 
 
-from .player_inventory.stock import current,subtract
+from .player_inventory.stock import current, item_turn, subtract
 from .player_inventory.projection import digest
 
 def token(saved,pc,now,prior,graph):
@@ -203,7 +203,7 @@ def read(scope, version, principal, saved, body):
     )
     if not sheet:
         raise HTTPException(409, "This saved sheet is unavailable.")
-    graph, rows, _ = sheet_facts(scope, version, principal)
+    graph, rows, _ = sheet_facts(scope, version, principal, p)
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
     items, valid = _placed(rows, body.pc_id, p, decisions, sheet, saved.encounter_id)
@@ -220,12 +220,17 @@ def read(scope, version, principal, saved, body):
         offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
+    from .action_economy import Turn
+    actor=next(a for a in saved.draft.entities if matches(getattr(a,"player_sheet",None)))
+    turn=Turn(saved,actor.id,vars(sheet.sheet),now,"inspect") if getattr(actor,"id",None) and getattr(saved.draft,"active_turn_entity_id",None) else None
     return dict(
         campaign=p.campaign,
         campaigns=[p.campaign],
         graph_revision=graph,
         expected=0,
         items=items,
+        item_turn=turn.equipment() if turn else item_turn(now, saved.encounter_id, saved.draft.round),
+        economy=turn.summary() if turn else None,
         stock_pin=token(saved,body.pc_id,*decisions,graph),
         definitions=service.options(),
         can_review=False,

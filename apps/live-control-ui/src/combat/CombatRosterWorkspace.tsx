@@ -1,3 +1,4 @@
+import {ImmediateActions} from "../players/Immediate";
 import {TrackerTargets,TargetRow,type Targeting} from './TrackerTargets';
 import {Lines} from './SummonAction';
 import type {Commit} from './summon';
@@ -123,6 +124,7 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
       <div><strong>{selected.name}</strong><p>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
       {!snapshot && controls}
     </header>}
+    {!pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
     {pin && playerWorld ? <CombatPlayerSheet commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />

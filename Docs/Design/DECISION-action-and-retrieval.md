@@ -170,7 +170,7 @@ Target architecture for [Agent Intelligence](../Roadmaps/ROADMAP-agent-intellige
 
 Buddy owns editing, commit identity, user intent, tool orchestration and presentation. Every committed revision must become searchable through Core without Graph extraction or approval. Bind World, stable document identity, exact revision, digest, access policy and typed metadata. A Graph processing receipt or a single whole-body reference does not prove passage readiness. Preserve recap campaign and session authority through domain annotations. Keep processing independent and avoid duplicate sources.
 
-For saved knowledge, use Core for catalog searches, scope, discovery and authorized passage opening. Buddy can rank authorized matches and choose the next operation. All adapters must supply the same evidence checks before any model sees prose, including follow-ups, review and writing. Keep provenance, qualifiers, byte ranges and cumulative coverage. Recheck access and revision on use. A missing, pending or stale index must remain visible as incomplete coverage. Never substitute old text, a local scan or the whole source. Distinguish this from a verified miss.
+For saved knowledge, use Core for catalog searches, scope, discovery and authorized passage opening. Core ranks authorized passage matches across batches by distinct terms, breaking ties by source frequency. Buddy applies navigation scope and transfer constraints, and chooses the next operation. All adapters must supply the same evidence checks before any model sees prose, including follow-ups, review and writing. Keep provenance, qualifiers, byte ranges and cumulative coverage. Recheck access and revision on use. A missing, pending or stale index must remain visible as incomplete coverage. Never substitute old text, a local scan or the whole source. Distinguish this from a verified miss.
 
 This does not move drafts, explicit selections, conversational history, document pickers or edit targeting into Core. Use direct product context only for the authorized operation. A factual question about a saved page still uses Core when that page is open. Reopening an earlier citation verifies its original source under current access and cannot authorize a fresh lookup.
 
@@ -181,6 +181,12 @@ recap can establish participation and events explicitly recorded in a passage.
 Its designation alone grants no additional text. A matching title or generic
 word overlap is navigation evidence only. Preserve qualifications and corrections
 with the selected passage. If the evidence is insufficient, state the gap.
+
+For a direct recap lookup, use Core term search across all admitted passage
+references before opening text. An older recap with only support references
+needs a substantive extent for those reads. A miss on published passages
+never authorizes a second search of older support text. A Core batch size
+limits a single request, not the number of references searched.
 
 Check the actual provider bodies for discovery, review, writing and any repeated
 rounds. Splitting the entire source into individually numbered passages and
@@ -268,3 +274,18 @@ its own current authorization and proof. Core may reuse already charged
 bytes from this attempt only after checking the new grant, source,
 revision, digest and range. On reclaim, restore coverage from recorded
 reads and Core proof metadata without carrying over cached prose.
+
+### Direct source extent
+
+A direct selection can bind a passage-only extent into the source handle.
+The host derives the grant from the acknowledged selection. A marked grant
+admits a verified published passage or an unavailable result. Reject a full
+body even at an identical revision, including on replay. Unmarked historical
+grants retain their original identity and replay rules. Deploy compatible
+readers before offering marked handles and recover forward after new writes.
+
+Fresh direct recap offers use the passage-only handle. Resolve an older handle
+only for an already acknowledged selection against the original source identity.
+Never offer both handles, or offer the same source again after a historical
+grant. Both versions read through the same bounded Core recap path. After a
+marked grant is saved, recovery requires the reader introduced in #9995.
