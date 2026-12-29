@@ -572,17 +572,18 @@ describe('Copy trace exchange', () => {
 })
 
 import { explorerPage } from './TraceExplorer'
-it('embeds exported traces as inert data without changing scripts or model text', () => {
+it('embeds exported traces as inert data without changing scripts or model text', async () => {
+  const {default: shell} = await import('./TraceExplorer.html?raw')
   const saved = trace([])
   const unsafe = '</script><img src="x" onerror="alert(1)"> $& $1'
   const bundle: exportApi.TraceExport = {schema: 'buddy_trace_export_v1',
     trace:{...saved, exchange:{user_text:unsafe,assistant_text:'saved'}},
     calls:[],prompts:{},historical_passages:[],gaps:['Unavailable']}
-  const doc = new DOMParser().parseFromString(explorerPage(bundle),'text/html')
+  const doc = new DOMParser().parseFromString(explorerPage(shell, bundle),'text/html')
   expect(doc.querySelector('img')).toBeNull()
   expect(JSON.parse(doc.getElementById('embedded')!.textContent!)).toEqual(bundle)
   expect(doc.querySelectorAll('script')).toHaveLength(2)
-  expect(explorerPage()).not.toContain(unsafe)
+  expect(explorerPage(shell)).not.toContain(unsafe)
 })
 
 it('preserves the open inspector on same-attempt refresh and restores focus on Escape', async () => {
@@ -599,6 +600,8 @@ it('preserves the open inspector on same-attempt refresh and restores focus on E
     const button=screen.getByRole('button',{name:'Explore trace'})
     fireEvent.click(button)
     const viewer=await screen.findByTitle('Private trace')
+    expect(viewer).toHaveAttribute('sandbox', 'allow-scripts')
+    expect(screen.getByRole('button', {name:'Download empty viewer'})).toBeEnabled()
     rerender(<BuddyContextTrace ownerActive={false} trace={{...t,closed_at:null}}/>)
     expect(screen.getByTitle('Private trace')).toBe(viewer)
     expect(exportApi.loadTraceExport).toHaveBeenCalledTimes(1)
