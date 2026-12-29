@@ -16,10 +16,16 @@ async function load(){
   return JSON.parse(raw) as Index;
 }
 let cache:Promise<Index>|undefined;
+function verifiedIndex(){
+  return cache??=load().catch(error=>{cache=undefined;throw error;});
+}
+export function preloadSpellReference(){
+  return verifiedIndex().catch(()=>{/* Opening the citation can retry. */});
+}
 export type Spell={name:string;source?:string|null;context?:string;facts?:string;rules?:string|null;ambiguous?:boolean};
 const key=(name:string)=>name.trim().toLowerCase().replace(/’/g,"'");
 export async function reference(spell:Spell){
-  const index=await (cache??=load());
+  const index=await verifiedIndex();
   const title=key(spell.name.replace(/\s*\[R\]\s*$/i,''));
   const phb=index.anchors[await hash(title)];
   const srd=index.spells.find(s=>key(s.name)===title);

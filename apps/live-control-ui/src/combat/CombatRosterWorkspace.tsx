@@ -1,3 +1,7 @@
+import {timeSheet} from "./sheetTiming";
+import {isCombatantInAction} from "./combatTurn";
+import {PreparedActor,usePreparedTurn} from "./preparedTurn";
+import {useEncounterSources,useSource} from "./encounterSources";
 import {ArmorValue} from "./DerivedArmor";
 import {ImmediateActions} from "../players/Immediate";
 import {TrackerTargets,TargetRow,type Targeting} from './TrackerTargets';
@@ -10,7 +14,6 @@ import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 import {CombatRosterTable} from './CombatRosterTable';
 import {CombatSavedStatblock} from './CombatMechanicsInspection';
 import {MarkdownDocumentReader} from '../markdownReader/MarkdownDocumentReader';
-import {getWorldCombatCorpusSheet} from './combatApi';
 
 export type CombatProjectionControl = {
   hidden: boolean;
@@ -46,6 +49,8 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   const host=useRef<HTMLDivElement>(null);
   const [targeting,setTargeting]=useState<Targeting|null>(null);
   const aiming=!!targeting;
+  const started=useRef<number|undefined>(undefined);
+  const report=useRef<HTMLOutputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -54,29 +59,17 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   // Resolve live draft ownership; never retain a second copy of source mechanics.
   const selected = draft.entities.find(entity => entity.id === selection?.id);
   const snapshot = selected?.mechanics_snapshot;
-  const {worldId, encounterId} = corpusScope ?? {};
+  const bank=useEncounterSources(draft,playerWorld,corpusScope,!!casting);
+  const prepared=usePreparedTurn(bank,draft,playerWorld,casting,!!spend,turnPending);
+  const needsRenderer=draft.entities.some(entity=>entity.mechanics_snapshot&&isCombatantInAction(entity));
+  useEffect(()=>{if(needsRenderer)CombatSavedStatblock.preload();},[needsRenderer]);
   const actorId = selected?.id;
-  const sourceId = selected && !snapshot && corpusScope && hasCorpusSheet(selected)
-    ? selected.statblock_artifact_id : null;
-  const digest = sourceId ? selected?.corpus_fingerprint : null;
-  const sourceKey = sourceId ? JSON.stringify([worldId, encounterId, actorId, sourceId, digest]) : null;
-  const [corpus, setCorpus] = useState<{key: string; markdown?: string; error?: string} | null>(null);
-  const currentCorpus = corpus?.key === sourceKey ? corpus : null;
+  const source=actorId?bank.sources.get(actorId):undefined;
+  const {value:markdown,error:corpusError}=useSource(source?.corpus);
   const pin = playerWorld && selected?.player_sheet;
   const card=selected?.companion_card;
-  const summary = selected && !selection?.trigger && !card && !snapshot && !sourceId && !pin;
-  const hasSource = Boolean(card || snapshot || sourceId || pin || summary);
-  useEffect(() => {
-    if (!worldId || !encounterId || !actorId || !sourceId || !digest || !sourceKey) return;
-    const controller = new AbortController();
-    void getWorldCombatCorpusSheet(worldId, encounterId, actorId, sourceId, digest, controller.signal)
-      .then(markdown => {
-        if (!controller.signal.aborted) setCorpus({key: sourceKey, markdown});
-      }).catch(error => {
-        if (!controller.signal.aborted) setCorpus({key: sourceKey, error: String(error)});
-      });
-    return () => controller.abort();
-  }, [worldId, encounterId, actorId, sourceId, digest, sourceKey]);
+  const summary = selected && !selection?.trigger && !card && !snapshot && !source?.corpus && !pin;
+  const hasSource = Boolean(card || snapshot || source?.corpus || pin || summary);
   useLayoutEffect(() => {
     if(aiming){
       dialog.current?.close();
@@ -91,10 +84,17 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       panel.current.scrollIntoView?.({block: 'nearest'});
     }
   }, [selection, modal, hasSource, aiming]);
+  useLayoutEffect(()=>{
+    const reader=modal?dialog.current:panel.current;
+    if(reader&&report.current&&started.current!==undefined&&selection?.trigger){
+      const start=started.current;
+      started.current=undefined;
+      return timeSheet(reader,start,report.current);
+    }
+  },[selection,modal]);
   useEffect(() => {
     if (selection && !hasSource) {
       setSelection(null);
-      setCorpus(null);
       workspace.current?.focus({preventScroll: true});
     }
   }, [selection, hasSource]);
@@ -103,7 +103,6 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
     const trigger = selection?.trigger;
     dialog.current?.close();
     setSelection(null);
-    setCorpus(null);
     if (trigger?.isConnected && !trigger.closest('[hidden]') && !trigger.disabled) trigger.focus({preventScroll: true});
     else workspace.current?.focus({preventScroll: true});
   }
@@ -133,7 +132,7 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       if (reader) reader.scrollTop = 0;
     }
   }, [actorId, !!snapshot, modal]);
-  const sheet = hasSource && selected && <>
+  const sheet = hasSource && selected && <PreparedActor.Provider value={prepared.get(selected.id)}>
     {!pin && snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
       {controls}
     </CombatSheetNavigation>}
@@ -141,18 +140,22 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       <div><strong>{selected.name}</strong><p>{summary ? <>AC <ArmorValue entity={selected}/> · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
       {!snapshot && controls}
     </header>}
-    {!turnPending && !pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
-    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {!turnPending && !pin && markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
+    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={source?.identity} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : summary ? null
-      : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>
-      : currentCorpus?.markdown !== undefined ? <div className="combat-corpus-paper"><MarkdownDocumentReader markdown={currentCorpus.markdown}/></div>
+      : corpusError ? <p role="alert">{corpusError}</p>
+      : markdown !== undefined ? <div className="combat-corpus-paper"><MarkdownDocumentReader markdown={markdown}/></div>
       : <p role="status">Opening the original corpus sheet…</p>}
-  </>;
+  </PreparedActor.Provider>;
 
-  return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
+  return <div ref={workspace} tabIndex={-1}
+    onClickCapture={event=>{
+      if(location.hash==="#sheet-timing")started.current=event.timeStamp;
+    }} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
     onKeyDownCapture={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>
+    {location.hash==="#sheet-timing"&&<output ref={report} className="combat-sheet-timing"/>}
     <div ref={host} hidden={!aiming}/>
     <div className={`combat-roster-workspace-layout${aiming ? ' is-targeting' : hasSource && !modal ? ' has-projection' : ''}`}>
       <TrackerTargets.Provider value={{host,sheet:dialog,set:setTargeting}}>{sheet && (modal
@@ -172,7 +175,6 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
           available: Boolean(entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
-            if (selection?.id !== entity.id) setCorpus(null);
             setSelection({id: entity.id, trigger, turn});
           },
         })}/>
