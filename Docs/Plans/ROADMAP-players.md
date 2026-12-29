@@ -513,3 +513,12 @@ sheet occurrence remains bound to its version. World custody and an
 unconfirmed custom light remain independent. Unknown facts never pay.
 The installed projection is the H4 items transfer bundle from RulesIngestion
 72bc160. Test with tests/test_inventory_binding.py and Inventory.test.tsx.
+
+### H4/H5 · Intervene before a weapon attack settles
+
+Goal — Let Baergrom spend one shared Superiority Die after a miss and before consequences. Preserve one attack identity, its original d20, action and ammunition. Require consent even when the die could guarantee a hit.
+
+1. RulesIngestion connects reviewed timing, owner, payment and contribution in Gold. Hold incomplete relationships.
+2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
+3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
+4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.
