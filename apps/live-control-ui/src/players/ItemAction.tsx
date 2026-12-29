@@ -11,7 +11,7 @@ import type {Definition} from './ItemBinding';
 type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
 export type ItemAttempt={record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
-  mode:string;hands:number;feet:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
+  mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Ask={request:string;decision:{kind:string;flat?:number;critical?:boolean;pools:{dice:number;sides:number}[]}};
 function binding(item:Entry){
   if(item.recognition&&item.quantity!==0)return item.recognition.binding;
@@ -80,6 +80,7 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
   const self=mode==="drink";
   const [stack,selectStack]=useState("");
   const paid=mode==="thrown"?item:ammo.length===1?ammo[0]:ammo.find(a=>a.key===stack);
+  const singleThrow=mode==="thrown"&&item.quantity==null;
   const [target,pick]=useState(self?actor.id:"");
   const [ask,question]=useState<Ask>();
   const [request,remember]=useState<ItemAttempt>();
@@ -143,32 +144,32 @@ function Wizard({casting,draft,actor,item,rule,pin,mode,cancel,ammo,origin}:Host
       e.preventDefault();if(!target)return;
       const f=new FormData(e.currentTarget);
       void run({wake:f.has("wake")?target:undefined,actor:actor.id,cast:crypto.randomUUID(),target,mode,item:item.key,stock_pin:pin,answers:[],
-        opening:f.has("opening")?Number(f.get("opening")):undefined,
-        record_ammo:recordAmmo?true:undefined,ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),hands:Number(f.get('hands')??0),feet:Number(f.get('feet')??0),
+        opening:f.get("opening")?Number(f.get("opening")):singleThrow?1:undefined,
+        record_ammo:recordAmmo?true:undefined,ammunition:ammo.length===1?ammo[0].key:f.get('ammo')?.toString(),
+        ...(rule.kind==="attack"?{feet:f.get("feet")?Number(f.get("feet")):undefined}:{hands:0,feet:Number(f.get("feet")??0)}),
         defense:String(f.get('defense')??'normal'),roll:String(f.get('roll')??'normal')});
     }}>
       {!self&&<Targets rows={eligible} actor={actor} target={target} pick={id=>{warn("");pick(id)}} attack={rule.kind==="attack"}/>}
-      {!self&&<label>Distance (ft) <input type="number" name="feet" min="0" required max={rule.feet}/></label>}
+      {mode==="administer"&&<label>Distance (ft) <input type="number" name="feet" min="0" required max={rule.feet}/></label>}
       {rule.kind==="attack"&&<>
-        {rule.grip===2?<label><input type="checkbox" name="hands" value="2" required/>Two hands free</label>:
-        <label>Hands available <select name="hands" required defaultValue="">
-          <option value="">Choose…</option>{rule.grip===1&&!rule.ammo&&<option>1</option>}<option>2</option></select></label>}
         {ammo.length>1&&<label>Ammunition<select name="ammo" required value={stack} onChange={e=>selectStack(e.target.value)}><option value="">Choose…</option>
           {ammo.map((v,i)=><option key={v.key} value={v.key}>{i+1} · {v.name}{v.quantity!=null?" × "+v.quantity:""}</option>)}</select></label>}
         {recordAmmo&&<label className="count-stock">Record {rule.ammo?.toLowerCase()} count
           <input type="number" name="opening" min="1" max={2147483647} required/>
           <small>None listed. Enter stock before spending one.</small>
         </label>}
-        {paid&&(paid.quantity==null
+        {singleThrow?<small>Throw this copy</small>:paid&&(paid.quantity==null
           ?<label key={paid.key}>How many {paid.name} before this attack?<input type="number" name="opening" min="1" max={2147483647} required/></label>
           :<small>Spend 1 · {paid.name} · {paid.quantity} left before attack</small>)}
-        <details><summary>Roll and {rule.damage} defense</summary>
+        <details><summary>Attack options</summary>
+          <label>Distance (ft) <input type="number" name="feet" min="0" max="100000" placeholder={mode==="melee"?"Reach":"Normal"}/></label>
+          {singleThrow&&<label>Stack size <input type="number" name="opening" min="1" max={2147483647} placeholder="1"/></label>}
           <label>Attack <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
-          <label>Defense <select name="defense"><option>normal</option><option>resistance</option><option>immunity</option><option>vulnerability</option></select></label>
+          <label>{rule.damage} defense <select name="defense"><option>normal</option><option>resistance</option><option>immunity</option><option>vulnerability</option></select></label>
         </details>
       </>}
       {selected?.hp===0&&<label key={target}><input name="wake" type="checkbox" required/> Alive and unconscious only from zero HP</label>}
-      <button type="submit" className="item-step" disabled={!target}>{mode==="administer"?"Administer":self?"Drink":"Roll attack"} →</button>
+      <button type="submit" className="item-step" disabled={!target}>{mode==="administer"?"Administer":self?"Drink":"Enter roll"} →</button>
     </form>}
     </fieldset>
   </>;

@@ -31,8 +31,23 @@ The same action also appears under Attacks. The modal sits above the
 sheet with attack, damage and weapon properties visible through the rolls.
 Pick a target from Enemies, Allies or Neutral. Attacks open enemies first
 and aid opens allies first. Keep initiative order in the main tracker.
-Supply distance, confirm available hands and roll. If the stack
-is unique, the wizard selects it. Enter the count once when absent.
+Choose the target, select **Enter roll** and enter the dice rolled at the
+table. Selecting a weapon assumes it can be wielded at normal range.
+Open **Attack options** for a measured distance, advantage or defenses.
+Long range can change the dice requested. A melee attack never spends
+the weapon. Throw spends one from the selected row. For an uncounted
+weapon that row represents one copy unless the GM sets a stack size.
+If ammunition is unique, the wizard selects it. Enter an unknown
+ammunition count once before spending.
+
+**Verification** · Replayed the explicit and ordinary paths across all
+38 weapon fixtures. A natural 20 and two eights dealt 18 damage for one
+bolt. At 120 feet the Light Crossbow requested two d20s. At 321 it
+refused the shot. Checked the rendered dialog on 320 and 440 px sheets.
+The narrow melee view shows targets and one action with options closed.
+The critical prompt retains the target and focuses the first die.
+
+**Ammunition** ·
 A second verified profile printed +4 and 1d8+1 Piercing with no matching
 bolts. The weapon was recognized but no existing stack could pay.
 When no conflicting stock exists, the GM can provide a count in the

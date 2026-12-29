@@ -213,8 +213,14 @@ the deployed mechanics separately. No campaign light ruling was written.
    glow alone supplies neither attack permission nor a Sight ruling.
 3. Open a saved, placed encounter on the reviewed sheet revision. On the
    owner's turn, expand the item. **Attack**, **Throw** and **Administer**
-   target a tracker row. **Drink** targets the owner. Enter observed range,
-   available hands where needed and the requested die faces. A miss spends
+   target a tracker row. **Drink** targets the owner. Administer requires
+   distance. Choosing a weapon assumes a usable grip and ordinary range.
+   For an omitted distance the adapter uses the Gold reach or normal range
+   boundary for the worker only. It records no World position. Explicit
+   hands and distances still constrain execution. Use **Attack options**
+   for range, modifiers or a larger uncounted thrown stack. Throwing an
+   uncounted sheet occurrence starts that row at one unless overridden.
+   Melee never initializes that count. Enter the die faces. A miss spends
    a bolt. A thrown dagger spends one dagger. Drinking spends one dose.
    Confirm zero HP is the only cause of unconsciousness before waking
    a living target. A weapon user can keep the plain concentration toggle on.
