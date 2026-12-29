@@ -484,7 +484,9 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "Never attach a play claim to a plan or roster citation. End the segment before switching "
                 "sources. Cite what happened separately using the play account, even on follow-ups. "
                 "When suggesting reuse, say when prior use is unknown. Silence cannot prove non-use. "
-                "The grouping key is not a session number. If one relevant plan lacks the requested number, "
+                "The grouping key is not a session number. Check all admitted evidence, including records "
+                "in the same group, for an explicit link to the requested session. Cite the link when present. "
+                "Only if that link is unknown and one plan is relevant, "
                 "name the plan, state the link is unverified and answer conditionally using its cited details. "
                 "Do not substitute a conflicting session or choose between ambiguous matches."),)
             if comparable_session_records(session_records):

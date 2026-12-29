@@ -291,6 +291,11 @@ def test_comparison_requires_multiple_usable_kinds_in_one_session():
     assert combined.instructions.count("identify the requested subset") == 1
     assert "A private detail" not in combined.instructions
     assert "including the roster" in combined.instructions
+    linked = prompt([plan, dict(plan, kind="review", passages=[dict(text="Session 28")])])
+    assert "in the same group, for an explicit link" in linked.instructions
+    assert "Cite the link when present" in linked.instructions
+    assert "Only if that link is unknown" in linked.instructions
+    assert "Session 28" not in linked.instructions
     assert "An omission" in combined.instructions
     assert "Silence leaves participation unknown" in combined.instructions
     with pytest.raises(ValueError, match="require completed session context"):
