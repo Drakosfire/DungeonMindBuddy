@@ -3,7 +3,7 @@ import { apiFetch } from "../api/liveTransport";
 
 const POLL_MS = 5_000;
 
-export function WorldIndexingStatus({ worldId }: { worldId: string }) {
+export function WorldIndexingStatus({ worldId, checkOnMount = true }: { worldId: string; checkOnMount?: boolean }) {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export function WorldIndexingStatus({ worldId }: { worldId: string }) {
     }
 
     setPending(false);
-    refresh();
+    if (checkOnMount) refresh();
     window.addEventListener("buddy:document-saved", refresh);
     window.addEventListener("focus", refresh);
     return () => {
@@ -41,7 +41,7 @@ export function WorldIndexingStatus({ worldId }: { worldId: string }) {
       window.removeEventListener("buddy:document-saved", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [worldId]);
+  }, [worldId, checkOnMount]);
 
   return <span className="app-nav-indexing-status" role="status" hidden={!pending}>
     {pending ? "Indexing saved pages and recaps…" : null}

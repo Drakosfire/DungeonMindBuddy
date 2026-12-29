@@ -248,8 +248,11 @@ const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-
 
 const looseEndRecapReviewPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/recaps\/(reviews|setting|reviews\/[1-9][0-9]*\/retry|reviews\/[1-9][0-9]*\/versions\/[1-9][0-9]*\/suggestions\/[1-9][0-9]*)$/;
 
+const searchPublicationPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/search-publication$/;
+
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
+  if (searchPublicationPath.test(pathname)) return true;
   if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
       || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
       || looseEndRecapReviewPath.test(path)) return true;
@@ -449,6 +452,7 @@ function isLooseEndHistoryRequest(operation: string, init?: RequestInit): boolea
 
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
+  if (searchPublicationPath.test(path)) return method === "GET" && init?.body == null;
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
     return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
