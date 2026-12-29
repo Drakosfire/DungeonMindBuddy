@@ -1027,7 +1027,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
               strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <rect x="4" y="10" width="16" height="12" rx="3"/>
-              <path d={earlier?.retcon?'M7 10V7a5 5 0 0 1 10-1':'M7 10V7a5 5 0 0 1 10 0v3'}/>
+              <path d={earlier?.retcon?'M7 10V7a5 5 0 0 1 9-3':'M7 10V7a5 5 0 0 1 10 0v3'}/>
               <path d="M12 15v2"/>
             </svg>
           </button>}
