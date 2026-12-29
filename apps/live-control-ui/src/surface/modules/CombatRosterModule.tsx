@@ -11,7 +11,8 @@ import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
-import {effectBoundary} from '../../combat/effectTiming';
+import {priorTurn} from '../../combat/ongoingEffects';
+import {traverseRecorded} from '../../combat/combatTurn';
 import {damageCheck} from '../../combat/effectResolution';
 import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../combat/CombatDuplicate';
 import {CombatReference} from "../../players/CombatReference";
@@ -80,6 +81,8 @@ function activeActor(draft: CombatEncounterDraft | null): CombatEntity | null {
 
 function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
   if (!draft) return null;
+  const recorded = traverseRecorded(draft,'next');
+  if (recorded) return draft.entities.find(e=>e.id===recorded.active_turn_entity_id) ?? null;
   const living = draft.entities.filter(isCombatantInAction);
   if (living.length === 0) return null;
   const activeIndex = living.findIndex((entity) => entity.id === draft.active_turn_entity_id);
@@ -451,6 +454,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     });
   },[reveal,active?.id]);
   const next = useMemo(() => nextActor(visibleDraft), [visibleDraft]);
+  const earlier = visibleDraft?.effects;
+  const replaying = !!earlier && earlier.cursor < earlier.processed;
+  const selected = visibleDraft && priorTurn(visibleDraft);
+  const canBack = visibleDraft && !!traverseRecorded(visibleDraft,'previous');
+  const lockTitle = !selected ? 'No recorded turn here. Use Next turn to continue.'
+    : earlier?.retcon ? 'Lock this turn' : 'Unlock this turn to make changes';
+
+  function toggleRetcon() {
+    updateDraft(current=>{
+      const tick=priorTurn(current);
+      if (!tick || !current.effects) return current;
+      const state={...current.effects};
+      if (state.retcon) delete state.retcon;
+      else state.retcon=tick.id;
+      return {...current,effects:state};
+    });
+  }
 
   function updateDraft(update: (current: CombatEncounterDraft) => CombatEncounterDraft): boolean {
     const current = draftRef.current, base = recordRef.current;
@@ -459,7 +479,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
-      const nextDraft = groupCompanions(finishSummons(update(current)));
+      let nextDraft = groupCompanions(finishSummons(update(current)));
+      if (nextDraft.effects?.retcon && !priorTurn(nextDraft)) {
+        const state = {...nextDraft.effects};
+        delete state.retcon;
+        nextDraft = {...nextDraft,effects:state};
+      }
       guardLinks(nextDraft);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
       effects.track(current,nextDraft);
@@ -760,6 +785,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function setActive(entityId: string) {
+    if (replaying) {setError("Use Back or Next turn to select a recorded turn.");return;}
     updateDraft((current) => current.entities.some((entity) => entity.id === entityId && isCombatantInAction(entity))
       ? { ...current, active_turn_entity_id: entityId, round_start_entity_id: current.round_start_entity_id ?? entityId }
       : current);
@@ -770,7 +796,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       effects.advance(stepCombatTurn(visibleDraft,direction),resolved=>stepCombatTurn(resolved,"next"));
       return;
     }
-    updateDraft(current => effectBoundary(current,stepCombatTurn(current,direction),direction));
+    updateDraft(current => traverseRecorded(current,'previous') ?? current);
   }
 
   function sortInitiative(rollEnemies = false) {
@@ -994,12 +1020,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
+          {replaying&&casting&&<button type="button" className="combat-retcon-lock"
+            title={lockTitle} aria-label={lockTitle} aria-pressed={!!earlier?.retcon}
+            disabled={replacingDraft||!selected||(!earlier?.retcon&&visibleRecord.draft.effects?.processed!==earlier?.processed)}
+            onClick={toggleRetcon}>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="12" rx="3"/>
+              <path d={earlier?.retcon?'M7 10V7a5 5 0 0 1 10-1':'M7 10V7a5 5 0 0 1 10 0v3'}/>
+              <path d="M12 15v2"/>
+            </svg>
+          </button>}
           {light.rail}{effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
                       .catch(e=>setError(e.message))}>{visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
-          <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
+          <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || !canBack} title={canBack?"Previous recorded turn":"No earlier recorded turn"}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
       </>}

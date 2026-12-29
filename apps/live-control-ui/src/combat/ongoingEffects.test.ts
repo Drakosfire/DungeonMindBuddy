@@ -713,3 +713,20 @@ it.each(['maintained','elapsed'] as const)('restores and expires %s armor withou
  expect(expired.effects!.active).toHaveLength(0);
  expect(expired.entities.map(e=>e.ac)).toEqual(initial.entities.map(e=>e.ac));
 });
+
+it('keeps only recorded turns across reordering, retcon, reload and replay',()=>{
+  const original=step(step(step(encounter())));
+  const reordered={...original,entities:[...original.entities].reverse()};
+  const before=step(reordered,'previous');
+  expect(before.active_turn_entity_id).toBe('target');
+  expect(before.round).toBe(1);
+  const key=before.effects!.history!.ticks.find(t=>t.kind==='turn.start'&&t.actor==='target')!.id;
+  before.effects!.retcon=key;
+  expect(()=>checkpoint(before)).toThrow(/latest turn/);
+  const saved=JSON.parse(JSON.stringify(before));
+  const earlier=step(saved,'previous');
+  expect(earlier.active_turn_entity_id).toBe('wolf');
+  expect(earlier.effects?.retcon).toBeUndefined();
+  expect(step(saved)).toEqual(reordered);
+  expect(step(step(earlier))).toEqual(reordered);
+});

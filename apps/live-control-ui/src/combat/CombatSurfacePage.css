@@ -82,3 +82,13 @@
 @media (max-width: 959px) {
   .combat-command-row.combat-roster-active-toolbar > .combat-roster-turn-rail { order: 1; flex-basis: 100%; }
 }
+
+.combat-roster-turn-rail > button.combat-retcon-lock {
+  flex: none;
+  justify-content: center;
+  min-width: 30px;
+}
+.combat-roster-turn-rail > .combat-retcon-lock[aria-pressed=true]:enabled {
+  color: var(--ui-accent-action);
+  border-color: currentColor;
+}

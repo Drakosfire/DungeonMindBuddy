@@ -11,6 +11,7 @@ function actor(draft: AnyCombatDraft) {
     ? draft.active_turn_entity_id : draft.turn.active_actor_id;
 }
 
+import {traverseRecorded} from './combatTurn';
 import {advanceCycle} from '../fictionalTime/cycle';
 import {append,historyOf,match,roundNumber} from './mechanicalHistory';
 export {roundNumber} from './mechanicalHistory';
@@ -102,14 +103,23 @@ export function effectBoundary<D extends AnyCombatDraft>(
     if (roundNumber(before) !== null) throw new Error('Round timing is already tracked.');
   } else if (before === after || (!from && !to)) return after;
 
-  // A correction reuses a processed position even when the roster has changed.
+  if (before.schema==='dmb_combat_encounter_draft_v1' && movement!=='round' &&
+      (movement==='previous' || state.cursor<state.processed)) {
+    const recorded = traverseRecorded(before,movement);
+    if (recorded) return recorded as D;
+  }
+  // Fallback for older unrecorded positions and manual profiles.
   // Backing up before the first recorded position adds replay distance.
   if (movement === 'previous') {
     return withEffects(after, {...state, cursor:Math.max(0, state.cursor - 1),
       processed:state.processed + (state.cursor === 0 ? 1 : 0)});
   }
   const cursor = movement === 'round' ? state.cursor : state.cursor + 1;
-  if (movement !== 'round' && cursor <= state.processed) return withEffects(after, {...state, cursor});
+  if (movement !== 'round' && cursor <= state.processed) {
+    const replay = {...state, cursor};
+    delete replay.retcon;
+    return withEffects(after, replay);
+  }
 
   const closeRound = movement === 'round' || (roundNumber(after) ?? 0) > (roundNumber(before) ?? 0);
   let history=historyOf(state);
