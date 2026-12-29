@@ -207,7 +207,8 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
         {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
         {(auth.status === "authenticated" || world.kind === "managed") &&
           <LibraryButton key={JSON.stringify([auth.status, auth.subject, libraryScope, activeRoute])} current={currentWorld} />}
-        {world.kind === "managed" && !guestBuildActive() &&
+        {(activeRoute === "build" || activeRoute === "plan" || activeRoute === "play") &&
+          world.kind === "managed" && !guestBuildActive() &&
           (auth.status === "authenticated" || auth.status === "local_operator") &&
           <WorldIndexingStatus key={JSON.stringify([auth.status, auth.subject, world.worldId])}
             worldId={world.worldId} checkOnMount={auth.status === "authenticated"} />}
