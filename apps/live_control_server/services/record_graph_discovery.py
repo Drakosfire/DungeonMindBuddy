@@ -31,7 +31,7 @@ def _metadata(records):
     )
 
 
-def discovery(repo, binding, principal, revision, scope, campaign):
+def discovery(repo, binding, principal, revision, scope, campaign, *, enter_read_scope=None):
     if type(repo) not in (native._GraphRepository, native.GraphReadRepository):
         return None
     world = binding.managed_world_id
@@ -43,6 +43,8 @@ def discovery(repo, binding, principal, revision, scope, campaign):
         scope_mode=scope, campaign_id=campaign,
     )
     records = plan_records(repo, pin, principal)
+    if enter_read_scope is not None:
+        enter_read_scope(records.repo.record_database.reuse_record_read_connection())
     head = _metadata(records)
     if head is None:
         return None

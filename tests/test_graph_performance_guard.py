@@ -34,7 +34,7 @@ def test_record_query_preserves_batch_cache_and_exact_digest(monkeypatch):
         NS(repo=NS(record_database=object()), allowed=lambda: True, _sources=None), head)
     bound = NS(managed_world_id="w", native_world_id="w", binding_version=1)
     access = NS(source_view=NS(epoch=1))
-    monkeypatch.setattr(records, "discovery", lambda *args: discovery)
+    monkeypatch.setattr(records, "discovery", lambda *args, **kwargs: discovery)
     monkeypatch.setattr(records.RecordDiscovery, "source_access", lambda self: access)
     monkeypatch.setattr(graph, "_query_descriptors", lambda *args: dict(domain_ref="d", profile_ref="p"))
     monkeypatch.setattr(graph, "descriptor_reference", lambda ref, kind: ref)
