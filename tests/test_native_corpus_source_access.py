@@ -1720,7 +1720,9 @@ def test_search_all_published_ranges_before_selecting_text(monkeypatch, last, dr
     assert batches == [refs[:limit]] + ([refs[limit:]] if last else [])
 
 
-def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, monkeypatch):
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("legacy", ["none", "all", "retained", "first"])
+def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, monkeypatch, reverse, legacy):
     from application_state.agent_conversation import native_corpus as records
     from application_state.agent_conversation.native_evidence_view import semantic_frame
     from dungeonmind.application.vnext.native_source_access import NativeTextPassage
@@ -1741,8 +1743,14 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
             session_scope=7, registered_campaign_id=campaign))
         catalog, excerpt = records.build_published_recap_passage(captured.authority, member, passage, planning='unknown')
         data = catalog.model_dump(mode="json")
-        if historical:
-            data.pop("campaign_projection", None)
+        if campaign:
+            assert data["campaign_projection"] == "equality_only_v2"
+        old = legacy == "all" or (legacy == "retained" and index > 0) or (legacy == "first" and index == 0)
+        if historical or (old and campaign):
+            if historical:
+                data.pop("campaign_projection", None)
+            else:
+                data["campaign_projection"] = "request_local_v1"
             data.pop("catalog_sha256")
             data["catalog_sha256"] = sha256(records.canonical(data).encode()).hexdigest()
         saved = type(catalog).model_validate(data)
@@ -1750,7 +1758,8 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
         return records.NativeBodySupport(str(index), SimpleNamespace(
             sequence=index, excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
 
-    supports = [support(0, "private-east"), support(1, "private-west"), support(2, "private-east"),
+    first, other = ("private-east", "private-west") if not reverse else ("private-west", "private-east")
+    supports = [support(0, first), support(1, other), support(2, first),
                 support(3, None), support(4, "private-east", historical=True)]
     monkeypatch.setattr(records, "writer_passage_supports", lambda *_args, **_kw: tuple(supports[:1]))
     bodies, fresh = records.body_frame_and_supports(captured.authority, SimpleNamespace(events=()),
@@ -1761,14 +1770,21 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
         user_question="What happened?", input_status="partial"))
     assert "private-" not in str(wire)
     rows = wire["native_body_evidence"]["excerpts"]
-    assert [row["campaign_scope"] for row in rows] == [
-        "Campaign group 1", "Campaign group 2", "Campaign group 1", "unestablished", "unestablished"]
+    scopes = [row["campaign_scope"] for row in rows]
+    assert scopes[3:] == ["unestablished", "unestablished"]
+    if legacy == "all":
+        assert scopes[:3] == ["Campaign group 1", "Campaign group 2", "Campaign group 1"]
+    else:
+        assert scopes[0] == scopes[2] != scopes[1]
+        assert all("no campaign name or number implied" in value and not any(map(str.isdigit, value))
+                   for value in scopes[:3])
 
     from apps.live_control_server.services.pi_evidence_review import _ordered_pages, _published_passages
     with monkeypatch.context() as projection:
         projection.setattr(records, "writer_passage_supports", lambda *_: supports)
         reviewed = list(_ordered_pages(_published_passages(SimpleNamespace(events=()))))
-    assert [row.get("campaign_group") for row in reviewed] == [1, 2, 1, None, None]
+    expected = [1, 2, 1] if legacy == "all" else scopes[:3]
+    assert [row.get("campaign_group") for row in reviewed] == [*expected, None, None]
     assert "private-" not in str(reviewed)
 
     unknown = supports[3].catalog
