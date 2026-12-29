@@ -142,8 +142,9 @@ def read(
             ),
         )
         return {"version": expected + 1}
-    from .. import activations
+    from .. import activations, funding
     return dict(
+        funding=funding.view(scope,sheet,principal) if isinstance(sheet, sheets.Snapshot) else None,
         abilities=activations.printed(scope, sheet) if isinstance(sheet, sheets.Snapshot) else [],
         campaign=campaign,
         campaigns=campaigns,

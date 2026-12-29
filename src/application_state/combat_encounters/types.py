@@ -315,6 +315,7 @@ class CombatGroup(BaseModel):
 
 
 class PoolReceipt(BaseModel):
+    unrecorded: bool = Field(default=False, exclude_if=lambda v: not v)
     spent_turn: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
     native: str = Field(min_length=1, max_length=256)
@@ -413,7 +414,27 @@ class Expenditure(BaseModel):
     voided: bool = False
 
 
+class FundingEvent(BaseModel):
+    revision: int
+    model_config = ConfigDict(extra="forbid")
+    cast: UUID
+    actor: str
+    label: str
+    choice: str | None
+    occurrence: str | None
+    sources: list[str]
+    round: int
+    cursor: int
+    placement: Placement
+    receipts: list[PoolReceipt]
+    unknown: list[str]
+    elapsed: int | None
+    face: int | None
+    undone: bool = False
+
+
 class CombatEncounterDraft(BaseModel):
+    funding_history: list[FundingEvent] = Field(default_factory=list, exclude_if=lambda v: not v)
     expenditures: list[Expenditure] = Field(default_factory=list, exclude_if=lambda v: not v)
     last_cast: CastReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     pools: list[PoolReceipt] = Field(default_factory=list, max_length=256, exclude_if=lambda v: not v)

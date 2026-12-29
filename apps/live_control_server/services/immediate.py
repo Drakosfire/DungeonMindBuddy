@@ -14,7 +14,7 @@ from application_state.combat_encounters.types import Expenditure
 from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
-from . import standard_actions, activations, interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
+from . import funding, standard_actions, activations, interventions, action_economy as economy, attack_worker, cast_commit, combat_inventory
 from .combat_corpus_sheets import claims_registered_sheet, read_attached_sheet
 from .player_inventory import capabilities
 
@@ -484,7 +484,7 @@ def _directions(saved, row, data):
     return offers
 
 
-def _player_options(scope, version, saved, row):
+def _player_options(scope, version, saved, row, principal=None):
     """One current sheet and custody read for the open actor's turn controls."""
     ensure(saved.placement.binding_version == version, "Choose a saved, placed turn.")
     sheet = pinned(scope, row)
@@ -501,6 +501,7 @@ def _player_options(scope, version, saved, row):
         status="directions",
         grants=grants,
         abilities=abilities,
+        funding=funding.view(scope,sheet,principal,turn),
         economy=turn.summary(),
         menu=dict(status="standard", **standard_actions.inspect(turn, row, stats, keys)),
     )
@@ -513,7 +514,7 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
     with checked_unit_of_work() as conn:
         saved = _standard(conn, scope.world_id, encounter_id)
     last = saved.draft.last_cast
-    if isinstance(x, (Decline, activations.Use, standard_actions.Use)) and last and last.cast == x.cast:
+    if isinstance(x, (Decline, funding.Use, activations.Use, standard_actions.Use)) and last and last.cast == x.cast:
         ensure(
             not last.undone
             and last.revision == saved.revision
@@ -522,11 +523,13 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
         authorize()
         return dict(status="saved", record=saved.model_dump(mode="json", by_alias=True))
     ensure(saved.revision == x.revision)
+    if isinstance(x, funding.Use):
+        return funding.use(scope,version,saved,x,authorize,principal)
     if isinstance(x, Inspect):
         if saved.placement and not x.recipient:
             row = member(saved.draft, x.actor)
             if row.player_sheet:
-                reply = _player_options(scope, version, saved, row)
+                reply = _player_options(scope, version, saved, row, principal)
                 authorize()
                 return reply
         grants = inspect(scope, version, saved, x.actor)
