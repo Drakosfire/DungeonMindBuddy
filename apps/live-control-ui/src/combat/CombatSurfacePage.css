@@ -82,3 +82,23 @@
 @media (max-width: 959px) {
   .combat-command-row.combat-roster-active-toolbar > .combat-roster-turn-rail { order: 1; flex-basis: 100%; }
 }
+
+.combat-roster-turn-rail > button.combat-retcon-lock {
+  flex: none;
+  justify-content: center;
+  min-width: 30px;
+}
+.combat-roster-turn-rail > .combat-retcon-lock[aria-pressed=true]:enabled {
+  color: var(--ui-accent-action);
+  border-color: currentColor;
+}
+@media (max-width: 44rem) {
+  .combat-command-row.combat-roster-active-toolbar > .combat-roster-turn-rail:has(.combat-retcon-lock) {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .combat-command-row .combat-roster-turn-rail:has(.combat-retcon-lock) .combat-toolbar-turn {
+    flex: 1 1 calc(100% - 46px);
+    text-align: start;
+  }
+}

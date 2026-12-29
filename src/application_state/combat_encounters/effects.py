@@ -410,6 +410,37 @@ class EncounterEffects(_State):
     cursor: Counter
     processed: Counter
 
+    # An explicit GM unlock names one recorded occurrence, never just an actor.
+    retcon: Identity | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @property
+    def replay_locked(self):
+        return self.cursor < self.processed and not self.retcon
+
+    def turn_positions(self):
+        """The first recorded departure can predate our first recorded start."""
+        positions = []
+        if self.history:
+            for i, tick in enumerate(self.history.ticks):
+                if tick.kind == "turn.start" or (not positions and tick.kind == "turn.end"):
+                    positions.append(i)
+        return positions
+
+    def selected_position(self):
+        if self.cursor >= self.processed:
+            return None
+        positions = self.turn_positions()
+        index = len(positions) - 1 - (self.processed - self.cursor)
+        return positions[index] if index >= 0 else None
+
+    def check_retcon(self, actor, number):
+        if self.retcon is None:
+            return
+        pos = self.selected_position()
+        tick = self.history.ticks[pos] if pos is not None else None
+        if not tick or (tick.id, tick.actor, tick.number) != (self.retcon, actor, number):
+            raise ValueError("Unlock the recorded actor and turn only")
+
     def check_roster(self, actors: set[str]) -> None:
         def actor_refs(ids):
             if len(set(ids)) != len(ids) or not actors.issuperset(ids):
@@ -477,6 +508,14 @@ def preserve_starts(before, after):
         return [TurnAnchor(actor=t.actor,stream=state.history.stream,id=t.id)
                 for t in state.history.ticks if t.kind=="turn.start"]
 
+    if new and new.retcon:
+        new.check_retcon(after.active_turn_entity_id, after.round)
+        # Unlocking never writes a new past, even before the first spend.
+        if (not old or not old.history or old.history.stream != new.history.stream
+                or old.processed != new.processed
+                or [old.history.ticks[i] for i in old.turn_positions()]
+                != [new.history.ticks[i] for i in new.turn_positions()]):
+            raise ApplicationStateConflictError("Save the recorded turns before unlocking.")
     prior,current=starts(old),starts(new)
     anchors=old.anchors if old else []
     retained=new.anchors if new else []

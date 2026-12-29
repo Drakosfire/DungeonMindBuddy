@@ -26,8 +26,8 @@ def bindings(state):
     for order, e in enumerate(state.active if state else []):
         if not (term := e.roll_grant):
             continue
-        if state.cursor < state.processed:
-            raise Conflict("Return to the current turn before rolling.")
+        if state.replay_locked:
+            raise Conflict("Unlock this turn before rolling.")
         spec = next(
             (
                 s
@@ -68,7 +68,7 @@ def resolve(saved, a, spec, grant, rows):
     recurring = spec.get("recurring")
     caster = rows[a.actor]
     if (
-        (state and (state.pending or state.cursor < state.processed))
+        (state and (state.pending or state.replay_locked))
         or caster.waiting_to_enter
         or not caster.hp
         or caster.hp < 0
