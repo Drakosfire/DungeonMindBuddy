@@ -2548,3 +2548,30 @@ it("admits only scoped POST for encounter inventory",async()=>{
   await expect(api.authenticatedApiFetch(path+"&session=4",request)).rejects.toThrow(/exact same-origin/);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("keeps Combat sheet preloads passive without exempting cast mutations",async()=>{
+  const api=await setup();
+  hostedOrigin();
+  const {getReadWaveVersion}=await import("./inFlightReads");
+  const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({}));
+  const path="/api/live/combat/encounters/12345678-1234-1234-1234-123456789abc/";
+  const post=(kind:string,body:unknown)=>api.authenticatedApiFetch(path+kind+"?world_id=managed",{
+    method:"POST",body:JSON.stringify(body),
+  });
+  const before=getReadWaveVersion();
+  const query={revision:2,actor:"a",directions:true};
+  await post("cast",query);
+  await post("cast",{revision:2,actor:"a",offers:"reading"});
+  const inventory={revision:1,pc_id:"p",operation_id:"s",expected_revision:2};
+  await post("cast",{revision:2,actor:"a",allowances:true});
+  await post("inventory",inventory);
+  await post("inventory",{...inventory,run:{run_id:"r",scene_id:"s"}});
+  expect(getReadWaveVersion()).toBe(before);
+  await post("cast",{...query,commit:true});
+  await post("cast",{revision:2,actor:"a",cast:"intent"});
+  await post("inventory",{expected_revision:2,revision:1,pc_id:"p",operation_id:"s",extra:true});
+  await post("inventory",{...inventory,run:{run_id:"r",scene_id:"s",extra:true}});
+  await post("cast",{revision:2,actor:"a",allowances:true,commit:true});
+  expect(getReadWaveVersion()).toBe(before+10);
+  expect(fetch).toHaveBeenCalledTimes(10);
+});
