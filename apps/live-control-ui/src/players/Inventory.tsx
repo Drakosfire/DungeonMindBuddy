@@ -1,6 +1,6 @@
 import {StandardActions} from "./StandardActions";
 import {ImmediateActions,canInspect,ClassAbilities,type Ability,type TurnOptions} from "./Immediate";
-import {AllowanceBar,type Allowances} from "./AllowanceBar";
+import {AllowanceBar,PendingTurn,type Allowances} from "./AllowanceBar";
 import {combatSheetRead} from "./combatSheetRead";
 import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
 import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
@@ -16,7 +16,7 @@ import type {RunEncounterScope} from "../combat/runEncountersApi";
 type Encounter={saved:AnyCombatRecord|null;run?:RunEncounterScope};
 export const EncounterInventory=createContext<Encounter|undefined>(undefined);
 
-type Props={showAttacks?:boolean;toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
+type Props={turnPending?:boolean;showAttacks?:boolean;toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
   binding?:Binding;
   session:number; note:string; quantity:number|null; place:string; state:string;
@@ -137,6 +137,18 @@ export function Inventory(props:Props){
   const id=useId();
   const host=useContext(ItemHost);
   const unplaced=combat&&(!saved?.placement||saved.world_id!==world);
+  // The draft has moved but the saved revision still belongs to the prior
+  // turn. Render only this pin’s printed facts and no revision-bound readers.
+  if(props.turnPending)return <>
+    {props.toolbar&&createPortal(<>
+      <PendingTurn saving/>
+      <button type="button" disabled>↓ Inventory</button>
+      {!unplaced&&<button type="button" disabled aria-label="Refresh inventory" className="pc-inventory-refresh">↻</button>}
+    </>,props.toolbar)}
+    {host?.casting?.standard&&<div className="pending-section">Standard actions</div>}
+    {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
+    <div className="pending-section">Inventory</div>
+  </>;
   if(unplaced||props.historical&&!combat)return <>
     {unplaced&&props.toolbar&&host?.casting?.allowances&&createPortal(<FallbackTurn key={host.casting.key}/>,props.toolbar)}
     {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
@@ -164,7 +176,7 @@ function FallbackTurn(){
     return ()=>{current=false;};
   },[host.actor.id,host.casting?.key]);
   return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
-    <small>{turn===null?"Reopen sheet to check turn":"Checking turn…"}</small>;
+    turn===null?<small className="turn-balances turn-pending">Reopen sheet to check turn</small>:<PendingTurn/>;
 }
 
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
@@ -285,12 +297,12 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {host?<ImmediateActions {...host} onTurn={receive}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(economy?<AllowanceBar key={host.casting.key} value={economy} casting={host.casting} actor={host.actor.id}/>:
-        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
+        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:host.casting.allowances?<PendingTurn/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
-      {(open||preload&&retry)&&<>
+      {(combat||open||preload&&retry)&&<>
         <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}
           aria-label={retry?"Retry inventory":"Refresh inventory"} className="pc-inventory-refresh">
-          <span aria-hidden="true">↻</span>{retry?" Retry":<span className="pc-refresh-label">Refresh inventory</span>}
+          <span aria-hidden="true">↻</span>{retry&&!combat?" Retry":<span className="pc-refresh-label">{retry?"Retry inventory":"Refresh inventory"}</span>}
         </button>
         {!combat&&<>
           {view?.can_review&&<button type="button" disabled={disabled} onClick={()=>{showFilter(false);edit("new");jumpTo(panel.current);}}>+ Item</button>}

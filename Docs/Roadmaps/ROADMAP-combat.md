@@ -2593,6 +2593,24 @@ turn starts. Preserve the original AC, both attacks and other reactions.
    Tactical Shift and a different synthetic budget. Record holds and
    measured transfer in the single catalog and research notes.
 
+### Stable Combat sheets
+
+Track visible movement from the first useful sheet through the final
+response, including when the turn save finishes after the sheet. Reproduce
+with the same pinned gear and spell lines in both runs. At 360 and 1100 px
+viewport widths, delay the roster by 100 or 360 ms, directions by 430 or
+1200 ms, reading by 550 or 1400 ms and inventory by 930 or 2100 ms.
+Also return inventory first, reject it, and reverse direction during a
+380 ms save. Check keyboard focus and the vertical positions of the
+paper, Standard actions, Attacks, Inventory and Spells on each frame.
+
+The original balance bar displaced the whole sheet by 33 px on arrival.
+Keep a single line in the same place during verification. Reserve the
+inventory shortcut and refresh position, including on error. Expose
+only the new character’s printed facts while saving. Never send requests
+with the previous encounter revision. Next measure attack row replacement
+and the transition from the printed spell list to the accepted reading.
+
 ### Turn and sheet timing
 
 Old Bath House before the change, serving `607d756e69ba`, revision 313.

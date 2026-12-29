@@ -78,3 +78,11 @@ dialog.item-wizard form.adjust-roll{display:grid;justify-items:start;gap:6px}
 .adjust-roll .adjust-faces,.adjust-roll .adjust-options{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;width:100%}
 .adjust-roll .adjust-options{justify-content:space-between}
 dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-size:13px}
+.pc .pc-sheet-nav .turn-pending{
+  min-height:29px;justify-content:center;font-size:12px;color:var(--quiet)
+}
+.combat-player .pending-section{
+  border-top:1px solid #b99669;margin-top:7px;padding-top:6px;
+  font:bold 17px Georgia,serif;color:#812f27;line-height:20px
+}
+.combat-player .pending-section::before{content:"▸";display:inline-block;width:1em}

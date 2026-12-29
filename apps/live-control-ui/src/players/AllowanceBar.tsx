@@ -10,6 +10,13 @@ export type Allowances={
   rulings:{label:string;text:string;spent:boolean}[];
 };
 
+// Keep the toolbar geometry without claiming a balance for an unverified turn.
+export function PendingTurn({saving=false}:{saving?:boolean}){
+  return <div className="turn-balances turn-pending" role="status">
+    {saving?"Waiting for the turn to save…":"Checking turn…"}
+  </div>;
+}
+
 export function AllowanceBar({value,casting,actor}:{value:Allowances;casting:Casting;actor:string}){
   const [selection,select]=useState<Pool>();
   const [reason,explain]=useState("");
