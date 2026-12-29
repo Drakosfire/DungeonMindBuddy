@@ -686,3 +686,49 @@ def test_recap_refresh_preserves_original_after_extension_loss(
     assert publish()
     assert read() == after
     assert not pending_document_search_work(world_id=world.world_id)
+
+
+@pytest.mark.parametrize("legacy", ["incomplete", "no_extent", "changed_extent"])
+def test_incompatible_recap_does_not_extend(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, legacy,
+):
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.integrations.dungeonmind import native_recap_source_admission as geometry
+    from apps.live_control_server.services import saved_recap_passages as publisher
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "---\ntitle: Arrival\n---\n\n# Arrival\nIris boarded.\n\nWe saw a beacon."
+    ))
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    work, = pending_document_search_work(world_id=world.world_id)
+    original = geometry._recap_source_spans
+
+    def previous(*args):
+        whole, *parts = original(*args)
+        coverage, extent = whole.domain_metadata
+        if legacy == "incomplete":
+            coverage.payload["complete"] = False
+        elif legacy == "no_extent":
+            whole.domain_metadata.pop()
+        else:
+            extent.payload["substantive_start_byte"] = 1
+        return [whole, *parts]
+
+    def publish():
+        return publisher.publish_pending_recap(tmp_path, work, authorize_world=lambda _: None)
+
+    monkeypatch.setattr(publisher, "_register_intervals", lambda *a, **kw: pytest.fail("unexpected extension"))
+    with monkeypatch.context() as old:
+        old.setattr(geometry, "_recap_source_spans", previous)
+        old.setattr(publisher, "_recap_source_spans", previous)
+        old.setattr(publisher, "complete_document_search_work", lambda _: False)
+        assert not publish()
+    if legacy == "incomplete":
+        assert not publish()
+    else:
+        with pytest.raises(ValueError, match="extent changed"):
+            publish()
+    assert pending_document_search_work(world_id=world.world_id) == [work]
