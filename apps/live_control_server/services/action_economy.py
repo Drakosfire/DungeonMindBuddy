@@ -247,6 +247,8 @@ class Turn:
         if self.choices.get(operation):
             return None
         op = program()["ports"]["economy"]["operations"].get(operation)
+        if operation == "ordinary":
+            return "Action spent or unavailable this turn."
         if not op:
             return "No verified activation cost."
         for key in [*op.get("costs", {}), *op["pools"]]:

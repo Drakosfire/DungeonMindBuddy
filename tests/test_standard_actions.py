@@ -1,3 +1,5 @@
+from uuid import uuid4
+from apps.live_control_server.services import standard_actions as actions, cast_commit
 import os
 import pytest
 from application_state.errors import ApplicationStateConflictError as Conflict
@@ -106,8 +108,11 @@ def test_held_and_free_forms(monkeypatch):
     with pytest.raises(Conflict):
         standard.project("ward", {}, held=held | dict(triggered=False))
     assert standard.project("release", dict(owns=True))[1] is None
-    ok = dict(status="projected", proof=standard.PIN,
-              root=standard.program()["forms"]["release"]["root"])
+    ok = dict(
+        status="projected",
+        proof=standard.PIN,
+        root=standard.program()["forms"]["release"]["root"],
+    )
     for partial in (dict(operation=None), dict(result={})):
         monkeypatch.setattr(standard.attack_worker, "ask", lambda *_: ok | partial)
         with pytest.raises(Conflict):
@@ -117,8 +122,272 @@ def test_held_and_free_forms(monkeypatch):
 def test_timed_proof_rejects_malformed_lifetimes():
     from application_state.combat_encounters.effects import StandardTerm
 
-    held = dict(kind="held", choice="cast", trigger="door opens", until="next_start", spell="a")
+    held = dict(
+        kind="held", choice="cast", trigger="door opens", until="next_start", spell="a"
+    )
     assert StandardTerm(**held).spell == "a"
-    for edit in [dict(until="removed"), dict(choice="ward"), dict(spell=None), dict(value=2)]:
+    for edit in [
+        dict(until="removed"),
+        dict(choice="ward"),
+        dict(spell=None),
+        dict(value=2),
+    ]:
         with pytest.raises(ValueError):
             StandardTerm(**(held | edit))
+
+
+FIGHTER = dict(
+    abilities={"str": 16},
+    proficiency=2,
+    speed="30 ft. (Walking)",
+    level=1,
+    classes="Fighter 1",
+    skills={"Stealth": 2},
+)
+WIZARD = FIGHTER | dict(classes="Wizard 1", abilities={"str": 8})
+BONOGO = FIGHTER | dict(classes="Rogue 5 / Fighter 1", level=6)
+
+
+def act(
+    saved,
+    form,
+    actor="a",
+    target=None,
+    stats=FIGHTER,
+    grant=None,
+    triggered=None,
+    opportunity=False,
+    **facts,
+):
+    x = actions.Use(
+        actor=actor,
+        target=target,
+        revision=saved.revision,
+        form=form,
+        grant=grant,
+        cast=uuid4(),
+        facts=facts,
+        commit=True,
+        triggered=triggered,
+        opportunity=opportunity,
+    )
+    draft = actions.settle(saved, x, stats, [], [grant] if grant else [])
+    return type(saved).model_validate(
+        saved.model_dump(mode="json", by_alias=True)
+        | dict(
+            draft=draft.model_dump(mode="json", by_alias=True),
+            revision=saved.revision + 1,
+        )
+    )
+
+
+def die(*faces):
+    return dict(faces=faces, modifier=0)
+
+
+@worker
+@pytest.mark.parametrize("stats", [FIGHTER, WIZARD])
+def test_level_one_movement_and_undo(stats):
+    s = setup()[0]
+    moved = act(s, "travel", stats=stats, feet=30)
+    with pytest.raises(Conflict):
+        act(moved, "travel", stats=stats, feet=1)
+    dash = act(moved, "extend", stats=stats)
+    assert dash.draft.effects.active[0].standard.value == 30
+    with pytest.raises(Conflict):
+        act(dash, "ward", stats=stats)
+    after = act(dash, "travel", stats=stats, feet=12, surcharge=3)
+    assert "15 ft left" in after.draft.last_cast.ability
+    undone = cast_commit.undo(after, after.draft.last_cast.cast)
+    assert undone.expenditures[-1].voided
+
+
+@worker
+def test_help_then_search_against_hidden_dc():
+    s = act(
+        setup()[0],
+        "assist_roll",
+        target="b",
+        eligible=True,
+        skill="Perception",
+        proficient=True,
+    )
+    s.draft.active_turn_entity_id = "b"
+    with pytest.raises(Conflict):
+        act(s, "discover", "b", skill="Perception", roll=die(16), dc=15)
+    found = act(s, "discover", "b", skill="Perception", roll=die(2, 16), dc=15)
+    assert not found.draft.effects.active
+    assert "Success" in found.draft.last_cast.ability
+    s = act(setup()[0], "conceal", roll=die(14), cover="total", unseen=True)
+    assert s.draft.effects.active[0].standard.value == 16
+    s.draft.active_turn_entity_id = "b"
+    found = act(s, "discover", "b", "a", skill="Perception", roll=die(16))
+    assert not found.draft.effects.active
+    assert (
+        cast_commit.undo(found, found.draft.last_cast.cast)
+        .effects.active[0]
+        .standard.value
+        == 16
+    )
+
+
+@worker
+def test_reactions():
+    s = act(setup()[0], "reserve", choice="strike", trigger="Door opens")
+    s.draft.active_turn_entity_id = "b"
+    with pytest.raises(Conflict):
+        act(s, "ward", triggered=s.draft.effects.active[0].id)
+    used = act(
+        s,
+        "strike",
+        target="b",
+        triggered=s.draft.effects.active[0].id,
+        roll=die(20),
+        distance=5,
+    )
+    assert used.draft.entities[1].hp == 8 and not used.draft.effects.active
+    with pytest.raises(Conflict):
+        act(
+            used,
+            "strike",
+            target="b",
+            opportunity=True,
+            cause="movement",
+            roll=die(20),
+            distance=5,
+        )
+    safe = act(setup()[0], "ward")
+    with pytest.raises(Conflict, match="provoke"):
+        act(
+            safe,
+            "strike",
+            "b",
+            "a",
+            opportunity=True,
+            cause="movement",
+            roll=die(20),
+            distance=5,
+        )
+
+
+@worker
+def test_checks_and_choices():
+    s = setup()[0]
+    held = act(
+        s,
+        "seize",
+        target="b",
+        free_hand=True,
+        ability="strength",
+        size_delta=0,
+        distance=5,
+        roll=die(12),
+    )
+    assert held.draft.effects.active[0].standard.value == 13
+    held.draft.active_turn_entity_id = "b"
+    with pytest.raises(Conflict):
+        act(held, "travel", "b", feet=5, speed=30)
+    assert not act(
+        held, "escape", "b", "a", skill="Athletics", roll=die(13)
+    ).draft.effects.active
+    assert not act(held, "release", target="b").draft.effects.active
+    assert (
+        "push"
+        in act(
+            s,
+            "displace",
+            target="b",
+            choice="push_5_feet",
+            ability="strength",
+            size_delta=0,
+            distance=5,
+            roll=die(10),
+        ).draft.last_cast.ability.lower()
+    )
+    assert act(s, "recall", roll=die(8), skill="Nature", dc=17).draft.expenditures
+    assert act(
+        s, "request", target="b", intent="surrender", disposition="willing"
+    ).draft.expenditures
+    moved = act(s, "interact", object="Door", during="move", requires_action=False)
+    with pytest.raises(Conflict):
+        act(moved, "interact", object="Chest", during="action", requires_action=False)
+    assert act(
+        moved, "object", object="Door", test=False, outcome="Opens"
+    ).draft.expenditures
+    assert act(
+        s, "ruling", intent="swing", test=True, skill="Acrobatics", roll=die(17), dc=15
+    ).draft.expenditures
+
+
+@worker
+def test_grant_reuses_term():
+    (grant,) = [k for k, g in activations.profiles().items() if not g.get("payment")]
+    for key, facts in [
+        ("extend", {}),
+        ("ward", {}),
+        ("conceal", dict(roll=die(19), unseen=True, cover="total")),
+    ]:
+        s = setup()[0]
+        first = act(s, key, stats=BONOGO, grant=grant, **facts)
+        assert first.draft.expenditures[0].pool == "bonus"
+        normal = act(s, key, stats=BONOGO, **facts)
+        assert (
+            normal.draft.effects.active[0].standard
+            == first.draft.effects.active[0].standard
+        )
+        assert act(first, "evade", stats=BONOGO).draft.expenditures[-1].pool == "action"
+
+
+@worker
+def test_wizard_zero_hit_and_dodge_loss():
+    s = setup()[0]
+    hit = act(s, "strike", target="b", stats=WIZARD, distance=5, roll=die(20))
+    assert hit.draft.entities == s.draft.entities and hit.draft.last_cast.hits == 1
+    assert (
+        hit.draft.expenditures
+        and cast_commit.undo(hit, hit.draft.last_cast.cast).expenditures[-1].voided
+    )
+    evade = act(s, "evade")
+    a, b = evade.draft.entities
+    assert actions.dodging(evade.draft, a)
+    a.conditions = ["Grappled"]
+    assert not actions.dodging(evade.draft, a)
+    evade.draft.active_turn_entity_id = "b"
+    assert act(
+        evade,
+        "displace",
+        "b",
+        "a",
+        choice="prone",
+        ability="dexterity",
+        distance=5,
+        size_delta=0,
+        roll=die(11),
+    )
+
+
+@worker
+def test_free_decision_cannot_consume_help():
+    s = act(
+        setup()[0],
+        "assist_roll",
+        target="b",
+        eligible=True,
+        skill="Arcana",
+        proficient=True,
+    )
+    s.draft.active_turn_entity_id = "b"
+    with pytest.raises(Conflict, match="unused roll"):
+        act(
+            s,
+            "object",
+            "b",
+            object="Stone",
+            test=False,
+            outcome="glows",
+            skill="Arcana",
+            roll=die(1),
+        )
+    assert act(
+        s, "object", "b", object="Stone", test=False, outcome="glows"
+    ).draft.effects.active
