@@ -298,6 +298,21 @@ def provider_evidence_frame(host, execution):
         world_passages=_discussion_passages(execution))
 
 
+def expected_provider_evidence(host, frame, prefix, *, retained):
+    """Retained authorizations may bind a complete pre-projection frame."""
+    from .native_evidence_view import expected_semantic_frame
+    from .native_execution import NativeBuildActionV1
+
+    build = isinstance(prefix.policy.action, NativeBuildActionV1)
+    world = _discussion_passages(prefix)
+    expected = expected_semantic_frame(host, frame, project_managed_images=build, world_passages=world)
+    if retained and (build or world) and expected != frame:
+        expected = expected_semantic_frame(host, frame)
+    if any(row.get("current_build_page") for row in host["native_body_evidence"]["excerpts"]) and expected != frame:
+        raise ValueError("Comparison evidence differs from the pinned page presentation")
+    return expected
+
+
 @dataclass(frozen=True)
 class NativeWriterEvidence:
     """Transient supports; eligibility still requires completion/output proof."""
@@ -833,21 +848,14 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         raise ValueError('Semantic Build work requires its complete authorization commitment')
     if not isinstance(frame,dict):
         raise ValueError('Native writer requires its exact evidence presentation')
-    from .native_evidence_view import is_semantic_frame,expected_semantic_frame,output_frame
+    from .native_evidence_view import is_semantic_frame,output_frame
     host = prose_host
     if host is None:
         schema = SCHEMA if is_semantic_frame(frame) else frame.get('schema')
         host, body_supports = _model_frame_and_body_supports(receipt, prefix, schema=schema)
     expected = host
     if is_semantic_frame(frame):
-        project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
-        world_passages = _discussion_passages(prefix)
-        expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images,
-                                           world_passages=world_passages)
-        if any(row.get("current_build_page") for row in host["native_body_evidence"]["excerpts"]) and expected != frame:
-            raise ValueError("Comparison evidence differs from the pinned page presentation")
-        if (project_build_images or world_passages) and retained_build_proof and expected != frame:
-            expected = expected_semantic_frame(host, frame)
+        expected = expected_provider_evidence(host, frame, prefix, retained=retained_build_proof)
     schema_frame = output_frame(host,expected)
     from .native_plan_work_view import is_semantic_frame as semantic_work, semantic_frame as plan_work_view
     from .native_play_work import is_semantic_frame as semantic_play, semantic_frame as play_work_view

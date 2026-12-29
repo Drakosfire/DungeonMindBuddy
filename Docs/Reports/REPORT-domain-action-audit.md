@@ -32,7 +32,7 @@ Checked main `0cc5bbe73` and running image `607d756e69`. The Action contract, Pi
 
 **13–14 · World passage presentation.** The App-only fixture in `test_world_optional_first_read[read]` lacked a Core passage and a scripted review outcome. With both present, the writer received an internal Build link target that the reviewer omitted. This was a presentation discrepancy on a synthetic page. No unauthorized read was observed.
 
-The [writer](../../src/application_state/agent_conversation/native_evidence_view.py) and [reviewer](../../apps/live_control_server/services/pi_evidence_review.py) now use the saved citation projection for selected World passage text. The mounted check requires the visible label, excludes the target from model requests and verifies the citation digest against the exact original lines, including link syntax and line endings. Retained writer proof can reconstruct the earlier presentation. No change to source selection or permissions.
+The [writer](../../src/application_state/agent_conversation/native_evidence_view.py) and [reviewer](../../apps/live_control_server/services/pi_evidence_review.py) now use the saved citation projection for selected World passage text. The mounted check requires the visible label, excludes the target from model requests and verifies the citation digest against the exact original lines, including link syntax and line endings. Retained writer proof can reconstruct the earlier presentation. No change to source selection or permissions. Before deployment drain unstarted World writer authorizations. A pending raw-link request cannot resume under a different envelope. Use a reader with the new projection after new writes.
 
 ## Elderwyld evidence
 

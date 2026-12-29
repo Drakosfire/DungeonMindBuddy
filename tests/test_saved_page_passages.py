@@ -1057,7 +1057,8 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     from tests.test_plan_jev_harness import _world_discussion
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
-    passage = "Éphanna heard the guard."
+    passage = ("Éphanna heard the [guard](/build?documentId=22222222-2222-4222-8222-222222222222)."
+               if compare else "Éphanna heard the guard.")
     world, page = _committed_source(tmp_path, provisioned=True, markdown=passage + "\n\nThe bell is cracked.")
     if recap:
         pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
@@ -1076,6 +1077,16 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
                 message, = [m for m in body["input"] if "current_build_page" in m["content"]]
                 frame = json.loads(message["content"])
                 row, = [e for e in frame["native_body_evidence"]["excerpts"] if e.get("current_build_page")]
+                assert row["text"].strip() == "Éphanna heard the guard."
+                from application_state.agent_conversation.native_evidence_view import semantic_frame
+                prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+                host = native_writer._model_frame_from_validated_prefix(receipt, prefix)
+                original = semantic_frame(host)
+                pinned, = [e for e in original["native_body_evidence"]["excerpts"] if e.get("current_build_page")]
+                assert pinned["text"].strip() == passage
+                assert native_writer.expected_provider_evidence(host, original, prefix, retained=True) == original
+                with pytest.raises(ValueError, match="Comparison evidence"):
+                    native_writer.expected_provider_evidence(host, original, prefix, retained=False)
                 del row["current_build_page"]
                 message["content"] = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
                 with pytest.raises(ValueError, match="Comparison evidence"):
