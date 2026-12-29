@@ -667,6 +667,12 @@ it("shows separate costs in Combat and blocks spent actions before targeting fro
     page.rerender(sheet(292,{...readyTurn,round:9}));
     expect(await nav.findByText("Items · R9")).toBeVisible();
     expect(nav.queryByText(/spent/)).toBeNull();
+    expect(screen.getByText("Weapons · 1 Action")).toBeVisible();
+    open();
+    fireEvent.click(screen.getByRole("button",{name:/Potion Sheet/}));
+    expect(screen.getByText("1 Bonus Action")).toBeVisible();
+    expect(screen.getByText("Drink")).toBeEnabled();
+    expect(screen.getByText("Administer")).toBeEnabled();
     expect(read).toHaveBeenCalledTimes(3);
   }finally{read.mockRestore()}
 });

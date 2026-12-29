@@ -62,10 +62,10 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const turn=view.item_turn;
   if(!turn||turn.round!==host.draft.round)return <small>Checking turn…</small>;
   const cost=d.kind==="attack"?turn.attack:turn.restore;
-  const reason=cost.spent?cost.cost+" spent · Round "+turn.round:undefined;
+  const reason=cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost;
   return <>
     {!compact&&summary}
-    {!compact&&reason&&<small>{reason}</small>}
+    {!compact&&<small>{reason}</small>}
     {d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
       ["Drink","Administer"].map(label=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>)}
     {!cost.spent&&mode&&<Wizard {...host} casting={host.casting} mode={mode} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}

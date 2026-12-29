@@ -1,5 +1,5 @@
 import {combatSheetRead} from "./combatSheetRead";
-import {ItemAction,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
+import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
 import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
 import {createPortal} from "react-dom";
 import {createContext,useContext,useEffect,useId,useRef,useState, type FormEvent} from "react";
@@ -102,6 +102,7 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
   // Only elide the identical printed line. Preserve every unrelated attack,
   // even if it has the same label, and keep distinct item occurrences.
   const lines=(raw||"").split(/\r?\n/).filter(Boolean);
+  const host=useContext(ItemHost);
   const weapons=view?.items.filter(i=>attackDefinition(i,view))??[];
   const actions=weapons.map(item=>{
     const rule=attackDefinition(item,view!)!;
@@ -115,7 +116,9 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
       <div className="strike-options"><ItemAction compact item={item} view={view!}/></div>
     </div>;
   });
-  return <details open className="sheet-attacks"><summary>Attacks</summary>
+  const cost=host?.casting&&view?.item_turn?.attack;
+  return <details open className="sheet-attacks"><summary>Attacks{cost&&weapons.length>0&&
+    <small className="weapon-cost">Weapons · 1 {cost.cost}</small>}</summary>
     {actions}
     {lines.length>0?<div className="pc-lines">{lines.join("\n")}</div>:!actions.length&&<small>No attacks recorded</small>}
     {busy&&<small>Checking equipment…</small>}

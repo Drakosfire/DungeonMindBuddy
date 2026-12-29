@@ -3,6 +3,7 @@
 .pc .sheet-strike>div:first-child{display:flex;align-items:baseline;gap:0 7px;flex-wrap:wrap;flex:1 1 9rem;min-width:0}
 .pc .sheet-strike b{color:#472e22}
 .pc .sheet-strike span,.pc .sheet-attacks small{font-size:13px;color:#574026}
+.pc .sheet-attacks .weapon-cost{margin-inline-start:10px;font:400 12px var(--ui-font-body)}
 .pc .strike-options{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-left:auto}
 .pc :is(.pc-inventory .inv-footer,.sheet-strike) button.item-verb{
   background:transparent;color:#742c24;border:0;border-radius:3px;padding:2px 6px;
