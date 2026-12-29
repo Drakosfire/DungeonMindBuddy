@@ -2627,7 +2627,17 @@ and a directed attack had moved Inventory down 120 px at 1100 and
 127 px at 360 as directions arrived. Abilities now open separately
 beside Standard actions. Verified zero movement of Inventory and
 the printed spells on that response at 320, 360 and 1100 px with
-touch enabled. Recheck first paint while the roster is in flight.
+touch enabled. With a 925 px tall viewport,
+the generic opening header had collapsed the reader from 648 px
+to 82 px, moving Close by 10 px horizontally. Reuse the same command
+nodes and name the incoming tracker participant immediately. Keep
+the existing maximum height and reserve the scrollbar. On touch at
+320, 360 and 1100 px the reader stayed at 648 px and Close stayed
+put. With a classic scrollbar at 320, reserve room for three dagger
+controls and constrain the pending equipment label too. Re-run with
+the same pinned actors, including manual inspection during a delayed
+save, before attributing visible verification changes to network time.
+Only verified availability may enable an action.
 
 ### Turn and sheet timing
 

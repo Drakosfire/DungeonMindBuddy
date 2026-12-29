@@ -38,10 +38,11 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 }
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
-export function CharacterSheet({pending=false,turnPending=false,commands,...props}:ReaderProps & {pending?:boolean;commands?:ReactNode}){
+type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
+export function CharacterSheet({pending=false,turnPending=false,commands,...props}:SheetProps){
   const [inventoryBar,setInventoryBar]=useState<HTMLDivElement|null>(null);
-  const {world,catalog,record}=props;
-  const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
+  const identity="opening" in props?null:JSON.stringify([props.world,props.catalog.native_world_id,
+    props.catalog.binding_version,props.record.pc_id,props.record.operation_id]);
   const navbar=useRef<HTMLElement>(null);
   const paper=useRef<HTMLElement>(null);
   useLayoutEffect(()=>{
@@ -64,6 +65,21 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     measure();
     return ()=>observer.disconnect();
   },[identity]);
+  // Preserve the actual command nodes (including focus) as the pin resolves.
+  function navigation(title:ReactNode,stats?:ReactNode){
+    return <nav ref={navbar} className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
+      {title}
+      <div ref={setInventoryBar} className="pc-inventory-actions"/>
+      {commands&&<div className="pc-sheet-commands">{commands}</div>}
+      {stats}
+    </nav>;
+  }
+  if("opening" in props)return <>{navigation(
+    <div className="pc-row pc-identity"><div><h2>{props.opening}</h2>
+      <span role="status">{props.unavailable?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</span>
+    </div></div>
+  )}</>;
+  const {world,catalog,record}=props;
   const p=record.sheet;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
@@ -73,12 +89,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const stats=<div className="pc-stats" role="group" aria-label={"Sheet v"+record.revision+" statistics"}>{[[combat?"Sheet AC":"Armor class",p.ac],["Max HP",p.max_hp],[combat?"Init":"Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
       <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>;
   return <>
-    <nav ref={navbar} className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
-      {combat&&heading}
-      <div ref={setInventoryBar} className="pc-inventory-actions"/>
-      {commands&&<div className="pc-sheet-commands">{commands}</div>}
-      {combat&&p.level!=null&&stats}
-    </nav>
+    {navigation(combat&&heading,combat&&p.level!=null&&stats)}
     <section ref={paper} key={identity} className="pc-paper">
     {!combat&&heading}
     <div className={p.level!=null?"pc-columns":undefined}>

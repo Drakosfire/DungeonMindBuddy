@@ -250,6 +250,24 @@ it("shows a pending turn's sheet without querying old offers and loads spell act
   }finally{vi.unstubAllGlobals()}
 });
 
+it("identifies the incoming actor immediately and preserves sheet commands and focus through the roster read",async()=>{
+  let release!:(catalog:api.Catalog)=>void;
+  vi.spyOn(api,"roster").mockReturnValue(new Promise(resolve=>{release=resolve}));
+  mockReading();
+  vi.spyOn(api,"companion").mockResolvedValue(null);
+  render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft}
+    commands={<button>Close sheet</button>} close={()=>{}}/>);
+  const close=screen.getByRole("button",{name:"Close sheet"});
+  close.focus();
+  expect(screen.getByRole("heading",{name:actor.name})).toBeVisible();
+  expect(api.readCharacter).not.toHaveBeenCalled();
+  expect(screen.queryByText("Ability scores")).toBeNull();
+  release({sheets:[record],native_world_id:"w"} as api.Catalog);
+  await screen.findByText("Ability scores");
+  expect(screen.getByRole("button",{name:"Close sheet"})).toBe(close);
+  expect(close).toHaveFocus();
+});
+
 it("keeps a printed spell open and focused while the turn and its offers catch up",async()=>{
   const printed={...record,sheet:{...record.sheet,spellcasting:"Summon Fey\nHex"}};
   vi.spyOn(api,'roster').mockResolvedValue({sheets:[printed],native_world_id:'w'} as api.Catalog);
