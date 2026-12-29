@@ -691,3 +691,99 @@ def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, applicat
         assert lookup("Indigo") is None
         assert not navigation().legacy_passage_sources(selected, eligible=eligible)
         assert len([row for row in navigation().offered() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1
+
+
+def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Opened whole Page during factual discovery")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+
+
+    def lookup(query, *, catalog_enabled=True):
+        assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+        assert context.record_catalog
+        if not catalog_enabled:
+            from dataclasses import replace
+            context = replace(context, record_catalog=False)
+        result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                               prepared=context, user_text=query)
+        assert not result.bodies
+        if not catalog_enabled:
+            assert result.published_recaps_incomplete
+        for catalog, excerpt in result.published_recaps:
+            assert reader.reopen_published_recap_passage(context, authority=context.authority,
+                catalog=catalog, principal=principal) == excerpt.text
+        return [excerpt.text for _, excerpt in result.published_recaps]
+
+    assert lookup("Indigo") == ["Indigo arrived."]
+    assert lookup("Absent") == []
+    assert lookup("Indigo", catalog_enabled=False) == []
+
+
+def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from uuid import UUID
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from tests.application_state.test_document_journal import prepare
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    before = "Unrelated note.\n\nIndigo arrived."
+    after = "Unrelated note.\n\nViolet arrived."
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=before)
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Whole document opened during passage lookup")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+
+    def check(expected, absent):
+        pending, = pending_document_search_work()
+        assert str(pending.source_id) == page.document_id
+        wid = world.world_id
+        assert not reconcile_page_search(tmp_path, world_id=wid, authorize_world=lambda _: None).pending
+        assert not pending_document_search_work()
+        context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+
+        def find(term):
+            result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                                   prepared=context, user_text=term)
+            assert not result.bodies
+            return result.published_recaps
+
+        assert not find(absent)
+        (catalog, excerpt), = find(expected)
+        assert excerpt.text == expected + " arrived."
+        assert reader.reopen_published_recap_passage(context, authority=context.authority,
+            catalog=catalog, principal=principal) == excerpt.text
+        assert not pending_document_search_work()
+        return context
+
+    def check_stale(context, query):
+        result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                               prepared=context, user_text=query)
+        assert not result.bodies and not result.published_recaps
+        assert result.published_recaps_incomplete
+
+    original = check("Indigo", "Violet")
+    edit = prepare(monkeypatch, world.world_id, UUID(page.document_id), after)
+    edit.commit()
+    assert edit.current().markdown == after
+    check_stale(original, "Indigo")
+    changed = check("Violet", "Indigo")
+    edit.undo()
+    assert edit.current().markdown == before
+    check_stale(changed, "Violet")
+    check("Indigo", "Violet")

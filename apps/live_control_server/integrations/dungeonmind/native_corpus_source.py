@@ -537,6 +537,34 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
+        # Parsed references can outlive admission. Never pass those or a
+        # registered Page to the legacy non-registry body reader.
+        if pairs:
+            from .native_source_coverage import current_page_passages
+
+            registered, other = set(), set()
+            for item in prepared.admitted_source_metadata:
+                pair = item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
+                (registered if _registry_page(item) else other).add(pair)
+            requested = pairs.keys() & registered
+            unavailable += len(pairs.keys() - registered - other)
+            allowed = other - registered
+            pairs = {key: refs for key, refs in pairs.items() if key in allowed}
+            if requested:
+                pages, complete = current_page_passages(prepared) if prepared.record_catalog else ({}, False)
+                missing = requested - pages.keys()
+                unavailable += len(missing)
+                published_recaps_incomplete |= bool(missing) or not complete
+                if user_text and pages:
+                    if reserve_transfer is None:
+                        reserve_transfer = NativeRecapTransferBudget(lambda: access)
+                    if not isinstance(reserve_transfer, NativeRecapTransferBudget):
+                        raise ValueError("Page search requires the attempt transfer budget")
+                    for pair in sorted(requested & pages.keys()):
+                        item, refs, size = pages[pair]
+                        if not reserve_transfer._register_page(item.source_artifact, item.source_revision, size):
+                            raise ValueError("Unexpected registered Page classification")
+                        published_sources[pair] = (item, refs, True)
         if pairs or named_recaps or published_sources:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
                 raise ValueError("Native source ownership changed before capture")
@@ -614,7 +642,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 ))
             sources = [(member.artifact, member.revision) for member in members]
             sources.extend((item.source_artifact, item.source_revision) for item in recaps.values())
-            events = _capture_event_passages(prepared, sources, source_order)
+            event_pairs = {(artifact.source_artifact_id, rev.source_revision_id) for artifact, rev in sources}
+            events = _capture_event_passages(prepared, sources, tuple(key for key in source_order if key in event_pairs))
             if (events is not None and published_sources
                     and (events.graph_revision_id, events.source_authority_epoch)
                     == (authority.revision_id, authority.acquisition_epoch)):
@@ -1366,7 +1395,7 @@ def _published_term_matches(access, candidates, tokens):
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None,
                              recap_session_cutoff=None, balance_recap_window=False, section_tails=None,
                              reserve_transfer=None):
-    """Choose proper recap ranges using Core term hits before acquiring any text."""
+    """Choose proper Page and recap ranges using Core term hits before acquiring any text."""
     from collections import Counter
     from itertools import zip_longest
     from dungeonmind.contracts.vnext.native_source import (

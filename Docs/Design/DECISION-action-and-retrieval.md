@@ -302,3 +302,11 @@ Recover an old handle only against the corresponding still-eligible passage offe
 
 Release together with Core terminal-range coverage and the separate keyword
 search conversion. Direct selection alone does not cover broad discovery.
+
+### Registered Page keyword search
+
+Partition admitted identities before any ordinary body acquisition. Registered
+Pages supply current complete Core spans to the same search and transfer
+allowance as recaps. Stale and unavailable pages provide no text. Restrict
+event ranking to eligible event sources. This change does not remove the
+non-registry reader or trigger reconciliation at question time.
