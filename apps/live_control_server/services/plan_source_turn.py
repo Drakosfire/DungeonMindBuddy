@@ -233,14 +233,14 @@ def _native_plan_action_fields(request, basis, submitted_intent):
 
 def _native_plan_parts(request, basis, playable_target, submitted_intent, *, defer_catalog=False):
     from application_state.agent_conversation.native_context import PlanWorkContextV1
-    from .build_related_pages import discover
 
     action_type, fields = _native_plan_action_fields(request, basis, submitted_intent)
     work_context = PlanWorkContextV1(
         plan_basis=basis, plan_context_policy=request.plan_context_policy,
         playable_target=playable_target,
     )
-    catalog = None if defer_catalog else discover(request)
+    # An admitted Graph query needs no additional App page inventory.
+    catalog = None if defer_catalog else ()
     return work_context, action_type(related_page_catalog=catalog, **fields)
 
 
@@ -347,12 +347,17 @@ def freeze(request, work, playable_target, view, budget, *, authority, graph_rec
     return receipt, execution, ([], [], [])
 
 
+def _new_build_action(**fields):
+    from application_state.agent_conversation.native_execution import NativeBuildActionV1
+
+    return NativeBuildActionV1(core_page_search=True, **fields)
+
+
 def freeze_build(request, work, view, budget, *, authority, native_query, provenance,
                  submitted_intent, projection, accounting, included_history=(), reviewed_admission=None,
                  source_observation=None, conversation_observation=None, contextual_proposal=None, clarification_inputs=None):
     """Capture actual Build work and its first prepared semantic wire, without a Graph packet."""
     from application_state.agent_conversation.native_context import BuildWorkContextV1, NativeBuildProviderInputV2, NativeReviewedActionInputV1
-    from application_state.agent_conversation.native_execution import NativeBuildActionV1
     from application_state.agent_conversation.build_intentional_response import (
         MENU_DIGEST, RESOLVER_DIGEST, SCOPED_BUILD_MENU_DIGEST,
         SCOPED_BUILD_RESOLVER_DIGEST, RESOLVE_FROM_DIALOGUE, contextual_opening_state, opening_work_question,
@@ -429,7 +434,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         )
         search = ContextualBuildSearchV1.from_proposal(captured, contextual_proposal,
             submission_id=_turn_idempotency_key(basis.world_id, request.turn_id))
-    action = NativeBuildActionV1(intent=submitted_intent, write_capability=request.build_write_capability,
+    action = _new_build_action(intent=submitted_intent, write_capability=request.build_write_capability,
         clarification_inputs=clarification_inputs,
         image_move_capture=request.build_image_move_capture,
         capabilities=caps, related_page_catalog=related,

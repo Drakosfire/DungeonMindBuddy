@@ -817,3 +817,190 @@ def test_readiness_upgrade_preserves_legacy_work_and_does_not_replay_drafts(
         _save(world, legacy, "Automatic processing.\n")
         assert document_work.reconcile_document_work() == 0
         assert [w.source_id for w in pending_document_work()] == [ident, legacy.page.work_object_id]
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_search_checkpoint_follows_committed_page_independently(application_state_dsn, enrolled):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work as complete,
+        pending_document_search_work as pending,
+    )
+
+    world, page = _page(enrolled=enrolled)
+    assert pending() == []
+    saved, rev = _save(world, page, "The river flows north.")
+    first, = pending(world_id=world)
+    assert first.content_sha256 == rev.content_sha256
+    retirement, = pending_document_support_work()
+    assert complete_document_support_work(retirement, lambda *_: None)
+    assert pending() == [first]
+    assert complete(first) and not complete(first)
+    saved, _ = _save(world, saved, rev.markdown)
+    assert pending() == []
+
+    def update(state, **patch):
+        return pages.update_page(
+            str(first.source_id), world_id=world, expected_revision=state.page.object_revision, **patch,
+        )
+
+    renamed = update(saved, title="North river")
+    second, = pending()
+    assert second.revision_id == first.revision_id
+    assert not complete(first)
+    edited, _ = _save(world, renamed, "The river flows south.")
+    third, = pending()
+    assert not complete(second)
+    visible = update(edited, metadata=edited.metadata.model_copy(update={"visibility_state": "player_safe"}))
+    fourth, = pending()
+    assert fourth.visibility == "player_safe" and not complete(third)
+    archived = update(visible, status="discarded")
+    assert pending() == [] and not complete(fourth)
+    update(archived, status="active")
+    restored, = pending()
+    other = create_world(name="Other corpus", owner_subject="subject:document-owner").record.world_id
+    assert other != world
+    blank = pages.create_page(world_id=other, title="Other notes")
+    _save(other, blank, "Elsewhere")
+    assert pending(limit=1) == pending(world_id=world) == [restored]
+    assert pending(after_generation=restored.generation) == pending(world_id=other)
+    assert not complete(fourth) and complete(restored)
+    assert pending(world_id=world) == []
+    assert len(pending_document_support_work()) == 2
+
+
+def test_search_checkpoint_cannot_follow_rebinding_or_purge(application_state_dsn):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work as complete,
+        pending_document_search_work as pending,
+    )
+    from tests.application_state.test_purge_journal import _insert
+
+    world, page = _page()
+    _save(world, page, "A river runs through it.")
+    original, = pending()
+    assert complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                   initialization_revision_id = 'rev:test', binding_version = binding_version + 1
+               WHERE world_id = %s""",
+            (world,),
+        )
+    rebound, = pending()
+    assert rebound.binding_version > original.binding_version
+    assert not complete(original)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, rebound.native_world_id, target_kind="world")
+    assert not pending()
+    assert not complete(rebound)
+
+
+@pytest.mark.parametrize("previous", ["20261228_0303", "20261228_0304"])
+def test_search_upgrade_queues_saved_recaps_and_pages_without_graph(
+    application_state_dsn, application_state_database, monkeypatch, previous,
+):
+    from alembic import command
+    from application_state import cli
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work, pending_document_search_work,
+    )
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(cli.alembic_config(), previous)
+        with monkeypatch.context() as old:
+            old.setattr(cli, "_alembic_head", lambda: previous)
+            world, page = _page(enrolled=True)
+            saved, revision = _save(world, page, "The party crossed the winter bridge.")
+            recap = pages.update_page(
+                str(saved.page.work_object_id), world_id=world, expected_revision=saved.page.object_revision,
+                recap_campaign_id="winter-campaign", recap_session=8,
+            )
+            plain = pages.create_page(world_id=world, title="Clues", require_processing_intent=True)
+            _, note = _save(world, plain, "Tracks under the bridge.")
+            removed = pages.create_page(world_id=world, title="Retired")
+            removed, _ = _save(world, removed, "An older account.")
+            removed = pages.update_page(
+                str(removed.page.work_object_id), world_id=world, expected_revision=removed.page.object_revision,
+                recap_campaign_id="winter-campaign", recap_session=7,
+            )
+            pages.update_page(str(removed.page.work_object_id), world_id=world,
+                              expected_revision=removed.page.object_revision, status="discarded")
+            for item in pending_document_support_work():
+                assert complete_document_support_work(item, lambda *_: None)
+            assert not pending_document_support_work()
+            prior = pending_document_work()
+            if previous == "20261228_0304":
+                original = pending_document_search_work(world_id=world)
+                assert len(original) == 2
+                for task in original:
+                    assert complete_document_search_work(task)
+                assert not pending_document_search_work()
+
+        upgrade_to_head(dsn=dsn)
+        tasks = {item.source_id: item for item in pending_document_search_work(world_id=world)}
+        if previous == "20261228_0304":
+            assert list(tasks.values()) == [task for task in original if task.recap_session == 8]
+        else:
+            assert set(tasks) == {recap.page.work_object_id, plain.page.work_object_id}
+            assert tasks[plain.page.work_object_id].content_sha256 == note.content_sha256
+        actual = tasks[recap.page.work_object_id]
+        assert (actual.recap_campaign_id, actual.recap_session) == ("winter-campaign", 8)
+        assert actual.content_sha256 == revision.content_sha256
+        assert complete_document_search_work(actual)
+        upgrade_to_head(dsn=dsn)
+        assert pending_document_search_work() == (
+            [tasks[plain.page.work_object_id]] if previous == "20261228_0303" else []
+        )
+        assert pending_document_work() == prior
+        assert not pending_document_support_work()
+
+
+def test_recap_refresh_leaves_purge_claimed_checkpoint_intact(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    from alembic import command
+    from application_state import cli
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work, pending_document_search_work,
+    )
+    from tests.application_state.test_purge_journal import _insert
+
+    def checkpoint(conn, work):
+        return conn.execute(
+            """SELECT indexed_generation, indexed_object_revision, indexed_native_world_id, indexed_binding_version
+                 FROM ingest.document_support_work WHERE world_id = %s AND source_id = %s""",
+            (work.world_id, work.source_id),
+        ).fetchone()
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(cli.alembic_config(), "20261228_0304")
+        with monkeypatch.context() as old:
+            old.setattr(cli, "_alembic_head", lambda: "20261228_0304")
+            world, page = _page()
+            saved, _ = _save(world, page, "The party crossed the river.")
+            pages.update_page(
+                str(saved.page.work_object_id), world_id=world, expected_revision=saved.page.object_revision,
+                recap_campaign_id="river-campaign", recap_session=8,
+            )
+            with psycopg.connect(dsn) as conn:
+                conn.execute(
+                    """UPDATE workspace.world_native_binding
+                       SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                           initialization_revision_id = 'rev:test', binding_version = binding_version + 1
+                       WHERE world_id = %s""", (world,),
+                )
+            work, = pending_document_search_work()
+            assert complete_document_search_work(work)
+            with psycopg.connect(dsn) as conn:
+                _insert(conn, world, work.native_world_id, target_kind="world")
+                before = checkpoint(conn, work)
+                assert before == (work.generation, work.object_revision, work.native_world_id, work.binding_version)
+
+        upgrade_to_head(dsn=dsn)
+        with psycopg.connect(dsn) as conn:
+            assert checkpoint(conn, work) == before

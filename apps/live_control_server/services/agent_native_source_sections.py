@@ -183,7 +183,7 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
         return citation, text, label
 
     from application_state.agent_conversation.native_corpus import (
-        NativePublishedRecapCatalogV1, resolve_retained_body_citation,
+        NativePublishedPassage, resolve_retained_body_citation,
     )
     from ..integrations.dungeonmind.native_corpus_source import (
         prepare_native_source_context, read_native_corpus_member, reopen_published_recap_passage,
@@ -217,7 +217,7 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
             verify_native_corpus_member_access(authority=authority, member=catalog.source,
                 principal=principal, prepared=prepared)
             return citation, expected_text, None
-        if isinstance(catalog, NativePublishedRecapCatalogV1):
+        if isinstance(catalog, NativePublishedPassage):
             body = reopen_published_recap_passage(prepared, authority=authority, catalog=catalog, principal=principal)
             offset = catalog.source.access_start_byte
         else:

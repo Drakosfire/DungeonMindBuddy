@@ -656,6 +656,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     evidence_cleanup = None
     document_reconciliation = None
     support_reconciliation = None
+    page_search = None
     markdown_reader = None
     recap_reader = None
     visual_reader = None
@@ -684,6 +685,9 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
                 reconcile_document_support_until_stopped,
             )
 
+            from apps.live_control_server.services.page_search_backfill import reconcile_page_search_until_stopped
+
+            page_search = asyncio.create_task(reconcile_page_search_until_stopped(repo_root(), stop_cleanup))
             support_reconciliation = asyncio.create_task(reconcile_document_support_until_stopped(stop_cleanup))
     worker_warmup = None
     if dms_http_client is not None:
@@ -717,6 +721,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await document_reconciliation
         if support_reconciliation is not None:
             await support_reconciliation
+        if page_search is not None:
+            await page_search
         if markdown_reader is not None:
             await markdown_reader
         if recap_reader is not None:

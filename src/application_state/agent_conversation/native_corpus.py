@@ -114,7 +114,7 @@ class NativeCorpusCapture:
     unavailable_source_count: int
     event_passages: EventPassageResult | None = None
     lexical_search: tuple[str, tuple[NativeBodyCatalog, ...], tuple[NativeBodySectionMatchV1, ...]] | None = None
-    published_recaps: tuple[tuple[NativePublishedRecapCatalogV1, NativeCorpusExcerptV1], ...] = ()
+    published_recaps: tuple[tuple[NativePublishedPassage, NativeCorpusExcerptV1], ...] = ()
     published_recaps_incomplete: bool = False
 
 
@@ -171,12 +171,12 @@ class NativeCorpusCatalogV1(Strict):
         return self
 
 
-class NativePublishedRecapCatalogV1(Strict):
+class _PublishedPassage(Strict):
     """A single Core-proven passage, with passage-relative chars and lines."""
-    schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
+    schema_version: str
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["native_published_recap_passage_v1"] = "native_published_recap_passage_v1"
+    selector_policy: str
     sections: tuple[NativeCorpusSectionV1]
     body_bytes: int = Field(gt=0, strict=True)
     planning: Literal["planned", "outside_planning_section", "unknown"]
@@ -195,8 +195,7 @@ class NativePublishedRecapCatalogV1(Strict):
     def exact_passage_catalog(self):
         section, = self.sections
         pin = self.span_pin
-        if (self.source.artifact.source_classification != "dungeonbuddy.source:session_recap"
-                or self.source.proof_epoch > self.authority.acquisition_epoch):
+        if self.source.proof_epoch > self.authority.acquisition_epoch:
             raise ValueError("Published recap coverage differs from its pinned source")
         if ((section.line_start, section.char_start) != (1, 0)
                 or (section.byte_start, section.byte_end) != (pin.start_byte, pin.end_byte)
@@ -209,7 +208,39 @@ class NativePublishedRecapCatalogV1(Strict):
         return self
 
 
-NativeBodyCatalog = Annotated[NativeCorpusCatalogV1 | NativePublishedRecapCatalogV1,
+class NativePublishedRecapCatalogV1(_PublishedPassage):
+    # Historical catalogs can carry a registered ID without projecting it to the writer.
+    campaign_projection: Literal["request_local_v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
+    selector_policy: Literal["native_published_recap_passage_v1"] = "native_published_recap_passage_v1"
+
+    @model_validator(mode="after")
+    def recap_source(self):
+        if self.campaign_projection and not self.source.registered_campaign_id:
+            raise ValueError("Campaign grouping requires a registered recap campaign")
+        if self.source.artifact.source_classification != "dungeonbuddy.source:session_recap":
+            raise ValueError("Published recap coverage differs from its pinned source")
+        return self
+
+
+class NativePublishedPageCatalogV1(_PublishedPassage):
+    schema_version: Literal["dmb_native_published_page_catalog_v1"] = "dmb_native_published_page_catalog_v1"
+    selector_policy: Literal["native_published_page_passage_v1"] = "native_published_page_passage_v1"
+    planning: Literal["unknown"]
+
+    @model_validator(mode="after")
+    def page_source(self):
+        if (self.source.artifact.source_classification != "dungeonbuddy.source:worldbuilding"
+                or self.source.session_scope != "unestablished"
+                or self.sections[0].label != "Published Page passage"):
+            raise ValueError("Published Page must retain ordinary document authority")
+        return self
+
+
+NativePublishedPassage = NativePublishedRecapCatalogV1 | NativePublishedPageCatalogV1
+NativeBodyCatalog = Annotated[NativeCorpusCatalogV1 | NativePublishedPassage,
                               Field(discriminator="schema_version")]
 
 
@@ -226,7 +257,7 @@ class NativeCorpusExcerptV1(Strict):
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5", "native_full_document_v1",
-                             "native_published_recap_passage_v1"]
+                             "native_published_recap_passage_v1", "native_published_page_passage_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -257,15 +288,25 @@ def published_recap_section_id(pin: NativeTextSpanPin) -> str:
 
 def build_published_recap_passage(authority, source, passage, *, planning):
     """Project the exact Core passage into the existing writer and citation owner."""
+    return _published_passage(authority, source, passage, planning, NativePublishedRecapCatalogV1)
+
+
+def build_published_page_passage(authority, source, passage):
+    return _published_passage(authority, source, passage, "unknown", NativePublishedPageCatalogV1)
+
+
+def _published_passage(authority, source, passage, planning, record):
     pin, text = passage.pin, passage.text
-    section = dict(section_id=published_recap_section_id(pin), label="Published recap passage",
+    section = dict(section_id=published_recap_section_id(pin), label=("Published recap passage" if record is NativePublishedRecapCatalogV1 else "Published Page passage"),
         line_start=1, line_end=len(text.splitlines(keepends=True)), char_start=0, char_end=len(text),
         byte_start=pin.start_byte, byte_end=pin.end_byte)
-    payload = dict(schema_version="dmb_native_published_recap_catalog_v1",
+    payload = dict(schema_version=record.model_fields["schema_version"].default,
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
-        selector_policy="native_published_recap_passage_v1", sections=[section],
+        selector_policy=record.model_fields["selector_policy"].default, sections=[section],
         body_bytes=passage.source_body_size, planning=planning)
-    catalog = NativePublishedRecapCatalogV1.model_validate(payload | {
+    if record is NativePublishedRecapCatalogV1 and source.registered_campaign_id:
+        payload["campaign_projection"] = "request_local_v1"
+    catalog = record.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
     if catalog.span_pin != pin:
         raise ValueError("Published recap projection changed its Core pin")
@@ -568,10 +609,11 @@ def build_initial_source_settlement(execution):
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
     from .types import BuildRequestedWorkResolutionV1
 
-    if uses_build_source_observation(execution) and shared_build_page_catalog(execution.events):
+    from .build_source_free import scoped_core_page
+    if uses_build_source_observation(execution) and (scoped_core_page(execution) or shared_build_page_catalog(execution.events)):
         work = next((event for event in execution.events if type(event) is BuildRequestedWorkResolutionV1), None)
         if (work is not None and work.requested_work == 'discuss'
-                and work.resolution.get('source_scope') == 'source_lookup'):
+                and (scoped_core_page(execution) or work.resolution.get('source_scope') == 'source_lookup')):
             return next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1
                          and isinstance(event.source_authority, NativeCorpusAuthorityV1)), None)
     return None
@@ -650,7 +692,7 @@ class NativeBodySearchObservedV1(NativeBodyEvent):
         default=None, exclude_if=lambda value: value is None)
 
     def permits_read(self, catalog_sha256: str, section_id: str | None) -> bool:
-        if section_id is None and any(isinstance(catalog, NativePublishedRecapCatalogV1)
+        if section_id is None and any(isinstance(catalog, NativePublishedPassage)
                 and catalog.catalog_sha256 == catalog_sha256 for catalog in self.catalogs):
             return False
         if any(row.catalog_sha256 == catalog_sha256 and (section_id is None or row.section_id == section_id)
@@ -720,6 +762,15 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     presentation_name: str | None = Field(default=None, min_length=1,
         exclude_if=lambda value: value is None)
+    passage_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def selected_handle(self):
+        return native_direct_source_handle(self.authority, self.source_artifact_id,
+            self.source_revision_id, self.content_sha256, passage_only=self.passage_only is True)
+
+    def verify_extent(self, catalog):
+        if self.passage_only and catalog is not None and not isinstance(catalog, NativePublishedPassage):
+            raise ValueError("Passage-only source selection cannot admit a full document")
 
 
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
@@ -732,7 +783,7 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
     def exact_source(self):
         if (self.catalog is None) != (self.excerpt is None):
             raise ValueError("Direct source result requires its exact catalogue and excerpt together")
-        if isinstance(self.catalog, NativePublishedRecapCatalogV1):
+        if isinstance(self.catalog, NativePublishedPassage):
             verify_published_recap_excerpt(self.catalog, self.excerpt)
         elif self.excerpt is not None and (
                 self.excerpt.catalog_sha256 != self.catalog.catalog_sha256
@@ -743,10 +794,12 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
         return self
 
 
-def native_direct_source_handle(authority, source_artifact_id, source_revision_id, content_sha256):
+def native_direct_source_handle(authority, source_artifact_id, source_revision_id, content_sha256, *, passage_only=False):
     identity = dict(authority=authority.model_dump(mode="json", exclude={"acquisition_epoch"}),
         source_artifact_id=source_artifact_id, source_revision_id=source_revision_id,
         content_sha256=content_sha256)
+    if passage_only:
+        identity["extent"] = "passage_v1"
     return "native-direct-source:" + sha256(canonical(identity).encode()).hexdigest()
 
 
@@ -923,11 +976,11 @@ def validate_native_body_events(execution):
                 raise ValueError('The selected source extent was acquired twice')
             reads[event.event_id] = event
         elif isinstance(event, NativeDirectSourceAuthorizedV1):
-            handle = native_direct_source_handle(event.authority, event.source_artifact_id,
-                event.source_revision_id, event.content_sha256)
+            handle = event.selected_handle()
             key = (event.source_artifact_id, event.source_revision_id, event.content_sha256)
             if (writer or outcome != "response_received" or provider != event.provider_attempt_id
                     or not selected(handle) or key in selected_sections
+                    or selected(native_direct_source_handle(event.authority, *key, passage_only=not event.passage_only))
                     or sha256(canonical(event.authority).encode()).hexdigest()
                         != authority_commitment()):
                 raise ValueError("Direct source read requires its unique acknowledged controller selection")
@@ -941,6 +994,7 @@ def validate_native_body_events(execution):
                         and row.authorization_event_id == event.authorization_event_id for row in reads.values())):
                 raise ValueError("Direct source observation lacks its current unique authorization")
             if event.catalog is not None:
+                authorized.verify_extent(event.catalog)
                 catalog, authority = event.catalog, authorized.authority
                 if (catalog.authority.model_dump(exclude={"acquisition_epoch"})
                             != authority.model_dump(exclude={"acquisition_epoch"})
@@ -989,7 +1043,7 @@ def validate_native_body_events(execution):
                     same_authority = (catalog.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         == grant.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         and catalog.authority.acquisition_epoch >= grant.authority.acquisition_epoch)
-                published = isinstance(catalog, NativePublishedRecapCatalogV1)
+                published = isinstance(catalog, NativePublishedPassage)
                 source_pin = (catalog.source.artifact_json, catalog.source.revision_json, catalog.body_bytes)
                 if (not same_authority or catalog.catalog_sha256 in catalogs
                         or pair in pair_sources and not (published and pair_sources[pair] == source_pin)):
@@ -1036,7 +1090,7 @@ def validate_native_body_events(execution):
                         or not full and (is_corpus_metadata_section(catalog, section)
                                          or section.byte_start == 0 and section.byte_end == catalog.body_bytes)):
                     raise ValueError("Native body text differs from its explicitly authorized extent")
-                if isinstance(catalog, NativePublishedRecapCatalogV1):
+                if isinstance(catalog, NativePublishedPassage):
                     verify_published_recap_excerpt(catalog, event.excerpt)
             reads[event.event_id] = event
         elif isinstance(event, NativeBodyProviderIncludedV1):
@@ -1224,7 +1278,7 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
         if identity(candidate) != target_identity:
             return False
         read = excerpt.section
-        if isinstance(candidate, NativePublishedRecapCatalogV1) or isinstance(catalog, NativePublishedRecapCatalogV1):
+        if isinstance(candidate, NativePublishedPassage) or isinstance(catalog, NativePublishedPassage):
             # Published line numbers are passage-relative. A different
             # containing interval cannot reconstruct the selected line range.
             return (read.byte_start, read.byte_end, read.line_start, read.line_end) == (
@@ -1361,14 +1415,15 @@ def model_body_frame_records(source_authority, execution, selector, *, passages_
     return body_frame_and_supports(source_authority, execution, selector, passages_only=passages_only)[0]
 
 
-def body_frame_and_supports(source_authority, execution, selector, *, passages_only=False, catalogs=None):
+def body_frame_and_supports(source_authority, execution, selector, *, passages_only=False, catalogs=None,
+                            retained=()):
     """Project the writer frame and the exact supports used to render it."""
     searches = [event for event in execution.events if isinstance(event, NativeBodySearchObservedV1)]
     search = searches[0] if searches else None
     if catalogs is None:
         catalogs = acquired_body_catalogs(execution)
     catalog_count = len(catalogs)
-    if search is not None and any(isinstance(c, NativePublishedRecapCatalogV1) for c in search.catalogs):
+    if search is not None and any(isinstance(c, NativePublishedPassage) for c in search.catalogs):
         catalog_count = len({(c.source.artifact_json, c.source.revision_json) for c in catalogs.values()})
     if passages_only:
         supports = writer_passage_supports(execution, selector, catalogs=catalogs)
@@ -1381,7 +1436,7 @@ def body_frame_and_supports(source_authority, execution, selector, *, passages_o
             result.append(NativeBodySupport(selector(read), read, catalog))
         supports = tuple(result)
     frame = model_body_frame_rows(source_authority, (), selector,
-        search=search, catalog_count=catalog_count, passage_supports=supports)
+        search=search, catalog_count=catalog_count, passage_supports=(*supports, *retained))
     return frame, supports
 
 
@@ -1402,6 +1457,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
     if passage_supports is None:
         passage_supports = (NativeBodySupport(selector(read), read, catalog)
                             for read, catalog in pairs)
+    campaign_groups = {}
     rows = []
     for support in passage_supports:
         excerpt, catalog = support.read.excerpt, support.catalog
@@ -1415,6 +1471,9 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
             text=passage)
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
+            if catalog.campaign_projection:
+                campaign = catalog.source.registered_campaign_id
+                row["campaign_scope"] = campaign_groups.setdefault(campaign, f"Campaign group {len(campaign_groups) + 1}")
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines

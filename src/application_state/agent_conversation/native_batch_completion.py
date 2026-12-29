@@ -187,7 +187,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     """Check grants and observations for the caller's already validated closure policy."""
     from .native_corpus import (
         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
-        NativeDirectSourceAuthorizedV1, native_direct_source_handle, native_body_handle,
+        NativeDirectSourceAuthorizedV1, native_body_handle,
         native_full_document_handle, selected_batch_covering_reads,
     )
     from .native_plan_assertions import (
@@ -325,8 +325,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             if grant.provider_attempt_id != selection.controller_attempt_id:
                 return None
             if isinstance(grant, NativeDirectSourceAuthorizedV1):
-                key = native_direct_source_handle(grant.authority, grant.source_artifact_id,
-                    grant.source_revision_id, grant.content_sha256)
+                key = grant.selected_handle()
             else:
                 key = (native_full_document_handle(grant.catalog_sha256) if grant.retrieval_kind == 'full_document'
                     else native_body_handle(grant.catalog_sha256, grant.section_id))

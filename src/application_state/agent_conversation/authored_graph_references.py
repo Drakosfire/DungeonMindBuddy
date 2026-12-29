@@ -191,9 +191,10 @@ class WorldSourceUnavailableV1(Closed):
 def world_preparation(execution):
     """The World intent owns the selection. Only settled discovery enables reads."""
     from .native_execution import NativeWorldActionV1
-    from .native_play_source_settlement import NativePlaySourceSettledV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1, world_page_only
     action = getattr(execution.policy, "action", None)
-    if type(action) is NativeWorldActionV1 and action.intent.authored_references is not None:
+    if (type(action) is NativeWorldActionV1 and action.intent.authored_references is not None
+            and not world_page_only(execution)):
         return next((row for row in execution.events if type(row) is NativePlaySourceSettledV1), None)
     return None
 
@@ -456,7 +457,7 @@ def validate_selected_source_read(ref, catalog, excerpt, *, authority_sha256):
     The caller owns source admission and the immutable authority commitment. This
     check neither obtains that authority nor creates a model-issued read grant.
     """
-    from .native_corpus import NativePublishedRecapCatalogV1, full_document_section, verify_published_recap_excerpt
+    from .native_corpus import NativePublishedPassage, full_document_section, verify_published_recap_excerpt
     if not isinstance(ref, AuthoredSourceReferenceV1):
         raise ValueError('Human source read requires its actual source selection')
     authority, member = catalog.authority, catalog.source
@@ -468,7 +469,7 @@ def validate_selected_source_read(ref, catalog, excerpt, *, authority_sha256):
                 member.revision.content_sha256, member.evidence_ref_id)):
         raise ValueError('Human source acquisition changed its frozen scope or selected source')
     full = ref.selection_kind == 'full_document'
-    if isinstance(catalog, NativePublishedRecapCatalogV1):
+    if isinstance(catalog, NativePublishedPassage):
         if full or catalog.sections[0].section_id != ref.section_id:
             raise ValueError('Human recap acquisition requires its explicitly selected published passage')
         verify_published_recap_excerpt(catalog, excerpt)

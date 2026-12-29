@@ -369,7 +369,7 @@ def recap_metadata(**changes):
     from application_state.source.types import SourceRevisionMetadata
     return SourceRevisionMetadata.model_validate(dict(
         source_revision_id=APP_REVISION,source_artifact_id="recap",source_domain="recap",
-        campaign_id="c1",session_id="session-8",world_id="managed",
+        campaign_id="c1",session_id="session-8",world_id="world:test",
         content_sha256=sha256(BODY.encode()).hexdigest(),media_type="text/markdown",encoding="utf-8",
         lineage={},created_at="2026-10-29T00:00:00Z",
     ) | changes)
@@ -389,7 +389,7 @@ def test_registered_recap_names_use_exact_metadata_without_opening_bodies(inspec
     nav=packet["catalogue"]["sources"][0]["navigation"]
     assert (nav["label"],nav["campaign_id"],nav["session_id"],nav["kind"]) == (
         "Session 8 recap","c1","session-8","recap")
-    assert seen == [dict(bindings=[("recap",sha256(BODY.encode()).hexdigest())],world_id="managed")]
+    assert seen == [dict(bindings=[("recap",sha256(BODY.encode()).hexdigest())],world_id="world:test")]
 
 
 @pytest.mark.parametrize("changes",[
@@ -444,7 +444,7 @@ def test_exact_passages_adopt_the_native_retrieval_selector(inspection, text):
     from application_state.agent_conversation.native_source_catalog import section_catalog
     from application_state.agent_conversation.native_corpus import build_native_body_catalog
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
-        prepare_native_source_context, capture_native_sources,
+        prepare_native_source_context,
     )
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 
@@ -463,7 +463,8 @@ def test_exact_passages_adopt_the_native_retrieval_selector(inspection, text):
     principal = NativeGraphPrincipal(role="gm", subject="operator", auth_method="local_operator")
     context = prepare_native_source_context(managed_world_id="managed", principal=principal,
         repository=inspection.lane.repo)
-    captured = capture_native_sources(managed_world_id="managed", principal=principal, prepared=context)
+    from tests.archived_native_sources import archived_sources
+    captured = archived_sources(context)
     catalog = build_native_body_catalog(context.authority, captured.members[0], text)
     assert [(row.section_id,row.line_start,row.line_end,row.char_start,row.char_end) for row in catalog.sections] == [
         (row.section_id,row.line_start,row.line_end,row.char_start,row.char_end) for row in expected]
@@ -593,6 +594,7 @@ def test_coverage_distinguishes_history_whole_and_repeated_passages(inspection, 
 
 @pytest.mark.usefixtures("span_inventory")
 def test_coverage_recap_requires_exact_producer_and_current_session(inspection, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.build_recap_origin import binding_digest
     from apps.live_control_server.services import document_coverage as audit
 
     page = dict(document_id="page", revision=4, sha256=sha256(BODY.encode()).hexdigest(),
@@ -601,7 +603,7 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     binding = dict(schema="dmb_build_recap_source_v1", mode="recap", document_id="page",
                    document_revision=4, content_sha256=page["sha256"], managed_world_id="managed",
                    native_world_id="world:test", campaign_id="c", session_id="session-7")
-    artifact = f"artifact:recap:build:page:r4:{audit._sha(binding)}"
+    artifact = f"artifact:recap:build:page:r4:{binding_digest(binding)}"
     admit(inspection.lane, "native", recap=True, multiple=True, origin=dict(
         namespace="dungeonbuddy.app-recap-source.v1", object_id=artifact, revision_id="saved"))
     monkeypatch.setattr(audit, "saved_coordinates", lambda *args: ([page], links))
@@ -618,6 +620,15 @@ def test_coverage_recap_requires_exact_producer_and_current_session(inspection, 
     assert read()["issues"] == ["older_only"]
     page["session"] = 7
     assert read()["current"] == [0]
+    page["document_class"] = "lore"
+    packet = inspection.client.post(PATH + "/coverage", json=SCOPE).json()
+    assert "classification_mismatch" not in packet["documents"][0]["issues"]
+    catalog = packet["catalog"]
+    verified = list(audit._verified_links("managed", "world:test", links))
+    assert audit.current_page_refs([page], verified, catalog) == {"page": (0,)}
+    assert audit.current_page_refs([page], [], catalog) is None
+    for change in [dict(campaign="different"), dict(session=8)]:
+        assert audit.current_page_refs([dict(page, **change)], verified, catalog) is None
     page["sha256"] = "0" * 64
     assert "digest_mismatch" in read()["issues"]
 
@@ -654,3 +665,32 @@ def test_coverage_static_grant_does_not_replace_ownership(inspection, monkeypatc
     response = inspection.client.post(PATH + "/coverage", json=SCOPE)
     assert response.status_code == 403 and "withhold" not in response.text
     assert bool(inspected) == (initial_owner == "owner")
+
+
+@pytest.mark.usefixtures("span_inventory")
+def test_page_membership_without_body_or_geometry(inspection, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_source_coverage
+    from apps.live_control_server.services.document_coverage import current_page_refs
+    from tests.test_native_corpus_source_access import GM
+
+    registered(inspection, page=True)
+    context, _ = service._pinned(SimpleNamespace(**SCOPE), GM)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Membership opened source text or span geometry")
+
+    view = type(context.access.source_view)
+    monkeypatch.setattr(view, "get_native_text_source", forbidden, raising=False)
+    monkeypatch.setattr(view, "get_native_span_metadata", forbidden)
+    catalog = native_source_coverage.membership(context.access)
+    page = dict(document_id=APP_REVISION, revision=2, sha256=sha256(BODY.encode()).hexdigest(),
+                document_class="lore", session=None)
+    assert current_page_refs([], [], catalog) == {}
+    assert current_page_refs([page], [], catalog) == {APP_REVISION: (0,)}
+    assert current_page_refs([page], [], dict(catalog, catalog_complete=False)) is None
+    for change in [dict(revision=3), dict(sha256="0"*64), dict(session=3), dict(document_class="recap")]:
+        assert current_page_refs([dict(page, **change)], [], catalog) is None
+    source, = catalog["sources"]
+    for change in [dict(authority="secondary"), dict(classification="other")]:
+        assert current_page_refs([page], [], dict(catalog, sources=[dict(source, **change)])) is None
+    assert current_page_refs([page], [], dict(catalog, sources=[source, source])) == {APP_REVISION: (0, 1)}

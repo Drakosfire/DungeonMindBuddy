@@ -49,7 +49,7 @@ def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
         source_artifact_id='app-artifact',
         source_revision_id='other' if change == 'revision' else 'app-revision',
         content_sha256='other' if change == 'hash' else 'hash',
-        world_id='other' if change == 'world' else 'world',
+        world_id='world' if change == 'world' else 'world:test',
         campaign_id='private-campaign-id',
         session_id='opaque-session' if change == 'opaque' else 'session-9',
         source_domain='recap',
@@ -58,12 +58,12 @@ def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
 
     def registered(*, bindings, world_id):
         assert bindings == [('app-artifact', 'hash')]
-        assert world_id == 'world'
+        assert world_id == 'world:test'
         return [N(**metadata, model_dump=lambda **_: metadata)]
 
     monkeypatch.setattr(sources, 'get_source_revision_metadata', registered)
     name = 'Source name unavailable' if change in {'world', 'revision', 'hash'} else 'Named recap'
-    assert display.captured_source_presentation([item], 'world') == {
+    assert display.captured_source_presentation([item], display.GraphDisplayScope('world', 'world:test')) == {
         ('source', 'revision', 'hash'): (name, 9 if change == 'exact' else 'unestablished',
                                          metadata['campaign_id'] if change in {'exact', 'opaque'} else None)}
 
@@ -88,6 +88,6 @@ def test_page_display_selects_distinct_valid_origins_only(monkeypatch):
         item.origin = N(namespace="dungeonbuddy.workspace-document-registry",
                         object_id=key, revision_id="registry-revision:2")
         items.append(item)
-    rows = display.source_display_metadata(items, "world")
+    rows = display.source_display_metadata(items, display.GraphDisplayScope("world", "world:test"))
     assert [row["label"] for row in rows] == ["Harbor", None, "Harbor"]
     assert calls == [dict(world_id="world", status=None, page_ids={ident})]

@@ -1409,7 +1409,7 @@ def validate_native_action_events(execution):
                 pages = event.discovered_pages
                 action = execution.policy.action
                 if pages is not None and (
-                        action.related_page_catalog is not None
+                        action.core_page_search or action.related_page_catalog is not None
                         or not has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None))
                         or len({page.document_id for page in pages}) != len(pages)
                         or any(page.world_id != action.intent.world_id

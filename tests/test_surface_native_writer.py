@@ -13,7 +13,7 @@ import pytest
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation import native_corpus as corpus
 from application_state.agent_conversation.native_writer import model_frame, model_input_frame, model_work_frame, verify_input_records
-from tests.test_native_corpus_source_access import lane as lane, admit, capture
+from tests.test_native_corpus_source_access import lane as lane, admit, archived_capture
 from tests.test_surface_native_context import seal, provenance_for, WORK_MARKDOWN
 from tests.test_surface_native_execution import (
     component, execution, controller, decision_prefix, outcomes, choice, native_writer, BUILD_TURN_ID,
@@ -24,7 +24,7 @@ BODY = '# Source\n\nThe check revealed an origin beyond this plane.\n\n## Other 
 
 def body_case(surface, lane, *, failed=False, full=False, all_sections=False, body=BODY):
     admit(lane, body=body)
-    sources = capture(lane)
+    sources = archived_capture(lane)
     catalog = corpus.build_native_body_catalog(sources.authority, sources.members[0], body)
     context, record = component(surface, unavailable=True)
     data = context.model_dump(mode='json', by_alias=True)

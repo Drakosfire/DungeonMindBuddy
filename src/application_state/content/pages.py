@@ -837,37 +837,6 @@ def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str, direct=False
     return None if row is None else _checked_prose(row)
 
 
-def saved_paragraph_matches(world_id, revisions, words):
-    """Only request words can leave storage. A match is never a passage grant."""
-    if not revisions or not words:
-        return {}
-    with page_read_snapshot() as conn:
-        conn.execute("SET LOCAL statement_timeout = '250ms'")
-        rows = conn.execute(r"""
-            WITH offered AS (
-                SELECT page.work_object_id AS id, page.object_revision AS rev, revision.markdown
-        """ + _COMMITTED_PROSE_SCOPE + _SAVED_READ_CLASS + r"""
-                  AND metadata.recap_session IS NULL
-                  AND metadata.visibility_state IN ('internal', 'player_safe')
-                  AND page.work_object_id = ANY(%s)
-                  AND octet_length(revision.markdown) <= 262144
-                  AND encode(sha256(convert_to(revision.markdown, 'UTF8')), 'hex') = revision.content_sha256
-            )
-            SELECT id, rev, best.hits[1:8]
-            FROM offered CROSS JOIN LATERAL (
-                SELECT hits FROM (
-                    SELECT n, ARRAY(
-                        SELECT lower(unnest(%s::text[]))
-                        INTERSECT SELECT unnest(regexp_split_to_array(lower(paragraph), '\W+'))
-                        ORDER BY 1
-                    ) AS hits
-                    FROM unnest(string_to_array(markdown, E'\n\n')) WITH ORDINALITY AS p(paragraph, n)
-                ) AS matched ORDER BY cardinality(hits) DESC, n LIMIT 1
-            ) AS best
-        """, (world_id, list(revisions), sorted(words)))
-        return {key: hits for key, revision, hits in rows if hits and revisions[key] == revision}
-
-
 def search_saved_prose(conn, world_id, words, *, tokenize, limit, direct=False):
     """Stream potential matches. Only Buddy's tokenizer determines eligibility."""
     if not words:
@@ -900,11 +869,13 @@ def read_selected_page_body_in_transaction(
     object_revision: int,
     title: str,
     visibility: Literal["internal", "player_safe"],
+    expected_recap: tuple[str, int] | None = None,
 ) -> tuple[str, str] | None:
     """Read an exact saved-page body inside its admitted App transaction."""
     row = conn.execute(
         """
-        SELECT revision.markdown, revision.content_sha256
+        SELECT revision.markdown, revision.content_sha256, metadata.document_class,
+               metadata.recap_campaign_id, metadata.recap_session, page.campaign_id
         FROM content.work_object AS page
         JOIN content.page_metadata AS metadata USING (work_object_id)
         JOIN content.work_revision AS revision
@@ -922,7 +893,12 @@ def read_selected_page_body_in_transaction(
     ).fetchone()
     if row is None:
         return None
-    markdown, content_sha256 = row
+    markdown, content_sha256, document_class, campaign, session, owner = row
+    if expected_recap is not None and (
+        document_class != "recap" or (campaign, session) != expected_recap
+        or owner not in (None, world_id, campaign)
+    ):
+        return None
     if sha256_utf8(markdown) != content_sha256:
         raise ApplicationStateIntegrityError("committed revision content SHA does not match its Markdown")
     return markdown, content_sha256

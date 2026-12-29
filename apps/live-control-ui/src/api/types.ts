@@ -1396,7 +1396,7 @@ export interface WorldBuildDraftContextCompletionV1 extends Omit<WorldBuildNamed
 export interface WorldBuildRelatedPageCompletionV1 extends Omit<WorldBuildDraftContextCompletionV1,'schema'|'answer_segments'> {
   schema:'dmb_build_related_page_completion_v1';
   answer_segments:(WorldBuildDraftContextCompletionV1['answer_segments'][number]
-    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string};
+    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string;recap?:{document_class:'recap';campaign_id:string;session:number}};
         passages?: {start_byte:number;end_byte:number;content_sha256:string}[]})[];
 }
 export type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};
@@ -1497,7 +1497,7 @@ export interface AgentNativeSourceSectionReadResponseV1 {
   citation:NativeSourceSectionCitationV1;content:string;
 }
 export interface NativeBodyExcerptCitationV1 extends Omit<NativeSourceSectionCitationV1,'catalog_event_id'|'app_source_revision_id'|'selector_policy'> {
-  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'markdown_sections_v5'|'native_full_document_v1'|'native_published_recap_passage_v1';
+  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'markdown_sections_v5'|'native_full_document_v1'|'native_published_recap_passage_v1'|'native_published_page_passage_v1';
   prior_reference?: {turn_id: string; completion_sha256: string; citation_index: number};
 }
 export interface SurfaceEvidenceCompletionV5 extends Omit<SurfaceEvidenceCompletionV4,'schema'|'surface_id'> {
