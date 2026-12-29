@@ -48,11 +48,19 @@ it("refreshes the quote after a different encounter spent the last use",async()=
   send.mockRejectedValueOnce(Error("Balance changed"));
   const directions=vi.fn().mockResolvedValueOnce({status:"directions",grants:[],funding:view})
     .mockResolvedValueOnce({status:"directions",grants:[],funding:{...view,token:"next",accounts:{...view.accounts,line:{...view.accounts.line,left:0}},routes:[{...view.routes[0],ready:false,sources:["b"]}]}});
-  render(<ImmediateActions actor={{id:"f",hp:10} as import("../combat/combatTypes").CombatEntity}
-    draft={{} as import("../combat/combatTypes").CombatEncounterDraft} casting={{key:"x",send,directions}}/>);
+  const {PreparedActor}=await import("../combat/preparedTurn");
+  const {cell}=await import("../combat/encounterSources");
+  const actions=cell(()=>directions());
+  await actions.read();
+  const prepared={id:"f",actions} as NonNullable<React.ContextType<typeof PreparedActor>>;
+  render(<PreparedActor.Provider value={prepared}><ImmediateActions actor={{id:"f",hp:10} as import("../combat/combatTypes").CombatEntity}
+    draft={{} as import("../combat/combatTypes").CombatEncounterDraft} casting={{key:"x",send,directions}}/></PreparedActor.Provider>);
   fireEvent.click((await screen.findAllByText("Cast"))[0]);
   fireEvent.click(await screen.findByText("Refresh"));
   expect(await screen.findByText("Spent")).toBeTruthy();
   expect(screen.getByText("Forest Gnome")).toBeTruthy();
   expect(directions).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("Uses & recovery"));
+  fireEvent.click(screen.getByText("finish long rest"));
+  expect(send.mock.calls[1][0]).toMatchObject({funding:"next"});
 });
