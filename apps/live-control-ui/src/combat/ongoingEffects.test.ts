@@ -787,3 +787,14 @@ it("keeps independent movement, assistance and hidden clocks through replay",()=
   expect(replay.effects?.active).toEqual(away.effects?.active);
   expect(step(step(replay)).effects?.active.map(e=>e.id)).toEqual(["hide"]);
 });
+
+it("rejects cached movement without expiry and incomplete held records",()=>{
+  const common={trigger:null,choice:null,spell:null,intent:null};
+  for(const standard of [
+    {...common,kind:"extra_movement",until:"removed",value:20},
+    {...common,kind:"held",until:"next_start",value:null},
+  ] as const) {
+    const item={...focus,standard,concentration:false,summon_ids:[],target_ids:["caster"]};
+    expect(()=>withEffects(encounter(),{...due(focus),active:[item],pending:[]})).toThrow();
+  }
+});

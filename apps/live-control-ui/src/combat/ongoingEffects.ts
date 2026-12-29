@@ -209,6 +209,18 @@ export function priorTurn(draft: {effects?: EncounterEffects|null; active_turn_e
 }
 
 /** Check relationships only after checking the generated JSON shape. */
+// Influence waits on GM-observed elapsed hours. Advancing initiative alone
+// is not evidence that the wait passed. End it in Effects when time has passed.
+function validStandard(t:NonNullable<OngoingEffect["standard"]>) {
+  const expected=["extra_movement","nonprovoking"].includes(t.kind)?"turn_end":
+    ["assist_roll","assist_attack","held","evasion"].includes(t.kind)?"next_start":
+    t.kind==="retry"?"elapsed":"removed";
+  if(t.until!==expected||(t.kind==="held"?!(t.trigger&&t.choice):!!(t.trigger||t.choice))||
+      !!t.spell!==(t.choice==="cast")||!!t.intent!==(t.kind==="retry"))return false;
+  if(["extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";
+  return t.kind==="assist_roll"?typeof t.value==="string":t.value===null;
+}
+
 export function validEffectState(draft: {schema?: string; effects?: EncounterEffects | null; entities: {id: string}[]}) {
   const state = draft.effects;
   if (state == null) return true;
@@ -248,7 +260,7 @@ export function validEffectState(draft: {schema?: string; effects?: EncounterEff
       (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
     if(effect.sense&&(effect.speed||effect.prevention||effect.condition||effect.next_attack||effect.terrain||
       effect.delayed||effect.target_ids.length!==1))return false;
-    if(effect.standard&&(draft.schema!=="dmb_combat_encounter_draft_v1"||effect.target_ids.length!==1||
+    if(effect.standard&&(!validStandard(effect.standard)||draft.schema!=="dmb_combat_encounter_draft_v1"||effect.target_ids.length!==1||
       effect.concentration!==!!effect.standard.spell||effect.activation||effect.roll_grant||effect.stages||
       effect.delayed||effect.sense||effect.next_attack||effect.speed||effect.instructions.length||
       effect.summon_ids.length||effect.rounds_left!==null||effect.owner_id||effect.condition||
