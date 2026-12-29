@@ -2,6 +2,49 @@
 
 ### H4 and H5 · Standard actions from Gold
 
+**[Deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040)** · [Activation checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040/job/162714017954) passed for `908de7c31bbd`.
+Signed-in inspection of Old Bath House showed all twelve choices on
+Bonogo’s sheet and the Cunning Action turn restriction. Baergrom retained
+Evasive Footwork and his Attack dialog offered Shove, Grapple and Unarmed.
+The encounter stayed saved at revision 301.
+
+**At the table** · Open a participant’s pinned player sheet in a placed
+encounter. Expand **Standard actions** above Attacks. The first row
+shows verified alternate costs when available. Bonogo can use Dash,
+Disengage or Hide with his Bonus Action there. The ordinary row always
+uses the usual cost. His other Action remains available after Cunning
+Action. Check the sheet header for balances and the section heading for
+remaining movement. Choose Attack for a weapon, unarmed damage, Grapple
+or Shove. Magic goes to the sheet’s own spells.
+
+**Ready** · Choose a triggering event and the response. Prepare a supported
+spell at its target step. The slot and Action pay on preparation. The
+reaction pays at release. Ending concentration drops the hold. Resolve
+pending checks first. Return to the current turn before preparing or
+releasing, including after unlocking for a retcon.
+
+**Table decisions** · Report reach crossings, cover, visibility and forced
+movement. Supply the intent and observations behind checks. Report loud
+reveals, elapsed hours for Influence, unsupported equipment or mastery
+interactions and unarmed damage against a concentrating target manually.
+A visible action category does not establish a grant. Ready supports
+ordinary action-time target spells. Specialized spell flows stay separate.
+
+[Controls, transfer and replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations) · Six standard roots retain dependencies. All 339 spell rows stayed fixed. The free Patient Defense transfer used isolated Monk data. Evasive Footwork keeps its paid die and independent AC clock.
+
+**Verification** · All six pinned party sheets produced twelve choices.
+Only Bonogo qualified for Cunning Action. On isolated copies of his turn,
+Dash, Disengage and Hide gave identical effects at either cost. Undo
+restored the original effects. No live turn or resource was spent.
+
+Each of the eleven non-Magic choices on fresh level 1 Fighter and Wizard
+fixtures used one Action, left the Bonus Action and Reaction available,
+survived a JSON round trip and supported Undo. The Fighter spent one bolt
+on a Light Crossbow hit and lacked the Wizard’s spell grant. The Wizard
+hit with Fire Bolt. Focused checks passed across Rust (102), Gold and
+catalog (20), Buddy worker (247), UI (299) and disposable database (11),
+plus UI type checking.
+
 **Goal** · Give a level 1 Fighter and Wizard the same twelve standard
 action roots. Discover choices from verified actor facts. Resolve a turn
 through the shared action program, ledger and fictional time. An entitlement
@@ -30,6 +73,9 @@ order and inspect the signed-in surface without spending real party resources.
 
 ### H4 and H5 · Character capability projection
 
+The original Disengage-only release below is historical. For the current
+sheet use [Standard actions](#h4-and-h5--standard-actions-from-gold).
+
 **[Deployed and verified](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52563865411)** ·
 Signed-in Players and Combat both showed Bonogo’s turn-long protection,
 page 130 and the manual alternatives. Combat held use on Baergrom’s turn.
@@ -39,7 +85,7 @@ Disengage spent only the Bonus Action and added one term through turn end.
 Evasive Footwork with a 5 raised AC from 19 to 24 and left three dice.
 Undo reversed both isolated tests. The saved encounter stayed at revision 301.
 
-**Using the projection** · In Players, open the current character sheet.
+**Original interaction** · In Players, open the current character sheet.
 Expand the ability to inspect its effect and source. In a saved, placed
 Combat encounter, open the same sheet from its participant row. Under
 **Class abilities**, choose **Use** beside **Cunning Action · Disengage**
@@ -90,7 +136,7 @@ program, allowance ledger and fictional clock. Keep the original reading.
    consequence links. Bind the 2024 sheet reference explicitly. Check the
    resulting programs against the unchanged RulesEngine worker.
 3. Buddy exposes Cunning Action’s Disengage for one Bonus Action on the
-   owner's turn. Keep Dash and Hide manual. Verify no extra questions,
+   owner's turn. Dash and Hide were manual in this first release. Verify no extra questions,
    expiry on departure, pending checks, retry, Undo, retcon and existing
    Evasive Footwork. Never submit a live party payment for verification.
 4. Freeze the readers, compiler, worker and UI. Supply a Monk fixture

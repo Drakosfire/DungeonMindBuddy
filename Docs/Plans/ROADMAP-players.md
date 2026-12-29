@@ -2,6 +2,22 @@
 
 ### H4 and H5 · Standard actions from Gold
 
+**[Deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040)** · [Activation checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040/job/162714017954) passed for `908de7c31bbd`.
+Signed-in inspection of Old Bath House showed all twelve choices on
+Bonogo’s sheet and the Cunning Action turn restriction. Baergrom retained
+Evasive Footwork and his Attack dialog offered Shove, Grapple and Unarmed.
+The encounter stayed saved at revision 301.
+
+**Sheet responsibility** · Players keeps the source and inspection
+view. Combat adds **Standard actions** above Attacks on a placed encounter.
+Dash, Disengage and Hide use the same actions for every character.
+The complete verified feature and class rank add Bonogo’s Bonus Action
+option. A generic action summary does not. The previous printed grant
+card describes the original Disengage-only projection. The current turn
+and all three alternate costs are available in Combat.
+
+[Controls, transfer and replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations) · Six standard roots retain dependencies. All 339 spell rows stayed fixed. The free Patient Defense transfer used isolated Monk data. Evasive Footwork keeps its paid die and independent AC clock.
+
 **Goal** · Give a level 1 Fighter and Wizard the same twelve standard
 action roots. Discover choices from verified actor facts. Resolve a turn
 through the shared action program, ledger and fictional time. An entitlement
@@ -30,6 +46,9 @@ order and inspect the signed-in surface without spending real party resources.
 
 ### H4 and H5 · Character capability projection
 
+The original Disengage-only release below is historical. For the current
+sheet use [Standard actions](#h4-and-h5--standard-actions-from-gold).
+
 **Reading the sheet** · Expand **Class abilities** for supported options,
 their costs, effects and source. Players shows the verified grant. Combat
 checks whether the character can use it on the selected turn.
@@ -53,7 +72,7 @@ program, allowance ledger and fictional clock. Keep the original reading.
    consequence links. Bind the 2024 sheet reference explicitly. Check the
    resulting programs against the unchanged RulesEngine worker.
 3. Buddy exposes Cunning Action’s Disengage for one Bonus Action on the
-   owner's turn. Keep Dash and Hide manual. Verify no extra questions,
+   owner's turn. Dash and Hide were manual in this first release. Verify no extra questions,
    expiry on departure, pending checks, retry, Undo, retcon and existing
    Evasive Footwork. Never submit a live party payment for verification.
 4. Freeze the readers, compiler, worker and UI. Supply a Monk fixture
