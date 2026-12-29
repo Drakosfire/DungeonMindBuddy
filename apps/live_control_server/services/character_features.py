@@ -32,10 +32,16 @@ def _lines(pages):
         lines = text.splitlines()
         footer = ("ADDITIONAL " if page > 2 else "") + "FEATURES & TRAITS"
         ends = [i for i, line in enumerate(lines) if clean(line) == footer]
-        if len(ends) != 1 or not 48 <= ends[0] <= 55:
+        # pdftotext omits unused lines on short additional feature pages.
+        minimum = 48 if page == 2 else 9
+        if len(ends) != 1 or not minimum <= ends[0] <= 55:
             if ends or "FEATURES & TRAITS" in text:
                 raise ValueError("Malformed continuation")
             break
+        if page > 2:
+            after = next((clean(s) for s in lines[ends[0] + 1:] if s.strip()), "")
+            if after and after != "NAME QTY WEIGHT NAME QTY WEIGHT":
+                raise ValueError("Unverified end of features")
         # Reader order is down each column, including continuations at its top.
         bounds = (0, 68, 145, None) if page == 2 else (0, 64, 140, None)
         for col, (left, right) in enumerate(zip(bounds, bounds[1:]), 1):
