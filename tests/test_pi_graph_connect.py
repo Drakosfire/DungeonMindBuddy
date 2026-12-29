@@ -167,7 +167,8 @@ def _seed_record_pair(explorer, monkeypatch, native_core_dsn, *, person, locatio
 
 # These ballots need the canonical dnd5e:allied_with option. The base
 # profile retains the retired dungeonbuddy label for historical reads only.
-alliance_profile = pytest.mark.parametrize("recap_lane", ["reviewed_observation_manual"], indirect=True)
+ALLIANCE_PROFILE = "reviewed_observation_manual"
+alliance_profile = pytest.mark.parametrize("recap_lane", [ALLIANCE_PROFILE], indirect=True)
 
 
 @alliance_profile
@@ -1057,22 +1058,21 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 
 @pytest.mark.parametrize("surface", ["plan", "workspace"])
-@pytest.mark.parametrize("message, choice, expected", [
-    (OM04_VARIANT, "graph_create_and_connect", "sibling"),
-    (REVERSE, "graph_create_and_connect", "linked"),
-    (COMPOUND, "graph_create_and_connect", "hidden"),
-    (COMPOUND, "graph_create_and_connect", "linked"),
-    (COMPOUND, "clarify", "clarify"),
-    ("Add him", "add_person", "committed"),
-    (ADD, "add_person", "committed"),
-    (ADD, "add_location", "rejected"),
-    (ADD, "clarify", "clarify"),
-    (SAVE, "graph_connect", "committed"),
-    (SAVE, "graph_connect", "rejected"),
-    (SAVE, "clarify", "clarify"),
-    (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify"),
-])
-@alliance_profile
+@pytest.mark.parametrize("message, choice, expected, recap_lane", [
+    (OM04_VARIANT, "graph_create_and_connect", "sibling", None),
+    (REVERSE, "graph_create_and_connect", "linked", None),
+    (COMPOUND, "graph_create_and_connect", "hidden", None),
+    (COMPOUND, "graph_create_and_connect", "linked", None),
+    (COMPOUND, "clarify", "clarify", None),
+    ("Add him", "add_person", "committed", None),
+    (ADD, "add_person", "committed", None),
+    (ADD, "add_location", "rejected", None),
+    (ADD, "clarify", "clarify", None),
+    (SAVE, "graph_connect", "committed", ALLIANCE_PROFILE),
+    (SAVE, "graph_connect", "rejected", ALLIANCE_PROFILE),
+    (SAVE, "clarify", "clarify", ALLIANCE_PROFILE),
+    (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify", None),
+], indirect=["recap_lane"])
 def test_turn_service_records_pi_result_once(
     recap_lane, surface, explorer, world_chat, monkeypatch, message, choice, expected, native_core_dsn,
 ):
@@ -1510,8 +1510,9 @@ def test_recover_connect_uses_only_the_frozen_operation(
     assert len(context["calls"]) == 1
 
 
-@pytest.mark.parametrize("operation", ["connect", "add", "atomic"])
-@alliance_profile
+@pytest.mark.parametrize("operation,recap_lane", [
+    ("connect", ALLIANCE_PROFILE), ("add", None), ("atomic", None),
+], indirect=["recap_lane"])
 def test_explicit_retry_resumes_only_the_admitted_preparation(
     recap_lane, explorer, monkeypatch, operation, native_core_dsn,
 ):
