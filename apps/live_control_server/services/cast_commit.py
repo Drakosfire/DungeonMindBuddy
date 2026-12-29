@@ -119,7 +119,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             target_ids=targets,
             summon_ids=[],
             owner_id=None,
-            concentration=bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
+            concentration=terms.pop("focus",False) or bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
             notes=notes,
             instructions=terms.pop("instructions", []),
             rounds_left=terms.pop("rounds_left", None),
@@ -162,7 +162,7 @@ def _condition_notes(term):
 def change(saved, attempt, result, payment=None):
     targets = attempt.targets
     if any("temporary" in event for event in result["events"]):
-        if targets or len(result["events"]) != 1 or payment is None:
+        if targets or len(result["events"]) != 1 or (payment is None and not result.get("funded_bundle")):
             raise Conflict("Unexpected temporary HP recipient.")
         targets = [attempt.actor]
     if (

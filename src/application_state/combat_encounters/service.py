@@ -252,8 +252,14 @@ def save_encounter(
             preserve_starts(before.draft, request.draft)
         if getattr(request.draft, "effects", None):
             old = before.draft.effects
-            prior = {e.id: e for e in old.active if e.activation or e.standard} if old else {}
+            prior = {e.id: e for e in old.active if e.activation or e.standard or e.capability} if old else {}
             for e in request.draft.effects.active:
+                if e.capability:
+                    source = prior.get(e.id)
+                    if (manual or not source or not source.capability
+                            or source.model_copy(update={"rounds_left":e.rounds_left}) != e
+                            or e.rounds_left > source.rounds_left):
+                        raise ApplicationStateValidationError("Use the sheet to grant or move an effect")
                 if (e.activation or e.standard) and (manual or prior.get(e.id) != e):
                     raise ApplicationStateValidationError("Use the character sheet to activate an ability")
                 if (term := e.activation or e.standard) and term.until in ("turn_end", "next_start"):

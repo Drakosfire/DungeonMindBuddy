@@ -592,6 +592,9 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
             return dict(status="standard", **view)
         try:
             draft = standard_actions.settle(saved, x, stats, rows, keys)
+            if isinstance(draft,dict):
+                authorize()
+                return draft
         except (ValueError, TypeError) as exc:
             raise Conflict("Check the action and its target. Nothing was spent.") from exc
     elif isinstance(x, activations.Use):

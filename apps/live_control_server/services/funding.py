@@ -20,7 +20,9 @@ from . import (
     cast_commit,
 )
 
-PIN = "d047148f0a225444153b2a2b0fb13552bdd95cb7bbbb7d8dded10d4a91bca7b9"
+from . import funded_actions as actions
+
+PIN = (attack_worker.BUNDLE / "funding.sha256").read_text().strip()
 
 
 class Use(Closed):
@@ -35,6 +37,7 @@ class Use(Closed):
     face: int | None = Field(None, strict=True, ge=1, le=100)
     elapsed: int | None = Field(None, strict=True, ge=1)
     clear: Literal[True] | None = None
+    facts: actions.Inputs | None = Field(None, exclude_if=lambda v: v is None)
     commit: Literal[True]
 
     @property
@@ -43,6 +46,12 @@ class Use(Closed):
 
     @property
     def targets(self):
+        if (
+            self.facts
+            and self.facts.target
+            and (self.facts.face is not None or self.facts.total is not None)
+        ):
+            return [self.facts.target]
         return [self.actor] if self.face is not None else []
 
 
@@ -56,16 +65,21 @@ def release():
     raw = (attack_worker.BUNDLE / "funding.json").read_bytes()
     check(sha256(raw).hexdigest() == PIN)
     data = json.loads(raw)
-    return data["predicates"], data["program"]["ports"]["funding"]
+    return (
+        data["predicates"],
+        data["program"]["ports"]["funding"],
+        data.get("selected", {}),
+    )
 
 
-def sources(stats):
+def sources(stats, pair=None):
     ranks = action_economy.ranks_for(stats)
     if len(ranks) != 1 or stats.get("level") != sum(ranks.values()):
         return {}
-    return {
+    eligible = {
         k: v
         for k, v in release()[0].items()
+        if "selection" not in v
         if stats["level"] == v["level"]
         and ("job" not in v or v["job"].lower() in ranks)
         and (
@@ -73,6 +87,15 @@ def sources(stats):
             or v["origin"].casefold() == (stats.get("species") or "").strip().casefold()
         )
     }
+
+    if pair:
+        eligible.update(actions.select(stats, pair, next(iter(ranks)), *release()))
+    return eligible
+
+
+def physical(k):
+    # All published slot schedules debit the same native tier on a single-class sheet.
+    return "slot:" + k.split(":")[1] if ":" in k and k.split(":")[1].isdigit() else k
 
 
 def observed(stock):
@@ -92,6 +115,23 @@ def project(grants, reading, stock, turn=None):
     routes = []
     for key, offer in reply["offers"].items():
         c = spec["choices"][key]
+        witnesses = [
+            s
+            for s in offer["sources"]
+            if c["action"] in grants[s].get("allowed", [c["action"]])
+            and (
+                "allowed" not in grants[s]
+                or not c["pool"]
+                or c["pool"] in grants[s]["accounts"]
+            )
+        ]
+        if not witnesses:
+            continue
+        offer["sources"] = witnesses
+        if "attack" in grants[witnesses[0]]:
+            offer.update(
+                attack=grants[witnesses[0]]["attack"], dc=grants[witnesses[0]]["dc"]
+            )
         routes.append(
             dict(
                 {**c, **offer},
@@ -100,9 +140,11 @@ def project(grants, reading, stock, turn=None):
             )
         )
     return dict(
-        token=digest([PIN, reading, stock, query]),
+        token=digest([PIN, reading, stock, query, grants]),
+        links=actions.links(turn) if turn else [],
         witnesses={
-            k: v.get("origin")
+            k: v.get("label")
+            or v.get("origin")
             or k.removeprefix(v.get("job", "").lower() + "_").replace("_", " ").title()
             for k, v in grants.items()
         },
@@ -114,8 +156,7 @@ def project(grants, reading, stock, turn=None):
 
 
 def bind(conn, scope, sheet, owner):
-    grants = sources(vars(sheet.sheet))
-    if not grants or not owner:
+    if not owner:
         return None
     pin = character_storage.Pin(
         **scope.model_dump(), pc_id=sheet.pc_id, revision=sheet.revision, owner_id=owner
@@ -123,16 +164,20 @@ def bind(conn, scope, sheet, owner):
     pair = character_storage._history(conn, pin)
     if not pair or pair[1].interpretation.review != "accepted":
         return None
+    grants = sources(vars(sheet.sheet), pair)
+    if not grants:
+        return None
     reading = pair[1].interpretation.version
     keys = sorted({k for v in grants.values() for k in v["accounts"]})
     stock = {
-        k: live_pool.latest_balance(conn, *scope.params(), sheet.pc_id, k) for k in keys
+        k: live_pool.latest_balance(conn, *scope.params(), sheet.pc_id, physical(k))
+        for k in keys
     }
     return grants, reading, stock
 
 
 def view(scope, sheet, principal, turn=None):
-    if not principal or not sources(vars(sheet.sheet)):
+    if not principal or not (release()[2] or sources(vars(sheet.sheet))):
         return None
     with checked_unit_of_work() as conn:
         state = bind(conn, scope, sheet, principal.subject)
@@ -163,14 +208,24 @@ def settle(saved, row, x, turn, state):
         elapsed=x.elapsed,
         clear=x.clear,
     )
-    result = attack_worker.ask(dict(funding=query))
+    route = next((c for c in view["routes"] if c["key"] == x.choice), None)
+    check(not x.choice or route)
+    continuing = bool(x.facts and x.facts.link)
+    composite = route and route["effect"]["kind"] in ("program", "bundle")
+    check(bool(composite) == bool(x.facts))
+    if composite:
+        result = actions.resolve(saved, row, x, turn, query, route)
+        if result.get("status") == "ask":
+            return result
+    else:
+        result = attack_worker.ask(dict(funding=query))
     check(
         "changes" in result,
         "Check the balance, die and requirements before using this ability.",
     )
     changes = result["changes"]
     events = []
-    route = None
+    extra = {}
     effect = None
     if x.correct:
         check(
@@ -182,11 +237,13 @@ def settle(saved, row, x, turn, state):
     elif x.occurrence:
         label = x.occurrence.replace("_", " ").capitalize()
     else:
-        route = next((c for c in view["routes"] if c["key"] == x.choice), None)
-        check(route and route["ready"] and not route["hold"])
+        check(continuing or (route["ready"] and not route["hold"]))
         label = route["label"]
         term = route["effect"]
-        if term["kind"] == "heal":
+        if composite:
+            events, effect, extra = actions.project(row, route, result)
+            label = result.get("label", label)
+        elif term["kind"] == "heal":
             events = [
                 dict(
                     target=row.id,
@@ -223,8 +280,8 @@ def settle(saved, row, x, turn, state):
             raise Conflict("Unsupported consequence.")
     from .standard_actions import finish_cast
 
-    ending = {"ended": []}
-    if route:
+    ending = {"ended": list(result.get("ended", []))}
+    if route and not continuing:
         finish_cast(saved.draft, x.actor, route["effect"], ending)
     draft = cast_commit.change(
         saved,
@@ -236,18 +293,19 @@ def settle(saved, row, x, turn, state):
             artifact=PIN,
             receipt=digest([query, result, changes]),
             standard=effect,
+            **extra,
         ),
     )
     draft.last_cast.ability = label
-    if route:
-        turn.commit(draft, route["operation"])
+    if route and result.get("operation", route["operation"]):
+        turn.commit(draft, result.get("operation", route["operation"]))
     receipts = []
     for key, n in changes.items():
         seq, left = stock[key]
         receipt = PoolReceipt(
             native=row.player_sheet.native_world_id,
             pc=row.player_sheet.pc_id,
-            pool=key,
+            pool=physical(key),
             actor=row.id,
             reading=reading,
             sequence=seq + 1,
@@ -270,7 +328,7 @@ def settle(saved, row, x, turn, state):
             cursor=draft.effects.cursor if draft.effects else 0,
             placement=saved.placement,
             receipts=receipts,
-            unknown=[k for k in changes if stock[k][1] is None],
+            unknown=[physical(k) for k in changes if stock[k][1] is None],
             elapsed=x.elapsed,
             face=x.face,
         )
@@ -314,4 +372,6 @@ def use(scope, version, saved, x, authorize, principal):
         )
         turn = action_economy.Turn(saved, x.actor, vars(sheet.sheet), rows, x.cast)
         draft = settle(saved, row, x, turn, state)
+        if isinstance(draft, dict):
+            return draft
         return cast_commit.save(conn, saved, draft, authorize)

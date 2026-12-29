@@ -87,6 +87,7 @@ export interface OngoingEffect extends EffectLinks {
     ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
+  capability?: {choice:string;kind:"link"|"armor"|"light"|"skill";expires:number;value?:number|null;detail?:string|null};
   standard?: {kind:"nonprovoking"|"extra_movement"|"evasion"|"assist_attack"|"assist_roll"|"hidden"|"held"|"retry"|"grappled"|"prone"|"stable";
     until:"turn_end"|"next_start"|"removed"|"elapsed";value:number|string|null;choice:string|null;
     trigger:string|null;spell:string|null;intent:string|null};
