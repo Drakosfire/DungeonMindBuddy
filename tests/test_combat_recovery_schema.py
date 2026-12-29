@@ -13,6 +13,8 @@ def test_generated_combat_recovery_schema_matches_owners():
     assert "title" in schema["$defs"]["CombatEncounterDraft"]["properties"]
     assert "pools" not in schema["$defs"]["CombatEncounterDraft"]["required"]
     assert "impacts" not in schema["$defs"]["CastReceipt"]["required"]
+    assert "item_pc" in schema["$defs"]["CastReceipt"]["properties"]
+    assert "item_pc" not in schema["$defs"]["CastReceipt"]["required"]
     assert "conditions" in schema["$defs"]["CombatEntity"]["required"]
     assert schema["$defs"]["CombatMechanicsSnapshot"]["properties"]["resource"] == {"$ref": "#/$defs/ExactRevisionResourceV1"}
 
