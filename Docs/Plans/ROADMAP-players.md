@@ -530,3 +530,18 @@ Goal — Let Baergrom spend one shared Superiority Die after a miss and before c
 2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
 3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
 4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.
+
+### H4/H5 · Activated abilities with independent consequences
+
+Goal — Activate Evasive Footwork from Baergrom’s verified sheet. Pay one
+Bonus Action and one shared Superiority Die. Suppress movement provocation
+through the current turn and add the die result to AC until the next own
+turn starts. Preserve the original AC, both attacks and other reactions.
+
+1. Bind existing Disengage, resource, activation and clock facts in Gold.
+2. Use one common action and independently expiring consequences in RulesEngine.
+3. Project the action in Combat, share effective AC with incoming attacks,
+   and verify save, retry, Undo and retcon accounting without party writes.
+4. Freeze consumers. Test Cunning Action and both Patient Defense options,
+   Tactical Shift and a different synthetic budget. Record holds and
+   measured transfer in the single catalog and research notes.
