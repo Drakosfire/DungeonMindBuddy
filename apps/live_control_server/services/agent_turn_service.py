@@ -9287,15 +9287,14 @@ def execute_agent_turn(
             and (durable_turn is None or getattr(getattr(durable_policy, "action", None),
                                                  "shared_saved_page_ballot", None) is True)
         )
-        deferred_pages = pending_build or shared_authored_pages or (
-            prepare_deferred_build_query is not None and deferred_explicit_reference
-            and (durable_turn is None
-                 or durable_turn.graph_context_execution.policy.action.related_page_catalog is None)
-        )
-        budget = (selected_runtime.configured_budget(request, defer_related_pages=True)
-            if deferred_pages and isinstance(selected_runtime, BuildJevHarness)
-            else selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
-            else _policy_request_budget())
+        budget = (selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
+                  else _policy_request_budget())
+        if isinstance(selected_runtime, BuildJevHarness) and durable_policy is not None:
+            # Reopen exactly the previously admitted catalog. Never enumerate today's pages.
+            retained_pages = getattr(getattr(durable_policy, "action", None), "related_page_catalog", None)
+            if retained_pages is not None:
+                budget["buildJevActions"]["related_page_catalog"] = [
+                    page.model_dump(mode="json", by_alias=True) for page in retained_pages]
         if shared_authored_pages:
             budget["buildJevActions"]["shared_saved_page_ballot"] = True
         if pending_build and not isinstance(selected_runtime, BuildJevHarness):

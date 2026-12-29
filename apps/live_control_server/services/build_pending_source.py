@@ -106,6 +106,17 @@ class PendingBuildSourcePreparation:
             if (observed.binding is None or (observed.requested_or_observed_revision is None
                                              and not observed.deferred_head)):
                 return False  # No later World/head may substitute for an unobserved scope.
+            if observed.deferred_head and adapter._broker_execution().policy.action.core_page_search:
+                from .world_conversation_catalog import prepare_page_search
+
+                def authorize(world):
+                    if adapter.authorize_conversation(world) is not None:
+                        raise PermissionError("Build Page access denied")
+                    self._captured_identity(adapter.turn, world)
+
+                self._captured_identity(adapter.turn, self.world_id)
+                prepare_page_search(adapter.root, adapter.request, self.principal, authorize, observed)
+
             def materialize(turn):
                 if retrieval_sink.get() is not None:
                     from application_state.agent_conversation.build_intentional_response import RECORDED_SOURCE_NEED_OPTIONS

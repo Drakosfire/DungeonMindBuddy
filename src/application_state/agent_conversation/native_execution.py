@@ -71,6 +71,7 @@ class NativeBuildActionV1(Strict):
     image_move_capture: BuildImageMoveCapture | None = Field(default=None, exclude_if=lambda value: value is None)
     capabilities: Capabilities
     related_page_catalog: tuple[PagePointer, ...] | None
+    core_page_search: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     shared_saved_page_ballot: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_source_char_count: int = Field(ge=0, strict=True)
     requested_work_menu_sha256: Digest
@@ -137,6 +138,8 @@ class NativeBuildActionV1(Strict):
                 raise ValueError("Image movement requires an ordinary clean Build turn")
             validate_work_intent(capture.basis, self.intent)
         catalog = self.related_page_catalog
+        if self.core_page_search and catalog is not None:
+            raise ValueError("Core Build search cannot start with an App catalog")
         if self.shared_saved_page_ballot and (
                 self.intent.authored_references is None or self.intent.reviewed_step is not None or catalog is not None):
             raise ValueError("Shared Build pages require fresh explicit reference work without an opening catalog")
@@ -1073,7 +1076,11 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             from .build_source_free import validate_pending_retained_admission
             validate_pending_retained_admission(execution, event)
         elif type(event) is BuildAppPageCatalogObservedV1:
-            from .build_source_free import pending_source_work
+            from .build_source_free import current_page_only, pending_source_work
+            action = execution.policy.action
+            if (action.core_page_search and event.pages and
+                    not current_page_only(execution.events[:event.sequence])):
+                raise ValueError("Core Build search cannot admit extra App pages")
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
             work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True, app_catalog=True)
@@ -1279,6 +1286,8 @@ class SurfaceNativeExecutionV1(Strict):
                 from .build_source_free import shared_explicit_page_work
 
                 prefix = self.events[:event.sequence]
+                if getattr(action, "core_page_search", None) and event.pages:
+                    raise ValueError("Core Build search cannot admit extra App pages")
                 work = shared_explicit_page_work(self.model_copy(update={"events": prefix}))
                 if (work is None or work.event_id != event.work_event_id or event.shared_ballot is not True
                         or event.pending_context_receipt_sha256 != self.context_receipt_sha256

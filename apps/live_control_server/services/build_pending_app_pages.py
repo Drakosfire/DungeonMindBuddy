@@ -78,5 +78,8 @@ def _discover(adapter, access):
     from .build_related_pages import discover
 
     _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
-        discover_pages=lambda turn: discover(adapter.request),
+        # Keep the empty eligibility checkpoint even without a usable Core head.
+        # Explicit current-page reads have their own exact, revision-bound grant.
+        discover_pages=lambda turn: [] if turn.graph_context_execution.policy.action.core_page_search
+                       else discover(adapter.request),
         authorize_current_access=access)

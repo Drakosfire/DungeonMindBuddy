@@ -341,3 +341,5 @@ Direct selection of an ordinary source authorizes a matching Core passage. Singl
 Drain outstanding direct selections before activation. A cold pending unmarked ordinary selection has no new grant. Saved citations remain readable. Graph passages reused by later direct selections must still pass current Core authorization and byte verification.
 
 For fresh Adventure discussion and writing, authorize the World, reconcile outstanding saves before selecting the Core revision, then offer Core passages. The App catalog cannot supply page pointers. A connected-page review may identify an explicit edit origin. Retry and pinned reads retain their original boundary.
+
+General Build questions must never enumerate App pages. An unavailable Core head leaves the page catalog empty. A deferred read must check World ownership again before publishing and before selecting the Core revision.

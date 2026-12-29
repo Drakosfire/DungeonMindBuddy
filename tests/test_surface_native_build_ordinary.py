@@ -2073,6 +2073,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids)] if saved else []),
                 limitations=getattr(self, "limitations", []),
                 requested_detail_gaps=getattr(self, "detail_gaps", []), collaboration=self.review)
+            if failure == "corpus_gap":
+                assert not work.get("related_pages")
+                candidate["answer_segments"] = [dict(kind="discussion", text="I cannot confirm that from the available evidence.")]
             if cite_optional_page and (current_work == 'discuss'
                     or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)
@@ -2109,8 +2112,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     dict(kind="discussion", text="The image would sit to the right of the nearby material."),
                 ]
             if saved_statblock in {"associated", "by-name"} and not anchored_bound_only:
-                candidate["answer_segments"] = [dict(kind="statblock_pdf_claim",
-                    source="pdf0:0", quote="Hit Points 41")]
+                from application_state.agent_conversation.evidence_selection import indexed_build
+                candidate["answer_segments"] = [dict(kind="statblock_pdf_claim", source="pdf0:0",
+                    **({} if indexed_build({"build_work": work}) else {"quote": "Hit Points 41"}))]
             if saved_statblock and current_work == "draft_in_conversation":
                 new_rule = definition["rule_elements"][0] | {"key": "truce", "name": "Terms of Truce", "costs": None}
                 variant_schema = body["text"]["format"]["schema"]["properties"]["statblock_variant"]
@@ -5402,7 +5406,7 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode,
 
 
 @pytest.mark.parametrize("scope", ["anchored", "source_lookup"])
-def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, monkeypatch, scope):
+def test_draft_lookup_does_not_read_unselected_app_pages(lane, tmp_path, monkeypatch, scope):
     from evals.negative_retrieval.related_page_probe import observe_related_page_owners
 
     with observe_related_page_owners() as page_operations:
@@ -5423,15 +5427,23 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
     if scope == "anchored":
         assert not observed and not reads and not page_operations
         return
-    assert [row["owner"] for row in page_operations] == [
-        "related_catalog_discovery", "related_page_materialization",
-    ]
-    assert len(observed) == 1 and observed[0].shared_ballot
-    read, = reads
-    selected = next(event for event in events if event.event_id == read.selection_event_id)
-    assert selected.kind in {"native_retrieval_selected_v1", "native_retrieval_selected_v2"}
+    assert len(observed) == 1 and observed[0].shared_ballot and not observed[0].pages
+    assert not reads and not page_operations
 
 
+@pytest.fixture
+def historical_app_ballot(monkeypatch, request):
+    """Create pre-Core receipts for old App citations, interruptions and recovery."""
+    from apps.live_control_server.services import plan_source_turn
+    from application_state.agent_conversation.native_execution import NativeBuildActionV1
+
+    def historical(**fields):
+        return NativeBuildActionV1(core_page_search=getattr(request, "param", None), **fields)
+
+    monkeypatch.setattr(plan_source_turn, "_new_build_action", historical)
+
+
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path, monkeypatch):
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
@@ -5452,6 +5464,7 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
 
 
 @pytest.mark.parametrize("finish_after_reads", [True, False])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_shared_schedule_closes_the_last_saved_page_without_another_ballot(
         lane, tmp_path, monkeypatch, finish_after_reads):
     from apps.live_control_server.services import build_related_pages, native_graph_reads, plan_source_turn
@@ -5510,6 +5523,7 @@ def test_shared_schedule_closes_the_last_saved_page_without_another_ballot(
 @pytest.mark.parametrize('editor_bound,recovery', [
     (True, None), (True, 'resume'), (True, 'stale'), (True, 'revoked'), (False, None),
 ])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_path, monkeypatch, editor_bound, recovery):
     from application_state.agent_conversation import build_section
     from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP
@@ -5998,7 +6012,8 @@ def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_p
 @pytest.mark.parametrize("source_state", [
     "available", "no_corpus_head", "no_graph_head", "resume_app_only", "revoke_app_only",
 ])
-def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, source_state):
+@pytest.mark.usefixtures("historical_app_ballot")
+def test_historical_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, source_state):
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
@@ -6073,6 +6088,10 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
                     assert not build_pending_source.prepare_pending_native_source(adapter)
                     fresh = plan_jev_driver.PlanJevDriver(adapter, dialogue=driver.dialogue,
                         rules=driver.rules, settled_build=True)
+                    # A recovered worker cannot reuse the stopped worker's document tool.
+                    document = fields.pop("document", None)
+                    if document is not None:
+                        document.worker.close()
                     return await run(fresh, **fields)
 
         monkeypatch.setattr(pi_world_loop, "run_conversation", run_and_recover)
@@ -6149,6 +6168,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     }
 
 
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import build_related_pages
 
@@ -6181,6 +6201,7 @@ def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, t
 
 
 @pytest.mark.parametrize("replace_checkpoint", [False, True])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_saved_page_ballot_guards_the_next_native_grant(
     lane, application_state_dsn, tmp_path, monkeypatch, replace_checkpoint,
 ):
@@ -6239,6 +6260,7 @@ def test_saved_page_ballot_guards_the_next_native_grant(
         assert "native_direct_source_observed_v1" in kinds and len(case.writer.calls) == 1
 
 
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
     lane, application_state_dsn, tmp_path, monkeypatch,
 ):
@@ -6278,6 +6300,7 @@ def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
 
 
 @pytest.mark.parametrize('outcome', ['complete', 'second-page-unavailable', 'interrupted', 'revoked', 'initial-interrupted'])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state_dsn, tmp_path, monkeypatch, outcome):
     import psycopg
 
@@ -7563,6 +7586,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
 
 
 @pytest.mark.parametrize('boundary', ['complete', 'partial', 'before-close', 'restart', 'revoked', 'graph-pending'])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane, tmp_path, monkeypatch, boundary):
     from application_state.agent_conversation.native_batch_completion import selected_read_closure, terminal_passage_closure
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
@@ -7823,6 +7847,7 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
 
 @pytest.mark.parametrize('observed', [False, True])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch, application_state_dsn, observed):
     from copy import deepcopy
     from application_state.build_proposal.service import BuildProposalService
@@ -7903,6 +7928,7 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
     ('direct_support', False), ('irrelevant', False),
     ('direct_support', True), (None, True),
 ])
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, saved_page):
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.service import AgentConversationService
@@ -8210,6 +8236,7 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     assert len(case.decisions.calls) == 1 and len(case.writer.calls) == 1
 
 
+@pytest.mark.usefixtures("historical_app_ballot")
 def test_current_page_only_respects_prior_retrieval_exclusion(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import build_pending_app_pages as pages
     from application_state.agent_conversation.build_source_free import direct_page_work, shared_build_page_selection
@@ -8238,3 +8265,96 @@ def test_current_page_only_respects_prior_retrieval_exclusion(lane, tmp_path, mo
     assert "not_read" in request["input"][0]["content"]
     assert "use related_page_claim" not in request["instructions"]
     assert not any(row.kind == "related_page_claim" for row in case.turn.completion.answer_segments)
+
+
+@pytest.mark.parametrize("missing,attached,scope", [
+    (False, False, "source_lookup"), (True, False, "source_lookup"), (False, True, "source_lookup"),
+])
+def test_build_factual_lookup_excludes_app_catalog_even_without_core(lane, tmp_path, monkeypatch, missing, attached, scope):
+    from application_state.agent_conversation.native_execution import validate_context_binding
+    from apps.live_control_server.services import build_related_pages, page_search_backfill, plan_source_turn
+
+    order = []
+    original = plan_source_turn.prepare
+
+    def reconcile(root, *, world_id, authorize_world):
+        assert world_id == lane.world.world_id
+        authorize_world(world_id)
+        order.append("publish")
+
+    def prepare(world_id, *args, **kwargs):
+        order.append("pin")
+        if missing:
+            return None, t.NativeCorpusUnavailableV1(managed_world_id=world_id,
+                                                      failure_code="native_source_head_unavailable")
+        return original(world_id, *args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Build searched App pages")
+
+    monkeypatch.delenv("DMB_SELECTIVE_PREPARATION", raising=False)
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(build_related_pages, "materialize", forbidden)
+    monkeypatch.setattr(page_search_backfill, "reconcile_page_search", reconcile)
+    monkeypatch.setattr(plan_source_turn, "prepare", prepare)
+
+    def send(client, world, body, decisions):
+        if not attached:
+            body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "corpus_gap", True, False, False, dispatch=send,
+                       requested_work="discuss", source_need=scope, read_optional_page=True,
+                       message="What is recorded about the linen inventory?", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    assert order == (["pin"] if attached else ["publish", "pin"])
+    ex = case.turn.graph_context_execution
+    assert ex.policy.action.core_page_search
+    catalog, = [e for e in ex.events if e.kind == "build_app_page_catalog_observed_v1"]
+    assert not catalog.pages
+    assert not any(isinstance(e, t.RelatedPageRead) for e in ex.events)
+    from application_state.agent_conversation.build_related_pages import PagePointer
+    from uuid import uuid4
+    page = PagePointer(document_id=uuid4(), world_id=case.world, title="Other",
+                       visibility="internal", registry_revision=1)
+    altered = tuple(e.model_copy(update={"pages": (page,)}) if e is catalog else e for e in ex.events)
+    with pytest.raises(ValueError, match="Core Build search cannot admit extra App pages"):
+        validate_context_binding(case.turn.graph_context_receipt, ex.model_copy(update={"events": altered}))
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_build_rebinding_stops_before_publication_and_pin(lane, tmp_path, monkeypatch, when):
+    from apps.live_control_server.services import build_pending_source, page_search_backfill, plan_source_turn
+
+    steps = []
+    start = build_pending_source.PendingBuildSourcePreparation.prepare
+
+    def intercept(owner, adapter):
+        resolve = owner.resolve_identity
+
+        def identity(world):
+            binding = resolve(world)
+            if when == "before" or steps:
+                from types import SimpleNamespace
+                return SimpleNamespace(managed_world_id=world, native_world_id="different-core")
+            return binding
+
+        owner.resolve_identity = identity
+        try:
+            return start(owner, adapter)
+        except ValueError as error:
+            steps.append(str(error))
+            raise
+
+    def reconcile(root, *, world_id, authorize_world):
+        steps.append("sweep")
+        authorize_world(world_id)
+        pytest.fail("Published after rebind")
+
+    monkeypatch.setattr(build_pending_source.PendingBuildSourcePreparation, "prepare", intercept)
+    monkeypatch.setattr(page_search_backfill, "reconcile_page_search", reconcile)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *args, **kwargs: pytest.fail("Pinned after rebind"))
+    case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
+                       message="Describe A and B.", capture_pending=True)
+    assert case.response.status_code >= 400 and not case.writer.calls
+    assert steps == (["sweep"] if when == "during" else []) + ["Pending source ownership changed before preparation"]
