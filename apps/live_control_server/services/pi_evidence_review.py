@@ -60,17 +60,50 @@ def _identity(turn):
             turn.graph_context_execution.events[-1].event_id)
 
 
-def _state(execution, parent):
-    from application_state.agent_conversation.build_related_pages import records, evidence_roles
+def _published_passages(execution):
+    """Use only selected Core supports eligible for the writer, in read order."""
+    from application_state.agent_conversation.build_related_pages import ROLE, RECAP_ROLE, RECAP_SCOPE
+    from application_state.agent_conversation.native_corpus import (
+        NativePublishedPassage, NativePublishedRecapCatalogV1, body_source_name, native_body_handle, writer_passage_supports,
+    )
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    def selector(read):
+        return native_body_handle(read.excerpt.catalog_sha256, read.excerpt.section.section_id)
+
+    for support in writer_passage_supports(execution, selector):
+        catalog = support.catalog
+        if not isinstance(catalog, NativePublishedPassage):
+            continue
+        campaign = None
+        _, text = support.passage()
+        page = dict(role=ROLE, title=retained_quote_locator(body_source_name(catalog), saved_citations=True)[0],
+                    text=retained_quote_locator(text, saved_citations=True)[0])
+        if isinstance(catalog, NativePublishedRecapCatalogV1):
+            page.update(role=RECAP_ROLE, session=catalog.source.session_scope,
+                        planning=catalog.planning, scope=RECAP_SCOPE)
+            if catalog.campaign_projection:
+                campaign = catalog.source.registered_campaign_id
+        yield support.read.sequence, campaign, page
+
+
+def _ordered_pages(rows):
+    # Give separate campaigns stable request-local numbers without exposing IDs.
+    groups = {}
+    for _, campaign, page in sorted(rows, key=lambda row: row[0]):
+        if campaign:
+            page = dict(page, campaign_group=groups.setdefault(campaign, len(groups) + 1))
+        yield page
+
+
+def _state(execution, parent, published):
     from application_state.agent_conversation.model_markdown import retained_quote_locator
     from application_state.agent_conversation.world_session_answers import writer_records
 
     def visible(text):
         return retained_quote_locator(text, saved_citations=True)[0]
 
-    reads = records(execution)
-    pages = [dict(**authority, title=visible(r.page.title), text=visible(r.markdown))
-             for r, authority in zip(reads, evidence_roles(reads), strict=True)]
+    pages = list(_ordered_pages(published))
     sessions = writer_records(execution)
     if (not pages and not sessions["records"]) or sessions["truncated"]:
         return None
@@ -161,12 +194,13 @@ class EvidenceReview:
                 provider = getattr(event, "provider_attempt_id", None)
                 if provider not in self.continued or (prior and self.continued[provider] != prior):
                     return None
-        from application_state.agent_conversation.build_related_pages import RelatedPageRead
         from application_state.agent_conversation.world_session_selection import WorldSessionRead
-        if not any(type(e) is RelatedPageRead or (type(e) is WorldSessionRead and e.record is not None)
-                   for e in execution.events[selected.sequence + 1:]):
+        published = tuple(_published_passages(execution))
+        if not any(seq > selected.sequence for seq, _, _ in published) and not any(
+                type(e) is WorldSessionRead and e.record is not None
+                for e in execution.events[selected.sequence + 1:]):
             return None
-        state = _state(execution, parent)
+        state = _state(execution, parent, published)
         if not state:
             return None
         if self.previous is not None:

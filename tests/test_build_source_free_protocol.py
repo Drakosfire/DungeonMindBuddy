@@ -84,8 +84,8 @@ def shared_build_read_events(prefix, receipt, execution, *, fault):
     admit(memory)
     context = native_corpus_source.prepare_native_source_context(managed_world_id=memory.bound.managed_world_id,
         principal=GM, repository=memory.repo, resolve_identity=lambda _: memory.bound)
-    member, = native_corpus_source.capture_native_sources(managed_world_id=memory.bound.managed_world_id,
-        principal=GM, prepared=context).members
+    from tests.archived_native_sources import archived_sources
+    member, = archived_sources(context).members
     authority = NativeBuildSourceSettledV1.model_validate_json(json.dumps(prefix[-1])).source_authority
     catalog = native_corpus.build_native_body_catalog(authority, member, BODY)
     target = dict(source_artifact_id=member.artifact.source_artifact_id,
@@ -1885,7 +1885,7 @@ def test_real_build_runtime_freezer_keeps_historical_shared_path_separate():
     assert execution.policy.policy_version == 'surface_native_execution_v1'
 
 
-def test_pending_budget_defers_discovery_but_preserves_actual_authoring_capabilities(monkeypatch):
+def test_build_budget_omits_app_catalog_but_preserves_actual_authoring_capabilities(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     from apps.live_control_server.services import build_related_pages
@@ -1906,13 +1906,11 @@ def test_pending_budget_defers_discovery_but_preserves_actual_authoring_capabili
         return catalog
     monkeypatch.setattr(build_related_pages, 'discover', discover)
     harness = BuildJevHarness(accounting=kwargs['accounting'], world_context=True, named_citations=True, related_pages=True)
-    deferred = harness.configured_budget(request, defer_related_pages=True)
-    assert not calls and 'related_page_catalog' not in deferred['buildJevActions']
     ordinary = harness.configured_budget(request)
-    assert calls == [request] and ordinary['buildJevActions']['related_page_catalog'] == catalog
-    assert policy_capabilities(SimpleNamespace(**deferred['buildJevActions'])) == policy_capabilities(SimpleNamespace(**ordinary['buildJevActions']))
+    assert not calls and 'related_page_catalog' not in ordinary['buildJevActions']
+    assert policy_capabilities(SimpleNamespace(**ordinary['buildJevActions'])).operations
     for key in ['collaboration_output_policy', 'connected_page_review_policy', 'relationship_review_policy', 'source_quote_binding_policy']:
-        assert deferred['buildJevActions'][key] == ordinary['buildJevActions'][key]
+        assert ordinary['buildJevActions'][key]
 
 
 def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides=None):
