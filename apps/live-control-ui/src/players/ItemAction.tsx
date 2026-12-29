@@ -47,6 +47,7 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const b=binding(item);
   const d=b&&view.definitions?.[b.definition];
   if(!d||!b||!['attack','restore'].includes(d.kind))return null;
+  if(host?.direction&&b.rider)return <small>Extra weapon damage requires a table ruling.</small>;
   const ammo=d.ammo?view.items.filter(row=>binding(row)?.definition==='ammo/'+b.definition||
     (row.quantity!==0&&row.recognition?.for_weapons?.includes(b.definition))):[];
   const summary=d.ammo&&ammo.length>0&&<small>{ammo.length===1
@@ -115,7 +116,7 @@ function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mod
   const eligible=draft.entities.filter(e=>!e.waiting_to_enter&&!e.defeated&&e.id!==actor.id&&e.id!==direction?.owner&&(rule.kind!=="attack"||Number(e.hp)>0));
   useItemDialog(dialog,origin);
   const [extra,toggle]=useState(false),[roll,setRoll]=useState("normal");
-  const allies=draft.entities.filter(e=>e.id!==target&&e.id!==actor.id&&!e.defeated&&!e.waiting_to_enter&&Number(e.hp)>0&&
+  const allies=draft.entities.filter(e=>e.id!==target&&e.id!==actor.id&&!e.defeated&&!e.waiting_to_enter&&typeof e.hp==="number"&&e.hp>0&&
     !e.conditions?.length&&actor.team!=="neutral"&&e.team!=="neutral"&&(actor.team==="enemy")===(e.team==="enemy"));
   async function run(body:ItemAttempt){
     if(lock.current)return;
@@ -173,9 +174,9 @@ function Wizard({direction,rider,advantage,casting,draft,actor,item,rule,pin,mod
           ?<label key={paid.key}>How many {paid.name} before this attack?<input type="number" name="opening" min="1" max={2147483647} required/></label>
           :<small>Spend 1 · {paid.name} · {paid.quantity} left before attack</small>)}
         {rider&&<label><input type="checkbox" name="extra" checked={extra} onChange={e=>toggle(e.target.checked)}/>{rider}</label>}
-        {extra&&roll!=="advantage"&&(!advantage||roll==="disadvantage")&&
-          <label>Ally within 5 ft of target<select key={target} name="nearby" required>
-            <option value="">Choose…</option>{allies.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+        {extra&&
+          <label>Ally within 5 ft of target<select key={target} name="nearby" required={roll!=="advantage"&&(!advantage||roll==="disadvantage")}>
+            <option value="">{roll==="advantage"||advantage&&roll!=="disadvantage"?"If advantage cancels…":"Choose…"}</option>{allies.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
           </select></label>}
         <details><summary>Attack options</summary>
           <label>Distance (ft) <input type="number" name="feet" min="0" max="100000" placeholder={mode==="melee"?"Reach":"Normal"}/></label>
