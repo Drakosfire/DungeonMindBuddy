@@ -1,6 +1,6 @@
 # Combat Tracker
 
-[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · H4/H5. Replace separate equipment and casting limits with one turn projection. Preserve active windows across reload and checkpoint. Recheck each choice on settlement, show the reason before targeting and retain recorded GM corrections. Verify the shared sheet, interruptions and Undo against disposable equivalents of Old Bath House.
+[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 proof and H5 scope](#turn-allowances). The active sheet shares allowances across attacks, spells and item uses. Other sheet abilities and off-turn interruptions can be recorded by the GM.
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
@@ -49,16 +49,9 @@ refused the shot. Checked the rendered dialog on 320 and 440 px sheets.
 The narrow melee view shows targets and one action with options closed.
 The critical prompt retains the target and focuses the first die.
 
-**Equipment this round** · The active character’s sticky Combat sheet
-shows the round and two item costs. Attack and Throw share one Action.
-Drink and Administer share one Bonus Action. A miss or a melee attack
-with no stock change still uses the Action. Spent buttons stay visible
-and disabled in Attacks and Inventory. The same saved inventory events
-drive the read and settlement. Undo item restores its cost. The next
-round starts fresh. This describes the equipment ledger only. Spells,
-reactions and Extra Attack do not share it. No extra request or inferred
-spending from the last receipt. Checked both costs on one line at 305
-and 440 px with the spent weapon verbs crossed out.
+**Equipment timing** · [Turn allowances](#turn-allowances) supersede the
+round-only equipment display. A miss and a melee attack without a stock
+change still use the attack. Undo restores its payment.
 
 **Ammunition** ·
 A second verified profile printed +4 and 1d8+1 Piercing with no matching
@@ -2067,3 +2060,105 @@ Release a compatible reader before writing. Verify both tiers signed in
 with disposable data. Preserve manual rulings, Sleep and cantrips.
 Higher slots, multiclass pools, reactions and spatial eligibility stay
 outside the qualified cohort. No inference or changes to the H4 evaluator.
+
+## Turn allowances
+
+[Goal and gate](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 controls](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/economy/README.md) · [Settlement #9963](https://github.com/Drakosfire/DungeonMindBuddy/pull/9963) · [Sheet #9967](https://github.com/Drakosfire/DungeonMindBuddy/pull/9967) · [Serving #9968](https://github.com/Drakosfire/DungeonMindBuddy/pull/9968)
+
+Open a pinned character sheet in standard Combat. Read **Action**, **Bonus**
+and **Reaction** in the sheet toolbar. Use Attacks, Inventory or Spells as
+usual. A spent Action blocks an ordinary cast or a new Attack before targeting.
+Another strike inside the same Attack can remain available. Loading can
+exclude the previous weapon. A healing potion can still use the Bonus Action.
+Keep slot management accessible while casting is held.
+
+For an ability resolved at the table, select its allowance, give a reason
+and choose **Record use**. Select a spent allowance and **Restore** to correct
+it. This records the GM decision. It changes only that allowance. To reverse
+an actual payment and its consequences together use the immediate Undo on
+the unchanged saved revision. After another edit, allowance corrections
+leave HP, ammunition and spell slots alone.
+
+### What the controls establish
+
+- Gold supplies the activation terms. The same RulesEngine executable also
+  accepted a synthetic three-point budget, costs of one through three,
+  a restricted extra point, a round response and measured movement. That
+  fixture does not establish another game's full rules. No new catalog
+  entries became executable merely from learning their casting times.
+- The actor taking the turn and the actor paying can differ. Ordinary
+  Reaction refreshes at the owner's next start. A slot limit uses the
+  current turn. Replay behind the processed cursor blocks new spending.
+  Returning to the present reuses the original window. Export and restart
+  retain the latest start per actor. Rewriting a recorded start without
+  progress is rejected. A previous item spend can be recovered from the
+  current round on first use. Older casts lacking a receipt cannot be
+  reconstructed with certainty. Use a recorded ruling for those.
+- Inventory carries the same quote as the sheet. An unplaced encounter
+  requests balances independently. Commit checks the saved actor and
+  revision again. A miss spends the Attack. A continuing strike counts
+  against the same parent. A count adjustment spends no Action.
+- Live automatic continuation currently requires a verified printed rank
+  shared by the installed weapon and economy programs (Fighter tiers).
+  The economy proof also covers other class tiers, Commander's Strike,
+  the officer order, Haste, Slow, Action Surge, Reactive and replacement
+  costs. Those controls do not infer live feature grants, rest history or
+  interrupts from a character name, notes or a condition label. Use the GM
+  controls for such table decisions. No movement or spatial inference.
+  The earlier companion ability spends its activation only. Existing
+  companion creation does not establish a slot payment.
+
+### Reproduce
+
+Use the pinned worker in Dockerfile.production or build RulesEngine
+`a2aa806` with `cargo build --locked --features controls --bin attacks`.
+Export BUDDY_ATTACK_WORKER pointing to that binary. Run the paired H4
+controls linked above for the original Gold snapshot and synthetic budget.
+The item release preserved all 40 outcomes. The fighter and officer
+replays preserved 28 settlements and 47 refusals.
+
+From Buddy with the project environment and repository root and src
+on PYTHONPATH, run these focused checks.
+
+    python -m pytest -q tests/test_action_economy.py tests/test_item_actions.py tests/test_paid_attack.py tests/test_live_attack.py tests/test_combat_recovery_schema.py tests/test_combat_inventory.py --deselect tests/test_combat_inventory.py::test_scoped_read_rechecks_the_played_encounter tests/test_equipment_recognition.py
+    python -m scripts.dev_app_database test tests/application_state/test_player_inventory_postgres.py::test_recognized_attack tests/application_state/test_player_inventory_postgres.py::test_item_transaction tests/test_combat_inventory.py::test_scoped_read_rechecks_the_played_encounter tests/test_live_combat_encounters.py::test_shared_pool_atomic_save_and_stale_spend
+
+Start the disposable App database first for the second command. The default
+isolated test environment uses worker doubles. A second run forwarded
+only the pinned worker path in the disposable harness. The serving checkout
+used the main branch's three development database and test harness scripts
+in a detached test copy. No harness changes shipped.
+
+From apps/live-control-ui run `npm run typecheck` and the following.
+
+    npm run test -- src/players/Inventory.test.tsx src/surface/modules/CombatRosterModule.test.tsx src/combat/validateCombatRecovery.test.ts src/combat/combatApi.test.ts src/combat/SummonAction.test.tsx src/combat/AttackCast.test.tsx src/combat/ongoingEffects.test.ts
+
+247 backend checks, five database cases and 282 UI cases passed on the
+serving patch. The existing serving test inventory still lists three
+unclassified tests unrelated to this change. Main classification passed.
+Independent reviews cleared 77d189f, 9a01dd6 and 3a5d60e. Review caught
+rewritable starts, staged incapacitation, stale responses, unavailable
+slot management and incorrect continuation labels. Local browser checks
+at 302 and 440 px kept all three states on one line with spent actions
+crossed out in the sheet and a focused inline ruling field.
+
+Local debug worker, one Fighter and 100 repeated quotes after warm-up.
+Turn construction and summary took 0.25 ms median with no receipts and
+1.06 ms median with 100 older receipts (1.24 ms p95). First lookup took
+38 ms. These figures exclude network, World reads, rendering and payment.
+
+### Live verification
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52432945904)
+activated 900231758642. Health and the guest manifest passed. Anonymous
+Players access returned 401. After a signed-in reload, Old Bath House
+revision 297 opened on Caelynn in round 8, behind the last processed turn.
+The toolbar showed **Action spent**, **Bonus held** and **Reaction held**.
+The crossbow and both daggers were disabled before targeting, along with
+GM corrections. No turn, ruling or payment was submitted in production.
+
+If the sheet says “Return to the current turn before acting”, **Next turn**
+walks forward through already processed positions. Stop when the notice
+clears on the saved sheet. Replaying those positions does not grant fresh
+allowances. The live check covered this lock. The isolated tests covered
+actual spending, corrections and Undo.

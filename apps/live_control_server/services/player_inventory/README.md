@@ -272,10 +272,11 @@ setting by analogy.
   debit even at session start. Exclude an unordered same-session custody
   change until placement establishes the sequence. A prior campaign
   requires explicit continuation. Never debit a later or disputed stack.
-- The current host allows one item Action and one item Bonus Action per
-  owner per round within an encounter. This does not coordinate every
-  action cost with spells, Extra Attack or mastery. Fuel, directional
-  lighting in the UI and unsupported interactions still need a GM.
+- [Turn allowances](../../../../Docs/Roadmaps/ROADMAP-combat.md#turn-allowances)
+  now govern attacks, item recovery and supported casts together. Stock
+  events are still authoritative for quantity and legacy round spending.
+  Keep the two records atomic. Mastery, fuel and directional lighting
+  still need GM input.
 
 ### Production check · 2026-12-28
 
