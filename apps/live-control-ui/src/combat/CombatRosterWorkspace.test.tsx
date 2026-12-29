@@ -386,6 +386,15 @@ it("warms active pins in turn order, joins pending reads and drops old pins on r
   fireEvent.click(screen.getByText("Project next"));
   expect(screen.getByText("next paper")).toBeVisible();
   expect(request).toHaveBeenCalledTimes(4);
+  const scores=screen.getByText("Ability scores");
+  fireEvent.click(scores);
+  scores.focus();
+  value.entities.push({...value.entities[0],id:"arrival",player_sheet:null});
+  rerender(board());
+  expect(screen.getByText("Ability scores")).toBe(scores);
+  expect(scores).toHaveFocus();
+  expect(scores.closest("details")).not.toHaveAttribute("open");
+  expect(request).toHaveBeenCalledTimes(4);
   value.entities[2].player_sheet!.operation_id="different";
   rerender(board());
   expect(screen.queryByText("next paper")).toBeNull();

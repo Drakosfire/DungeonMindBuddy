@@ -125,7 +125,7 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       {!snapshot && controls}
     </header>}
     {!turnPending && !pin && markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
-    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={JSON.stringify([bank.key,actorId])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={source?.identity} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : summary ? null

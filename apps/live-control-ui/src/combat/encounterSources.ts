@@ -1,7 +1,6 @@
-import {useEffect,useMemo,useState,useSyncExternalStore} from "react";
+import {useEffect,useState,useSyncExternalStore} from "react";
 import {getNativeGraphAccessGeneration} from "../api/liveTransport";
 import {subscribeReadWave} from "../api/inFlightReads";
-import {WORLD_GRAPH_REVISION_COMMITTED_EVENT} from "../worldGraph/worldGraphRevisionEvents";
 import {roster,type Catalog,type Snapshot} from "../players/api";
 import type {CombatEncounterDraft,CombatEntity} from "./combatTypes";
 import {getWorldCombatCorpusSheet} from "./combatApi";
@@ -33,7 +32,7 @@ export async function pinnedPaper(world:string,pin:Pin):Promise<Paper>{
 }
 
 type Scope={worldId:string;encounterId:string};
-type Source={id:string;paper?:Cell<Paper>;corpus?:Cell<string>};
+type Source={identity:string;paper?:Cell<Paper>;corpus?:Cell<string>};
 function describe(actor:CombatEntity,world?:string,scope?:Scope){
   if(world&&actor.player_sheet)return {id:actor.id,pin:actor.player_sheet};
   const artifact=actor.statblock_artifact_id,sha=actor.corpus_fingerprint;
@@ -44,29 +43,26 @@ function describe(actor:CombatEntity,world?:string,scope?:Scope){
 
 export function useEncounterSources(draft:CombatEncounterDraft,world?:string,scope?:Scope,preload=false){
   const access=useSyncExternalStore(subscribeReadWave,getNativeGraphAccessGeneration);
-  const [refresh,bump]=useState(0);
-  useEffect(()=>{
-    const reset=()=>bump(n=>n+1);
-    const resume=()=>{if(!document.hidden)reset();};
-    window.addEventListener(WORLD_GRAPH_REVISION_COMMITTED_EVENT,reset);
-    document.addEventListener("visibilitychange",resume);
-    return ()=>{
-      window.removeEventListener(WORLD_GRAPH_REVISION_COMMITTED_EVENT,reset);
-      document.removeEventListener("visibilitychange",resume);
-    };
-  },[]);
   // HP, notes, initiative changes and turn saves do not change printed facts.
   const descriptions=draft.entities.map(actor=>describe(actor,world,scope)).sort((a,b)=>a.id.localeCompare(b.id));
-  const key=JSON.stringify([access,refresh,world,scope?.worldId,scope?.encounterId,descriptions]);
-  const sources=useMemo(()=>{
+  const key=JSON.stringify([access,world,scope?.worldId,scope?.encounterId]);
+  const signature=JSON.stringify([key,descriptions]);
+  function build(previous?:Map<string,Source>){
     const map=new Map<string,Source>();
     for(const {id,pin,artifact,sha} of descriptions){
-      if(pin&&world)map.set(id,{id,paper:cell(()=>pinnedPaper(world,pin))});
-      else if(artifact&&sha&&scope)map.set(id,{id,corpus:cell(()=>getWorldCombatCorpusSheet(
+      const identity=JSON.stringify([key,id,pin,artifact,sha]);
+      const existing=previous?.get(id);
+      if(existing?.identity===identity)map.set(id,existing);
+      else if(pin&&world)map.set(id,{identity,paper:cell(()=>pinnedPaper(world,pin))});
+      else if(artifact&&sha&&scope)map.set(id,{identity,corpus:cell(()=>getWorldCombatCorpusSheet(
         scope.worldId,scope.encounterId,id,artifact,sha,new AbortController().signal))});
     }
-    return map;
-  },[key]);
+    return {signature,sources:map};
+  }
+  const [bank,replace]=useState(()=>build());
+  const current=bank.signature===signature?bank:build(bank.sources);
+  if(current!==bank)replace(current);
+  const {sources}=current;
   const active=draft.entities.filter(isCombatantInAction);
   const first=Math.max(0,active.findIndex(a=>a.id===draft.active_turn_entity_id));
   const ordered=[...active.slice(first),...active.slice(0,first)].map(a=>a.id);
@@ -91,12 +87,14 @@ export function useEncounterSources(draft:CombatEncounterDraft,world?:string,sco
 
 export function useSource<T>(source?:Cell<T>):{value?:T;error?:string}{
   const [answer,set]=useState<{source:Cell<T>;value?:T;error?:string}>();
+  // Join a miss even if preparation finishes between render and this effect.
+  const rendered=source?.peek();
   useEffect(()=>{
-    if(!source||source.peek()!==undefined){set(undefined);return;}
+    if(!source||rendered!==undefined){set(undefined);return;}
     let current=true;
     void source.read().then(value=>{if(current)set({source,value});},
       error=>{if(current)set({source,error:String(error)});});
     return ()=>{current=false;};
   },[source]);
-  return source&&answer?.source===source?answer:{value:source?.peek()};
+  return source&&answer?.source===source?answer:{value:rendered};
 }
