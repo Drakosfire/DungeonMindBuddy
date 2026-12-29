@@ -209,7 +209,8 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
           <LibraryButton key={JSON.stringify([auth.status, auth.subject, libraryScope, activeRoute])} current={currentWorld} />}
         {world.kind === "managed" && !guestBuildActive() &&
           (auth.status === "authenticated" || auth.status === "local_operator") &&
-          <WorldIndexingStatus key={JSON.stringify([auth.status, auth.subject, world.worldId])} worldId={world.worldId} />}
+          <WorldIndexingStatus key={JSON.stringify([auth.status, auth.subject, world.worldId])}
+            worldId={world.worldId} checkOnMount={auth.status === "authenticated"} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
