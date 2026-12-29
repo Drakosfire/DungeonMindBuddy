@@ -76,7 +76,7 @@ def match(rule, pages, ranks):
         unicodedata.normalize("NFKC", " ".join(row[start:end] for row in lines)).split()
         for start, end in rule["columns"]
     ]
-    return all(
+    return bool(rule["passages"]) and all(
         sum(
             sha256(" ".join(words[i : i + n]).encode()).hexdigest() == pin
             for words in columns
