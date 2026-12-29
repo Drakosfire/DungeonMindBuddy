@@ -120,8 +120,13 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
       nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null,
       worldEntry?: HostedWorldEntry,
     ) => {
-      // An explicit check only displaces the pending poll after a conclusive session response.
-      if (hasScheduledCheck && nextStatus !== "unavailable") scheduleNextCheck();
+      // Once signed out, recheck on focus or explicit action until a session returns.
+      if (nextStatus === "signed_out") {
+        if (sessionRefreshTimer.current !== null) window.clearTimeout(sessionRefreshTimer.current);
+        sessionRefreshTimer.current = null;
+      } else if (hasScheduledCheck && nextStatus !== "unavailable") {
+        scheduleNextCheck();
+      }
       invalidateHostedGraphAccess(nextSubject);
       if (nextStatus === "authenticated" || nextStatus === "local_operator") {
         markRecoveryStartup("Hosted session accepted");
