@@ -172,7 +172,10 @@ def test_exact_opaque_key_admits_preserves_origin_and_replays(lane):
     assert sources.get_source_markdown(**body["native_recap_source"]) == source
 
 
-def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
+@pytest.mark.parametrize("legacy", [False, True], ids=["ordinary", "replay-before-sentence-groups"])
+def test_ordinary_recap_publication_seals_exact_passage_geometry(lane, monkeypatch, legacy):
+    from apps.live_control_server.integrations.dungeonmind import native_recap_source_admission as admission
+
     client, body, _, repo, space = lane
     intro = "---\r\ntitle: Fixture recap\r\n---\r\n\r\n"
     passages = (
@@ -180,6 +183,9 @@ def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
         "Planning notes: Check the ward before travel.\r\n",
         "**Recap:** The party camped at the mill.",
     )
+    if legacy:
+        passages = ("Éphanna opened the gate. " * 120 + "\r\n\r\n",
+                    "Planning notes: " + "x" * 1500 + "\r\n", passages[2])
     markdown = intro + passages[0] + passages[1] + "\r\n" + passages[2]
     digest = sha256(markdown.encode()).hexdigest()
     descriptor = GraphMemorySourceArtifact(
@@ -197,7 +203,15 @@ def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
         "source_revision_id": str(selected.source_revision_id),
         "content_sha256": digest,
     }
-    response = client.post("/api/live/recap-ingest", json=body)
+    with monkeypatch.context() as old:
+        if legacy:
+            old.setattr(admission, "_sentence_groups", lambda body, span, allowance: (span,))
+        response = client.post("/api/live/recap-ingest", json=body)
+    if legacy:
+        # Recomputing the publication now would change the original citation.
+        assert _recap_source_spans(markdown, markdown.encode(), digest)[1].end_byte < len(
+            (intro + passages[0]).encode()
+        )
     assert response.status_code == 200, response.text
     value = response.json()["native_recap_source"]
     assert value["state"] == "admitted" and value["opening"]["state"] == "verified"
