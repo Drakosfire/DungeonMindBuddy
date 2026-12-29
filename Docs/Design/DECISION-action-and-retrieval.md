@@ -339,3 +339,5 @@ Ordinary keyword search admits only authorized Core support ranges, including fo
 Direct selection of an ordinary source authorizes a matching Core passage. Single and grouped reads share the attempt allowance and reuse already captured passages. No match supplies no evidence. Explicit user-selected document operations retain their own access contracts.
 
 Drain outstanding direct selections before activation. A cold pending unmarked ordinary selection has no new grant. Saved citations remain readable. Graph passages reused by later direct selections must still pass current Core authorization and byte verification.
+
+For fresh Adventure discussion and writing, authorize the World, reconcile outstanding saves before selecting the Core revision, then offer Core passages. The App catalog cannot supply page pointers. A connected-page review may identify an explicit edit origin. Retry and pinned reads retain their original boundary.

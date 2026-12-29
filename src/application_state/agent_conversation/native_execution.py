@@ -1293,6 +1293,10 @@ class SurfaceNativeExecutionV1(Strict):
                 from .native_plan_graph_need import NativePlanGraphQueryClosedV1
                 from .native_plan_opening import NativePlanAuthorScopeObservedV1
 
+                if event.pages and any(
+                        type(row) is NativePlanAuthorScopeObservedV1
+                        and row.scope_observation.uses_core_for_pages for row in prefix):
+                    raise ValueError("Core Plan search cannot admit App page pointers")
                 source_needed = any(type(row) is NativePlanAuthorScopeObservedV1
                                     and row.scope_observation.source_use == "source_needed" for row in prefix)
                 saved_page_intents = [row for row in prefix if type(row) is NativePlanAuthorScopeObservedV1

@@ -18,14 +18,18 @@ from .core_page_catalog import current_titles
 
 
 def available(adapter):
-    principal = getattr(adapter, "native_principal", None)
-    scope = getattr(adapter.request, "owner_scope", None)
+    return authorized_scope(adapter.request, getattr(adapter, "native_principal", None),
+                            getattr(adapter, "authorize_saved_context", None))
+
+
+def authorized_scope(request, principal, authorize, *, plan_world=None):
+    scope = getattr(request, "owner_scope", None)
     return (getattr(principal, "role", None) == "gm"
             and getattr(principal, "auth_method", None) in ("hosted_owner", "local_operator")
             and getattr(scope, "kind", None) == "world"
-            and scope.world_id == adapter.request.graph_request.world_id
+            and scope.world_id == getattr(request.graph_request, 'world_id', plan_world)
             and getattr(principal, "managed_world_id", scope.world_id) == scope.world_id
-            and callable(getattr(adapter, "authorize_saved_context", None)))
+            and callable(authorize))
 
 
 def _authorize(adapter):

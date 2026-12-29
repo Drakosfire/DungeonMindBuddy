@@ -233,14 +233,14 @@ def _native_plan_action_fields(request, basis, submitted_intent):
 
 def _native_plan_parts(request, basis, playable_target, submitted_intent, *, defer_catalog=False):
     from application_state.agent_conversation.native_context import PlanWorkContextV1
-    from .build_related_pages import discover
 
     action_type, fields = _native_plan_action_fields(request, basis, submitted_intent)
     work_context = PlanWorkContextV1(
         plan_basis=basis, plan_context_policy=request.plan_context_policy,
         playable_target=playable_target,
     )
-    catalog = None if defer_catalog else discover(request)
+    # An admitted Graph query needs no additional App page inventory.
+    catalog = None if defer_catalog else ()
     return work_context, action_type(related_page_catalog=catalog, **fields)
 
 

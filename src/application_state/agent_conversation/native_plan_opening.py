@@ -136,6 +136,7 @@ class NativePlanIntentInputV1(Strict):
     dialogue: tuple[RetrievalDialogue, ...] = ()
     requested_operation: Literal["discuss", "write_current_page"] | None = None
 
+    core_page_search: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     capabilities: tuple[str, ...] = Field(default=(), exclude_if=lambda keys: not keys)
@@ -220,6 +221,9 @@ class NativePlanIntentInputV1(Strict):
                 "For a requested rewrite explicitly limited to the selected passage as its sole source. "
                 "Do not choose for an ordinary selection edit or when other context is requested."
             )}
+        if self.core_page_search:
+            descriptions = {key: value for key, value in descriptions.items() if key != "saved_page_only"}
+            descriptions["source_needed"] += " Use this for saved pages, including named documents and recaps."
         source_use = ChoiceDecisionQuestion(
             name="source_use",
             options=tuple(descriptions),
@@ -255,12 +259,17 @@ class NativePlanAuthorScopeObservationV1(Strict):
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
     selection_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    core_page_search: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_use: Literal["conversation_only", "source_needed", "uncertain", "saved_page_only"] | None = Field(default=None, exclude_if=lambda value: value is None)
     relation: str
     selected_alias: str
     scope: ScopeExpression
     paragraph_subject: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
     page_edit_intent: PageEditIntent | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def uses_core_for_pages(self) -> bool:
+        return bool(self.core_page_search and self.requested_work != "review_connected_page")
 
 
 class NativePlanAuthorScopeObservedV1(t.GraphExecutionEventBaseV1):
@@ -454,7 +463,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
         return t.canonical_sha256(self.model_dump(mode='json', by_alias=True))
 
 
-def plan_intent_input(action, dialogue, *, source_use_version=None, capabilities=()):
+def plan_intent_input(action, dialogue, *, source_use_version=None, capabilities=(), core_page_search=None):
     if source_use_version in {"v7", "v8"} and getattr(action.intent.playable_target, "kind", None) != "scene":
         raise ValueError("Scene source scope requires the submitted scene")
     capture = action.authoring_capture
@@ -464,7 +473,7 @@ def plan_intent_input(action, dialogue, *, source_use_version=None, capabilities
         question=action.intent.message, page_title=getattr(action, "document_title", None),
         selected_text=selected or None, dialogue=tuple(dialogue),
         requested_operation=getattr(action.intent, "plan_requested_operation", None),
-        source_use_version=source_use_version, capabilities=capabilities,
+        source_use_version=source_use_version, capabilities=capabilities, core_page_search=core_page_search,
     )
 
 
@@ -716,6 +725,7 @@ def validate_author_scope_parent(context, execution, parent, authorization):
     if is_intent_opening and (
         parent.intent_opening != plan_intent_input(
             execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version,
+            core_page_search=parent.intent_opening.core_page_search,
             capabilities=parent.intent_opening.capabilities
         ).model_copy(update={"recorded_menu": parent.intent_opening.recorded_menu})
         or parent.prior_scope_event_id is not None or parent.scope_review is not None
@@ -761,6 +771,8 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             raise ValueError("Plan did not offer this requested work")
         choice = conversation_work(choice, result.answers["requested_work"].probabilities)
         source_use = answers.get("source_use")
+        if intent_input.core_page_search and source_use == "saved_page_only":
+            raise ValueError("Plan did not offer this source scope")
         limited = source_use == "selection_only"
         if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):
             raise ValueError("Plan did not offer this source scope")
@@ -773,7 +785,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         if reply and reply.relation != "new_topic":
             choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
-            requested_work=choice, source_use=source_use,
+            requested_work=choice, source_use=source_use, core_page_search=intent_input.core_page_search,
             preview_capability=preview_capability(answers["requested_work"], reply),
             graph_guidance=graph_guidance(answers["requested_work"], reply),
             selection_only=True if limited and choice == "write_current_page" else None,

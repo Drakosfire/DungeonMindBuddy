@@ -587,7 +587,8 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=source_version, capabilities=capabilities) if intent_opening else None)
+                source_use_version=source_version, capabilities=capabilities,
+                core_page_search=True if source_version else None) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
