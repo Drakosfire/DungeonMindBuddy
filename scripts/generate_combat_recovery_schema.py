@@ -22,7 +22,7 @@ def build_schema():
             if key == 'PoolReceipt':
                 optional.add('spent_turn')
             if key == 'CastReceipt':
-                optional.update({'payment', 'consequences', 'impacts', 'item_pc'})
+                optional.update({'ability', 'payment', 'consequences', 'impacts', 'item_pc'})
             if key == 'CombatEntity':
                 optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:

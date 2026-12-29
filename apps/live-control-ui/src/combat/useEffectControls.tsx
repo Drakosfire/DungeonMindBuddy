@@ -19,6 +19,11 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const [exported,setExported]=useState<D|null>(null);
   function track(before:D,after:D) {
     const a=before.effects,b=after.effects;
+    // Removed server-issued terms cannot be re-created by a draft save.
+    if (a?.active.some(e=>e.activation&&!b?.active.some(next=>next.id===e.id))) {
+      undo.current=null;
+      return;
+    }
     if (a?.retcon!==b?.retcon) { undo.current=null; return; }
     if (a!==b && (a?.cursor!==b?.cursor || a?.processed!==b?.processed) &&
         !a?.pending.length && !b?.pending.length && (a?.recent.length??0)===(b?.recent.length??0) &&

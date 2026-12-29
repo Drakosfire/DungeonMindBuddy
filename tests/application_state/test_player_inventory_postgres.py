@@ -432,6 +432,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
             service.save_encounter(world_id=scope.world_id,encounter_id=saved.encounter_id,
                 verified_player_world=scope.native_world_id,
                 request=SaveCombatEncounterRequest(expected_revision=updated.revision,draft=forged))
+        assert updated.draft.last_cast.ability=="Evasive Footwork"
         combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=updated.revision,undo=use.cast),lambda:None)
         final=repository_read()
         assert not final.draft.effects.active and all(e.voided for e in final.draft.expenditures)

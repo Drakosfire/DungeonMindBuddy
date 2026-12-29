@@ -70,7 +70,7 @@ export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {
   const combat=!!props.combatSpells;
   const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>;
-  const stats=<div className="pc-stats" role="group" aria-label={"Sheet v"+record.revision+" statistics"}>{[[combat?"AC":"Armor class",p.ac],["Max HP",p.max_hp],[combat?"Init":"Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
+  const stats=<div className="pc-stats" role="group" aria-label={"Sheet v"+record.revision+" statistics"}>{[[combat?"Sheet AC":"Armor class",p.ac],["Max HP",p.max_hp],[combat?"Init":"Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
       <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>;
   return <>
     <nav ref={navbar} className="pc-sheet-nav" aria-label="Character sheet" hidden={pending}>
