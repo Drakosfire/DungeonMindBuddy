@@ -371,8 +371,8 @@ or spent. Revision 297 and the saved position (10 of 13) stayed unchanged.
 
 **At the table** · Use **Back** to visit a recorded turn. The lock beside
 the actor opens that turn for corrections. Use the same sheet to act.
-If an allowance was charged in error, click **Action spent**, enter the
-reason and choose **Restore**. This changes only the allowance. A correction
+If an allowance was charged in error, tap **Action spent** once to restore it.
+The ledger records a GM reset automatically. This changes only the allowance. A correction
 uses current HP, ammunition, slots and effects. It does not reconstruct
 a historical snapshot. Lock again or move either way to finish. **Next
 turn** follows recorded turns, then resumes normal play.
@@ -2470,8 +2470,8 @@ exclude the previous weapon. A healing potion can still use the Bonus Action.
 Keep slot management accessible while casting is held.
 
 For an ability resolved at the table, select its allowance, give a reason
-and choose **Record use**. Select a spent allowance and **Restore** to correct
-it. This records the GM decision. It changes only that allowance. To reverse
+and choose **Record use**. Tap a spent allowance once to restore it.
+The ledger records a GM reset without asking for a reason. It changes only that allowance. To reverse
 an actual payment and its consequences together use the immediate Undo on
 the unchanged saved revision. After another edit, allowance corrections
 leave HP, ammunition and spell slots alone.
