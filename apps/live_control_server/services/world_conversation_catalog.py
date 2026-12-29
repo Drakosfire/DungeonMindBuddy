@@ -80,6 +80,7 @@ def prepare_world_search(adapter, pending):
 
     request = adapter.request
     if (not request.world_question or request.retry_of is not None
+            or getattr(getattr(request, "conversation_baseline", None), "retry_discussion", None) is not None
             or getattr(request.graph_request, "revision_pin", None) is not None
             or not available(adapter)):
         return

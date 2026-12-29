@@ -788,6 +788,10 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
 
         authorized = []
         adapter.authorize_saved_context = authorized.append
+        request.conversation_baseline = SimpleNamespace(retry_discussion=object())
+        prepare_world_search(adapter, query)
+        assert not authorized and tuple(pending_document_search_work()) == (pending,)
+        request.conversation_baseline = None
         prepare_world_search(adapter, query)
         assert set(authorized) == {wid}
         assert not pending_document_search_work()
