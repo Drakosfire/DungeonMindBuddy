@@ -136,7 +136,6 @@ def test_timed_proof_rejects_malformed_lifetimes():
             StandardTerm(**(held | edit))
 
 
-
 FIGHTER = dict(
     abilities={"str": 16},
     proficiency=2,
@@ -337,3 +336,58 @@ def test_grant_reuses_term():
             == first.draft.effects.active[0].standard
         )
         assert act(first, "evade", stats=BONOGO).draft.expenditures[-1].pool == "action"
+
+
+@worker
+def test_wizard_zero_hit_and_dodge_loss():
+    s = setup()[0]
+    hit = act(s, "strike", target="b", stats=WIZARD, distance=5, roll=die(20))
+    assert hit.draft.entities == s.draft.entities and hit.draft.last_cast.hits == 1
+    assert (
+        hit.draft.expenditures
+        and cast_commit.undo(hit, hit.draft.last_cast.cast).expenditures[-1].voided
+    )
+    evade = act(s, "evade")
+    a, b = evade.draft.entities
+    assert actions.dodging(evade.draft, a)
+    a.conditions = ["Grappled"]
+    assert not actions.dodging(evade.draft, a)
+    evade.draft.active_turn_entity_id = "b"
+    assert act(
+        evade,
+        "displace",
+        "b",
+        "a",
+        choice="prone",
+        ability="dexterity",
+        distance=5,
+        size_delta=0,
+        roll=die(11),
+    )
+
+
+@worker
+def test_free_decision_cannot_consume_help():
+    s = act(
+        setup()[0],
+        "assist_roll",
+        target="b",
+        eligible=True,
+        skill="Arcana",
+        proficient=True,
+    )
+    s.draft.active_turn_entity_id = "b"
+    with pytest.raises(Conflict, match="unused roll"):
+        act(
+            s,
+            "object",
+            "b",
+            object="Stone",
+            test=False,
+            outcome="glows",
+            skill="Arcana",
+            roll=die(1),
+        )
+    assert act(
+        s, "object", "b", object="Stone", test=False, outcome="glows"
+    ).draft.effects.active

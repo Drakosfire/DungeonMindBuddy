@@ -201,6 +201,10 @@ def inspect(turn, row, stats, keys):
 
 
 def check_facts(draft, x, stats, dest, a, ended):
+    require(
+        not (x.form in ("object", "ruling") and not x.facts.test and x.facts.roll),
+        "Remove the unused roll or choose a check.",
+    )
     key = x.form
     if key in ("assist_attack", "assist_roll", "first_aid", "request"):
         require(dest and dest.id != x.actor, "Choose another participant.")
@@ -253,6 +257,30 @@ def check_facts(draft, x, stats, dest, a, ended):
         ended.extend(help_ids)
 
 
+def dodging(draft, row):
+    return (
+        bool(terms(draft, row.id, "evasion"))
+        and speed(draft, row, {}) != 0
+        and not (
+            {v.casefold() for v in row.conditions}
+            & {
+                "incapacitated",
+                "unconscious",
+                "stunned",
+                "paralyzed",
+                "petrified",
+                "grappled",
+                "restrained",
+            }
+            or any(
+                row.id in e.target_ids
+                and (e.stages or (e.roll_grant and e.roll_grant.retry))
+                for e in draft.effects.active
+            )
+        )
+    )
+
+
 def attack_modifiers(draft, src, dst, visible, close):
     from .immediate import allies
 
@@ -264,7 +292,7 @@ def attack_modifiers(draft, src, dst, visible, close):
         if helper and helper.id != src.id and allies(helper, src):
             ended.append(e.id)
             adv = True
-    if terms(draft, dst.id, "evasion") and not terms(draft, dst.id, "grappled"):
+    if dodging(draft, dst):
         require(visible is not None, "Can the dodging target see the attacker?")
         d, _ = rules.project(
             "evade", dict(test="attack", speed=1, incapacitated=False, visible=visible)
@@ -444,7 +472,7 @@ def settle(saved, x, stats, rows, verified=()):
                 .get("effective", dest.ac),
                 defender=combat_items.actor(dest),
             )
-        elif a.get("ability") == "dexterity" and terms(draft, dest.id, "evasion"):
+        elif a.get("ability") == "dexterity" and dodging(draft, dest):
             a["roll"]["advantage"] = True
     check_facts(draft, x, stats, dest, a, ended)
     r, cost = rules.project(key, a, grant=x.grant, verified=verified, held=held)
@@ -475,7 +503,21 @@ def settle(saved, x, stats, rows, verified=()):
     if k == "strike":
         event = dict(target=x.target, hit=r["hit"])
         if r["hit"]:
-            event.update(allocation=r["impact"]["allocation"], life=r["impact"]["life"])
+            impact = r["impact"]
+            if "allocation" in impact:
+                event.update(allocation=impact["allocation"], life=impact["life"])
+            else:
+                require(impact.get("amount") == 0, "Check the damage result.")
+                event.update(
+                    allocation=dict(taken=0),
+                    life=dict(
+                        hp=dest.hp,
+                        temporary=dest.temp_hp,
+                        dead=False,
+                        incapacitated=False,
+                        prone=False,
+                    ),
+                )
         events.append(event)
     pos = state.selected_position() if state else None
     later = state.history.ticks[pos + 1 :] if pos is not None else []
