@@ -2652,8 +2652,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
     assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or source or bool(native_pages) or world_page or session_kind in ("review", "compare_records", "without_notes"))
-    if native_pages:
+    if native_pages or world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
+        for call in [*decisions.calls, *wire.calls]:
+            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
         assert all(b"silver bell" not in call.content for call in decisions.calls)
     if native_pages or (evidence in {"source", "graph"} and (source or published)):
         from application_state.agent_conversation.library import read_active_messages
@@ -2983,14 +2985,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError):
                 validate_claims(invalid, execution)
     if world_page:
-        assert "Névé hid the silver bell." in saved["assistant_text"]
         if not first_read:
             assert "public_rules_lookup" in decisions.calls[1].content.decode()
         claim, = turn.completion.answer_segments
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
-        for call in [*decisions.calls, *wire.calls]:
-            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
-        assert all(b"silver bell" not in call.content for call in decisions.calls)
         from application_state.agent_conversation.build_related_pages import records, validate_claims
         from apps.live_control_server.services.build_related_pages import open_page
         from application_state.agent_conversation.library import read_active_messages
@@ -4414,10 +4412,20 @@ def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path,
     page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
         kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
         authority_state="draft", visibility_state="internal")
-    save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
-        "world_page" if mode=="read" else "direct", request, first_read=mode,
+    text = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
+    text += "\n\n" + "Irrelevant background. " * 20
+    saved = save_page(tmp_path, page.document_id, text)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+        "native_pages" if mode == "read" else "direct", request, first_read=mode,
+        native_pages=[(saved, text)] if mode == "read" else (),
+        review_move="finish" if mode == "read" else None,
         message_override="What did Névé hide?" if mode=="read" else "Invent a complication.")
+    if mode == "read":
+        from hashlib import sha256
+        citation, = turn.completion.native_body_citations
+        original = "".join(text.splitlines(keepends=True)[citation.line_start - 1:citation.line_end])
+        assert "documentId=" in original and "Irrelevant background" not in original
+        assert citation.excerpt_sha256 == sha256(original.encode()).hexdigest()
 
 
 @pytest.mark.parametrize("tied", [False, True])

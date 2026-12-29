@@ -547,9 +547,9 @@ class PlanJevWriter:
         if self.shared:
             from application_state.agent_conversation.native_writer import (
                 _model_frame_from_validated_prefix, _model_work_frame_from_validated_prefix, _validate_writer_binding,
-                recoverable_writer_handoff,
+                recoverable_writer_handoff, provider_evidence_frame,
             )
-            from application_state.agent_conversation.native_evidence_view import semantic_frame,output_frame
+            from application_state.agent_conversation.native_evidence_view import output_frame
             from application_state.agent_conversation.plan_writer_output_schema import (
                 has_native_citable_evidence, native_output_format,
             )
@@ -607,9 +607,7 @@ class PlanJevWriter:
                 self.deduplicate_plan_recap_prose = None
                 self._initialize_dispatch(adapter)
                 return
-            self.provider_frame=semantic_frame(
-                self.frame, project_managed_images=isinstance(turn.graph_context_execution.policy.action, NativeBuildActionV1),
-            )
+            self.provider_frame = provider_evidence_frame(self.frame, turn.graph_context_execution)
             self.frame=output_frame(self.frame,self.provider_frame)
             from application_state.agent_conversation.plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
             from application_state.agent_conversation.native_play_work import SCHEMA as PLAY_WORK_SCHEMA
