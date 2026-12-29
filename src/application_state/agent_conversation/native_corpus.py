@@ -979,6 +979,7 @@ def validate_native_body_events(execution):
             key = (event.source_artifact_id, event.source_revision_id, event.content_sha256)
             if (writer or outcome != "response_received" or provider != event.provider_attempt_id
                     or not selected(handle) or key in selected_sections
+                    or selected(native_direct_source_handle(event.authority, *key, passage_only=not event.passage_only))
                     or sha256(canonical(event.authority).encode()).hexdigest()
                         != authority_commitment()):
                 raise ValueError("Direct source read requires its unique acknowledged controller selection")
