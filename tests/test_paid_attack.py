@@ -1138,6 +1138,8 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     saved, a, pair, sheet = wizard()
     sheet["attacks"] = ""
     saved.draft.entities[0].temp_hp = old
+    if old:
+        saved.draft.entities[0].temp_expires = "finish_long_rest"
     raw = saved.model_dump(mode="json", by_alias=True)
     apply_restriction(raw["draft"], "regain_hp", source="b", target="a")
     saved = c.CombatEncounterRecord.model_validate(raw)
@@ -1206,7 +1208,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities[0].temp_hp == expected
     assert current[0].draft.entities[0] == saved.draft.entities[0].model_copy(
-        update={"temp_hp": expected}
+        update={"temp_hp": expected, "temp_expires": "finish_long_rest" if choice=="keep_old" else None}
     )
     assert current[0].draft.entities[1:] == saved.draft.entities[1:]
     from tests.test_graph_cast import cast_commit, caster

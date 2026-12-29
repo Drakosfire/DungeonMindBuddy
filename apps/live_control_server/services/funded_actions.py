@@ -69,7 +69,19 @@ def select(stats, pair, job, predicates, spec, selected):
                 or sum(v["level"] for v in chosen) != 1
             ):
                 continue
-            ability = read("CastingAbility1").lower()
+            headers = [
+                m[1]
+                for span in fields.spans
+                if (
+                    m := re.fullmatch(
+                        r"spellCastingClass(\d+)", span.locator.field or ""
+                    )
+                )
+                and span.text.strip() == label
+            ]
+            if len(headers) != 1 or read("spellCastingClass" + headers[0]) != label:
+                continue
+            ability = read("spellCastingAbility" + headers[0]).lower()
             if ability not in {a[:3].lower() for a in rule["abilities"]}:
                 continue
             score = stats["abilities"][ability]
