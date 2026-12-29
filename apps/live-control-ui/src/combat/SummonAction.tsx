@@ -11,7 +11,8 @@ export function Lines({lines}:{lines:{label:string;text:string}[]}){
 }
 export type ActionProps={actor:CombatEntity;draft:CombatEncounterDraft;commit?:Commit;close:()=>void};
 
-export function SummonAction({offer,dismiss,world,catalog,record,actor,draft,commit,close}:ActionProps&{
+export function SummonAction({offer,dismiss,world,catalog,record,actor,draft,commit,close,spend}:ActionProps&{
+  spend?:import("./stagedSave").Spend;
   world:string;catalog:Catalog;record:Snapshot;offer:Offer;dismiss:()=>void
 }){
   const [name,rename]=useState(offer.kind);
@@ -42,7 +43,8 @@ export function SummonAction({offer,dismiss,world,catalog,record,actor,draft,com
       if(!fresh||!('variants' in fresh)||fresh.occurrence!==offer.occurrence||fresh.version!==offer.version||fresh.export!==offer.export)
         throw Error('Reopen the sheet to refresh this ability.');
       const next=summon(draft,actor,{name,option,offer:fresh,replace:previous?replace:undefined});
-      if(!commit(draft,next))throw Error('Combat changed. Check the tracker before trying again.');
+      if(spend)await spend(draft,next,false);
+      else if(!commit(draft,next))throw Error('Combat changed. Check the tracker before trying again.');
       close();
     }catch(e){if(!signal.aborted)warn(e instanceof Error?e.message:'Unable to summon.');}
     finally{if(!signal.aborted)wait(false);}

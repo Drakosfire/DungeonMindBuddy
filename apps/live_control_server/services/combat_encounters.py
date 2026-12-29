@@ -172,12 +172,14 @@ def save_world_combat_encounter(
     verified_draft = request.draft.model_copy(update={"entities": [
         entity.model_copy(update={"mechanics_snapshot": verified_snapshots[entity.id]})
         if entity.id in verified_snapshots else entity for entity in request.draft.entities]})
+    from .action_economy import draft_activation
     with combat_mechanics.accepted_drafts_guard([result[0] for result in prepared.values()]):
         return encounter_state.save_encounter(
             world_id=world_id, encounter_id=encounter_id,
             request=type(request)(expected_revision=request.expected_revision, draft=verified_draft),
             verified_world_identities=verified, verified_mechanics_snapshots=verified_snapshots, scope=scope,
             verified_player_world=player_world,
+            **({"verify_action": draft_activation} if not scope and isinstance(request, SaveCombatEncounterRequest) else {}),
             **({"verify_pool": verify_pool} if verify_pool else {}),
             **({"authorize": authorize} if authorize is not None else {}),
         )

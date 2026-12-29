@@ -186,6 +186,7 @@ def test_paid_worker_transaction(monkeypatch, tier, hit_index):
     after = current[0].draft
     assert after.entities[1].hp == (40 if hit_index is None else 32)
     assert after.last_cast.payment.remaining == 3 - tier
+    assert after.last_cast.payment.spent_turn == next(r.window for r in after.expenditures if r.pool=="slot")
     assert [i.index for i in after.last_cast.impacts] == ([] if hit_index is None else [hit_index])
     other = a.model_copy(
         update={
@@ -198,7 +199,7 @@ def test_paid_worker_transaction(monkeypatch, tier, hit_index):
             "answers": [],
         }
     )
-    assert run(other)["reason"] == "turn limit"
+    assert run(other)["reason"] == "Spell slot spent this turn."
     undo = c.Undo(undo=a.cast, revision=3)
     monkeypatch.setattr(paid_slots, "latest_balance", lambda *a: (3, 0))
     with pytest.raises(c.Conflict):
@@ -1186,6 +1187,8 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
         for key, bad in [("target", "b"), ("temporary", old + expected)]:
 
             def tamper(payload, key=key, bad=bad):
+                if "economy" in payload:
+                    return original(payload)
                 result = original(payload)
                 assert result["status"] == "proposal"
                 return {**result, key: bad}

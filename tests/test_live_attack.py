@@ -219,6 +219,13 @@ def test_atomic_undo(legacy):
 def test_handler(monkeypatch):
     from contextlib import nullcontext
 
+    if not os.getenv("BUDDY_ATTACK_WORKER"):
+        def quote(data):
+            cost=data["economy"]
+            return dict(status="quoted", balances={"slot":{"left":1}},
+                choices={"Magic":[{"receipts":[dict(actor="a", pool="action", units=1,
+                window=cost["windows"]["own"],event=cost["event"])]}]})
+        monkeypatch.setattr(c.attack_worker,"ask",quote)
     saved, a, pair, sheet = fixture(False)
     pin = {
         "pc_id": "hero",
@@ -228,6 +235,7 @@ def test_handler(monkeypatch):
         "initiative_bonus": None,
     }
     raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["active_turn_entity_id"] = "a"
     raw["draft"]["entities"][0]["player_sheet"] = pin
     saved = CombatEncounterRecord.model_validate(raw)
     a.commit = True
