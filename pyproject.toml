@@ -29,9 +29,9 @@ dependencies = [
     # Core #456 supports source catalogs at retained revisions.
     # The postgres extra carries the in-process PostgreSQL adapter
     # dependencies used by the DungeonMind-backed World Graph authority.
-    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@de0e56d3e69febc734b0927dcf0f4c01e346b05b",
+    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@995f1c0bfa8f4fa0d6c48e85aa49bcacfe21d24a",
     # WorldKeeper shares this Core pin for dependent changes.
-    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@445f912c93960c78b16ea5ea9ad3fc14bf8461f7",
+    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@a45cf9ee79bbfa9ad70ff3cf8f5626c9cf202f17",
     # Exact source pin: GenerationEngine #38 adds safe HTTP status/request-ID logs
     # for OpenAI-compatible provider failures; public errors remain generic.
     "generationengine[openai,openrouter,typesafe,fal,vercel] @ git+https://github.com/Drakosfire/GenerationEngine.git@445392e6b9ec13ec184bc172605df78b98701c6c",
