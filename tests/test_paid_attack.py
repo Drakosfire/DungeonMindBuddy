@@ -186,6 +186,7 @@ def test_paid_worker_transaction(monkeypatch, tier, hit_index):
     after = current[0].draft
     assert after.entities[1].hp == (40 if hit_index is None else 32)
     assert after.last_cast.payment.remaining == 3 - tier
+    assert after.last_cast.payment.spent_turn == next(r.window for r in after.expenditures if r.pool=="slot")
     assert [i.index for i in after.last_cast.impacts] == ([] if hit_index is None else [hit_index])
     other = a.model_copy(
         update={
