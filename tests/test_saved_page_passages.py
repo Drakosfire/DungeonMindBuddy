@@ -1123,6 +1123,10 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
             source_revision_id=item.source_revision.source_revision_id, evidence_ref_id=item.evidence_ref_ids[0],
             content_sha256=other_saved.content_sha256, selection_kind="full_document", section_id=None, label="Other")])
         monkeypatch.setattr(native_authored_references, "acquire", lambda *_: pytest.fail("Out-of-scope read"))
+
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
     current = pages.committed_page(page.document_id, world_id=world.world_id)
     origin = dict(work=dict(kind="build", object_id=page.document_id,
         expected_revision=current.page.object_revision, expected_content_sha256=current.revision.content_sha256))
@@ -1140,6 +1144,34 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
         principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
     assert opened.content.strip() == passage
     assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
+
+
+def test_background_publication_fences_an_existing_read(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn,
+):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import check_record_source_release
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="The first page is indexed.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def publish_pending():
+        result = reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None)
+        assert result.acknowledged == 1 and not result.pending
+
+    publish_pending()
+    prior = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    check_record_source_release(prior)
+
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="An unrelated page is saved.")
+    publish_pending()
+    with pytest.raises(ValueError, match="Selected source authority changed"):
+        check_record_source_release(prior)
+
+    current = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    assert current.authority.acquisition_epoch > prior.authority.acquisition_epoch
+    check_record_source_release(current)
 
 
 def test_search_drops_removed_page_even_with_open_context(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
