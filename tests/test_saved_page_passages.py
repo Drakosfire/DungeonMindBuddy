@@ -540,6 +540,7 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
 
     original = refresh()
     first, original_refs = lookup(original)
+    old_source = current_page_passages(original)[0][first][0]
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Arrival")
     assert current_page_passages(original) == ({}, False)
     second, _ = lookup(refresh())
@@ -552,6 +553,11 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
     remaining, complete = current_page_passages(current)
     assert not complete and set(remaining) == {third}
     assert remaining[third][1] == current_refs
+    selected = remaining[third][0]
+    assert current_page_passages(current, selected_source=selected) == (remaining, True)
+    assert current_page_passages(current, selected_source=old_source) == ({}, False)
+    with pytest.raises(ValueError, match="Selected source authority changed"):
+        current_page_passages(original, selected_source=selected)
 
 
 def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
@@ -593,3 +599,34 @@ def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_stat
     edit.undo()
     assert edit.current().markdown == "First version"
     assert context.resolve_managed_source_identity(scope) == binding
+
+
+def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import (
+        current_page_passages,
+    )
+    from apps.live_control_server.services.page_search_backfill import (
+        reconcile_page_search,
+    )
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="South.\n\nViolet arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    prepared = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    sources, complete = current_page_passages(prepared)
+    assert complete and len(sources) == 2
+    view = type(prepared.access.source_view)
+    original = view.get_native_span_metadata
+    requested = set()
+
+    def track(self, keys):
+        requested.update(key[:2] for key in keys)
+        return original(self, keys)
+
+    monkeypatch.setattr(view, "get_native_span_metadata", track)
+    for pair, source in sources.items():
+        requested.clear()
+        assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
+        assert requested == {pair}
