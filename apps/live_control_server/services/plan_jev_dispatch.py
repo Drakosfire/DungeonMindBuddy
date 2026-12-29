@@ -313,6 +313,8 @@ class PlanJevDispatch:
                     from .world_inventory import available as inventory_available
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
+                        if "write_document" in fields["capabilities"]:
+                            fields["make_action_wording"] = "save_scope_v1"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = (
                             "lineup_v1" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")

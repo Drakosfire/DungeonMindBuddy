@@ -2123,3 +2123,47 @@ class TestCatalogEvidence(unittest.TestCase):
         graph["nodes"][0]["presentation"]["recorded_names"] = ["Alexandra"]
         self.assertTrue(grounded_pair(graph, refs, state, selected, catalog=True))
         self.assertFalse(grounded_pair(graph, refs, state, dict(predicate="located_in"), catalog=True))
+
+
+@pytest.mark.parametrize("domain", ["make", "change", "remember", "imagine", "decide", "understand", "run"])
+def test_make_preserves_graph_save_boundary_only_on_new_actions(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, domain_question, prepare_action_v1
+
+    source, _, _ = _domain_pair()
+    old = source.model_copy(update=dict(domain_menu="document_v4", graph_domain_wording="v1",
+                                        capabilities=("graph_add", "write_document")))
+    archived = old.model_dump_json(by_alias=True)
+    assert "make_action_wording" not in archived
+    current = old.model_copy(update=dict(make_action_wording="save_scope_v1"))
+    assert current.digest != old.digest
+    assert domain_question(old) == domain_question(current)
+    actions = []
+    for original in (old, current):
+        parent = type(old).model_validate_json(original.model_dump_json(by_alias=True))
+        assert parent.digest == original.digest
+        q = domain_question(parent)
+        first = q.questions[0]
+        wire = json.dumps(dict(model=q.model, state=q.state, questions={
+            "domain": dict(type="choice", instructions=first.question, criteria=first.option_descriptions)})).encode()
+        vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in first.options})
+        link = bind_domain_v1(parent, wire, result(answers={"domain": vote}).model_dump_json())
+        actions.append(prepare_action_v1(parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4())), link))
+    before, after = actions
+    if domain != "make":
+        assert before == after
+        return
+    previous = before.questions[0].option_descriptions
+    revised = after.questions[0].option_descriptions
+    assert previous["graph_add"] == "Create one named person or location as a standalone World Graph object."
+    assert "Inventing or describing" in revised["graph_add"]
+    assert {**previous, "graph_add": revised["graph_add"]} == revised
+    assert before.questions[0].options == after.questions[0].options
+    from application_state.agent_conversation.make_action import MAKE_SCOPE
+    scope, = [q for q in before.questions if q.name == "source_scope"]
+    assert scope.question != MAKE_SCOPE
+    assert "established facts" in MAKE_SCOPE and "invention" in MAKE_SCOPE
+    assert after.questions[1:] == tuple(
+        q.model_copy(update={"question": MAKE_SCOPE}) if q.name == "source_scope" else q
+        for q in before.questions[1:])
+    with pytest.raises(ValueError, match="Make Action wording"):
+        type(old).model_validate_json(current.model_copy(update={"graph_domain_wording": None}).model_dump_json())
