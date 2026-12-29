@@ -192,11 +192,13 @@ function FallbackTurn(){
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const id=useId();
   const [open,setOpen]=useState(false);
+  const [readingGear,keepGear]=useState(false);
   const [filter,showFilter]=useState(false);
   const filterButton=useRef<HTMLButtonElement>(null);
   const combat=useContext(EncounterInventory);
   const saved=combat?.saved;
   const position=saved?.placement;
+  const pinnedGear=!!(position&&showAttacks&&record.sheet.inventory?.trim());
   const panel=useRef<HTMLDetailsElement>(null);
   const [retrying,recover]=useState(false);
   const [scope,select]=useState<string>();
@@ -257,6 +259,9 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
           name:item.key==="graph:"+item.name?"Unnamed item":item.name};
       });
       if(result.economy&&panel.current)host?.publish?.(result.economy);
+      // If the GM is already looking at the printed list, do not insert a
+      // whole expanded group before it. Keep the World disclosure in place.
+      if(pinnedGear&&panel.current?.open)keepGear(true);
       show({...result,items});select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
@@ -276,7 +281,6 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       observation:{...binding(value),session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
         light:value("feet")?{feet:Number(value("feet")),band:value("band"),...(value("additional_dim")?{additional_dim:Number(value("additional_dim"))}:{}),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
   }
-  // Render one authoritative list. Use a printed fallback only on failure.
   // Match the saved sheet occurrence keys without inventing any custody.
   // Printed occurrences are already pinned. Show them while World custody
   // loads, with no stock, approvals or actions until the scoped read succeeds.
@@ -284,9 +288,17 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     line.trim()?[{key:"sheet:"+record.revision+":"+(index+1),name:line.trim(),source:"sheet",state:"unknown",
       place:"",quantity:null,stale:false,available:false,history:[],reviews:[]}]:[]);
   const rows=view?.items??printed;
+  const gear=rows.filter(item=>item.source==="sheet");
+  // The projection keys are one-based source lines, including duplicate names.
+  // Preserve the printed order even if World returned an alphabetized view.
+  if(pinnedGear){
+    const ordinals=new Map(record.sheet.inventory.split(/\r?\n/).map((_,i)=>["sheet:"+record.revision+":"+(i+1),i]));
+    gear.sort((a,b)=>(ordinals.get(a.key)??ordinals.size)-(ordinals.get(b.key)??ordinals.size));
+  }
+  const reserveWorld=pinnedGear&&(!view||readingGear);
   const groups=[
-    {title:"World items",items:rows.filter(item=>item.source!=="sheet")},
-    {title:"Sheet gear",items:rows.filter(item=>item.source==="sheet")},
+    {title:"World items",items:rows.filter(item=>item.source!=="sheet"),reserved:reserveWorld},
+    {title:"Sheet gear",items:gear,reserved:false},
   ];
   const editor=<Editor items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
@@ -349,10 +361,10 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       if(!e.currentTarget.open)showFilter(false);
       else if(!view&&!busy&&!error)void load(scope,through);
     }}><summary>Inventory</summary>
-    {busy&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
+    {busy&&!pinnedGear&&<p role="status">{retrying?"Reconnecting to World inventory…":"Checking inventory…"}</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
-    <div className="inv-context">
+    <div className="inv-context" data-pinned={pinnedGear||undefined}>
       {record.sheet.gold!=null&&<small>{record.sheet.gold} gp</small>}
       {view&&position&&<details className="inv-history"><summary>Inventory sources</summary>
         <small>{position.campaign} · S{position.session}
@@ -365,8 +377,9 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
     </>}
-    {groups.map(({title,items})=>items.length>0&&<details key={title} open className="inv-group">
-      <summary>{title} <small>· {items.length}</small></summary>
+    {groups.map(({title,items,reserved})=>(reserved||items.length>0)&&<details key={title} open={!reserved} className="inv-group">
+      <summary>{title} <small>· {reserved&&!view?
+        <span role="status">{error?"Unavailable":retrying?"Reconnecting to World inventory…":"Checking inventory…"}</span>:items.length}</small></summary>
       {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>

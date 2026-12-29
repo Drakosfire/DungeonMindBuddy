@@ -186,3 +186,4 @@
   .pc.combat-player .attack-list .printed-strike{grid-template-columns:minmax(0,1fr) 63%}
   .pc.combat-player .printed-strike .strike-options button.item-verb{padding-inline:1px}
 }
+.combat-player .pc-reading-pending{margin:6px 0}

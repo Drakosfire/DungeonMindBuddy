@@ -58,3 +58,4 @@
 .pc .pc-inventory .inv-context details{flex:1;min-width:8rem;margin:0}
 .pc .pc-inventory .inv-context summary{font:normal 13px/1.45 var(--ui-font-body);color:#624732}
 .pc .pc-inventory .inv-attack{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;color:#742c24}
+.pc .pc-inventory .inv-context[data-pinned]{min-height:28px}
