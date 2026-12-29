@@ -1,4 +1,4 @@
-"""One verified self activation. Payment and projection share the cast CAS."""
+"""Verified self activations. Payment and projection share the cast CAS."""
 
 from functools import cache
 from hashlib import sha256
@@ -12,8 +12,8 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_actor_snapshot import digest
 from . import action_economy, attack_worker, cast_commit, interventions
 
-PIN = "e862c9ff564753b5c5b83bcb3980b5d0c23227fcee86bbaa0e538caade99b0d3"
-SOURCE = "f75e43893fbc3768ebe74982497a378b777308ee1147db69ce0d319a3319de33"
+# Trusted release files change together in the reviewed deployment image.
+PIN, SOURCE = (attack_worker.BUNDLE.parent / "activations.sha256").read_text().split()
 
 
 class Use(Closed):
@@ -52,6 +52,25 @@ def profiles():
         k: dict(**sources[k], name=g["name"], **g["program"]["ports"]["activate"])
         for k, g in grants.items()
     }
+
+
+def description(key):
+    spec = profiles()[key]
+    return dict(grant=key, name=spec["name"], resource=spec.get("payment"),
+                effects=spec["effects"], manual=spec.get("manual", []),
+                reference=spec["source"]["reference"])
+
+
+def printed(scope, sheet):
+    """No live allowance, stock or encounter reads on the Players sheet."""
+    from . import immediate
+    try:
+        keys = immediate._features(scope, sheet)[3]
+    except Conflict:
+        return []
+    pools = action_economy.program()["ports"]["economy"]["pools"]
+    return [dict(**description(k), action=pools[profiles()[k]["budget"]]["label"],
+                 remaining=None, hold=None) for k in keys]
 
 
 def eligibility(scope, version, saved, actor):
@@ -107,13 +126,10 @@ def quote(saved, actor, key, stats, rows, event):
         ):
             hold = "Set recorded AC first."
     return t, dict(
-        grant=key,
-        name=spec["name"],
+        **description(key),
         action=balance["label"],
         remaining=left,
-        resource=pay,
         hold=hold,
-        effects=spec["effects"],
     )
 
 
