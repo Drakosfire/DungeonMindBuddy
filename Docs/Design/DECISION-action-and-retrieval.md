@@ -337,3 +337,5 @@ Saved citations remain available through their own readers.
 Ordinary keyword search admits only authorized Core support ranges, including for sources outside the saved page registry. Missing coverage stays unavailable. A full document is never a substitute for a missing passage. Historical full-body fixtures are explicit and separate from fresh search.
 
 Direct selection of an ordinary source authorizes a matching Core passage. Single and grouped reads share the attempt allowance and reuse already captured passages. No match supplies no evidence. Explicit user-selected document operations retain their own access contracts.
+
+Drain outstanding direct selections before activation. A cold pending unmarked ordinary selection has no new grant. Saved citations remain readable. Graph passages reused by later direct selections must still pass current Core authorization and byte verification.

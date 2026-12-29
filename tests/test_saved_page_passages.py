@@ -736,6 +736,14 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
             assert budget.allows_pin(sibling)
             assert budget.refill_shortlist((pin,), (sibling,)) == (pin,)
             monkeypatch.setattr(budget, "_reserve", forbidden)
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                batch = reader.DirectNativeSourceBatch(context, context.authority, stack,
+                    reserve_transfer=budget, transfer_budget=budget)
+                _, selected = batch.read(source_artifact_id=pin.source_artifact_id,
+                    source_revision_id=pin.source_revision_id, content_sha256=pin.content_sha256,
+                    user_text=query)
+                assert selected.text == prior[ref].text
         result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
                                                prepared=context, user_text=query, reserve_transfer=budget)
         assert not result.bodies

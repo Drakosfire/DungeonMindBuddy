@@ -1743,7 +1743,9 @@ class _DirectRecapNomination:
 
 def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, budget, deferred_refs=frozenset()):
     refs = tuple(row.pin.evidence_ref_id for row in nominations)
-    opened = open_admitted_native_evidence_spans(access, refs, reserve_transfer=reserve_transfer).passages
+    reuse = getattr(budget, "reuse_transfer", None)
+    options = {"reuse_transfer": reuse} if reuse is not None else {}
+    opened = open_admitted_native_evidence_spans(access, refs, reserve_transfer=reserve_transfer, **options).passages
     results, fallbacks = [], []
     for index, (row, passage) in enumerate(zip(nominations, opened, strict=True)):
         results.append(row.resolve(passage))
@@ -1752,7 +1754,7 @@ def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, bud
             fallbacks.append((index, row.fallback))
     if fallbacks:
         reopened = open_admitted_native_evidence_spans(access, tuple(pin.evidence_ref_id for _, pin in fallbacks),
-            reserve_transfer=reserve_transfer).passages
+            reserve_transfer=reserve_transfer, **options).passages
         for (index, pin), passage in zip(fallbacks, reopened, strict=True):
             results[index] = _DirectRecapNomination(pin, None).resolve(passage)
     return results
@@ -1843,6 +1845,7 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
             raise ValueError('Direct recap nomination changed between term batches')
         matched_terms.setdefault(key, set()).update(match.matched_terms)
     eligible = dict.fromkeys(key for key in matched_terms if budget is None or budget.allows_pin(pins[key])
+        or (isinstance(budget, NativeRecapTransferBudget) and budget.can_reuse_pin(pins[key]))
         or (budget.covers_pin(pins[key]) and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
 
     def rank(key):

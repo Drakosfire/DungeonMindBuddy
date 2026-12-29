@@ -1314,11 +1314,11 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert recovered == [case.turn.turn_id]
         grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
         assert any(g.selected_handle() in prior for g in grants)
-        assert all(g.passage_only is None for g in grants)
+        assert all((g.passage_only is None) == (g.selected_handle() in prior) for g in grants)
     elif bounded:
         grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
         marked = {g.event_id for g in grants if g.passage_only}
-        assert marked and len(marked) < len(grants)
+        assert marked and len(marked) == len(grants)
         reads = [e for e in case.turn.graph_context_execution.events
                  if type(e) is NativeDirectSourceObservedV1 and e.authorization_event_id in marked]
         assert {r.authorization_event_id for r in reads} == marked
