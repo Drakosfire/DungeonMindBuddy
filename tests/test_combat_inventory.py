@@ -380,7 +380,10 @@ def test_record_sheet_selection_matches_complete_inventory(
     )
     monkeypatch.setattr(api, "assertion_contract", lambda a: a)
     base = display._base(state.scope, 3, state.owner)
-    subjects = frozenset({p.location})
+    event = port.combat_placement.resolve(
+        Position(**WHEN), {**BASE, **port.combat_placement.catalog(rows)}
+    )
+    subjects = frozenset({p.location, event.event})
     selected_head = Row(**vars(state.head))
 
     def select(db, *, query, request, authorize, **kwargs):
@@ -408,9 +411,14 @@ def test_record_sheet_selection_matches_complete_inventory(
             or (a.subject_entity_id in endpoints and a.predicate in query.details)
         ]
         assert len(selected) < len(rows)
-        return Row(
-            head=selected_head, assertions=selected, scopes={"first", "second", "third"}
-        )
+        assert query.scope_axis == "dungeonbuddy.scope:campaign"
+        predicates = query.predicates | query.details | {query.term_predicate}
+        scopes = {
+            port.campaign_of(a)
+            for a in rows
+            if a.predicate in predicates and port.active(a) and port.campaign_of(a)
+        }
+        return Row(head=selected_head, assertions=selected, scopes=scopes)
 
     monkeypatch.setattr(display, "read_visible_record_facts", select)
     revision, chosen, scopes = _record_select(base, subjects)
@@ -424,6 +432,13 @@ def test_record_sheet_selection_matches_complete_inventory(
         assert port.project(chosen, "pc", campaign, None, sheet, []) == port.project(
             rows, "pc", campaign, None, sheet, []
         )
+    port.verify(event, state.scope, 3, revision, chosen)
+    witness = next(a for a in rows if a.assertion_id == event.witness)
+    rows.append(witness.model_copy(update={"assertion_id": "duplicate"}))
+    for ambiguous in (rows, _record_select(base, subjects)[1]):
+        with pytest.raises(HTTPException) as failure:
+            port.verify(event, state.scope, 3, revision, ambiguous)
+        assert failure.value.status_code == 409
     selected_head.source_epoch += 1
     with pytest.raises(HTTPException) as failure:
         _record_select(base, subjects)
