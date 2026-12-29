@@ -24,10 +24,10 @@ export function ItemTurnStatus({turn}:{turn:ItemTurn}){
   </div>;
 }
 
-export type ItemAttempt={direction?:Direction;record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
+export type ItemAttempt={contribution?:number[];direction?:Direction;record_ammo?:true;opening?:number;wake?:string;item:string;stock_pin:string;actor:string;target:string;cast:string;ammunition?:string;
   triggered?:string;opportunity?:string;visible?:boolean;mode:string;hands?:number;feet?:number;roll:string;defense:string;answers:{request:string;value:number[]}[]};
 type Intervention={name:string;total:number;needed:number;ac:number;remaining:number;sides:number};
-type Ask={request:string;decision:Partial<Intervention>&{adjustment?:{name:string;total:number;ac:number};kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
+type Ask={request:string;decision:Partial<Intervention>&{contribution?:boolean;adjustment?:{name:string;total:number;ac:number};kind:string;flat?:number;critical?:boolean;pools:{key?:string;dice:number;sides:number}[]}};
 function binding(item:Entry){
   if(item.recognition&&item.quantity!==0)return item.recognition.binding;
   if(item.available&&!item.stale&&!item.uncertain&&item.state==="carried"&&item.quantity){
@@ -140,6 +140,7 @@ function Wizard({triggered,opportunity,direction,rider,advantage,casting,draft,a
   function answer(value:number[]){
     if(!ask||!request)return;
     // Replace the current reply after a failed send. Earlier faces stay fixed.
+    if(ask.decision.contribution){void run({...request,contribution:value});return;}
     const answers=request.answers.filter(a=>a.request!==ask.request);
     void run({...request,answers:[...answers,{request:ask.request,value}]});
   }

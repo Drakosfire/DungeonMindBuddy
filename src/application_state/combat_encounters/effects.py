@@ -189,7 +189,16 @@ class StandardTerm(_State):
         return self
 
 
+class CapabilityTerm(_State):
+    choice: str = Field(pattern=r"^[a-f0-9]{64}$")
+    kind: Literal["link", "armor", "light", "skill"]
+    expires: int = Field(gt=0)
+    value: int | None = None
+    detail: Label | None = None
+
+
 class OngoingEffect(_State):
+    capability: CapabilityTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     standard: StandardTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     activation: ActivatedTerm | None = Field(default=None, exclude_if=lambda value: value is None)
     roll_grant: RollGrant | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -233,6 +242,13 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.capability and (
+            len(self.target_ids)!=1 or self.summon_ids or self.owner_id or self.instructions
+            or self.standard or self.activation or self.rounds_left is None or self.delayed
+            or self.next_attack or self.terrain or self.prevention or self.condition
+            or self.sense or self.speed or self.stages or self.roll_grant
+        ):
+            raise ValueError("Invalid funded effect")
         if self.standard and (
             len(self.target_ids)!=1 or self.summon_ids or self.owner_id
             or self.concentration != bool(self.standard.spell) or self.instructions

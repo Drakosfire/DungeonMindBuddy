@@ -70,6 +70,7 @@ export interface CombatEntity {
   hp: number | string | null;
   max_hp: number | string | null;
   temp_hp: number;
+  temp_expires?: "finish_long_rest";
   defeated: boolean;
   waiting_to_enter?: boolean;
   companion?: {controller_id:string; initiative:'after'|'independent'};

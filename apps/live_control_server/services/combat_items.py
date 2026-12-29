@@ -40,6 +40,7 @@ class Use(Closed):
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
     wake: str | None = Field(None, max_length=128)
     commit: Literal[True]
+    contribution: list[StrictInt]|None=Field(None,max_length=24,exclude_if=lambda v:v is None)
     answers: list[Answer] = Field(max_length=3)
 
     @property
@@ -93,6 +94,10 @@ def check_effects(state, actors, source, dest, mode):
         raise Conflict(f"Open Effects and resolve {name}’s {prompt.instruction} first.")
     for effect in state.active:
         if effect.standard and not (effect.concentration and effect.source_id==dest.id):
+            continue
+        if effect.capability and not (effect.concentration and effect.source_id==dest.id):
+            continue
+        if effect.next_attack and effect.next_attack.role=="defender" and mode in ("melee","ranged","thrown","spell"):
             continue
         if effect.activation:
             continue
@@ -426,11 +431,18 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
             hp=result["after"]["state"]["hp"],
             remove_labels=["Unconscious"] if not dest.hp else [],
         )
+    from . import funded_actions
+    if attack:
+        question=funded_actions.contribution(draft,x,actors,event,result["strike"]["critical"],"weapon",x.contribution)
+        if question:
+            return question
+    else:
+        check(x.contribution is None)
     receipt = dict(
         events=[event],
         cast=str(x.cast),
         artifact=immediate.PIN if offer else grants.PIN,
-        receipt=digest(result),
+        receipt=digest([result,event]),
         ended=consumed,
     )
     changed = cast_commit.change(saved, x, receipt)

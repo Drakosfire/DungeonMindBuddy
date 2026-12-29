@@ -91,6 +91,7 @@ def resolve(saved, attempt, spec, grant, actor):
         "ended": [],
         "payment": result["payment"],
         "events": [
-            {"target": actor.id, "hit": False, "temporary": result["temporary"]}
+            {"target": actor.id, "hit": False, "temporary": result["temporary"],
+             "temp_expires": actor.temp_expires if result["choice"]=="keep_old" else None}
         ],
     }

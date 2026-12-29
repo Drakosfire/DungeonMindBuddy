@@ -119,7 +119,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             target_ids=targets,
             summon_ids=[],
             owner_id=None,
-            concentration=bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
+            concentration=terms.pop("focus",False) or bool(terms.get("standard",{}).get("spell")) or ("roll_grant" in terms and terms["roll_grant"].get("armor") != "elapsed"),
             notes=notes,
             instructions=terms.pop("instructions", []),
             rounds_left=terms.pop("rounds_left", None),
@@ -162,7 +162,7 @@ def _condition_notes(term):
 def change(saved, attempt, result, payment=None):
     targets = attempt.targets
     if any("temporary" in event for event in result["events"]):
-        if targets or len(result["events"]) != 1 or payment is None:
+        if targets or len(result["events"]) != 1 or (payment is None and not result.get("funded_bundle")):
             raise Conflict("Unexpected temporary HP recipient.")
         targets = [attempt.actor]
     if (
@@ -202,7 +202,12 @@ def change(saved, attempt, result, payment=None):
                 for field in ("hp", "temp_hp", "conditions", "defeated")
             },
         )
+        if "temp_expires" in row:
+            prior[k].setdefault("temp_expires",row["temp_expires"])
         if "temporary" in event:
+            row.pop("temp_expires",None)
+            if event.get("temp_expires"):
+                row["temp_expires"]=event["temp_expires"]
             row["temp_hp"] = event["temporary"]
             continue
         if "restored" in event:
@@ -212,6 +217,8 @@ def change(saved, attempt, result, payment=None):
             continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
+        if not row["temp_hp"]:
+            row.pop("temp_expires",None)
         if "death_marker" in event:
             if not life["dead"] or event["death_marker"] != {
                 "kind": "frozen_statue",
@@ -439,6 +446,7 @@ def undo(saved, cast, refund=None):
         raise Conflict("Only the most recent unchanged cast can be undone.")
     for row in data["entities"]:
         if row["id"] in last["before"]:
+            row.pop("temp_expires",None)
             row.update(last["before"][row["id"]])
     if last["effects"] is not None:
         data["effects"] = last["effects"]

@@ -222,6 +222,18 @@ def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
 
     with pytest.raises(Conflict, match="Accept"):
         handle()
+    from apps.live_control_server.services.player_inventory import stock
+
+    with monkeypatch.context() as m:
+        m.setattr(f, "bind", lambda *_: state)
+        m.setattr(stock.db, "history", lambda *args, **kwargs: [])
+        m.setattr(f, "settle", lambda *_: dict(status="ask"))
+
+        def revoke():
+            raise Conflict("revoked")
+
+        with pytest.raises(Conflict, match="revoked"):
+            i.handle(scope, 1, s.encounter_id, x, revoke, NS(subject="owner"))
     sheet.revision += 1
     with pytest.raises(Conflict):
         handle()
@@ -233,3 +245,118 @@ def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
     x = x.model_copy(update=dict(occurrence="finish_short_rest"))
     with pytest.raises(Conflict):
         handle()
+
+
+def test_linked_costs_and_resume():
+    for pool in ("ranger_favored_enemy", "slot:1"):
+        saved, stats, state = fixture("Ranger", "Human")
+        route = next(r for r in f.project(*state)["routes"] if r["pool"] == pool)
+        facts = dict(target="b", distance=30, visible=True)
+        with pytest.raises(Conflict):
+            apply(saved, stats, state, pool=pool, facts=dict(facts, visible=False))
+        with pytest.raises(Conflict):
+            apply(saved, stats, state, pool=pool, facts=dict(facts, target="a"))
+        after = apply(saved, stats, state, pool=pool, facts=facts)
+        (e,) = after.draft.effects.active
+        assert e.rounds_left == 600 and e.concentration and e.target_ids == ["b"]
+        assert [(a.pool, a.remaining) for a in after.draft.pools] == [(pool, 1)]
+        assert {a.pool for a in after.draft.expenditures} == (
+            {"bonus", "slot"} if pool == "slot:1" else {"bonus"}
+        )
+        check = dict(link=e.id, skill="Wisdom (Survival)", modifier=3, dice=[14, 5])
+        observed = apply(after, stats, state, choice=route["key"], facts=check)
+        assert "17" in observed.draft.last_cast.ability
+        assert not observed.draft.funding_history[-1].receipts
+        from tests.test_item_actions import setup, c
+
+        _, sheet, x, items = setup()
+        sheet.sheet.classes = "Ranger 1"
+        x = x.model_copy(update=dict(revision=after.revision))
+        sheet.sheet.level = 1
+        sheet.sheet.proficiency = 2
+        items[0]["reviews"][0]["observation"]["binding"].pop("rider")
+        for v in [[16], [1], [2]]:
+            q = c.resolve(after, sheet, x, items, [])
+            assert q["status"] == "ask"
+            if q["decision"]["kind"] == e.name:
+                x = x.model_copy(update=dict(contribution=v))
+                continue
+            x.answers.append(c.Answer(request=q["request"], value=v))
+        changed = c.resolve(after, sheet, x, items, [])[0]
+        assert changed.entities[1].hp == 5
+
+
+def test_transfer_requires_drop_retains_deadline_and_undo():
+    saved, stats, state = fixture("Ranger", "Human")
+    stats.update(abilities={"str": 14}, proficiency=2)
+    saved.draft.entities.append(
+        saved.draft.entities[1].model_copy(update={"id": "c", "order": 3})
+    )
+    marked = apply(
+        saved,
+        stats,
+        state,
+        pool="ranger_favored_enemy",
+        facts=dict(target="b", visible=True, distance=5),
+    )
+    e = marked.draft.effects.active[0]
+    move = dict(
+        choice=e.capability.choice,
+        facts=dict(target="c", visible=True, distance=20, link=e.id),
+    )
+    with pytest.raises(Conflict):
+        apply(marked, stats, state, **move)
+    from apps.live_control_server.services import standard_actions
+
+    strike = standard_actions.Use(
+        actor="a",
+        target="b",
+        cast=uuid4(),
+        form="strike",
+        facts=dict(distance=5, roll=dict(faces=[20])),
+        commit=True,
+        revision=marked.revision,
+    )
+    question = standard_actions.settle(marked, strike, stats, [])
+    assert question["decision"]["count"] == 2
+    hit = standard_actions.settle(
+        marked, strike.model_copy(update=dict(contribution=[5, 5])), stats, []
+    )
+    assert hit.entities[1].hp == 0
+    marked.draft.round += 1
+    marked.draft.expenditures = []
+    e.rounds_left -= 1
+    with pytest.raises(Conflict):
+        apply(marked, stats, state, **move)
+    marked.draft.entities[1].hp = 0
+    after = apply(marked, stats, state, **move)
+    assert after.draft.pools == marked.draft.pools
+    assert after.draft.effects.active[0].rounds_left == 599
+    assert after.draft.effects.active[0].target_ids == ["c"]
+    assert [r.pool for r in after.draft.expenditures] == ["bonus"]
+    undo = f.cast_commit.undo(after, after.draft.last_cast.cast)
+    assert undo.effects.active == marked.draft.effects.active
+    marked.draft.effects.active = []
+    with pytest.raises(Conflict):
+        apply(marked, stats, state, **move)
+
+
+def test_owned_temporary_points_expire_once_and_undo():
+    before, stats, state = fixture("Ranger", "Human")
+    actor = before.draft.entities[0]
+    actor.temp_hp = 1
+    actor.temp_expires = "finish_long_rest"
+    restored = apply(before, stats, state, occurrence="finish_long_rest")
+    assert not restored.draft.entities[0].temp_hp
+    undone = f.cast_commit.undo(restored, restored.draft.last_cast.cast)
+    assert (
+        undone.entities[0].temp_hp == 1
+        and undone.entities[0].temp_expires == "finish_long_rest"
+    )
+    actor.temp_expires = None
+    assert (
+        apply(before, stats, state, occurrence="finish_long_rest")
+        .draft.entities[0]
+        .temp_hp
+        == 1
+    )

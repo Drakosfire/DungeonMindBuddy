@@ -706,6 +706,13 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.capability:
+            if effect.concentration:
+                facts["effects"][effect.id]={"rule":"reviewed:maintenance-only"}
+            if (effect.capability.kind=="link" and effect.source_id==actor and "save" not in spec
+                    and targets.intersection(effect.target_ids)):
+                raise Conflict("Resolve the additional damage on this spell attack at the table.")
+            continue
         if effect.standard:
             if effect.concentration:
                 facts["effects"][effect.id]={"rule":"reviewed:maintenance-only"}
@@ -860,7 +867,7 @@ def evaluate(saved, attempt, binding):
     snap["review"]["snapshot"] = digest(x)
     for actor_id, ac in snap["ac"].items():
         if ac is not None:
-            snap["ac"][actor_id] = ac + roll_cast.activation_bonus(state, actor_id)
+            snap["ac"][actor_id] = max([ac]+[e.capability.value for e in state.active if e.capability and e.capability.kind=="armor" and actor_id in e.target_ids and e.rounds_left] if state else [ac]) + roll_cast.activation_bonus(state, actor_id)
     armor = roll_cast.armor_sources(state)
     if armor and "save" not in spec:
         snap["review"]["armor_grants"] = armor

@@ -143,6 +143,11 @@ def _sample(saved, sample, emitters, rules):
     sources = []
     for identity, item, info in emitters:
         distance = sample.distances[info["id"]]
+        if identity is None:
+            if distance is not None and distance<=info["feet"]+info["additional_dim"]:
+                band="bright" if distance<=info["feet"] else "dim"
+                sources.append(dict(source=info["id"],kind=lighting.bands(**rules)[band],magical=True))
+            continue
         if distance is not None:
             sources.extend(
                 lighting.sources(
@@ -225,6 +230,15 @@ def observe(scope, version, principal, saved, request):
         emitters = _emitters(
             scope, version, candidates, campaign, rows, current, rules, placement
         )
+    from . import funding
+    for e in saved.draft.effects.active if saved.draft.effects else []:
+        if getattr(e,"capability",None) and e.capability.kind=="light" and e.rounds_left:
+            rule=funding.release()[1]["choices"].get(e.capability.choice)
+            if not rule:
+                raise Conflict("Check the source of the active light.")
+            light=rule["effect"]["program"]["ports"]["subscriptions"]["light"]
+            emitters.append((None,None,dict(actor=e.source_id,id=e.id,name=e.capability.detail,session=session,
+                feet=light["bright"],additional_dim=light["dim"],band="bright",magical=True)))
     lights = [s for _, _, s in emitters]
     if len(lights) > 256:
         raise Conflict("Too many lights to check together.")

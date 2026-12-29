@@ -25,6 +25,7 @@ class Roll(Closed):
 
 
 class Observations(Closed):
+    contribution: StrictInt | None = Field(None,exclude_if=lambda v:v is None)
     roll: Roll | None = None
     distance: StrictInt | None = None
     feet: StrictInt | None = None
@@ -62,6 +63,7 @@ class Inspect(Closed):
 
 
 class Use(Closed):
+    contribution: list[StrictInt]|None=Field(None,max_length=24,exclude_if=lambda v:v is None)
     actor: Identity
     revision: int = Field(strict=True, gt=0)
     form: Identity
@@ -262,6 +264,14 @@ def check_facts(draft, x, stats, dest, a, ended):
         if known is not None:
             a["roll"]["modifier"] = known
         require("modifier" in a["roll"], "Enter the check modifier.")
+        benefits = [e for e in draft.effects.active if e.capability and e.capability.kind=="skill"
+                    and x.actor in e.target_ids and skill.casefold()==e.capability.detail.casefold() and e.rounds_left] if draft.effects else []
+        if benefits:
+            sides=max(e.capability.value for e in benefits)
+            require(x.facts.contribution and 1<=x.facts.contribution<=sides,f"Enter the d{sides} for this skill check.")
+            a["roll"]["modifier"]+=x.facts.contribution
+        else:
+            require(x.facts.contribution is None,"Check the selected skill.")
         help_ids = [
             e.id
             for e in terms(draft, x.actor, "assist_roll")
@@ -306,6 +316,10 @@ def attack_modifiers(draft, src, dst, visible, close):
 
     ended = [e.id for e in terms(draft, src.id, "hidden")]
     adv = bool(ended)
+    for e in draft.effects.active if draft.effects else []:
+        if e.next_attack and e.next_attack.role=="defender" and dst.id in e.target_ids:
+            adv=True
+            ended.append(e.id)
     dis = bool(terms(draft, dst.id, "hidden"))
     for e in terms(draft, dst.id, "assist_attack"):
         helper = next((r for r in draft.entities if r.id == e.source_id), None)
@@ -443,6 +457,7 @@ def settle(saved, x, stats, rows, verified=()):
     held = readied(draft, x.actor, x.triggered, key) if x.triggered else None
     ended = [x.triggered] if held else []
     a = x.facts.model_dump(exclude_none=True)
+    a.pop("contribution",None)
     if dest:
         a.update(target=dest.id)
     if key == "reserve":
@@ -545,6 +560,10 @@ def settle(saved, x, stats, rows, verified=()):
                         prone=False,
                     ),
                 )
+        from . import funded_actions
+        question=funded_actions.contribution(draft,x,{actor.id:combat_items.actor(actor),dest.id:combat_items.actor(dest)},event,r["critical"],"unarmed",x.contribution)
+        if question:
+            return question
         events.append(event)
     pos = state.selected_position() if state else None
     later = state.history.ticks[pos + 1 :] if pos is not None else []
