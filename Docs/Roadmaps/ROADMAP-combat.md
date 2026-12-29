@@ -1,5 +1,71 @@
 # Combat Tracker
 
+## Evasive Footwork on your turn
+
+Open the pinned sheet in a saved, placed Combat encounter. Under
+**Attacks**, choose **Evasive Footwork → Use**. Enter the d8 result.
+The first shared maneuver asks how many dice remain before use if the
+balance is unknown. Later uses read the same encounter balance as
+Commander’s Strike and Precision Attack. **Apply** spends one die and
+the Bonus Action. The reason appears in place of Use when unavailable.
+
+- Disengaged covers movement until actual departure. Preparing end checks,
+  moving the selection and reviewing history do not advance the clock.
+  Movement is adjudicated at the table. Other reactions remain available.
+- AC +5 from a roll of 5 lasts through intervening turns. The tracker
+  and incoming attacks use 24 for recorded AC 19. Additions precede AC
+  minimums. The sheet header labels the printed value separately.
+- Undo ability reverses the latest unchanged activation and payment.
+  Ending a single term does not refund its costs or cancel its sibling.
+  Retry retains the original operation. Unlocking a past turn charges
+  that occurrence. Only unexpired terms survive to the processed turn.
+  Past attacks retain their recorded results.
+
+[Gold transfer and paired receipts](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/activated)
+· [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/96)
+· [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/10029)
+· [Serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10031)
+· [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+
+The frozen comparison added two executable choices, Cunning Action’s
+Disengage option and free Patient Defense. Both are offline controls.
+The other Cunning Action options, Focus plus Dodge and Tactical Shift’s
+Second Wind movement need further work. All 339 spell decisions held steady.
+
+### Activation verification
+
+Reviewed heads 604a1805176e and 5365c845ab96 passed the same 283 focused
+Python checks, 236 UI tests and type checks. The separate database run
+passed nine cases. With BUDDY_ATTACK_WORKER pointing at the controls
+build of attacks, run tests/test_activated.py and the recognized attack
+cases in tests/application_state/test_player_inventory_postgres.py using
+the disposable application database. Run the Immediate, ongoingEffects
+and CombatRosterModule UI tests. Exercise a pending end check before
+departure, a change of selected row, a repeat request and an unlocked
+prior turn. An isolated Chromium rehearsal started with three dice and
+rolled 5. The worker returned two dice, two attacks and AC 24.
+
+The first review found premature expiry during staged saves and draft
+Undo restoring removed grants. Keep payment reversal on the server.
+A local Undo cannot recreate a removed server-issued term. The new
+optional term and receipt fields require forward recovery once written.
+
+[Release 5cf444198791](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52553476381)
+passed publication, activation, readiness and signed-out checks. Signed
+in to Elderwyld, the standard Old Bath House encounter at revision 297
+showed Evasive Footwork beside Commander’s Strike on Baergrom’s v2
+sheet. The saved cursor was reviewing Caelynn’s turn at position 10
+of 13. The ability correctly asked for an unlock. To use it, navigate
+to Baergrom’s own turn and unlock only if correcting a recorded turn.
+
+For the rehearsal, exclude same-title session scenes and templates.
+Use read-only database connections. Deep-copy the standard record and
+simulate a fresh own start in memory. The production worker accepted
+5 on the d8 with four test dice, projected 19 to 24, left three dice
+and two attacks, and held the spent Bonus Action. Undo removed both
+terms and voided the test debits. No save, navigation or unlock was
+submitted. The saved revision stayed at 297.
+
 ## Precision Attack on a miss
 
 On Baergrom’s saved, placed turn open **Attacks → Greataxe → Attack**.

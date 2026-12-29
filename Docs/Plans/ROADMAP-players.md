@@ -1,5 +1,12 @@
 # Players in Buddy
 
+**Evasive Footwork** · [Combat activation and timing](../Roadmaps/ROADMAP-combat.md#evasive-footwork-on-your-turn).
+The Fighter 6 profile verifies both parts of the printed maneuver across
+the second page’s columns and checks the shared die evidence. A class or
+a feature name alone cannot grant it. Other layouts and ranks require
+reviewed evidence. The immutable sheet supplies printed AC and die size.
+Combat owns current AC, temporary terms and remaining dice.
+
 **Precision Attack** · [Combat settlement](../Roadmaps/ROADMAP-combat.md#precision-attack-on-a-miss).
 Players supplies the revision, class rank and immutable printed feature.
 The Fighter 6 profile checks the maneuver and die evidence on page 2
