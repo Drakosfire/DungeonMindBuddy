@@ -204,3 +204,203 @@ def test_staged_hold(phase):
         t.commit(saved.draft, "Magic")
     saved.draft.effects.active.clear()
     assert not e.Turn(saved, "a", {}, [], uuid4()).reason("Magic")
+
+
+def replay_fixture():
+    from application_state.combat_encounters.effects import EncounterEffects
+
+    saved, sheet, x, items = setup()
+    saved.draft.round = 8
+    saved.draft.entities[0].name = "Caelynn"
+    saved.draft.effects = EncounterEffects(
+        active=[],
+        recent=[],
+        pending=[],
+        review_summons=[],
+        cursor=10,
+        processed=13,
+        history=dict(
+            version=1,
+            stream="bath",
+            intervals=[],
+            decisions=[],
+            ticks=[
+                dict(kind="turn.start", id="first", actor="a", number=8),
+                dict(kind="effect.applied", id="apply", actor="a", number=8),
+                dict(kind="turn.end", id="end", actor="a", number=8),
+                dict(kind="turn.start", id="second", actor="b", number=8),
+                dict(kind="round.end", id="wrap", actor=None, number=8),
+                dict(kind="turn.start", id="later", actor="a", number=9),
+                dict(kind="turn.start", id="last", actor="b", number=9),
+            ],
+        ),
+    )
+    return saved, sheet, x, items
+
+
+def test_unlock_retroactive_crossbow_no_duplicate_or_later_refill():
+    from apps.live_control_server.services import (
+        combat_items as c,
+        cast_commit,
+        paid_slots,
+    )
+
+    saved, sheet, x, items = replay_fixture()
+    state = saved.draft.effects
+
+    def account():
+        return e.Turn(saved, x.actor, vars(sheet.sheet), [], uuid4())
+
+    state.cursor, state.retcon, saved.draft.round = 12, "later", 9
+    account().commit(saved.draft, "paid")
+    later = account().windows
+    state.cursor, state.retcon, saved.draft.round = 10, None, 8
+    assert paid_slots.turn(saved.draft, "a") is None
+    with pytest.raises(e.Conflict, match="Unlock"):
+        c.resolve(saved, sheet, x, items, [])
+    state.retcon = "first"
+    assert paid_slots.turn(saved.draft, "a")
+    assert account().windows["turn"] != later["turn"]
+    assert account().balances["slot"]["left"] == 1
+    ask = c.resolve(saved, sheet, x, items, [])
+    x.answers.append(c.Answer(request=ask["request"], value=[1]))
+    change, _, count, _ = c.resolve(saved, sheet, x, items, [])
+    assert count == 1
+    assert change.effects.history == state.history
+    reloaded = type(change).model_validate_json(change.model_dump_json(by_alias=True))
+    saved = saved.model_copy(update={"draft": reloaded, "revision": saved.revision + 1})
+    assert account().reason("Attack") == "Action spent this turn."
+    with pytest.raises(e.Conflict, match="Already recorded"):
+        c.resolve(saved, sheet, x, items, [])
+    reversal = cast_commit.undo(saved, x.cast)
+    assert reversal.effects.retcon == "first"
+    assert reversal.expenditures[0].window == later["own"]
+    adjusted = account().adjudicate(
+        e.Decision(
+            actor="a",
+            revision=2,
+            cast=uuid4(),
+            adjust="action",
+            spend=False,
+            reason="Wrong attacker",
+            commit=True,
+        )
+    )
+    saved = saved.model_copy(update={"draft": adjusted})
+    assert not account().reason("Attack")
+    saved.draft.effects.cursor, saved.draft.effects.retcon, saved.draft.round = (
+        12,
+        "later",
+        9,
+    )
+    assert account().reason("Attack") and not account().balances["slot"]["left"]
+
+
+def test_unlock_cannot_redirect_actor_round_tick_or_stream():
+    from application_state.combat_encounters.effects import preserve_starts
+
+    saved, *_ = replay_fixture()
+    old = saved.draft
+    opened = old.model_copy(deep=True)
+    opened.effects.retcon = "first"
+    preserve_starts(old, opened)
+    for field, value in [("active_turn_entity_id", "b"), ("round", 9)]:
+        with pytest.raises(ValueError, match="recorded actor"):
+            type(old).model_validate({**opened.model_dump(by_alias=True), field: value})
+    for field, value in [("retcon", "later"), ("cursor", 13), ("cursor", 9)]:
+        bad = opened.model_copy(deep=True)
+        setattr(bad.effects, field, value)
+        with pytest.raises(ValueError, match="recorded actor"):
+            type(old).model_validate(bad.model_dump(by_alias=True))
+    opened.effects.history.stream = "replaced"
+    with pytest.raises(e.Conflict, match="before unlocking"):
+        preserve_starts(old, opened)
+
+
+def test_first_retcon_preserves_later_legacy_payment():
+    saved, _, x, _ = replay_fixture()
+    rows = [
+        dict(
+            version=1,
+            stock_event=dict(
+                encounter=str(saved.encounter_id), activation="Action", turn=9
+            ),
+        )
+    ]
+    saved.draft.effects.retcon = "first"
+    e.Turn(saved, x.actor, {}, rows, uuid4()).commit(saved.draft, "bonus")
+    saved.draft.effects.cursor, saved.draft.effects.retcon, saved.draft.round = (
+        12,
+        "later",
+        9,
+    )
+    later = e.Turn(saved, x.actor, {}, rows, uuid4())
+    assert later.reason("Attack") and not later.reason("bonus")
+
+
+def test_opening_turn_does_not_reuse_future_receipts():
+    saved, *_ = replay_fixture()
+    saved.draft.effects.history.ticks[0].kind = "turn.end"
+    saved.draft.effects.retcon = "first"
+    selected = e.turns(saved, "a")
+    saved.draft.effects = None
+    assert e.turns(saved, "a") == selected
+
+
+def test_same_round_legacy_hold_is_local_and_new_stock_is_not_reimported():
+    saved, _, x, _ = replay_fixture()
+    state = saved.draft.effects
+    state.history.ticks[-2].number = 8
+    state.retcon = "first"
+    rows = [
+        dict(
+            version=1,
+            operation="old",
+            stock_event=dict(
+                encounter=str(saved.encounter_id), activation="Action", turn=8
+            ),
+        )
+    ]
+
+    def quote():
+        return e.Turn(saved, x.actor, {}, rows, uuid4())
+
+    correction = e.Decision(
+        actor=x.actor,
+        revision=1,
+        cast=uuid4(),
+        adjust="action",
+        spend=False,
+        reason="Used on second turn",
+        commit=True,
+    )
+    saved.draft.expenditures = quote().adjudicate(correction).expenditures
+    assert not quote().reason("Attack")
+    state.cursor, state.retcon = 12, "later"
+    assert quote().reason("Attack")
+    rows.clear()
+    e.Turn(saved, x.actor, {}, [], "new").commit(saved.draft, "Attack")
+    rows.append(
+        dict(
+            version=2,
+            operation="new",
+            stock_event=dict(
+                encounter=str(saved.encounter_id), activation="Action", turn=8
+            ),
+        )
+    )
+    assert not quote().prior
+    state.cursor, state.retcon = 10, "first"
+    assert not quote().reason("Attack")
+
+
+def test_draft_cast_must_not_travel_between_turns():
+    from types import SimpleNamespace as N
+
+    saved, *_ = replay_fixture()
+    saved.draft.effects.cursor = 13
+    after = saved.draft.model_copy(deep=True)
+    after.pools.append(N(actor="a", operation="cast"))
+    after.effects.cursor = 10
+    with pytest.raises(e.Conflict, match="turn selection"):
+        e.draft_activation(None, saved, after)

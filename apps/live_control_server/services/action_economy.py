@@ -51,9 +51,17 @@ def turns(saved, actor):
     effects = draft.effects
     history = effects and effects.history
 
+    position = (
+        effects.selected_position()
+        if effects and effects.cursor < effects.processed
+        else None
+    )
+
     def anchor(who):
         if history:
-            for tick in reversed(history.ticks):
+            # A later start by the same actor belongs to a different budget.
+            ticks = history.ticks if position is None else history.ticks[: position + 1]
+            for tick in reversed(ticks):
                 if tick.kind == "turn.start" and (not who or tick.actor == who):
                     return digest([str(saved.encounter_id), history.stream, tick.id])
         if effects:
@@ -62,6 +70,10 @@ def turns(saved, actor):
                     return digest([str(saved.encounter_id), a.stream, a.id])
         # A checkpoint drops ticks, never a current expenditure. Opening
         # an old encounter without any tick gets a stable initial window.
+        if position is not None:
+            # No prior start or checkpoint for this actor. Never borrow a
+            # receipt from a later turn, even if it was recorded first.
+            return digest([str(saved.encounter_id), actor, "initial"])
         for r in reversed(draft.expenditures):
             if r.actor == actor and r.own and r.turn:
                 return r.own if who else r.turn
@@ -114,23 +126,28 @@ def weapon_profile(sheet):
 
 def legacy(saved, actor, rows, windows):
     draft = saved.draft
-    if any(r.actor == actor for r in draft.expenditures):
-        return []
-    prior = stock.item_turn(rows, saved.encounter_id, draft.round)
+    # Older stock entries only prove a round. Keep that conservative hold
+    # on each ambiguous occurrence until the GM corrects the selected one.
+    # A newer payment (even a voided one) already has its own exact window.
+    number = draft.round
+    receipts = [r for r in draft.expenditures if r.actor == actor]
+    events = {r.event for r in receipts}
+    rows = [r for r in rows if r.get("operation") not in events]
+    prior = stock.item_turn(rows, saved.encounter_id, number)
     keys = [
         "action" if k == "attack" else "bonus"
         for k in ("attack", "restore")
         if prior[k]["spent"]
     ]
     if any(
-        p.actor == actor and p.spent_turn == digest([draft.round, actor])
+        p.actor == actor and p.spent_turn == digest([number, actor])
         for p in draft.pools
     ):
         keys.append("slot")
     return [
         Expenditure(
             actor=actor,
-            event="legacy-" + k,
+            event=f"legacy-{number}-{k}",
             pool=k,
             units=1,
             window=windows["turn" if k == "slot" else "own"],
@@ -138,6 +155,12 @@ def legacy(saved, actor, rows, windows):
             turn=windows["turn"],
         )
         for k in keys
+        if not any(
+            r.pool == k
+            and r.window == windows["turn" if k == "slot" else "own"]
+            and r.event.startswith("legacy-")
+            for r in receipts
+        )
     ]
 
 
@@ -173,7 +196,9 @@ class Turn:
             a.id == actor and (a.defeated or a.waiting_to_enter) for a in draft.entities
         )
         effects = draft.effects
-        self.replay = bool(effects and effects.cursor < effects.processed)
+        self.replay = bool(
+            effects and effects.cursor < effects.processed and effects.replay_locked
+        )
         if effects and any(
             actor in e.target_ids
             and (
@@ -208,7 +233,7 @@ class Turn:
 
     def reason(self, operation):
         if self.replay:
-            return "Return to the current turn before acting."
+            return "Unlock this turn to make changes."
         if self.blocked:
             return "Out of combat."
         if self.actor != self.saved.draft.active_turn_entity_id:
@@ -352,17 +377,20 @@ def draft_activation(conn, saved, draft):
     from application_state.combat_encounters.effects import preserve_starts
 
     preserve_starts(old, draft)
-    if (old.effects.processed if old.effects else 0) != (
-        draft.effects.processed if draft.effects else 0
-    ):
-        raise Conflict("Save the current turn before casting.")
+
+    def selection(d):
+        f = d.effects
+        return (d.round, f.cursor if f else 0, f.processed if f else 0, f and f.retcon)
+
+    if selection(old) != selection(draft):
+        raise Conflict("Save the turn selection before casting.")
     actor, operation = actions[0]
     row = next((a for a in old.entities if a.id == actor), None)
     if not row or not row.player_sheet or (old.effects and old.effects.pending):
         raise Conflict("Check the caster and resolve outstanding checks first.")
     pin = row.player_sheet
     prior = []
-    if saved.placement and not any(r.actor == actor for r in old.expenditures):
+    if saved.placement:
         scope = Scope(world_id=saved.world_id, native_world_id=pin.native_world_id)
         p = saved.placement
         prior = stock.db.history(
