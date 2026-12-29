@@ -174,6 +174,26 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
                         lambda *_: pytest.fail('recap opened a whole body'))
     selection = dict(source_artifact_id=receipt.source_artifact_id,
                      source_revision_id=receipt.source_revision_id, content_sha256=sha256(raw).hexdigest())
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.corpus_source_navigation import (
+        NativeBodyNavigation,
+    )
+
+    nav = NativeBodyNavigation(SimpleNamespace(
+        fence=None, native_corpus_context=context, native_source_authority=context.authority,
+        request=SimpleNamespace(message="Who repaired the bridge?"),
+    ))
+    legacy = native_direct_source_handle(context.authority, **selection)
+    marked = native_direct_source_handle(context.authority, passage_only=True, **selection)
+    offered = {row.handle for row in nav.offered()}
+    assert marked in offered and legacy not in offered
+    selection_event = SimpleNamespace(selected_handles=(legacy,))
+    assert not nav.legacy_recap_sources(selection_event, eligible=set())
+    recovered = nav.legacy_recap_sources(selection_event, eligible=offered)
+    assert recovered[legacy] == nav._source_choices()[marked]
+    assert legacy not in nav._source_choices()
+    assert not requested
     result = core.read_direct_native_source(context, authority=context.authority,
         user_text='Who repaired the bridge?' if match else 'Where is the observatory?', **selection)
     if not match:
@@ -886,7 +906,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
-    pytest.param('direct-published-bound', False, id='direct-published-bound'),
+    pytest.param('direct-legacy-recovery', False, id='direct-legacy-recovery'),
     pytest.param('direct-published-hint', False, id='direct-published-hint'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
@@ -911,27 +931,46 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    bounded = route == "direct-published-bound"
-    if bounded:
+    legacy_recovery = route == "direct-legacy-recovery"
+    if legacy_recovery:
         from apps.live_control_server.services.corpus_source_navigation import (
             NativeBodyNavigation,
         )
+        from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
 
+        route = "direct-published"
+        prior = set()
+        recovered = []
         original_choices = NativeBodyNavigation._source_choices
+        advance = PlanJevDriver._advance_settled_build
 
-        def passage_choices(self):
-            choices = original_choices(self)
-            authority = self.adapter.native_corpus_context.authority
-            for handle in tuple(self._recap_handles):
+        def old_menu(nav):
+            choices = original_choices(nav)
+            for handle in tuple(nav._recap_handles):
                 pair, digest, _ = choices[handle]
-                marked = native_direct_source_handle(authority, *pair, digest, passage_only=True)
-                choices[marked] = choices.pop(handle)
-                self._recap_handles.remove(handle)
-                self._recap_handles.add(marked)
+                old = native_direct_source_handle(nav.adapter.native_corpus_context.authority, *pair, digest)
+                prior.add(old)
+                nav._recap_handles.remove(handle)
+                nav._recap_handles.add(old)
+                choices[old] = choices.pop(handle)
             return choices
 
-        monkeypatch.setattr(NativeBodyNavigation, "_source_choices", passage_choices)
-        route = "direct-published"
+        def resume(driver, previous, *, source_view=None):
+            if previous is not None and prior.intersection(previous.selection_event.selected_handles):
+                active = driver.adapter.fence.turn
+                saved = driver.adapter.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
+                assert previous.selection_event in saved.graph_context_execution.events
+                assert not any(type(e) is NativeDirectSourceAuthorizedV1 for e in saved.graph_context_execution.events)
+                recovered.append(saved.turn_id)
+                monkeypatch.setattr(NativeBodyNavigation, "_source_choices", original_choices)
+                driver.native_sources = None
+                driver.adapter._native_source_navigator = None
+                return advance(driver, None)
+            return advance(driver, previous, source_view=source_view)
+
+        monkeypatch.setattr(NativeBodyNavigation, "_source_choices", old_menu)
+        monkeypatch.setattr(PlanJevDriver, "_advance_settled_build", resume)
+    bounded = route == "direct-published"
     authored_full = route == 'broad-with-attachment'
 
     def send(client, _world, body, _decisions):
@@ -1260,7 +1299,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
         assert opened.status_code == 200 and opened.json()['content'] == additional
 
-    if bounded:
+    if legacy_recovery:
+        assert recovered == [case.turn.turn_id]
+        grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
+        assert any(g.selected_handle() in prior for g in grants)
+        assert all(g.passage_only is None for g in grants)
+    elif bounded:
         grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
         marked = {g.event_id for g in grants if g.passage_only}
         assert marked and len(marked) < len(grants)

@@ -272,3 +272,9 @@ admits a verified published passage or an unavailable result. Reject a full
 body even at an identical revision, including on replay. Unmarked historical
 grants retain their original identity and replay rules. Deploy compatible
 readers before offering marked handles and recover forward after new writes.
+
+Fresh direct recap offers use the passage-only handle. Resolve an older handle
+only for an already acknowledged selection against the original source identity.
+Never offer both handles, or offer the same source again after a historical
+grant. Both versions read through the same bounded Core recap path. After a
+marked grant is saved, recovery requires the reader introduced in #9995.
