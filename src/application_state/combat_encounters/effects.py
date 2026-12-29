@@ -485,7 +485,7 @@ def preserve_starts(before, after):
         return
     # Export/restart can share an autosave batch with turns on either side.
     # Only a compacted suffix of newly observed starts may change the anchors.
-    if old and old.history and new and (not new.history or new.history.stream != old.history.stream):
+    if new and (not old or not old.history or not new.history or new.history.stream != old.history.stream):
         by_actor = {}
         actors = {e.id for e in after.entities}
         for a in [*anchors, *prior]:
@@ -496,7 +496,7 @@ def preserve_starts(before, after):
         changed = {a.actor for a in suffix}
         kept = [a for a in by_actor.values() if a.actor not in changed]
         if (retained == kept + suffix and len(suffix) == len(changed)
-                and changed <= actors and all(a.stream == old.history.stream for a in suffix)
+                and changed <= actors and (not old or not old.history or all(a.stream == old.history.stream for a in suffix))
                 and len(suffix)+len(current) <= advance):
             return
     raise ApplicationStateConflictError("Turn history changed. Reload before advancing or correcting an allowance.")
