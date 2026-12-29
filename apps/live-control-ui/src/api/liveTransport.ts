@@ -1520,7 +1520,9 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
         && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-revalidation" && exact("x-buddy-graph-revalidation", value)
         && /^[a-f0-9]{64}$/.test(value) && path === "/api/live/native-graph-explorer/graph")
-      || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
+      || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1"
+        && ["/api/live/native-graph-explorer/graph", "/api/live/native-graph-explorer/prepare",
+          "/api/live/native-graph-explorer/confirm"].includes(path))
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
       // Advertise the reply channel only. A draft still requires an authorized request for this Send.
       || (path === "/api/live/agent/turn" && key.toLowerCase() === "x-buddy-draft-stream"
