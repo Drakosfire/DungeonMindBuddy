@@ -100,13 +100,13 @@ def test_reference_revalidates_its_own_revision_and_current_facts(converted, mon
     revision = advance("current")
     _forbid_export(monkeypatch, lane)
     reads = []
-    entity = record_graph_discovery.read_record_entity_if_active
+    entity = record_graph_discovery.read_record_entity_claims_if_active
 
     def capture(database, **options):
-        reads.append((options["revision_id"], options["entity_id"]))
+        reads.extend((options["revision_id"], key) for key in options["entity_ids"])
         return entity(database, **options)
 
-    monkeypatch.setattr(record_graph_discovery, "read_record_entity_if_active", capture)
+    monkeypatch.setattr(record_graph_discovery, "read_record_entity_claims_if_active", capture)
     _, query = _query(lane, revision, authored_references=_references(lane, original), authored_only=authored_only)
     assert reads[0] == (original, lane.ids["B"])
     assert (revision, lane.ids["B"]) in reads
@@ -279,3 +279,23 @@ def test_source_pair_rejects_rollback_or_substituted_owner(converted, monkeypatc
     monkeypatch.setattr(record_graph_discovery, "discovery", lambda *args: None)
     with pytest.raises(ValueError, match="storage changed"):
         _query(lane, revision, source=source)
+
+
+def test_record_claims_use_one_authorized_ordered_batch(monkeypatch):
+    head = SimpleNamespace(space_id="w", revision_id="rev")
+    records = SimpleNamespace(repo=SimpleNamespace(record_database=object()), allowed=lambda: True,
+                              _sources=None)
+    discovery = record_graph_discovery.RecordDiscovery(records, head)
+    calls = []
+
+    def capture(database, *, entity_ids, authorize, **options):
+        calls.append(entity_ids)
+        assert authorize(None, "w", "rev", entity_ids)
+        assert not authorize(None, "w", "rev", tuple(reversed(entity_ids)))
+        return tuple(SimpleNamespace(identity=SimpleNamespace(
+            space_id="w", revision_id="rev", entity_id=key)) for key in entity_ids)
+
+    monkeypatch.setattr(record_graph_discovery, "read_record_entity_claims_if_active", capture)
+    keys = ("b", "a", "missing")
+    assert tuple(row.identity.entity_id for row in discovery.get_entity_claims(keys)) == keys
+    assert calls == [keys]
