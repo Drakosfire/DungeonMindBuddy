@@ -2288,3 +2288,12 @@ GM corrections. No turn, ruling or payment was submitted in production.
 That release required returning to the latest turn to act. The
 [retcon controls](#back-next-turn-and-retcons) now allow the GM to
 unlock a recorded prior turn without refreshing its allowances.
+
+### H4/H5 · Intervene before a weapon attack settles
+
+Goal — Let Baergrom spend one shared Superiority Die after a miss and before consequences. Preserve one attack identity, its original d20, action and ammunition. Require consent even when the die could guarantee a hit.
+
+1. RulesIngestion connects reviewed timing, owner, payment and contribution in Gold. Hold incomplete relationships.
+2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
+3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
+4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.
