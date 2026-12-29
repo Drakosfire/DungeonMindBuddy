@@ -629,3 +629,23 @@ def test_level_one_attack_and_magic_providers():
         attempt.answers.append(dict(request=result["request"], value=value))
     result = c.evaluate(saved, attempt, binding)
     assert result["events"][0]["life"]["hp"] == 36
+
+
+@worker
+def test_damage_can_break_readied_spell_without_manual_modifier_review():
+    from application_state.combat_encounters.effects import StandardTerm
+    from tests.test_live_attack import fixture, active, c
+
+    saved, attempt, pair, sheet = fixture(False, [active("focus", "b", ["b"])])
+    saved.draft.effects.active[0].standard = StandardTerm(
+        kind="held", choice="cast", trigger="door opens", until="next_start", spell="a"
+    )
+    attempt.targets = ["b"]
+    attempt.rulings = {"b": c.Ruling(scope="character", save=0)}
+    binding = c.bind(pair, sheet, attempt)
+    for response in [dict(d20=[10], dice={}), dict(faces=[2, 3], apply=False), dict(d20=[2], dice={})]:
+        result = c.evaluate(saved, attempt, binding)
+        attempt.answers.append(dict(request=result["request"], value=response))
+    result = c.evaluate(saved, attempt, binding)
+    assert result["status"] == "proposal" and result["ended"] == ["focus"]
+    assert not cast_commit.change(saved, attempt, result).effects.active

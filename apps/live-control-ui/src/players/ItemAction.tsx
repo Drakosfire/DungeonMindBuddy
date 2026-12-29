@@ -61,6 +61,7 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const held=!host.direction&&d.kind==="attack"&&host.draft.effects&&host.draft.effects.cursor===host.draft.effects.processed&&host.draft.effects.active.find(e=>e.standard?.choice==="weapon"&&e.source_id===host.actor.id);
   const opportunity=!host.direction&&host.casting.standard&&d.modes?.includes("melee");
   const reaction=!!held||!!opportunity;
+  const spentReaction=view.economy?.replay||view.economy?.balances.some(b=>b.key==="response"&&!b.left);
   if(!host.direction&&offTurn&&!reaction)return <>
     {!compact&&summary}
     {d.kind==="attack"&&<button type="button" className="item-verb" disabled>Attack</button>}
@@ -76,8 +77,8 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   return <>
     {!compact&&summary}
     {!compact&&<small>{reason}</small>}
-    {held&&d.modes?.map(m=><button key={"ready"+m} className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("ready:"+m)}}>React{m==="thrown"?" · Throw":""}</button>)}
-    {opportunity&&<button className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("opportunity:melee")}}>Opportunity</button>}
+    {held&&d.modes?.map(m=><button key={"ready"+m} disabled={spentReaction} className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("ready:"+m)}}>React{m==="thrown"?" · Throw":""}</button>)}
+    {opportunity&&<button disabled={spentReaction} className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("opportunity:melee")}}>Opportunity</button>}
     {!offTurn||host.direction?d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
       ["Drink","Administer"].map(label=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>):null}
     {(!cost.spent||mode.includes(":"))&&mode&&<Wizard {...host} rider={view.riderWeapons?.includes(b.definition)?host.rider:undefined} casting={host.casting} mode={mode.split(":").at(-1)!} triggered={mode.startsWith("ready:")&&held?held.id:undefined} opportunity={mode.startsWith("opportunity:")} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}

@@ -108,6 +108,16 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
   const needsBonus=(id:string)=>!!q?.type_save&&!input.rulings[id]?.type_answer||!forced(id)&&!Number.isInteger(input.rulings[id]?.modifier);
   const counts=new Set(input.targets);
   const effects=draft.effects?.active.filter(e=>!e.standard&&!e.activation&&!e.delayed&&!e.next_attack&&!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
+  const active=draft.effects?.active??[];
+  const focused=(id:string)=>active.some(e=>e.concentration&&e.source_id===id);
+  const needsSight=(id:string)=>!q?.area&&active.some(e=>e.standard?.kind==="evasion"&&e.target_ids.includes(id));
+  const needsRange=(id:string)=>!q?.area&&active.some(e=>(e.roll_grant?.retry||e.standard?.kind==="prone")&&e.target_ids.includes(id));
+  const missingFacts=(id:string)=>{
+    const r=input.rulings[id];
+    return needsSight(id)&&r?.sees_attacker===undefined
+      || needsRange(id)&&(!Number.isInteger(r?.distance_ft)||r.distance_ft!<0||r.distance_ft!>2147483647)
+      || !q?.on_failure&&focused(id)&&(!sameSave||forced(id))&&(!Number.isInteger(r?.save)||Math.abs(r.save!)>100);
+  };
   function choose(id:string,add:boolean){
     if(!add&&q?.selection&&id===input.targets[0]){
       setInput({...input,targets:[],rulings:{},reviewed:{},requirements_checked:undefined});
@@ -203,7 +213,7 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
       {q.eligible.filter(id=>!dock||counts.has(id)).map(id=>{
         const r=input.rulings[id],n=input.targets.filter(k=>k===id).length;
         const row=byId(id);
-        const focus=effects.some(e=>e.source_id===id&&e.concentration);
+        const focus=focused(id);
         return <div className="attack-target" key={id}>
           {q.healing||q.timed||q.roll_grant?<><button type="button" aria-label={'Target '+row.name} aria-pressed={!!n} disabled={!n&&q.count>1&&input.targets.length>=q.count} onClick={()=>choose(id,!n)}>
             {row.name}{!q.timed&&<> · {row.hp}/{row.max_hp} HP</>} {n?'✓':''}
@@ -236,9 +246,9 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
             </div>}
             {q.area&&(!q.type_save||r.type_answer)&&!forced(id)&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
             {!q.on_failure&&focus&&(!sameSave||forced(id))&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {!q.area&&draft.effects?.active.some(e=>e.standard?.kind==="evasion"&&e.target_ids.includes(id))&&
-              <label>Can see attacker {["Yes","No"].map(v=><label key={v}><input type="radio" name={"see-"+id} checked={r.sees_attacker===(v==="Yes")} onChange={()=>rule(id,{sees_attacker:v==="Yes"})}/>{v}</label>)}</label>}
-            {!q.area&&draft.effects?.active.some(e=>(e.roll_grant?.retry||e.standard?.kind==="prone")&&e.target_ids.includes(id))&&<label>Distance to target (ft) <input required type="number" min="0" value={r.distance_ft??''} onChange={e=>rule(id,{distance_ft:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {needsSight(id)&&
+              <div role="group" aria-label={row.name+" sees attacker"}>Can see attacker {["Yes","No"].map(v=><label key={v}><input type="radio" name={"see-"+id} checked={r.sees_attacker===(v==="Yes")} onChange={()=>rule(id,{sees_attacker:v==="Yes"})}/>{v}</label>)}</div>}
+            {needsRange(id)&&<label>Distance to target (ft) <input required type="number" min="0" value={r.distance_ft??''} onChange={e=>rule(id,{distance_ft:e.target.value===''?undefined:+e.target.value})}/></label>}
             {q.on_hit?.kind==='condition'&&<label><input type="checkbox" checked={!!r.condition_immune} onChange={e=>rule(id,{condition_immune:e.target.checked})}/> Immune to {q.on_hit.name}</label>}
             {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>{q.on_hit?.kind==='condition'?'Modifiers & damage defenses':'Modifiers & defenses'}</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
@@ -288,7 +298,7 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
           onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
       {input.targets.length>0&&<small>{input.targets.map(id=>byId(id).name).join(' → ')}</small>}
       {q.area?<small>{!singleSave&&!q.selection&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
-      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>needsBonus(k)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>(!e.roll_grant&&!input.reviewed[e.id])||(e.concentration&&counts.has(e.source_id)&&(!sameSave||forced(e.source_id))&&input.rulings[e.source_id].save===undefined))}
+      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>needsBonus(k)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||input.targets.some(missingFacts)||effects.some(e=>!e.roll_grant&&!input.reviewed[e.id])}
         onClick={()=>void run(q.delayed||q.on_hit||q.area&&(input.slot||q.direct||q.perception)?{...input,requirements_checked:true}:input)}>
           {q.perception?'Confirm sight or hearing, range & components · ':q.selection?'Confirm first sight, distances, paths & components · ':q.mixed?.points?'Confirm points, sight & components · ':q.direct||q.visible?'Confirm sight, range & components · ':q.delayed||q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
     </>}
