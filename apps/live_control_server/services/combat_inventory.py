@@ -203,7 +203,7 @@ def read(scope, version, principal, saved, body):
     )
     if not sheet:
         raise HTTPException(409, "This saved sheet is unavailable.")
-    graph, rows, _ = sheet_facts(scope, version, principal)
+    graph, rows, _ = sheet_facts(scope, version, principal, p)
     verify(p, scope, version, graph, rows)
     decisions = reviews(scope, version, body.pc_id, p)
     items, valid = _placed(rows, body.pc_id, p, decisions, sheet, saved.encounter_id)
