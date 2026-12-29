@@ -691,3 +691,17 @@ it("offers a recorded ruling for a reaction off turn, without opening targets",a
   await waitFor(()=>expect(send).toHaveBeenCalledWith({actor:"a",adjust:"response",reason:"Opportunity attack",spend:true,cast:expect.any(String)}));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("keeps staged slot management when an Action is spent without offering targets",async()=>{
+  const {StagedCast}=await import("../combat/StagedCast");
+  const actor={id:"a",name:"Scout",player_sheet:{native_world_id:"n",pc_id:"p"}};
+  const spend=vi.fn().mockResolvedValue(undefined);
+  const data={actor,draft:{entities:[actor]},close:vi.fn(),dismiss:vi.fn(),spend,
+    card:{name:"Sleep",version:"r",remaining:1,sequence:2,pool:{id:"pact",label:"Pact",capacity:2,level:3,refresh:"Rest"}}};
+  render(<StagedCast {...data as unknown as ComponentProps<typeof StagedCast>} hold="Action spent this turn."/>);
+  expect(screen.queryByText("Choose targets")).toBeNull();
+  expect(screen.queryByText(/Cast · Level/)).toBeNull();
+  fireEvent.click(screen.getByText("Manage slots"));
+  fireEvent.click(screen.getByText("Rest · Restore 2"));
+  expect(spend).toHaveBeenCalledWith(data.draft,expect.objectContaining({pools:[expect.objectContaining({operation:"rest"})]}),false);
+});

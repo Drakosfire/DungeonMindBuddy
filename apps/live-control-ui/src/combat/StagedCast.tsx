@@ -3,7 +3,8 @@ import type {ActionProps} from './SummonAction';
 import {applyPool,type Receipt,type SaveCard,type Spend} from './stagedSave';
 import {isCombatantInAction} from './combatTurn';
 
-export function StagedCast({card,draft,actor,spend,close,dismiss}:ActionProps&{
+export function StagedCast({card,draft,actor,spend,close,dismiss,hold}:ActionProps&{
+  hold?:string;
   card:SaveCard;spend:Spend;dismiss:()=>void
 }){
   const [targets,pick]=useState<string[]>([]);
@@ -18,7 +19,7 @@ export function StagedCast({card,draft,actor,spend,close,dismiss}:ActionProps&{
   const pool=card.pool;
   const active=draft.entities.filter(isCombatantInAction);
   async function submit(op:Receipt['operation']){
-    if(busy)return;
+    if(busy||hold&&op==="cast")return;
     wait(true);warn('');
     try{
       const next=applyPool(draft,actor,card,op,count,targets,confirmed);
@@ -44,6 +45,7 @@ export function StagedCast({card,draft,actor,spend,close,dismiss}:ActionProps&{
         <p>Shared across encounters. Other spells still need manual tracking.</p>
       </details>
     </fieldset>
+    {hold?<p role="status">{hold}</p>:<>
     <div>{card.save} save · DC {card.dc} · {card.rounds} rounds</div>
     <small>{card.guidance}</small>
     <fieldset disabled={busy}><legend>Choose targets</legend>
@@ -52,10 +54,11 @@ export function StagedCast({card,draft,actor,spend,close,dismiss}:ActionProps&{
     </fieldset>
     {previous&&<label><input type="checkbox" disabled={busy} checked={confirmed===previous.id}
       onChange={e=>confirm(e.target.checked?previous.id:undefined)}/>End {previous.name} and replace concentration</label>}
+    </>}
     {error&&<p role="alert">{error}</p>}
     <footer><button type="button" disabled={busy} onClick={dismiss}>Cancel</button>
-      <button type="button" disabled={busy||!targets.length||!available||confirmed!==previous?.id||
+      {!hold&&<button type="button" disabled={busy||!targets.length||!available||confirmed!==previous?.id||
         (card.remaining!==null&&count!==card.remaining)}
-        onClick={()=>void submit('cast')}>{busy?'Saving…':'Cast · Level '+pool.level+' · 1 slot'}</button></footer>
+        onClick={()=>void submit('cast')}>{busy?'Saving…':'Cast · Level '+pool.level+' · 1 slot'}</button>}</footer>
   </section>;
 }

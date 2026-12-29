@@ -225,7 +225,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
         return {...item,place:unknown?"":item.place,
           name:item.key==="graph:"+item.name?"Unnamed item":item.name};
       });
-      if(result.economy)host?.publish?.(result.economy);
+      if(result.economy&&panel.current)host?.publish?.(result.economy);
       show({...result,items});select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
@@ -274,7 +274,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(view?.economy?<AllowanceBar key={host.casting.key} value={view.economy} casting={host.casting} actor={host.actor.id}/>:
-        view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:retry&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:null)}
+        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
       {(open||preload&&retry)&&<>
         <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}

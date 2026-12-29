@@ -29,7 +29,7 @@ export type Casting={key:string;allowances?:(actor:string)=>Promise<import("../p
 type Props={state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
-  const label=props.state==='empty'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
+  const label=props.state==='empty'||props.state==='hold'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
   const [pools,update]=useState<Pool[]>();
   const {actor,occurrence,version,paid,casting}=props;
   const key=casting.key;

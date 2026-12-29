@@ -64,7 +64,8 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const cost=d.kind==="attack"?turn.attack:turn.restore;
   const loading=d.kind==="attack"&&view.economy?.locked.includes(item.key);
   if(loading)return <small>Loading · switch weapons</small>;
-  const reason=view.economy?.hold??(view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
+  const ongoing=d.kind==="attack"&&view.economy?.attacks&&view.economy.balances.some(b=>b.key==="action"&&!b.left);
+  const reason=view.economy?.hold??(ongoing?"Continue Attack · "+view.economy!.attacks+" left":view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
   return <>
     {!compact&&summary}
     {!compact&&<small>{reason}</small>}
