@@ -676,3 +676,32 @@ it("shows separate costs in Combat and blocks spent actions before targeting fro
     expect(read).toHaveBeenCalledTimes(3);
   }finally{read.mockRestore()}
 });
+
+it("offers a recorded ruling for a reaction off turn, without opening targets",async()=>{
+  const {AllowanceBar}=await import("./AllowanceBar");
+  const send=vi.fn().mockResolvedValue({status:"saved"});
+  render(<AllowanceBar actor="a" casting={{key:"v2",send}} value={{active:false,replay:false,hold:null,
+    paid:"Off turn",magic:"Off turn",attacks:0,locked:[],rulings:[],balances:[
+      {key:"action",label:"Action",left:1},{key:"response",label:"Reaction",left:1}]}}/>);
+  expect(screen.getByRole("button",{name:/Action —/})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Reaction ready"}));
+  expect(screen.getByText("Record use")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("GM ruling · Reaction"),{target:{value:"Opportunity attack"}});
+  fireEvent.click(screen.getByText("Record use"));
+  await waitFor(()=>expect(send).toHaveBeenCalledWith({actor:"a",adjust:"response",reason:"Opportunity attack",spend:true,cast:expect.any(String)}));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps staged slot management when an Action is spent without offering targets",async()=>{
+  const {StagedCast}=await import("../combat/StagedCast");
+  const actor={id:"a",name:"Scout",player_sheet:{native_world_id:"n",pc_id:"p"}};
+  const spend=vi.fn().mockResolvedValue(undefined);
+  const data={actor,draft:{entities:[actor]},close:vi.fn(),dismiss:vi.fn(),spend,
+    card:{name:"Sleep",version:"r",remaining:1,sequence:2,pool:{id:"pact",label:"Pact",capacity:2,level:3,refresh:"Rest"}}};
+  render(<StagedCast {...data as unknown as ComponentProps<typeof StagedCast>} hold="Action spent this turn."/>);
+  expect(screen.queryByText("Choose targets")).toBeNull();
+  expect(screen.queryByText(/Cast · Level/)).toBeNull();
+  fireEvent.click(screen.getByText("Manage slots"));
+  fireEvent.click(screen.getByText("Rest · Restore 2"));
+  expect(spend).toHaveBeenCalledWith(data.draft,expect.objectContaining({pools:[expect.objectContaining({operation:"rest"})]}),false);
+});

@@ -9,6 +9,7 @@ from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
 from . import combat_inventory as inventory, attack_worker, cast_commit
 from .player_inventory import stock, capabilities as grants
+from . import action_economy as economy
 
 
 class Answer(Closed):
@@ -169,13 +170,23 @@ def resolve(saved, sheet, x, items, rows):
             and item.get("recognition", {}).get("can_count_ammo"),
             "Check existing ammunition before counting a new stack.",
         )
-    activation = stock.ITEM_COSTS[rule["kind"]]
-    check(
-        stock.available(rows, saved.encounter_id, draft.round, activation),
-        f"{source.name} spent their {activation} in round {draft.round}. "
-        "Check Undo item or wait for the next round.",
-    )
-    turn = draft.round
+    if x.opening is not None and not x.record_ammo:
+        original=stock_items.get(x.ammunition if rule.get("ammo") else x.item)
+        check(original and original["quantity"] is None,"Stock changed. Reopen inventory.")
+    if not any(r.actor==x.actor for r in draft.expenditures):
+        legacy=stock.ITEM_COSTS[rule["kind"]]
+        check(stock.available(rows,saved.encounter_id,draft.round,legacy),
+          f"{source.name} spent their {legacy} in round {draft.round}. Check the action bar.")
+    stats=sheet.sheet
+    account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and economy.limited(b) else None)
+    operation=economy.program()["costs"][rule["kind"]]
+    if reason:=account.reason(operation):
+        if attack and account.choices["Attack"]==[] and economy.limited(b) and any(r.resource==x.item and r.window==account.windows["own"] and r.sequence<r.capacity for r in account.receipts):
+            raise Conflict("Loading prevents another shot. Choose a different weapon.")
+        raise Conflict(reason)
+    spend=account.choices[operation][0]["receipts"][0]
+    activation=account.balances[spend["pool"]]["label"]
+    turn=(draft.effects.processed if draft.effects else 0)+1
     a = actor(source)
     a["can_act"] = True
     actors = {x.target: actor(dest, not attack), x.actor: a}
@@ -200,9 +211,9 @@ def resolve(saved, sheet, x, items, rows):
         revision=saved.revision,
         turn=turn,
         cursor=turn,
-        parent=str(x.cast),
+        parent=spend["parent"],
         event=str(x.cast),
-        index=0,
+        index=max(0,spend["sequence"]-1),
         actors=actors,
         sources=[],
         targets={
@@ -252,10 +263,10 @@ def resolve(saved, sheet, x, items, rows):
             "Check ability scores and proficiency on the pinned sheet.",
         )
         check(hands >= rule["grip"], "Check available hands.")
-        profile = {
-            "class": stats.classes or "unclassified",
-            "class_level": stats.level or 1,
-        }
+        profile = economy.weapon_profile(vars(stats))
+        if spend["sequence"]>1:
+            q["ledger"]["available"][activation]=False
+            q["ledger"]["attack"]=dict(kind="Attack",active=True,id=spend["parent"],limit=spend["capacity"],used=q["index"],turn=turn,replaceable=True,maneuver_used=False)
         a.update(
             **profile,
             own_melee_bonus=0,
@@ -383,6 +394,7 @@ def resolve(saved, sheet, x, items, rows):
     )
     changed = cast_commit.change(saved, x, receipt)
     changed.last_cast.item_pc = sheet.pc_id
+    account.commit(changed,operation)
     return changed, debit, units, activation
 
 

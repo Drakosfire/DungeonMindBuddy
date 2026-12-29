@@ -393,7 +393,27 @@ class CastReceipt(BaseModel):
         return self
 
 
+class Expenditure(BaseModel):
+    """Window and source are server-owned. Corrections preserve prior receipts."""
+    own: str
+    turn: str
+    model_config = ConfigDict(extra="forbid",strict=True)
+    actor: str = Field(min_length=1,max_length=128)
+    event: str = Field(min_length=1)
+    pool: str = Field(min_length=1)
+    window: str = Field(min_length=1)
+    units: int = Field(ge=0)
+    operation: str = ""
+    parent: str | None = None
+    resource: str | None = None
+    capacity: int = Field(default=0,ge=0)
+    sequence: int = Field(default=0,ge=0)
+    ruling: str | None = None
+    voided: bool = False
+
+
 class CombatEncounterDraft(BaseModel):
+    expenditures: list[Expenditure] = Field(default_factory=list, exclude_if=lambda v: not v)
     last_cast: CastReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     pools: list[PoolReceipt] = Field(default_factory=list, max_length=256, exclude_if=lambda v: not v)
     model_config = ConfigDict(extra="forbid", populate_by_name=True)

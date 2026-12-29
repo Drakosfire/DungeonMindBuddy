@@ -52,3 +52,20 @@ dialog.item-wizard [role=alert]{position:static;scroll-margin-top:9rem;margin:2p
 @media(pointer:coarse){
   .pc :is(.pc-inventory .inv-footer,.sheet-strike) button.item-verb,dialog.item-wizard button.item-step[type=submit]{min-height:36px}
 }
+.pc .pc-sheet-nav .turn-balances{
+  order:2;display:flex;flex:1 1 100%;align-items:center;flex-wrap:wrap;
+  gap:2px;line-height:1.25;min-width:0;border-top:1px solid var(--line);padding-top:2px
+}
+.pc .pc-sheet-nav .turn-balances button[data-state]{
+  flex:1 0 auto;min-height:26px;padding:2px 3px;
+  background:none;border:1px solid transparent;color:var(--ui-text-primary);
+  font-size:12px;font-weight:400;white-space:nowrap
+}
+.pc .pc-sheet-nav .turn-balances button[data-state]:enabled:is(:hover,:focus-visible,[aria-expanded=true]){
+  background:var(--panel-raised);border-color:var(--gold)
+}
+.turn-balances [data-state=spent] strong,.turn-balances [data-state=held] strong{color:var(--gold)}
+.turn-balances form{display:flex;align-items:end;flex-wrap:wrap;gap:4px;width:100%;padding:4px}
+.turn-balances label{flex:1 1 120px;min-width:0}
+.turn-balances input{display:block;width:100%}
+.turn-balances small{flex-basis:100%;font-size:12px;overflow-wrap:anywhere;color:var(--ui-text-primary)}

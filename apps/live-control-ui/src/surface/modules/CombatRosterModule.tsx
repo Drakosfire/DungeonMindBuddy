@@ -605,6 +605,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      allowances:actor=>import("../../combat/combatApi").then(api=>api.turnAllowances(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor)),
       offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),
       inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
       async send(body){
@@ -646,7 +647,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       const saved=await saveWorldCombatEncounter(worldId,encounter_id,revision,after);
       if(generation!==worldRequestGeneration.current)throw Error("World changed.");
       if(saved.world_id!==worldId||saved.encounter_id!==encounter_id||saved.revision!==revision+1||
-        !combatDraftEqual(saved.draft,after)||draftRef.current!==before)
+        !confirmedResourceDraft(saved.draft,after,before,revision)||draftRef.current!==before)
         throw Error('Reload the encounter to confirm the save.');
       recordRef.current=saved;draftRef.current=saved.draft;
       setRecord(saved);setDraft(saved.draft);setError(null);
@@ -1163,4 +1164,21 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     </div>
     </EncounterInventory.Provider>
   );
+}
+
+
+// Only the resource transaction may append server-produced action receipts.
+function confirmedResourceDraft(saved:CombatEncounterDraft,after:CombatEncounterDraft,before:CombatEncounterDraft,revision:number) {
+  const previous=before.expenditures??[], actual=saved.expenditures??[];
+  const appended=actual.slice(previous.length);
+  const cast=after.pools?.find(p=>p.operation==='cast'&&!before.pools?.includes(p));
+  const summon=after.entities.find(a=>a.companion_card&&!before.entities.some(b=>a.id===b.id));
+  const actor=cast?.actor??summon?.companion?.controller_id;
+  if(!actor)return combatDraftEqual(saved,after);
+  const {expenditures,...body}=saved;
+  const {expenditures:prior,...expected}=after;
+  return combatDraftEqual(body,expected)&&combatDraftEqual(previous,actual.slice(0,previous.length))&&
+    appended.every(r=>r.actor===actor&&(r.event.startsWith('legacy-')||r.event==='draft-'+revision))&&
+    appended.some(r=>r.event==='draft-'+revision&&r.units===1&&r.pool==='action'&&!r.voided)&&
+    (!cast||appended.some(r=>r.event==='draft-'+revision&&r.pool==='slot'&&r.units===1&&!r.voided));
 }

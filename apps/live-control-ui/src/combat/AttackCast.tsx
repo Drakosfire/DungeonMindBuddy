@@ -25,11 +25,11 @@ export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:strin
   {status:'review';labels:string[];token:string}|{status:'choice';abilities:string[];origin:string}|{status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
 export type Offer={state?:'facts'|'hold'|'review'|'empty'|'choice';reason?:string;occurrence:string;name:string;paid:boolean};
-export type Casting={key:string;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|import('../players/ItemAction').ItemAttempt|{undo:string})=>Promise<Reply>};
+export type Casting={key:string;allowances?:(actor:string)=>Promise<import("../players/AllowanceBar").Allowances>;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:import("../players/AllowanceBar").Ruling|Attempt|import('../players/ItemAction').ItemAttempt|{undo:string})=>Promise<Reply>};
 type Props={state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
-  const label=props.state==='empty'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
+  const label=props.state==='empty'||props.state==='hold'?'Slots':props.state==='review'?'Check':props.state==='choice'?'Choose':'Cast';
   const [pools,update]=useState<Pool[]>();
   const {actor,occurrence,version,paid,casting}=props;
   const key=casting.key;

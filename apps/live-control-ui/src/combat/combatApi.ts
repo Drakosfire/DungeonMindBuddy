@@ -257,6 +257,15 @@ export async function castDecision(world:string,id:string,revision:number,body:o
   return reply;
 }
 
+export async function turnAllowances(world:string,id:string,revision:number,actor:string){
+  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,allowances:true}),
+  });
+  const result=await readJson<{status:string;economy:import('../players/AllowanceBar').Allowances}>(response);
+  if(result.status!=="allowances"||!Array.isArray(result.economy?.balances))throw Error("Refresh the sheet to check this turn.");
+  return result.economy;
+}
+
 export async function castOffers(world:string,id:string,revision:number,actor:string,offers:string){
   const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,offers}),

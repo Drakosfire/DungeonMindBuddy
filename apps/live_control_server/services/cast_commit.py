@@ -448,6 +448,9 @@ def undo(saved, cast, refund=None):
     last.pop("impacts", None)
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
     draft = CombatEncounterDraft.model_validate(data)
+    for entry in draft.expenditures:
+        if entry.event==str(cast):
+            entry.voided=True
     if refund:
         paid_slots.replace(draft, refund)
     return draft

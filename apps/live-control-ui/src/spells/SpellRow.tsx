@@ -36,7 +36,7 @@ function Inspection({spell}:{spell:Spell}){
 
 export type SpellAction =
   | {trigger:(inspecting:boolean)=>ReactNode}
-  | {form:(dismiss:()=>void)=>ReactNode}
+  | {label?:"Slots";form:(dismiss:()=>void)=>ReactNode}
   | {note:ReactNode};
 
 export function SpellRow({spell,action}:{spell:Spell;action?:SpellAction}){
@@ -52,8 +52,8 @@ export function SpellRow({spell,action}:{spell:Spell;action?:SpellAction}){
         <small>{spell.context}</small></button>
       {action&&'trigger' in action&&action.trigger(open)}
       {inline&&<button type="button" className="spell-cast" ref={trigger}
-        aria-label={'Cast '+spell.name} aria-expanded={casting}
-        onClick={()=>setCasting(!casting)}>Cast</button>}
+        aria-label={(action.label??'Cast')+' '+spell.name} aria-expanded={casting}
+        onClick={()=>setCasting(!casting)}>{action.label??'Cast'}</button>}
     </div>
     {inline&&casting&&action.form(dismiss)}
     {open&&<div className="spell-inspection">

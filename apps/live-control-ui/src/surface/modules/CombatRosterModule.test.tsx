@@ -242,7 +242,10 @@ describe("CombatRosterModule", () => {
     localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
     vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
-    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    vi.spyOn(combatApi,'turnAllowances').mockResolvedValue({active:true,replay:false,hold:null,paid:null,magic:null,
+      attacks:1,locked:[],rulings:[],balances:[{key:"action",left:1,label:"Action"}]});
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,
+      draft:{...draft,expenditures:["action","slot"].map(pool=>({event:"draft-"+revision,actor:pc.id,units:1,voided:false,pool}))}}));
     vi.spyOn(playersApi,'roster').mockResolvedValue({native_world_id:'w',sheets:[sheet]} as playersApi.Catalog);
     vi.spyOn(playersApi,'companion').mockResolvedValue(null);
     vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
