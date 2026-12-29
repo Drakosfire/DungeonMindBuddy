@@ -257,6 +257,16 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
         raise ValueError('Native completion changed its stored producer binding')
 
 
+def _complete_page_reads(execution, citations):
+    from .native_corpus import NativeBodyReadObservedV1, body_input_partial
+    from .native_play_source_settlement import world_page_only
+
+    if not citations or not world_page_only(execution) or body_input_partial(execution):
+        return False
+    current = {e.event_id for e in execution.events if isinstance(e, NativeBodyReadObservedV1)}
+    return all(c.read_event_id in current for c in citations)
+
+
 def normalize_output(receipt, execution, authorization, *, prepared_request_json, raw_output_json,
                      capture, trace, world_id, conversation_id, turn_id, attempt,
                      provenance, idempotency_key, work_proof, play_context_receipt=None):
@@ -718,12 +728,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     # A pinned Build page intentionally excludes the rest of the World.
     # Only exempt claims backed by this Send's reads. Retained citations,
     # comparisons and the writer's own limitations keep their qualifications.
-    from .native_play_source_settlement import world_page_only
-    if action.surface_id == "world" and body_cites and world_page_only(execution):
-        current = {event.event_id for event in execution.events}
+    if action.surface_id == "world" and _complete_page_reads(execution, body_cites):
         local_authored = (
             not (statement_cites or assertion_cites or saved_cites)
-            and all(c.read_event_id in current for c in body_cites)
             and all(isinstance(s, (t.SourcePassageClaimV1, DraftDiscussionV1)) for s in segments)
         )
     # Coverage describes evidence claims. Preserve explicit limitations and

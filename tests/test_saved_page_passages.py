@@ -1142,6 +1142,20 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     selected, = [e for e in turn.graph_context_execution.events if getattr(e, "core_focus", None)]
     notices = [s.code for s in turn.completion.answer_segments if s.kind == "limitation"]
     assert ("partial_retrieval" in notices) == (compare or explicit)
+    if not compare:
+        from application_state.agent_conversation.native_completion import _complete_page_reads
+        from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+        from uuid import uuid4
+
+        execution = turn.graph_context_execution
+        cites = turn.completion.native_body_citations
+        assert _complete_page_reads(execution, cites)
+        prior = cites[0].model_copy(update={"read_event_id": uuid4()})
+        assert not _complete_page_reads(execution, [*cites, prior])
+        read = next(e for e in execution.events if isinstance(e, NativeBodyReadObservedV1))
+        failed = read.model_copy(update={"event_id": uuid4(), "excerpt": None})
+        mixed = execution.model_copy(update={"events": [*execution.events, failed]})
+        assert not _complete_page_reads(mixed, cites)
     assert bool(replay_checks) == compare
     assert selected.core_focus == ("comparison" if compare else "page") and selected.saved_origin is None
     citation, = turn.completion.native_body_citations
