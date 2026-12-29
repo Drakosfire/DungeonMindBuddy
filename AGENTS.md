@@ -181,3 +181,18 @@ blind evaluation, explicit holds, and each repository's review and merge rules.
 Report the smallest result that preserves evidence, caveats and blockers.
 Distinguish implementation, verification, merge and deployment. Answer one-shot
 questions once and continue from the latest verified state.
+
+## Retrieval performance is a correctness requirement
+
+Keep ordered groups batched through storage. Do not open one transaction per
+entity when a batch reader exists. Reuse verified immutable facts and wire
+digests while checking current permissions, dependencies, withdrawals and
+release authority on every read. Never cache an access decision.
+
+For reader replacements and storage migrations, demonstrate matching evidence
+and performance on the same populated corpus before retiring the previous
+reader. Exercise deterministic work counts in CI. Measure retrieval separately
+with model calls disabled and report median, p95 and change from the accepted
+baseline. Investigate regressions instead of silently resetting the baseline.
+
+See [the Graph performance contract](Docs/Design/DECISION-action-and-retrieval.md#graph-discovery-performance-contract).

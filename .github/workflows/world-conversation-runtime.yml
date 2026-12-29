@@ -8,6 +8,9 @@ on:
       - apps/pi-worker/**
       - src/application_state/agent_conversation/**
       - tests/test_world_experiment.py
+      - tests/test_graph_performance_guard.py
+      - tests/test_record_graph_discovery.py
+      - scripts/elderwyld_graph_*
       - tests/test_jev_retrieval_contract.py
       - tests/test_plan_jev_harness.py
       - tests/test_pi_execution_ownership.py
@@ -55,6 +58,7 @@ jobs:
           DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: |
           source scripts/ci_app_postgres.sh
+          uv run --locked python -m pytest -q tests/test_graph_performance_guard.py tests/test_record_graph_discovery.py::test_record_claims_use_one_authorized_ordered_batch
           uv run --locked python -m pytest -q tests/test_pi_execution_ownership.py tests/test_world_experiment.py tests/test_jev_retrieval_contract.py
           uv run --locked python -m pytest -q \
             tests/test_plan_jev_harness.py::test_local_observer_parity \
