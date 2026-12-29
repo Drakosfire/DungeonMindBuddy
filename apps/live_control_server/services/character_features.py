@@ -33,6 +33,8 @@ def _lines(pages):
         footer = ("ADDITIONAL " if page > 2 else "") + "FEATURES & TRAITS"
         ends = [i for i, line in enumerate(lines) if clean(line) == footer]
         if len(ends) != 1 or not 48 <= ends[0] <= 55:
+            if ends or "FEATURES & TRAITS" in text:
+                raise ValueError("Malformed continuation")
             break
         # Reader order is down each column, including continuations at its top.
         bounds = (0, 68, 145, None) if page == 2 else (0, 64, 140, None)
@@ -47,8 +49,16 @@ def occurrences(pages):
     owner = parent = reference = ""
     current = None
     body = []
-    for loc, line in _lines(pages):
+    try:
+        lines = list(_lines(pages))
+    except ValueError:
+        return
+    for loc, line in lines:
         section = re.fullmatch(r"=== (.+?) ===", line)
+        if line.startswith("==") and not section:
+            owner = parent = reference = ""
+            current, body = None, []
+            continue
         title = re.fullmatch(r"([*|]) (.+?) •(?: (.+))?", line)
         if section or title or line.startswith("* "):
             if current:
@@ -85,6 +95,6 @@ def resolve(entries, ranks, bindings):
         if len(matches) != 1:
             continue
         e = matches[0]
-        if (e.reference == b["reference"] and e.parent == b.get("parent", "")
+        if (e.reference and e.reference == b["reference"] and e.parent == b.get("parent", "")
                 and e.body and fingerprint(e.body) in b["bodies"]):
             yield key

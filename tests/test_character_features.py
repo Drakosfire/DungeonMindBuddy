@@ -44,3 +44,12 @@ def test_nested_option_and_continuation():
     assert rows[2].reference == "Test 11"
     assert not list(resolve(rows, {"scout": 5}, profiles))
     assert list(resolve(rows, {"scout": 5}, {"jump": dict(profiles["jump"], parent="Moves")})) == ["jump"]
+
+def test_broken_boundaries_never_authorize():
+    shifted = "\n".join([""] * 9 + ["Only when mounted."] + [""] * 46 + ["ADDITIONAL FEATURES & TRAITS"])
+    pages = layout(block) + [shifted]
+    for data in [pages, layout([block[0], "=== OTHER FEATURES ==", *block[1:]])]:
+        assert not list(resolve(occurrences(data), {"scout": 5}, profiles))
+    missing = layout([block[0], "* Jump •", block[-1]])
+    assert not list(resolve(occurrences(missing), {"scout": 5},
+                            {"jump": dict(profiles["jump"], reference="")}))
