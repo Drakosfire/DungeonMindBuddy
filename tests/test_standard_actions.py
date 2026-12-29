@@ -8,11 +8,12 @@ from apps.live_control_server.services import (
 )
 from tests.test_item_actions import setup
 
-pytestmark = pytest.mark.skipif(
+worker = pytest.mark.skipif(
     not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed worker replay"
 )
 
 
+@worker
 def test_installed_menu():
     program = standard.program()
     assert len(program["roots"]) == 12
@@ -33,6 +34,7 @@ def test_installed_menu():
         assert standard.project("extend", dict(speed=30))[0]["value"] == 30
 
 
+@worker
 def test_disengage_identity_and_other_costs():
     (granted,) = [k for k, g in activations.profiles().items() if not g.get("payment")]
     normal, cost = standard.project("ward", {})
@@ -60,6 +62,7 @@ def test_disengage_identity_and_other_costs():
             standard.project("ward", {}, grant=k, verified=[k])
 
 
+@worker
 def test_round_trip_impact():
     from apps.live_control_server.services.combat_items import actor
 
@@ -83,6 +86,7 @@ def test_round_trip_impact():
     assert result["impact"]["life"]["hp"] == dest.hp - 4
 
 
+@worker
 def test_conceal_and_find():
     roll = dict(faces=[13], advantage=False, disadvantage=False, modifier=3)
     result, cost = standard.project(
@@ -95,6 +99,7 @@ def test_conceal_and_find():
     assert outcome["kind"] == "found" and op == "ordinary"
 
 
+@worker
 def test_held_and_free_forms(monkeypatch):
     held = dict(choice="ward", triggered=True, active=True)
     assert standard.project("ward", {}, held=held)[1] == "respond"
@@ -107,3 +112,13 @@ def test_held_and_free_forms(monkeypatch):
         monkeypatch.setattr(standard.attack_worker, "ask", lambda *_: ok | partial)
         with pytest.raises(Conflict):
             standard.project("release", dict(owns=True))
+
+
+def test_timed_proof_rejects_malformed_lifetimes():
+    from application_state.combat_encounters.effects import StandardTerm
+
+    held = dict(kind="held", choice="cast", trigger="door opens", until="next_start", spell="a")
+    assert StandardTerm(**held).spell == "a"
+    for edit in [dict(until="removed"), dict(choice="ward"), dict(spell=None), dict(value=2)]:
+        with pytest.raises(ValueError):
+            StandardTerm(**(held | edit))

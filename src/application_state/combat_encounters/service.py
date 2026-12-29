@@ -252,11 +252,11 @@ def save_encounter(
             preserve_starts(before.draft, request.draft)
         if getattr(request.draft, "effects", None):
             old = before.draft.effects
-            prior = {e.id: e for e in old.active if e.activation} if old else {}
+            prior = {e.id: e for e in old.active if e.activation or e.standard} if old else {}
             for e in request.draft.effects.active:
-                if e.activation and (manual or prior.get(e.id) != e):
+                if (e.activation or e.standard) and (manual or prior.get(e.id) != e):
                     raise ApplicationStateValidationError("Use the character sheet to activate an ability")
-                if e.activation:
+                if (term := e.activation or e.standard) and term.until in ("turn_end", "next_start"):
                     state = request.draft.effects
                     ticks = state.history.ticks if state.history else []
                     seen = {t.id for t in old.history.ticks} if old.history else set()
@@ -264,7 +264,7 @@ def save_encounter(
                     # is still on turn. Only actual progression closes movement.
                     if state.processed <= old.processed:
                         continue
-                    if e.activation.until == "turn_end" or any(
+                    if term.until == "turn_end" or any(
                         t.id not in seen and t.actor == e.source_id and t.kind == "turn.start"
                         for t in ticks
                     ) or any(a.actor == e.source_id and a not in old.anchors

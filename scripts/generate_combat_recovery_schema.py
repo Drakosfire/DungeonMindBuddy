@@ -30,7 +30,7 @@ def build_schema():
             if key == 'CombatEncounterDraft':
                 optional.update({'pools', 'last_cast','expenditures'})
             if key == 'OngoingEffect':
-                optional.update({'activation', 'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
+                optional.update({'standard', 'activation', 'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
             if key == 'RollGrant':
                 optional.update(('retry', 'armor'))
             if key == 'Lifetime':
