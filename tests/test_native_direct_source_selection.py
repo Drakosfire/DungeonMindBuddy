@@ -1260,9 +1260,13 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
 
     if bounded:
         grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
-        assert grants and any(grant.passage_only for grant in grants)
-        assert all(bool(grant.passage_only) == (grant.source_artifact_id == published[0].source_artifact_id)
-                   for grant in grants)
+        marked = {g.event_id for g in grants if g.passage_only}
+        assert marked and len(marked) < len(grants)
+        reads = [e for e in case.turn.graph_context_execution.events
+                 if type(e) is NativeDirectSourceObservedV1 and e.authorization_event_id in marked]
+        assert {r.authorization_event_id for r in reads} == marked
+        assert any(r.excerpt and r.excerpt.text.encode() == fragment for r in reads)
+        assert all(r.catalog is None or r.catalog.span_pin for r in reads)
     if with_draft or bounded:
         calls = len(case.decisions.calls), len(case.writer.calls)
         replay = case.client.post('/api/live/agent/turn', json=case.request)
