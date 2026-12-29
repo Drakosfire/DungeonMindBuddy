@@ -2622,7 +2622,12 @@ On the same warm turn change, the five printed spells appeared with
 the sheet at 113 ms instead of waiting for the saved reading around
 940 ms. Keep the slot balance in the heading. Preserve inspection
 by matching printed position and name. Only a verified occurrence
-can supply a control. Recheck first paint and late feature controls.
+can supply a control. A paid ability
+and a directed attack had moved Inventory down 120 px at 1100 and
+127 px at 360 as directions arrived. Abilities now open separately
+beside Standard actions. Verified zero movement of Inventory and
+the printed spells on that response at 320, 360 and 1100 px with
+touch enabled. Recheck first paint while the roster is in flight.
 
 ### Turn and sheet timing
 

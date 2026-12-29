@@ -835,7 +835,7 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
   const menu={status:"standard",roots:["Dash"],forms:{extend:{root:"Dash",label:"Dash",operation:"ordinary",skills:[],hold:null}},
     movement:{speed:30,extra:0,used:0},grants:[]};
   const standard=vi.fn().mockResolvedValue(menu);
-  const directions=vi.fn().mockResolvedValueOnce({status:"directions",menu,grants:[],economy:{
+  const directions=vi.fn().mockResolvedValueOnce({status:"directions",menu,grants:[command],economy:{
     active:true,balances:[{key:"action",label:"Action",left:1}],rulings:[]}})
     .mockRejectedValueOnce(Error("Feature unavailable"));
   function sheet(revision:number){
@@ -852,6 +852,10 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     fireEvent.click(screen.getByText("Standard actions"));
     await screen.findByRole("button",{name:"Action ready"});
     expect(screen.getByText("Checking equipment…")).toBeVisible();
+    const abilities=await screen.findByText("Abilities · 1");
+    expect(screen.getByRole("button",{name:"Direct"})).not.toBeVisible();
+    fireEvent.click(abilities);
+    expect(await screen.findByRole("button",{name:"Direct"})).toBeVisible();
     expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
     expect(standard).not.toHaveBeenCalled();
     expect(directions).toHaveBeenCalledTimes(1);
@@ -861,6 +865,18 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     expect(await screen.findByRole("button",{name:"Dash"})).toBeVisible();
     expect(standard).toHaveBeenCalledTimes(1);
     expect(directions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Abilities · 1")).toBeNull();
+    expect(screen.queryByRole("button",{name:"Direct"})).toBeNull();
+    const check=await screen.findByText("Check abilities");
+    fireEvent.click(check);
+    let finish!:(value:unknown)=>void;
+    directions.mockReturnValueOnce(new Promise(resolve=>{finish=resolve}));
+    fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("Checking abilities…")).toBeVisible();
+    expect(check).toHaveFocus();
+    finish({status:"directions",grants:[command],menu});
+    expect(await screen.findByRole("button",{name:"Direct"})).toBeVisible();
+    expect(check).toHaveFocus();
   }finally{inventory.mockRestore()}
 });
 
