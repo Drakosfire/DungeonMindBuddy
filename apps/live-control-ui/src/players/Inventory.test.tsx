@@ -863,3 +863,49 @@ it("uses one turn read before slow inventory, discards stale choices and falls b
     expect(directions).toHaveBeenCalledTimes(2);
   }finally{inventory.mockRestore()}
 });
+
+it("keeps the turn row and inventory commands in place without reading the previous turn",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
+  const directions=vi.fn().mockReturnValue(new Promise(()=>{}));
+  const host={actor:{id:"a",hp:12},draft:{},casting:{key:"a",directions,standard:vi.fn(),allowances:vi.fn()}};
+  const sheet=(turnPending:boolean)=>{
+    const saved={encounter_id:"fight",world_id:"test",revision:turnPending?1:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+    return <EncounterInventory.Provider value={{saved}}><ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+      <Inventory {...props} turnPending={turnPending} showAttacks/>
+    </ItemHost.Provider></EncounterInventory.Provider>;
+  };
+  try{
+    const page=render(sheet(true));
+    const nav=within(screen.getByRole("navigation"));
+    expect(nav.getByRole("status")).toHaveTextContent("Waiting for the turn to save");
+    expect(nav.getByRole("button",{name:"Refresh inventory"})).toBeDisabled();
+    expect(screen.getByText("Standard actions")).toBeVisible();
+    expect(read).not.toHaveBeenCalled();
+    expect(directions).not.toHaveBeenCalled();
+    page.rerender(sheet(false));
+    expect(nav.getByRole("status")).toHaveTextContent("Checking turn");
+    expect(nav.queryByRole("button",{name:"Action ready"})).toBeNull();
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls[0][0].revision).toBe(2);
+    expect(directions).toHaveBeenCalledTimes(1);
+  }finally{read.mockRestore()}
+});
+
+it("keeps save feedback outside the layout in prepared encounters without turn balances",async()=>{
+  const combat=await import("../combat/combatApi");
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
+  const saved={encounter_id:"fight",world_id:"test",revision:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const sheet=(turnPending:boolean)=><EncounterInventory.Provider value={{saved}}>
+    <Inventory {...props} turnPending={turnPending} showAttacks/>
+  </EncounterInventory.Provider>;
+  try{
+    const page=render(sheet(true));
+    expect(screen.getByText("Waiting for the turn to save…")).toHaveClass("sr-only");
+    expect(page.container.querySelector(".turn-balances")).toBeNull();
+    page.rerender(sheet(false));
+    await waitFor(()=>expect(read).toHaveBeenCalledOnce());
+    expect(page.container.querySelector(".turn-balances")).toBeNull();
+  }finally{read.mockRestore()}
+});
