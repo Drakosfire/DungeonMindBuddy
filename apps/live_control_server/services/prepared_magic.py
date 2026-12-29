@@ -20,7 +20,19 @@ def identity(x, spec, slot):
     return digest([x.actor, x.version, x.occurrence, spec["action"], slot])
 
 
+def can_prepare(draft, actor):
+    state = draft.effects
+    return not state or (
+        state.cursor == state.processed
+        and not state.pending
+        and not actions.terms(draft, actor, "held")
+        and not any(e.concentration and e.source_id == actor for e in state.active)
+    )
+
+
 def offer(draft, x, spec):
+    if not actions.ready_window(draft):
+        return None
     for effect in actions.terms(draft, x.actor, "held"):
         if not effect.standard.spell:
             continue
@@ -40,18 +52,9 @@ def prepare(saved, pin, x, spec, turn, rows, quote):
         and quote.get("decision", {}).get("kind") == "targets",
         "Choose an action spell and its level before readying.",
     )
-    state = saved.draft.effects
     require(
-        not (state and state.cursor < state.processed),
-        "Ready a spell on the current turn.",
-    )
-    require(
-        not actions.terms(saved.draft, x.actor, "held")
-        and not any(
-            e.concentration and e.source_id == x.actor
-            for e in (state.active if state else [])
-        ),
-        "End the current hold or concentration first.",
+        can_prepare(saved.draft, x.actor),
+        "Return to the current turn and end any previous hold or concentration.",
     )
     receipt = dict(
         events=[],

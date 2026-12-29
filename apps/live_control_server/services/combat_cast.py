@@ -233,7 +233,8 @@ def available(pair, sheet, query, context=None, account=None):
             from . import prepared_magic
             if account and prepared_magic.supported(spec, account):
                 if held := prepared_magic.offer(saved.draft, probe, spec):
-                    rows.append(dict(row,held=held))
+                    reason = account.reason("respond")
+                    rows.append(dict(row,state="hold",reason=reason) if reason else dict(row,held=held))
                     continue
             pools = (
                 paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
@@ -1144,6 +1145,9 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
         if saved.placement and binding_version is not None:
             prior=stock.db.history(scope,binding_version,pin.pc_id,saved.placement.campaign,conn=conn)
         trigger=getattr(attempt,"triggered",None)
+        if isinstance(attempt, Offers):
+            from .standard_actions import terms
+            trigger = next((e.id for e in terms(saved.draft, attempt.actor, "held") if e.standard.spell), None)
         account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"),trigger=trigger)
         if isinstance(attempt, Inspect):
             authorize()
@@ -1185,6 +1189,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
                 draft=prepared_magic.prepare(saved,pin,attempt,spec,account,rows,result)
                 return cast_commit.save(conn,saved,draft,authorize)
             if (not trigger and prepared_magic.supported(spec,account)
+                and prepared_magic.can_prepare(saved.draft,attempt.actor)
                 and result.get("decision",{}).get("kind")=="targets"):
                 result["decision"]["can_ready"]=True
             if attempt.commit and result.get("status") == "proposal":

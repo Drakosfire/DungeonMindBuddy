@@ -565,6 +565,17 @@ def test_held_spell_prepaid_at_ready_only(monkeypatch):
     with pytest.raises(Conflict):
         run()
     a.slot = 2
+    offers = c.Offers(actor=a.actor, revision=a.revision, offers=a.version)
+    assert run(offers)["rows"][0]["held"]["link"] == held.id
+    state = s.draft.effects
+    state.processed += 1
+    state.retcon = "prior"
+    assert "held" not in run(offers)["rows"][0]
+    with pytest.raises(Conflict):
+        run()
+    assert current[0] is s and latest(None, None, None, None, "slot:2") == (2, 0)
+    state.processed -= 1
+    state.retcon = None
     assert run()["decision"]["count"] == 3
     a.targets = ["b"] * 3
     a.rulings = {"b": c.Ruling(scope="character")}
