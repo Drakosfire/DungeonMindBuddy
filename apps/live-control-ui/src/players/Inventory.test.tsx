@@ -967,11 +967,13 @@ it("keeps inspected Combat gear in printed order and in focus when World items a
   const gear={...item,key:"sheet:3:1",name:"Rope",history:[],source:"sheet",state:"unknown",reviews:[]};
   try{
     render(<EncounterInventory.Provider value={{saved}}>
-      <Inventory {...props} record={{...props.record,sheet:{...props.record.sheet,inventory:"Rope\\nBag"}}} showAttacks/>
+      <Inventory {...props} record={{...props.record,sheet:{...props.record.sheet,inventory:"Rope\nBag"}}} showAttacks/>
     </EncounterInventory.Provider>);
     open();
     const world=await screen.findByText("World items");
     const rope=screen.getByRole("button",{name:/Rope/});
+    const bag=screen.getByRole("button",{name:/Bag/});
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     rope.focus();
     fireEvent.click(rope);
     await act(async()=>done({...view,session:3,encounter_id:"fight",revision:9,can_review:false,
@@ -980,7 +982,9 @@ it("keeps inspected Combat gear in printed order and in focus when World items a
     expect(screen.getByText("Gem")).not.toBeVisible();
     expect(rope).toHaveFocus();
     expect(rope).toHaveAttribute("aria-expanded","true");
-    expect(rope.compareDocumentPosition(screen.getByText("Bag"))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button",{name:/Rope/})).toBe(rope);
+    expect(screen.getByRole("button",{name:/Bag/})).toBe(bag);
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(world);
     expect(screen.getByText("Gem")).toBeVisible();
     expect(read).toHaveBeenCalledTimes(1);
