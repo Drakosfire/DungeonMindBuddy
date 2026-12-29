@@ -361,8 +361,13 @@ def test_session_claim_scope_follows_available_selectors():
             assert "cite facts from native_body_evidence" not in text
         for text in (play, both):
             assert "Never attach a play claim to a plan or roster citation" in text
+            assert "The grouping key is not a session number" in text
+            assert "answer conditionally" in text
+            assert "Do not substitute a conflicting session" in text
+            assert "say when prior use is unknown" in text
         for text in (empty, pages):
             assert "play claim" not in text
+            assert "answer conditionally" not in text
 
 
 def test_session_native_and_related_page_claims_use_their_own_selectors():

@@ -62,6 +62,15 @@ Keep the selected Action and admitted evidence intact. When the schema offers se
 
 Across 24 positions per build, median/p95 milliseconds to visible text were 23257/24973 → 22395/23345 and to durable reply 23882/25423 → 22856/23896. Both used 116 calls. Input/output tokens were 671028/94060 → 626225/87046. Estimated cost was $0.06618 → $0.06474. Five Check stream bodies matched only prefixes of their exports. Retain private walkthroughs and receipt limitations. Hold release. Serving advanced via #10096 during measurement. The remaining 81 positions per arm were not sent.
 
+### Follow-up on the held session comparison
+
+[Check #645](https://github.com/Drakosfire/DungeonOverMind/pull/645) used the first revision of the session instructions with typed Find and Jev on serving revision `7795f6a07`. Quick passed 8/8 both ways including zero reads on ambiguous Find. Check passed 16/16 on serving and 14/16 on the combined candidate. Both readers independently flagged R01 and R04. Missing/cold now cited preparation and withheld the played outcome. No writes. Release remains held.
+
+* R01 selected the named preparation page on both builds. Both direct reads were unavailable. A local provider-free reproduction selected that same page. The original question produced no passage nomination, while adding terms present in its body produced a passage. Both actual writers had the threats in a separately admitted plan without the requested session number. A resolved request is not proof of that number. Name the plan conditionally and cite it when relevant. Leave the mapping unverified.
+* R04 cited the plan but omitted uncertainty about prior use. Say explicitly when the record leaves use unknown. Keep proposed reuse optional.
+
+Across the 24 matched positions visible median/p95 milliseconds were 22785/24621 → 22792/24383, durable 23135/25317 → 23150/25126. Calls 122 → 123, tokens in/out 738623/101247 → 687199/96932, estimated USD 0.06788 → 0.07081. All five catalog first displays slowed. These observations precede the second revision of the session guidance.
+
 ## Elderwyld evidence
 
 The two isolated Session 32 follow-ups in [registration 377](https://github.com/Drakosfire/DungeonOverMind/pull/377) had the same incoming notes and creation instructions. Each writer received the previous exchange. The difference was what the GM had asked for earlier.
