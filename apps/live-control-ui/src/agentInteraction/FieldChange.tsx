@@ -4,11 +4,10 @@ import {getWorldPlayRun} from "../api/liveApi";
 import type {SavedCombatEdit, SavedPlayEdit} from "../api/types";
 import {readSessionReview} from "../playSurface/review/sessionReviewApi";
 
-import {getAnyWorldCombatEncounter} from "../combat/combatApi";
-
 type FieldLink = SavedCombatEdit | SavedPlayEdit;
 async function read(world:string, link:FieldLink):Promise<{revision:number;text?:string|null;location?:string}|null> {
   if (link.kind==="combat_note") {
+    const {getAnyWorldCombatEncounter}=await import("../combat/combatApi");
     const record=await getAnyWorldCombatEncounter(world,link.encounter_id);
     const rows=record.draft.entities.filter(row=>row.id===link.participant_id);
     if(rows.length!==1 || record.world_id!==world || record.encounter_id!==link.encounter_id ||
