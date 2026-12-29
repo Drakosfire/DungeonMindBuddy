@@ -640,3 +640,31 @@ it('shows the server total in both views and keeps the recorded input editable',
  rerender(view(true));
  expect(screen.queryByText('Target AC 17')).toBeNull();
 });
+
+it("requires Dodge visibility, Prone distance and a held spell save before rolling", async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const draft={entities:[{id:"a",name:"Wizard"},{id:"b",name:"Guard",ac:14}],
+    effects:{active:["evasion","prone","held"].map(kind=>({
+      id:kind,standard:{kind},source_id:"b",target_ids:["b"],concentration:kind==="held"
+    }))}} as unknown as CombatEncounterDraft;
+  const send=vi.fn().mockResolvedValue({status:"ask",request:"q",decision:{kind:"targets",count:1,eligible:["b"]}});
+  render(<AttackCast inspecting name="Fire Bolt" version="sheet" occurrence="o" actor={draft.entities[0]}
+    draft={draft} close={()=>{}} casting={{key:"test",send} as Casting}/>);
+  fireEvent.click(screen.getByText("Cast"));
+  fireEvent.click(await screen.findByLabelText("Target Guard"));
+  const roll=screen.getByText(/Roll attacks/);
+  expect(roll).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("No"));
+  expect(roll).toBeDisabled();
+  const distance=screen.getByLabelText(/Distance to target/);
+  fireEvent.change(distance,{target:{value:"10"}});
+  expect(roll).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Constitution save bonus/),{target:{value:"0"}});
+  expect(roll).toBeEnabled();
+  fireEvent.change(distance,{target:{value:"-1"}});
+  expect(roll).toBeDisabled();
+  fireEvent.change(distance,{target:{value:"0"}});
+  fireEvent.click(roll);
+  expect(send.mock.lastCall?.[0].rulings.b).toMatchObject({save:0,sees_attacker:false,distance_ft:0});
+});

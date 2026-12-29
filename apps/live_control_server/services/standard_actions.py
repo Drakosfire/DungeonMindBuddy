@@ -179,6 +179,14 @@ def movement(turn, row, stats):
 
 
 def inspect(turn, row, stats, keys):
+    def grant_hold(key):
+        # Verified grant ids refer to the allowance by budget, never by action name.
+        reason = turn.reason(key)
+        pool = turn.balances[activations.profiles()[key]["budget"]]
+        if reason and not pool["left"] and not (turn.blocked or turn.replay):
+            return pool["label"] + " spent this turn."
+        return reason
+
     actions = rules.program()
     forms = {
         k: dict(
@@ -199,7 +207,7 @@ def inspect(turn, row, stats, keys):
                 key=k,
                 name=activations.profiles()[k]["name"],
                 roots=roots,
-                hold=turn.reason(k),
+                hold=grant_hold(k),
             )
             for k, roots in rules.alternatives(keys).items()
         ],

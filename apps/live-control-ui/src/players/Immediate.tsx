@@ -44,7 +44,7 @@ function Offers(props:Context){
   },[retry]);
   if(failed)return <small>Couldn’t check maneuvers. <button type="button" onClick={()=>again(retry+1)}>Retry</button></small>;
   return <>
-    <ClassAbilities abilities={abilities} context={props}/>
+    <ClassAbilities abilities={props.casting.standard?abilities.filter(a=>a.resource):abilities} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
       return <div className="sheet-strike immediate-row" key={g.grant}>

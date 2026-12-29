@@ -794,3 +794,18 @@ it.each([true,false])("resolves a provisional miss inside the item dialog (spend
   expect(send.mock.calls[3][0].answers).toEqual([{request:"hit",value:[7]},{request:"miss",value:spend?[1,5]:[0]}]);
   if(spend)expect(await screen.findByText(/Hit 19 vs AC 17/)).toBeVisible();
 });
+
+it("withholds opportunity and readied weapon use after spending a reaction",async()=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={round:8,active_turn_entity_id:"b",entities:[actor],
+    effects:{cursor:1,processed:1,active:[{source_id:"a",standard:{choice:"weapon"}}]}};
+  const dagger={...printedWeapon,name:"Dagger",recognition:{binding:{definition:"blade",ready:true}}};
+  const data={...recognized,items:[dagger],definitions:{blade:{kind:"attack",name:"Dagger",modes:["melee"]}},
+    economy:{balances:[{key:"response",left:0}],locked:[]}};
+  render(<ItemHost.Provider value={{draft,actor,casting:{send:vi.fn(),standard:vi.fn()}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={data as unknown as import("./Inventory").View} item={dagger as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  expect(screen.getByText("Opportunity")).toBeDisabled();
+  expect(screen.getByText("React")).toBeDisabled();
+});

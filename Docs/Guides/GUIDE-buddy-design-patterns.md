@@ -607,3 +607,18 @@ campaign and session in one compact control after placement. Start with
 picker only for relative placement, and the prior inventory cutoff only
 when the GM opts in. Keep the dialog inside the viewport on narrow sheets.
 Preparing a reusable scene does not claim a point in time.
+
+### Standard actions on the character sheet
+
+In a placed Combat encounter, put a collapsed Standard actions disclosure
+immediately above Attacks. Keep current allowances in the sheet navbar.
+Read the pinned turn on demand. Put alternate costs beside the same
+action and route weapon and spell selection to the existing sheet lists.
+Players keeps the printed reference and has no live spending controls.
+
+Use the sheet's small anchored action dialog. Show just the current
+choice and the observations needed to resolve it. On narrow screens wrap
+the compact text actions and keep the dialog inside the viewport. Escape
+or × dismisses without spending and returns focus to the invoking action.
+Keep initiative and the open sheet in place after settlement. A ready
+trigger is a GM observation, never a spatial inference.
