@@ -2130,6 +2130,7 @@ describe("CombatRosterModule", () => {
     click('Close effects');
     expect(next).toBeEnabled();
     expect(next).toHaveAttribute('data-turn-due','1');
+    expect(screen.getByRole('button',{name:'Back'})).toBeDisabled();
     expect(row).toHaveClass('combat-roster-active-row');
     click('Defeated: Geomantic Drake');
     expect(screen.getByText('Resolve before advancing')).toBeVisible();
@@ -2140,6 +2141,7 @@ describe("CombatRosterModule", () => {
     click('Failure');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(next).not.toHaveAttribute('data-turn-due');
+    expect(screen.getByRole('button',{name:'Back'})).toBeEnabled();
     expect(row).not.toHaveClass('combat-roster-active-row');
     expect(screen.queryByText('1 due')).toBeNull();
     fireEvent.click(next);

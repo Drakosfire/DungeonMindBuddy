@@ -730,3 +730,15 @@ it('keeps only recorded turns across reordering, retcon, reload and replay',()=>
   expect(step(saved)).toEqual(reordered);
   expect(step(step(earlier))).toEqual(reordered);
 });
+
+it('keeps a defeat while replaying and avoids replacing an unrecorded live selection',async()=>{
+  const {traverseRecorded}=await import('./combatTurn');
+  const live=step(step(encounter()));
+  expect(traverseRecorded({...live,active_turn_entity_id:'caster'},'previous')).toBeUndefined();
+  const prior=step(live,'previous');
+  const entities=prior.entities.map(e=>e.id==='wolf'?{...e,defeated:true}:e);
+  const result=effectBoundary(prior,{...stepCombatTurn(prior,'next'),entities});
+  expect(result.entities[1].defeated).toBe(true);
+  expect(result.active_turn_entity_id).toBe('target');
+  expect(result.effects).toEqual(live.effects);
+});

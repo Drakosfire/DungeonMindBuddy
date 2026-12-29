@@ -53,6 +53,12 @@ export function traverseRecorded(draft: CombatEncounterDraft, direction:'next'|'
   const state = draft.effects;
   if (!state || (direction==='next' && state.cursor===state.processed)) return;
   const turns = recordedTurns(state);
+  if (direction==='previous') {
+    if (state.pending.length) return;
+    const tip = turns.at(-1);
+    if (state.cursor===state.processed &&
+        (tip?.actor!==draft.active_turn_entity_id || tip.number!==draft.round)) return;
+  }
   const offset = state.processed - turns.length + 1;
   const eligible = new Set(draft.entities.filter(isCombatantInAction).map(row=>row.id));
   const move = direction==='next' ? 1 : -1;

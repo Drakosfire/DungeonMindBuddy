@@ -103,10 +103,11 @@ export function effectBoundary<D extends AnyCombatDraft>(
     if (roundNumber(before) !== null) throw new Error('Round timing is already tracked.');
   } else if (before === after || (!from && !to)) return after;
 
-  if (before.schema==='dmb_combat_encounter_draft_v1' && movement!=='round' &&
+  if (before.schema==='dmb_combat_encounter_draft_v1' && after.schema===before.schema && movement!=='round' &&
       (movement==='previous' || state.cursor<state.processed)) {
-    const recorded = traverseRecorded(before,movement);
-    if (recorded) return recorded as D;
+    const recorded = traverseRecorded({...before,entities:after.entities},movement);
+    if (recorded) return {...after,active_turn_entity_id:recorded.active_turn_entity_id,
+      round:recorded.round,effects:recorded.effects} as D;
   }
   // Fallback for older unrecorded positions and manual profiles.
   // Backing up before the first recorded position adds replay distance.
