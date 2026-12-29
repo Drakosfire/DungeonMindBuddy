@@ -6,12 +6,13 @@ import { ManagedWorldGraph, WarmWorldGraph } from "./appEntryShared";
 import { WorldWorkspaceLayout } from "./LocalWorkspace";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
+import { NativeGraphDemoApiError } from "./nativeGraphDemo/nativeGraphDemoApi";
 
-const { readGraph, readOperation, confirmChange, readChange } = vi.hoisted(() => ({
-  readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(),
+const { readGraph, readOperation, confirmChange, readChange, readCreateContext } = vi.hoisted(() => ({
+  readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(), readCreateContext: vi.fn(),
 }));
 vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
-  createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation, confirmChange, readChange }, invalidate: vi.fn() }),
+  createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation, confirmChange, readChange, readCreateContext }, invalidate: vi.fn() }),
 }));
 vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated", subject: "owner" }) }));
 vi.mock("./selectedWorld/SelectedWorldContext", async original => ({
@@ -228,6 +229,22 @@ it.each(["confirmChange", "readChange"] as const)("detaches the old canvas on %s
   await expect(client().readInitialGraph!()).resolves.toBe("current");
   expect(readGraph).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledExactlyOnceWith(operation);
+});
+
+it.each([401, 403])("requires a fresh canvas after Add context returns %i", async status => {
+  let finishOldCanvas!: (graph: string) => void;
+  readGraph.mockImplementationOnce(() => new Promise(resolve => { finishOldCanvas = resolve; }))
+    .mockRejectedValueOnce(new NativeGraphDemoApiError("World access denied", "owned_world_access_required", status));
+  readCreateContext.mockRejectedValueOnce(
+    new NativeGraphDemoApiError("Add access denied", "owned_world_access_required", status),
+  );
+  const client = warmClient();
+  await expect(client().readCreateContext!()).rejects.toThrow("Add access denied");
+  await act(async () => finishOldCanvas("old authorized canvas"));
+
+  // The same World provider survives a Graph → Build → Graph transition.
+  await expect(client().readInitialGraph!()).rejects.toThrow("World access denied");
+  expect(readGraph).toHaveBeenCalledTimes(2);
 });
 
 it("waits for an interrupted confirmation before a fresh read", async () => {

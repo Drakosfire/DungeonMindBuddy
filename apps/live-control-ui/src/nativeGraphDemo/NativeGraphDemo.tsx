@@ -17,6 +17,7 @@ import type {
 import { WorldGraphCanvas } from "../localWorld/worldGraphCanvas/WorldGraphCanvas";
 import {
   createNativeGraphDemoApi,
+  isGraphAccessDenied,
   NativeGraphDemoApiError,
   type NativeGraph,
   type NativeGraphCompleteness,
@@ -315,11 +316,6 @@ function describeError(error: unknown): string {
 
 function asApiError(error: unknown): NativeGraphDemoApiError | null {
   return error instanceof NativeGraphDemoApiError ? error : null;
-}
-
-function isGraphAccessDenied(error: unknown): boolean {
-  const status = asApiError(error)?.status;
-  return status === 401 || status === 403;
 }
 
 function detailLimitations(graph: NativeGraph): string[] {
