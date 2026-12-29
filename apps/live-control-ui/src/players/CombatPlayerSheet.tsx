@@ -1,3 +1,4 @@
+import {pinnedPaper,cell,useSource,type Cell,type Paper} from "../combat/encounterSources";
 import {ItemHost} from "./ItemAction";
 import {AttackCast,type Casting,type Offer} from '../combat/AttackCast';
 import {StagedCast} from '../combat/StagedCast';
@@ -8,33 +9,26 @@ import {companion,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
 import {useEffect,useRef,useState} from "react";
 import type {CombatEntity} from "../combat/combatTypes";
-import {roster,type Catalog,type Snapshot} from "./api";
+import {type Catalog,type Snapshot} from "./api";
 import {CharacterSheet} from "./SheetView";
 import "./players.css";
 
 import type {Allowances} from "./AllowanceBar";
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
-type Props={turnPending?:boolean;commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
+type Props={paper?:Cell<Paper>;turnPending?:boolean;commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
   return <Pinned key={JSON.stringify([props.world,props.pin,props.actor.id])} {...props}/>;
 }
-function Pinned({world,pin,commands,turnPending,...action}:Props){
-  const [data,set]=useState<{catalog:Catalog;record:Snapshot}|null>();
-  useEffect(()=>{
-    let stale=false;
-    void roster(world,pin.pc_id).then(catalog=>{
-      const record=catalog.sheets.find(s=>s.pc_id===pin.pc_id&&s.revision===pin.revision&&s.operation_id===pin.operation_id);
-      if(!stale)set(record&&catalog.native_world_id===pin.native_world_id?{record,catalog}:null);
-    }).catch(()=>{if(!stale)set(null);});
-    return ()=>{stale=true;};
-  },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
+function Pinned({world,pin,paper,commands,turnPending,...action}:Props){
+  const [local]=useState(()=>cell(()=>pinnedPaper(world,pin)));
+  const {value:data,error}=useSource(paper??local);
   const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
   const key=action.casting?.key;
   return <div className="pc combat-player">
     <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}>
       {data?<CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
         <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/>:
-        <CharacterSheet opening={action.actor.name} unavailable={data===null} commands={commands}/>}
+        <CharacterSheet opening={action.actor.name} unavailable={!!error} commands={commands}/>}
     </ItemHost.Provider>
   </div>;
 }

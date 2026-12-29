@@ -2593,6 +2593,27 @@ turn starts. Preserve the original AC, both attacks and other reactions.
    Tactical Shift and a different synthetic budget. Record holds and
    measured transfer in the single catalog and research notes.
 
+### Encounter-level statblock preparation
+
+**Goal.** Prepare the current participant, the next in initiative, then
+the remaining active roster in the background. On a prepared switch,
+paint the new usable sheet in **under 50 ms** with no visible rebuilding.
+Measure click to rendered content inside the browser, separately from
+cold preparation and from network verification. Compare first and settled
+frames in Old Bath House for Bonogo, Ephanna, an equipped PC, a companion
+and an enemy. Preserve the live encounter. Exercise turn writes in isolation.
+
+1. Keep exact pinned sheet and corpus sources in the mounted encounter.
+   Reuse a pending request on selection. Retire the data when identity,
+   access, source or scope changes. Keep local cards and snapshots local.
+2. Prepare saved readings, inventory, actions and offers only for their
+   matching actor and saved dependencies. A new turn can reuse the printed
+   facts while the save runs. Never borrow balances across revisions.
+   Keep authorization and execution on the server.
+3. Test failed, reordered and revoked reads and rapid switches. Collect
+   timing and visual evidence on desktop and narrow layouts, correct
+   remaining misses and record release evidence here.
+
 ### Stable Combat sheets
 
 Track visible movement from the first useful sheet through the final
