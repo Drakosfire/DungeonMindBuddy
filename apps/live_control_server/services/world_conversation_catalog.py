@@ -11,7 +11,6 @@ from apps.live_control_server.config import ArtifactDataRootError, artifact_data
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
 from . import statblock_saved_revision as mechanics
 from application_state.play import session_evidence
-from .build_related_pages import discover_world_pages
 
 
 def _completed_sessions(world_id):
@@ -98,4 +97,4 @@ def discover_world_catalogs(adapter):
     world_id = request.owner_scope.world_id
     if authorize(world_id) is not None:
         return (), None, ()
-    return discover_world_pages(request), _completed_sessions(world_id), _sheets(adapter.root, world_id)
+    return (), _completed_sessions(world_id), _sheets(adapter.root, world_id)

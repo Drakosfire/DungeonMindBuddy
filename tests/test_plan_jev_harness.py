@@ -1323,7 +1323,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = draft_choice == "read_saved_lineup"
     domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
@@ -1395,7 +1395,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         evidence = "offer"
     source = source_placement or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
     lane = request.getfixturevalue("published_lane") if published else None
-    if source:
+    if source and not core_world:
         from tests.test_native_corpus_source_access import admit, BODY
         lane = request.getfixturevalue("source_lane")
         body = BODY
@@ -1419,10 +1419,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             monkeypatch.setattr("apps.live_control_server.services.managed_world_graph_projection.resolve_managed_source_identity",
                                 lambda world: lane.bound)
         admit(lane, body=body, origin=origin)
-    world = lane.world.world_id if published else "managed"
+    world = lane.world.world_id if published else core_world or "managed"
+    from apps.live_control_server.services.plan_source_turn import prepare as original_prepare
     preparations = []
     def prepare(world_id, *args, **kwargs):
         preparations.append(world_id)
+        if core_world:
+            return original_prepare(world_id, *args, **kwargs)
         if not lane:
             from application_state.agent_conversation.types import NativeCorpusUnavailableV1
             return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
@@ -1656,6 +1659,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
+                    if lexical:
+                        assert "full document" not in candidate["label"].lower()
+                        target = "Source lexical navigation" if len(self.calls) == 2 else "Exact source section"
+                    elif core_world:
+                        target = "Bounded recap read" if recap else "Bounded saved page passage"
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
                     if sheet:
@@ -2868,7 +2876,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
             if third_read:
                 assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
-    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or lexical or (source and not core_world) or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -3952,7 +3960,6 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
 
     adapter = SimpleNamespace(request=SimpleNamespace(
         world_question=True, owner_scope=SimpleNamespace(world_id="managed")))
-    monkeypatch.setattr(catalog, "discover_world_pages", lambda _: pytest.fail("unauthorized pages"))
     monkeypatch.setattr(catalog, "_completed_sessions", lambda _: pytest.fail("unauthorized sessions"))
     monkeypatch.setattr(catalog, "_sheets", lambda *_: pytest.fail("unauthorized sheet lookup"))
     assert catalog.discover_world_catalogs(adapter) == ((), None, ())

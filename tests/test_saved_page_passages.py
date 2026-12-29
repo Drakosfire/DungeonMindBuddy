@@ -827,3 +827,45 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
     assert edit.current().markdown == before
     check_stale(changed, "Violet")
     check("Indigo", "Violet")
+
+
+@pytest.mark.parametrize(("surface", "recap"), [
+    ("workspace", False), ("plan", False), ("play", False), ("build", False), ("workspace", True),
+])
+@pytest.mark.parametrize("lexical", [True, False])
+def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services import build_related_pages
+    from tests.test_plan_jev_harness import _world_discussion
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    passage = "Éphanna heard the guard."
+    world, page = _committed_source(tmp_path, provisioned=True,
+        markdown=passage + "\n\nThe bell is cracked.")
+    if recap:
+        from application_state.content import pages
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("World read bypassed Core passages")
+
+    if lexical:
+        _committed_source(tmp_path, world=world, provisioned=True,
+                          markdown="The bell is cracked.\n\nNo witnesses.")
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(build_related_pages, "navigation_matches", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "source", request,
+                      core_world=world.world_id, lexical=lexical,
+                      message_override="What did Éphanna hear?", recap=recap)
+    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    citation, = turn.completion.native_body_citations
+    opened = open_native_body_excerpt(world_id=world.world_id, turn_id=turn.turn_id,
+                                      citation_index=0, principal=principal)
+    assert opened.content.strip() == passage
+    assert opened.citation.excerpt_sha256 == citation.excerpt_sha256
+    assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256

@@ -319,3 +319,10 @@ reads and retries on their requested revision. A denied request cannot
 advance publication. A deferred save remains pending and cannot turn a
 superseded Page into current evidence. Discussion without a source request
 does not start this sweep.
+
+### Fresh World discovery
+
+New World source settlements leave the App page list empty. Page choices and
+keyword results come from authorized Core passages. Session and statblock
+catalogs retain their own scopes. The saved App citation reader can still open
+an existing citation. Removing the fresh offer does not erase a saved record.
