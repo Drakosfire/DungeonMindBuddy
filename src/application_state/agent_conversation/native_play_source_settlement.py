@@ -54,6 +54,7 @@ class WorldSheetPointer(Strict):
     locator: MechanicsLocator
 
 
+
 class NativePlaySourceSettledV1(Strict):
     kind: Literal["native_play_source_settled_v1"] = "native_play_source_settled_v1"
     event_id: UUID
@@ -61,10 +62,26 @@ class NativePlaySourceSettledV1(Strict):
     started_event_id: UUID
     authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
     query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
+    comparison_producer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$",
+                                                  exclude_if=lambda value: value is None)
     # Host-only offer captured once after a World evidence decision.
     world_sheets: tuple[WorldSheetPointer, ...] = Field(default=(), exclude_if=lambda entries: not entries)
     world_sessions: WorldSessionCatalog | None = Field(default=None, exclude_if=lambda value: value is None)
     world_pages: tuple[PagePointer, ...] = Field(default=(), exclude_if=lambda pages: not pages)
+
+
+def is_comparison_page(execution, artifact, revision):
+    from .build_source_free import page_producer_digest
+    producer = next((e.comparison_producer_sha256 for e in execution.events
+                     if type(e) is NativePlaySourceSettledV1), None)
+    return producer is not None and producer == page_producer_digest(
+        execution.policy.action.intent, artifact, revision)
+
+
+def world_page_only(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+    return any(
+        type(e) is NativeRetrievalSelectedV1 and e.core_focus == "page" for e in execution.events)
 
 
 def play_source_state(receipt, execution):
@@ -111,6 +128,18 @@ def play_source_state(receipt, execution):
             raise ValueError("Discussion source preparation requires its actual source intent")
     if settled:
         result = settled[0]
+        if result.comparison_producer_sha256 and not (
+                world and choices and choices[0].core_focus == "comparison"):
+            raise ValueError("Current page marker requires a World comparison")
+        page_only = world and world_page_only(execution)
+        if page_only != (getattr(result.query, "reason", None) == "current_page_only"):
+            raise ValueError("Focused World read changed its source scope")
+        if page_only:
+            from .build_source_free import _check_scoped_page_events
+            if (result.world_sheets or result.world_sessions or result.world_pages
+                    or (action.intent.surface_id != "build" or not action.intent.origin_work)):
+                raise ValueError("Focused Page settlement requires only the saved Build origin")
+            _check_scoped_page_events(events, action.intent, producer=result.query.page_producer_sha256)
         native_authority = getattr(result.query, "authority", result.query)
         if (not started or result.started_event_id != started[0].event_id
                 or result.sequence <= started[0].sequence

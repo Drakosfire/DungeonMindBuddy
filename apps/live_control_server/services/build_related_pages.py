@@ -103,37 +103,6 @@ def discover_world_pages(request):
         return ()
 
 
-def navigation_matches(request, catalog):
-    """Optional metadata for an already authorized offer, once per turn."""
-    import logging
-    import re
-    from application_state.content.pages import saved_paragraph_matches
-    from application_state.errors import ApplicationStateError
-    import psycopg
-
-    def tokenize(text):
-        return re.findall(r"\w+", text)
-
-    world = request.owner_scope.world_id
-    catalog = tuple(catalog)
-    revisions = {p.document_id: p.registry_revision for p in catalog if p.world_id == world}
-    words = {word for word in tokenize(request.message)[:96] if 3 <= len(word) <= 48}
-    if len(revisions) > 128:
-        return {}
-    try:
-        recaps = {
-            p.document_id: (p.recap.campaign_id, p.recap.session)
-            for p in catalog if p.world_id == world and p.recap is not None
-        } if getattr(request, "world_question", False) else {}
-        matches = saved_paragraph_matches(world, revisions, words, recaps=recaps) if recaps else (
-            saved_paragraph_matches(world, revisions, words)
-        )
-    except (ApplicationStateError, psycopg.Error):
-        logging.getLogger(__name__).warning("Saved paragraph navigation unavailable")
-        return {}
-    return {(key, revisions[key]): hits for key, hits in matches.items()}
-
-
 def materialize(pointer):
     page = PagePointer.model_validate(pointer)
     snapshot = get_committed_page_snapshot(root(), str(page.document_id))

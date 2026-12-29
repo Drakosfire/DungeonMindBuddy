@@ -245,6 +245,8 @@ For a GM lookup, reconcile pending committed saves for the requested World befor
 
 Report unavailable Page results on pending work, missing membership or incomplete Core data. An authorized empty World can report zero before its first source admission. A statblock-only request skips Page work. A mixed request preserves independently available statblock results. Apply App 0304 before enabling this path and backfill before serving to keep bulk publication off the first request.
 
+The server starts the Page search worker when both App and Core are configured. It sweeps committed work on startup and between retries, independently of document processing and source withdrawal. Each sweep stops at its starting generation. Concurrent saves remain eligible for the next sweep or the first authorized question. Shutdown signals the worker and waits for it to exit. Check actual current Core passage coverage before admitting a World for rollout. An empty work queue alone cannot prove coverage.
+
 ### Published passage citation compatibility
 
 The reader accepts a proper Core span of a worldbuilding Page as
@@ -264,6 +266,17 @@ provisioning ID. A display token alone never grants access. Graph operations
 still require their own verified active binding. Saving a recap neither
 initializes a Graph nor registers a new campaign.
 
+### Graph support before passage discovery
+
+A Graph statement or assertion can be the first read of a Worldbuilding
+page. Count the full Core support span against the same per-revision
+coverage allowance even when the displayed clause is shorter. Recaps
+continue to use their declared substantive extent. Each later read needs
+its own current authorization and proof. Core may reuse already charged
+bytes from this attempt only after checking the new grant, source,
+revision, digest and range. On reclaim, restore coverage from recorded
+reads and Core proof metadata without carrying over cached prose.
+
 ### Direct source extent
 
 A direct selection can bind a passage-only extent into the source handle.
@@ -278,3 +291,78 @@ only for an already acknowledged selection against the original source identity.
 Never offer both handles, or offer the same source again after a historical
 grant. Both versions read through the same bounded Core recap path. After a
 marked grant is saved, recovery requires the reader introduced in #9995.
+
+### Direct registered Page selection
+
+A fresh direct choice for an ordinary registered Build page authorizes only Core
+passages. Check the current revision and digest at offer and again at acquisition.
+An absent range, stale selection or missing attempt budget returns no passage.
+Grouped World note reads cannot open registered pages. Preserve ordinary search
+words such as “session” and “recap” on pages without a session number. Charge
+selected bytes against the same attempt allowance as Graph support.
+Recover an old handle only against the corresponding still-eligible passage offer. Never add the old handle to a fresh ballot.
+
+Release together with Core terminal-range coverage and the separate keyword
+search conversion. Direct selection alone does not cover broad discovery.
+
+### Registered Page keyword search
+
+Partition admitted identities before any ordinary body acquisition. Registered
+Pages supply current complete Core spans to the same search and transfer
+allowance as recaps. Stale and unavailable pages provide no text. Restrict
+event ranking to eligible event sources. This change does not remove the
+non-registry reader or trigger reconciliation at question time.
+
+### First factual question after a save
+
+For an authorized fresh World source request, reconcile pending document
+search work for that World before taking the Core snapshot. Leave pinned
+reads and retries on their requested revision. A denied request cannot
+advance publication. A deferred save remains pending and cannot turn a
+superseded Page into current evidence. Discussion without a source request
+does not start this sweep.
+
+### Fresh World discovery
+
+New World source settlements leave the App page list empty. Page choices and
+keyword results come from authorized Core passages. Session and statblock
+catalogs retain their own scopes. The saved App citation reader can still open
+an existing citation. Removing the fresh offer does not erase a saved record.
+
+### Evidence review after a World document read
+
+Derive review inputs from the same selected Core passage supports used by the
+writer. Keep recap scope, session and campaign grouping. A page pointer, search
+hit or historical App document body grants no new evidence to a review.
+Saved citations remain available through their own readers.
+
+Ordinary keyword search admits only authorized Core support ranges, including for sources outside the saved page registry. Missing coverage stays unavailable. A full document is never a substitute for a missing passage. Historical full-body fixtures are explicit and separate from fresh search.
+
+Direct selection of an ordinary source authorizes a matching Core passage. Single and grouped reads share the attempt allowance and reuse already captured passages. No match supplies no evidence. Explicit user-selected document operations retain their own access contracts.
+
+Drain outstanding direct selections before activation. A cold pending unmarked ordinary selection has no new grant. Saved citations remain readable. Graph passages reused by later direct selections must still pass current Core authorization and byte verification.
+
+For fresh Adventure discussion and writing, authorize the World, reconcile outstanding saves before selecting the Core revision, then offer Core passages. The App catalog cannot supply page pointers. A connected-page review may identify an explicit edit origin. Retry and pinned reads retain their original boundary.
+
+General Build questions must never enumerate App pages. An unavailable Core head leaves the page catalog empty. A deferred read must check World ownership again before publishing and before selecting the Core revision.
+
+### Current-page Build questions
+
+Resolve the saved document ID, registry revision, content hash and visibility
+to one authorized Core producer. Restrict search and subsequent evidence to
+its passages. If the producer is unavailable, keep the restriction. Never
+broaden a current-page question to the World or fetch the App body as fallback.
+Explicit draft and editing operations keep their own access paths.
+
+### World conversation on a saved Build page
+
+The existing saved-work choices bind to Core for new Build questions. Page-only
+requests resolve the authorized current producer before keyword lookup. They
+offer no Graph, rules, attached-document or other World sources. A comparison
+can use other authorized sources. Only the exact saved producer receives the
+current-page label in the choice list and in the writer's evidence. Validate
+that label again against the retained execution when reopening a request.
+
+Stored choices retain their original meaning. Deploy the matching reader and
+writer together. After new writes, use forward recovery with a reader that
+understands the focus and comparison fields.

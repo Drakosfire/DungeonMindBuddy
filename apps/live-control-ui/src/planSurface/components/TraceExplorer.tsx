@@ -1,12 +1,11 @@
 import {getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} from '../../api/liveTransport'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import shell from './TraceExplorer.html?raw'
 import { loadTraceExport, type TraceExport } from './traceExport'
 import type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import './TraceExplorer.css'
 
-export function explorerPage(data?: TraceExport | OperationTrace) {
+export function explorerPage(shell: string, data?: TraceExport | OperationTrace) {
   if (!data) return shell
   // Replace via a function so literal dollar sequences in model output survive.
   const safe = JSON.stringify(data).replaceAll('<', '\\u003c')
@@ -16,8 +15,10 @@ export function explorerPage(data?: TraceExport | OperationTrace) {
 export function TracePanel({trace, close}: {trace: BuddyTurnContextTrace | OperationTrace; close?: () => void}) {
   const selected = useRef(trace).current
   const dialog = useRef<HTMLDialogElement>(null)
+  const [shell, setShell] = useState<string>()
   const [page, setPage] = useState<string>()
   const [error, setError] = useState(false)
+  const [viewerUnavailable, setViewerUnavailable] = useState(false)
   useEffect(() => {
     const node = dialog.current!
     if (!node) return
@@ -25,16 +26,25 @@ export function TracePanel({trace, close}: {trace: BuddyTurnContextTrace | Opera
     return () => node.close()
   }, [])
   useEffect(() => {
-    if ("operation" in selected) { setPage(explorerPage(selected)); return }
     const controller = new AbortController()
-    loadTraceExport(selected, controller.signal).then(data => {
-      if (!controller.signal.aborted) setPage(explorerPage(data))
+    const {signal} = controller
+    const template = import('./TraceExplorer.html?raw').then(({default: html}) => {
+      if (!signal.aborted) setShell(html)
+      return html
+    }, () => {
+      if (!signal.aborted) setViewerUnavailable(true)
+      return undefined
+    })
+    const traceData = "operation" in selected ? selected : loadTraceExport(selected, signal)
+    void Promise.all([template, traceData]).then(([html, data]) => {
+      if (!signal.aborted && html) setPage(explorerPage(html, data))
     }).catch(() => {
-      if (!controller.signal.aborted) setError(true)
+      if (!signal.aborted) setError(true)
     })
     return () => controller.abort()
   }, [selected])
   function download() {
+    if (!shell) return
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([shell], {type:'text/html'}))
     link.download = 'Buddy-trace-explorer.html'
@@ -42,18 +52,20 @@ export function TracePanel({trace, close}: {trace: BuddyTurnContextTrace | Opera
     const url = link.href
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
-  const view = <>
+  const downloadButton = <button type="button" disabled={!shell} onClick={download}>Download empty viewer</button>
+  const view = viewerUnavailable ? <div role="alert">
+    <p>Could not load the trace viewer.</p>
+    <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+  </div> : <>
     {error && <p role="alert">Saved trace unavailable. You can open a local copy.</p>}
-    {page || error ? <iframe title="Private trace" sandbox="allow-scripts" srcDoc={page ?? shell} /> :
-      <p role="status">Loading saved evidence…</p>}
+    {shell && (page || error) ? <iframe title="Private trace" sandbox="allow-scripts" srcDoc={page ?? shell} /> :
+      <p role="status">{shell ? 'Loading saved evidence…' : 'Loading trace viewer…'}</p>}
   </>
-  if (!close) return <div className="trace-embedded">{view}
-    <button type="button" onClick={download}>Download empty viewer</button>
-  </div>
+  if (!close) return <div className="trace-embedded">{view}{downloadButton}</div>
   return createPortal(<dialog ref={dialog} className="trace-explorer" aria-label="Trace explorer"
     onCancel={e => { e.preventDefault(); close() }}>
     <header>
-      <button type="button" onClick={download}>Download empty viewer</button>
+      {downloadButton}
       <button type="button" aria-label="Close trace explorer" onClick={close}>×</button>
     </header>
     {view}

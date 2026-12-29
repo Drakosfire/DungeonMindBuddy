@@ -335,6 +335,8 @@ def semantic_frame(host, *, project_managed_images=False):
                 },
             )
         )
+        if row.get("current_build_page"):
+            bodies[-1]["current_build_page"] = True
         if project_managed_images:
             bodies[-1]["text"] = project_model_markdown(row["text"])
         if "prior_claim" in row:

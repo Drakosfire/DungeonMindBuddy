@@ -153,7 +153,7 @@ def test_legacy_helpers_exclude_extent_evidence(lane, monkeypatch):
         source, _ = next(backfill.inspect_recaps(access))
         fresh = SimpleNamespace(access=access, source_presentation={})
         corpus._capture_named_recap_passages(fresh, access, {('a', 'r'): source}, 'dragon')
-        corpus._read_recap_passage(fresh, source, 'dragon')
+        corpus._read_selected_passage(fresh, source, 'dragon')
         assert not seen
         return source, list(searched)
     source_before, before = exercise()

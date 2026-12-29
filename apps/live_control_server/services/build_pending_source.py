@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.build_source_free import build_observations, pending_source_work
+from application_state.agent_conversation.build_source_free import build_observations, pending_source_work, scoped_core_page
 from application_state.agent_conversation.build_pending_native import observed_build_source
 from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
@@ -106,6 +106,17 @@ class PendingBuildSourcePreparation:
             if (observed.binding is None or (observed.requested_or_observed_revision is None
                                              and not observed.deferred_head)):
                 return False  # No later World/head may substitute for an unobserved scope.
+            if observed.deferred_head and adapter._broker_execution().policy.action.core_page_search:
+                from .world_conversation_catalog import prepare_page_search
+
+                def authorize(world):
+                    if adapter.authorize_conversation(world) is not None:
+                        raise PermissionError("Build Page access denied")
+                    self._captured_identity(adapter.turn, world)
+
+                self._captured_identity(adapter.turn, self.world_id)
+                prepare_page_search(adapter.root, adapter.request, self.principal, authorize, observed)
+
             def materialize(turn):
                 if retrieval_sink.get() is not None:
                     from application_state.agent_conversation.build_intentional_response import RECORDED_SOURCE_NEED_OPTIONS
@@ -125,14 +136,25 @@ class PendingBuildSourcePreparation:
                     self._require_prepared_source(getattr(source, 'authority', None), current, revision)
                     return self.resolve_query(turn, source)
 
+                page_only = scoped_core_page(turn.graph_context_execution)
                 query_context, query, context, authority = prepare_source_and_graph(
                     self.world_id, self.principal, revision_id=revision,
                     resolve_identity=lambda world_id: self._captured_identity(turn, world_id),
-                    prepare_source=self.prepare_source, resolve_query=resolve_graph,
+                    prepare_source=self.prepare_source, resolve_query=None if page_only else resolve_graph,
                     phase=getattr(trace, 'phase', nullcontext),
                     source_phase='build_native_source_authority', query_phase='build_native_statement_query',
                     allow_selective=self.allow_selective,
                 )
+                if page_only:
+                    from application_state.agent_conversation.build_source_free import page_producer_digest
+                    from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
+
+                    basis = turn.graph_context_receipt.work_context.source_basis
+                    page = pinned_page_source(context, basis) if context is not None else None
+                    query = NativePlanQueryUnavailableV1(
+                        managed_world_id=self.world_id, reason="current_page_only",
+                        page_producer_sha256=page_producer_digest(
+                            basis, page.source_artifact, page.source_revision) if page else None)
                 if (context is None and type(authority) is ledger.NativeCorpusUnavailableV1
                         and authority.managed_world_id == self.world_id
                         and authority.failure_code == 'native_source_head_unavailable'):
@@ -212,7 +234,7 @@ def prepare_pending_native_source(adapter):
         work, = work
         from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
         from application_state.agent_conversation.build_source_free import current_page_only
-        if current_page_only((work,)) or not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
+        if (current_page_only((work,)) and not scoped_core_page(execution)) or not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:

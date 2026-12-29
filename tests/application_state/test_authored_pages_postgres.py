@@ -1618,11 +1618,6 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
     pointer, = owner.discover_world_pages(request)
     assert pointer.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
     assert pointer.registry_revision == changed.page.object_revision
-    revisions = {pointer.document_id: pointer.registry_revision}
-    assert not pages.saved_paragraph_matches(world, revisions, {"scouts"})
-    for binding in [("west", 31), ("east", 30), ("east", 31)]:
-        hits = pages.saved_paragraph_matches(world, revisions, {"scouts"}, recaps={pointer.document_id: binding})
-        assert hits == ({pointer.document_id: ["scouts"]} if binding == ("east", 31) else {})
     actual = owner.materialize(pointer)
     assert PageReference.from_snapshot(pointer, actual).recap == pointer.recap
     resolved = focus(pointer, actual["content_sha256"])
