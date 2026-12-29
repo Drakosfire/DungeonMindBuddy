@@ -36,7 +36,7 @@ function Pinned({world,pin,commands,turnPending,...action}:Props){
       <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
 }
 
-type SpellProps=ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]};
+type SpellProps=ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading?:SavedReading["reading"]};
 function CombatSpells(props:SpellProps){
   const target=useRef<HTMLDivElement>(null);
   const [visible,show]=useState(typeof IntersectionObserver==="undefined");
@@ -61,6 +61,7 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   const supported=!!props.spend;
   const [failed,fail]=useState(false);
   useEffect(()=>{
+    if(!reading){offer(undefined);update(null);fail(false);return;}
     if(!visible)return;
     const controller=new AbortController();
     const {signal}=controller;
@@ -71,7 +72,7 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
       if(!signal.aborted)offer(data);
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
-  },[world,catalog,record,supported,visible]);
+  },[world,catalog,record,supported,visible,reading]);
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
@@ -83,15 +84,16 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   ask.current=request;
   useEffect(()=>{
     let current=true;
-    if(visible&&version&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
+    if(!version)setOffers(undefined);
+    else if(visible&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
       if(current)setOffers({key,rows});
     }).catch(()=>{if(current)setOffers({key,rows:null})});
     return ()=>{current=false};
   },[key,version,props.actor.id,visible]);
   const rows=offers?.key===key?offers.rows:undefined;
   return <>
-    {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
-    <Spells reading={reading} raw={record.sheet.spellcasting}
+    <Spells reading={reading} raw={record.sheet.spellcasting} combat
+      balance={live&&<small>{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></small>}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=rows?.find(r=>r.occurrence===id);
@@ -112,8 +114,8 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
         return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
       }}/>
-    {visible&&version&&request&&!rows&&!failed&&rows!==null&&<small role="status">Checking spells…</small>}
-    {failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
+    {visible&&version&&request&&!rows&&!failed&&rows!==null&&<small className="sr-only" role="status">Checking spells…</small>}
+    {!reading?null:failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
       !version?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;
 }

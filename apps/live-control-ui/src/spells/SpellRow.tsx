@@ -44,6 +44,7 @@ export function SpellRow({spell,action}:{spell:Spell;action?:SpellAction}){
   const [casting,setCasting]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
   const inline=action&&'form' in action;
+  useEffect(()=>{if(!inline)setCasting(false);},[inline]);
   function dismiss(){setCasting(false);trigger.current?.focus();}
   return <div className={open?"spell-entry spell-open":"spell-entry"}>
     <div className="spell-heading">
