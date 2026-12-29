@@ -2616,8 +2616,13 @@ time. The count beside Attacks reveals additional verified weapons,
 including a second copy with an independent stock key. With no printed
 attacks, show verified weapons directly. Do not infer any action from
 the printed name. At both widths, the fixture kept Inventory in place
-through normal, slow, reordered and denied gear reads. Next check
-spells, feature controls and the first paint of each new actor.
+through normal, slow, reordered and denied gear reads.
+
+On the same warm turn change, the five printed spells appeared with
+the sheet at 113 ms instead of waiting for the saved reading around
+940 ms. Keep the slot balance in the heading. Preserve inspection
+by matching printed position and name. Only a verified occurrence
+can supply a control. Recheck first paint and late feature controls.
 
 ### Turn and sheet timing
 

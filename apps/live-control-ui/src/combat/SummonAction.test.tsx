@@ -250,6 +250,31 @@ it("shows a pending turn's sheet without querying old offers and loads spell act
   }finally{vi.unstubAllGlobals()}
 });
 
+it("keeps a printed spell open and focused while the turn and its offers catch up",async()=>{
+  const printed={...record,sheet:{...record.sheet,spellcasting:"Summon Fey\nHex"}};
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[printed],native_world_id:'w'} as api.Catalog);
+  mockReading();
+  const read=vi.spyOn(api,'companion').mockResolvedValue(offer);
+  const sheet=(turnPending:boolean)=><CombatPlayerSheet world="test" pin={actor.player_sheet!}
+    actor={actor} draft={draft} close={()=>{}} turnPending={turnPending} commit={()=>true}/>;
+  const page=render(sheet(true));
+  const spell=await screen.findByRole('button',{name:'Summon Fey'});
+  spell.focus();
+  fireEvent.click(spell);
+  expect(spell).toHaveAttribute("aria-expanded","true");
+  expect(api.readCharacter).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button",{name:"Cast Summon Fey"})).toBeNull();
+  page.rerender(sheet(false));
+  await screen.findByRole("button",{name:"Cast Summon Fey"});
+  expect(screen.getByRole("button",{name:"Summon Fey"})).toBe(spell);
+  expect(spell).toHaveFocus();
+  expect(spell).toHaveAttribute("aria-expanded","true");
+  page.rerender(sheet(true));
+  expect(screen.queryByRole("button",{name:"Cast Summon Fey"})).toBeNull();
+  expect(spell).toHaveFocus();
+});
+
 it("jumps to the pending reading when Magic arrives before the spell list",async()=>{
   const {StandardActions}=await import("../players/StandardActions");
   const {CharacterReader}=await import("../players/CharacterReader");
@@ -263,7 +288,7 @@ it("jumps to the pending reading when Magic arrives before the spell list",async
   render(<div className="combat-player">
     <StandardActions actor={actor} draft={draft} casting={{key:"a",send:vi.fn()}} prepared={menu}/>
     <CharacterReader record={record} world="test" catalog={{native_world_id:"w"} as api.Catalog}
-      combatSpells={()=> <div>Saved spells</div>}/>
+      combatSpells={reading=>reading?<div>Saved spells</div>:null}/>
   </div>);
   fireEvent.click(screen.getByText(/Standard actions/));
   fireEvent.click(await screen.findByRole("button",{name:"Magic"}));
