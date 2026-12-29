@@ -17,7 +17,7 @@ type Props={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 type Context=Props&{casting:Casting;read:NonNullable<Casting["directions"]>};
 
 export function ImmediateActions({actor,draft,casting}:Props){
-  if(!casting?.directions||actor.defeated||actor.waiting_to_enter||!(Number(actor.hp)>0))return null;
+  if(!casting?.directions||actor.defeated||actor.waiting_to_enter||typeof actor.hp!=="number"||actor.hp<=0)return null;
   return <Offers key={JSON.stringify([casting.key,actor.id])} actor={actor} draft={draft} casting={casting} read={casting.directions}/>;
 }
 

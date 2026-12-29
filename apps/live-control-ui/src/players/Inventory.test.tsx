@@ -737,13 +737,14 @@ it.each([true,false])("uses scoped off-turn equipment and optional damage with a
   expect(screen.getByText("Scout · Reaction"+(paid?"":" · Advantage"))).toBeVisible();
   fireEvent.click(screen.getByText("Enemy"));
   fireEvent.click(screen.getByLabelText("Extra damage"));
-  if(paid)fireEvent.change(screen.getByLabelText(/Ally within/),{target:{value:"leader"}});
+  expect(screen.getByLabelText(/Ally within/).hasAttribute("required")).toBe(paid);
+  fireEvent.change(screen.getByLabelText(/Ally within/),{target:{value:"leader"}});
   fireEvent.click(screen.getByText("Enter roll →"));
   expect(await screen.findAllByLabelText("d20")).toHaveLength(paid?1:2);
   expect(directions).toHaveBeenLastCalledWith("leader","friend");
   expect(send).toHaveBeenCalledWith(expect.objectContaining({actor:"friend",target:"foe",item:printedWeapon.key,
     ammunition:bolts.key,direction:{grant:"opaque",owner:"leader",signal:paid?"hear":undefined,
-      remaining:paid?3:undefined,optional:true,nearby:paid?"leader":undefined}}));
+      remaining:paid?3:undefined,optional:true,nearby:"leader"}}));
 });
 it("distinguishes dismissing, declining and retrying the same offer",async()=>{
   const {send}=await openOffer({...command,remaining:2});

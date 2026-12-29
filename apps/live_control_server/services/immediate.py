@@ -155,7 +155,7 @@ def allies(a, b):
 def member(draft, id):
     row = next((a for a in draft.entities if a.id == id), None)
     ensure(
-        row and not row.defeated and not row.waiting_to_enter and (row.hp or 0) > 0,
+        row and not row.defeated and not row.waiting_to_enter and type(row.hp) is int and row.hp > 0,
         "Choose an active participant with HP.",
     )
     return row
@@ -469,7 +469,7 @@ def inspect(scope, version, saved, actor):
                 or not a.player_sheet
                 or a.waiting_to_enter
                 or a.defeated
-                or not (a.hp or 0) > 0
+                or type(a.hp) is not int or a.hp <= 0
             ):
                 continue
             if o.program["recipient"].get("ally") and not allies(row, a):
