@@ -1,3 +1,4 @@
+import {Funded,type Funding} from "./Funded";
 import {PreparedActor} from "../combat/preparedTurn";
 import {StandardActions} from "./StandardActions";
 import {ImmediateActions,canInspect,ClassAbilities,type Ability,type TurnOptions} from "./Immediate";
@@ -32,7 +33,7 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -327,7 +328,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
   const features=host?<ImmediateActions {...host} onTurn={receive} compact={!!host.casting?.standard}/>:
-    <ClassAbilities abilities={view?.abilities??[]}/>;
+    <><Funded view={view?.funding}/><ClassAbilities abilities={view?.abilities??[]}/></>;
   return <>
     {host?.casting?.standard&&<div className="sheet-action-strip">
       <StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>

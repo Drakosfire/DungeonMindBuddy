@@ -1,3 +1,4 @@
+import {Funded,type Funding} from "./Funded";
 import {PreparedActor} from "../combat/preparedTurn";
 import {useContext,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
@@ -18,7 +19,7 @@ export type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"act
 };
 export type Activate={actor:string;cast:string;activate:string;face?:number};
 export type TurnOptions={menu?:import("./StandardActions").Menu;economy?:import("./AllowanceBar").Allowances};
-export type Projection=({status:"directions";grants:Grant[];abilities?:Ability[]}&TurnOptions)|{status:"loadout";view:Loadout};
+export type Projection=({status:"directions";funding?:Funding|null;grants:Grant[];abilities?:Ability[]}&TurnOptions)|{status:"loadout";view:Loadout};
 export type Decline={actor:string;cast:string;direction:Direction;decline:true};
 type Props={compact?:boolean;onTurn?:(options:TurnOptions)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 type Context=Props&{casting:Casting;read:NonNullable<Casting["directions"]>};
@@ -37,6 +38,7 @@ function Offers(props:Context){
   const prepared=actorPlan?.id===actor.id?actorPlan.actions:undefined;
   const initial=prepared?.peek();
   const [abilities,update]=useState<Ability[]>(initial?.abilities??[]);
+  const [funding,prices]=useState(initial?.funding);
   const [grants,show]=useState<Grant[]>(initial?.grants??[]);
   const [open,select]=useState<{grant:Grant;origin:HTMLButtonElement}>();
   const [resolved,finish]=useState(!!initial);
@@ -51,7 +53,7 @@ function Offers(props:Context){
       const reply=await (prepared?.read()??read(actor.id));
       if(reply.status!=="directions")throw Error();
       if(current){
-        finish(true);show(reply.grants);update(reply.abilities??[]);
+        finish(true);prices(reply.funding);show(reply.grants);update(reply.abilities??[]);
         props.onTurn?.({menu:reply.menu,economy:reply.economy});
       }
     }).catch(()=>{if(current){fail(true);props.onTurn?.({})}});
@@ -59,8 +61,9 @@ function Offers(props:Context){
     // The component key scopes each read to the saved revision and participant.
   },[retry]);
   const available=props.casting.standard?abilities.filter(a=>a.resource):abilities;
-  const count=available.length+grants.length;
+  const count=available.length+grants.length+new Set(funding?.routes.map(r=>r.action)).size;
   const content=failed?<small>Couldn’t check maneuvers. <button type="button" onClick={()=>{summary.current?.focus();again(retry+1)}}>Retry</button></small>:<>
+    <Funded view={funding} host={props}/>
     <ClassAbilities abilities={available} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
