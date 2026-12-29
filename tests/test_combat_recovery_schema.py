@@ -6,6 +6,7 @@ from scripts.generate_combat_recovery_schema import build_schema
 
 def test_generated_combat_recovery_schema_matches_owners():
     schema = build_schema()
+    assert "retcon" not in schema["$defs"]["EncounterEffects"]["required"]
     path = Path(__file__).parents[1] / "apps/live-control-ui/src/combat/combatRecoverySchema.json"
     assert json.loads(path.read_text()) == schema
     for name in ("CombatEncounterRecord", "ManualEncounterRecord"):
