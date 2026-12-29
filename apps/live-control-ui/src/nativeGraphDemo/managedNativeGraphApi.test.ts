@@ -689,6 +689,9 @@ describe("managed native graph API", () => {
       "/api/live/native-graph-explorer/confirm",
       "/api/live/native-graph-explorer/operations/read",
     ]);
+    for (const index of [1, 2]) {
+      expect(new Headers(fetcher.mock.calls[index]?.[1]?.headers).has("X-Buddy-Graph-Timing")).toBe(false);
+    }
     const prepareBody = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
     expect(prepareBody).toEqual({
       ...input,

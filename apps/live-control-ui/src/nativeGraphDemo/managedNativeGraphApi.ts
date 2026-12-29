@@ -351,8 +351,12 @@ export function createManagedNativeGraphApi(
     activeControllers.add(controller);
     try {
       if (path === GRAPH_PATH) markGraphStartup("projection request started");
+      const headers = graphStartupTimingEnabled && (path === PREPARE_PATH || path === CONFIRM_PATH)
+        ? new Headers(init.headers) : undefined;
+      headers?.set("X-Buddy-Graph-Timing", "1");
       const response = await fetcher(path, {
         ...init,
+        ...(headers ? { headers } : {}),
         signal: controller.signal,
         cache: "no-store",
         redirect: "error",
