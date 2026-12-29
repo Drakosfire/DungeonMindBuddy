@@ -127,6 +127,7 @@ def test_discovery_never_releases_mixed_authority(converted, monkeypatch, change
     search = record_graph_discovery.read_record_search_if_active
 
     def changed(database, **options):
+        assert isinstance(options["source_projection"], record_graph_discovery.SourceLocalReadProjection)
         result = search(database, **options)
         if change == "epoch":
             advance("during-query")

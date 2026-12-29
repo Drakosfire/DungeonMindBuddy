@@ -11,6 +11,7 @@ from dungeonmind.infrastructure.postgres.record_entity import (
 from dungeonmind.infrastructure.postgres.record_head import RecordHead, read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.record_search import read_record_search_if_active
 from dungeonmind.infrastructure.postgres.record_source_catalog import open_record_source_catalog_if_active
+from dungeonmind.infrastructure.postgres.vnext_sources import SourceLocalReadProjection
 
 from application_state.errors import ApplicationStateError
 
@@ -94,9 +95,13 @@ class RecordDiscovery:
     def search_entities(self, query, *, limit=20):
         from .plan_source_turn import _selective_plan_fact_cache
 
+        options = self._options(query, limit)
+        # Document, map, and recap decisions are made per source. The release
+        # check still verifies every source used by the query.
+        options["source_projection"] = SourceLocalReadProjection(self.records._sources)
         result = read_record_search_if_active(
             self.records.repo.record_database, query=query, limit=limit,
-            fact_cache=_selective_plan_fact_cache(), **self._options(query, limit)
+            fact_cache=_selective_plan_fact_cache(), **options
         )
         if result is None or (result.identity.space_id, result.identity.revision_id) != (
             self.head.space_id, self.head.revision_id
