@@ -1,6 +1,6 @@
 import {StandardActions} from "./StandardActions";
 import {ImmediateActions,canInspect,ClassAbilities,type Ability,type TurnOptions} from "./Immediate";
-import {AllowanceBar,type Allowances} from "./AllowanceBar";
+import {AllowanceBar,PendingTurn,type Allowances} from "./AllowanceBar";
 import {combatSheetRead} from "./combatSheetRead";
 import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
 import {ItemBinding,binding,type Binding,type Definitions} from "./ItemBinding";
@@ -16,7 +16,7 @@ import type {RunEncounterScope} from "../combat/runEncountersApi";
 type Encounter={saved:AnyCombatRecord|null;run?:RunEncounterScope};
 export const EncounterInventory=createContext<Encounter|undefined>(undefined);
 
-type Props={showAttacks?:boolean;toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
+type Props={turnPending?:boolean;showAttacks?:boolean;toolbar:HTMLDivElement|null;historical?:boolean;world:string;record:Snapshot;catalog:Pick<Catalog,"native_world_id"|"binding_version">};
 interface Finding {
   binding?:Binding;
   session:number; note:string; quantity:number|null; place:string; state:string;
@@ -102,30 +102,40 @@ function jumpTo(node:HTMLDetailsElement|null){
 }
 
 function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;failed?:boolean}){
-  // Only elide the identical printed line. Preserve every unrelated attack,
-  // even if it has the same label, and keep distinct item occurrences.
-  const lines=(raw||"").split(/\r?\n/).filter(Boolean);
+  // The sheet owns row order. Recognition may attach controls to one exact
+  // printed occurrence only. Never equate a name with a mechanical binding.
+  const lines=(raw||"").split(/\r?\n/).filter(line=>line.trim());
   const host=useContext(ItemHost);
   const weapons=view?.items.filter(i=>attackDefinition(i,view))??[];
-  const actions=weapons.map(item=>{
+  const remaining=weapons.slice();
+  const rows=lines.map((line,index)=>{
+    const match=remaining.findIndex(item=>item.recognition?.attack&&
+      line.trim()===item.name+" · "+item.recognition.attack);
+    const item=match>=0?remaining.splice(match,1)[0]:undefined;
+    const [name,...facts]=line.split(" · ");
+    return <div className="sheet-strike printed-strike" key={index}>
+      <div><b>{name}</b>{facts.length>0&&<span>{facts.join(" · ")}</span>}</div>
+      {item&&<div className="strike-options"><ItemAction key={item.key} compact item={item} view={view!}/></div>}
+    </div>;
+  });
+  const extra=remaining.map(item=>{
     const rule=attackDefinition(item,view!)!;
-    const profile=item.recognition?.attack;
-    if(profile){
-      const index=lines.findIndex(line=>line.trim()===item.name+" · "+profile);
-      if(index>=0)lines.splice(index,1);
-    }
     return <div className="sheet-strike" key={item.key}>
-      <div><b>{item.name}</b><span>{profile??[rule.name,rule.damage].filter(Boolean).join(" · ")}</span></div>
+      <div><b>{item.name}</b><span>{item.recognition?.attack??[rule.name,rule.damage].filter(Boolean).join(" · ")}</span></div>
       <div className="strike-options"><ItemAction compact item={item} view={view!}/></div>
     </div>;
   });
   const cost=host?.casting&&view?.item_turn?.attack;
-  return <details open className="sheet-attacks"><summary>Attacks{cost&&weapons.length>0&&
-    <small className="weapon-cost">{view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost}</small>}</summary>
-    {actions}
-    {lines.length>0?<div className="pc-lines">{lines.join("\n")}</div>:!actions.length&&<small>No attacks recorded</small>}
-    {busy&&<small>Checking equipment…</small>}
-    {failed&&<small>Equipment unavailable. Retry from the sheet toolbar.</small>}
+  const [more,reveal]=useState(false);
+  const label=busy?"Checking equipment…":failed?"Equipment unavailable":cost&&weapons.length?
+    view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
+  return <details open className="sheet-attacks attack-list">
+    <summary>Attacks{label&&<small className="weapon-cost">{label}</small>}</summary>
+    {rows}
+    {rows.length>0&&extra.length>0&&<button type="button" className="other-weapons" aria-expanded={more}
+      onClick={()=>reveal(!more)}>{more?"−":"+"} {extra.length} {extra.length===1?"weapon":"weapons"}</button>}
+    {(!rows.length||more)&&extra}
+    {!rows.length&&!extra.length&&!busy&&<small>No attacks recorded</small>}
   </details>;
 }
 
@@ -137,6 +147,18 @@ export function Inventory(props:Props){
   const id=useId();
   const host=useContext(ItemHost);
   const unplaced=combat&&(!saved?.placement||saved.world_id!==world);
+  // The draft has moved but the saved revision still belongs to the prior
+  // turn. Render only this pin’s printed facts and no revision-bound readers.
+  if(props.turnPending)return <>
+    {props.toolbar&&createPortal(<>
+      {host?.casting?.allowances?<PendingTurn saving/>:<span className="sr-only" role="status">Waiting for the turn to save…</span>}
+      <button type="button" disabled>↓ Inventory</button>
+      {!unplaced&&<button type="button" disabled aria-label="Refresh inventory" className="pc-inventory-refresh">↻</button>}
+    </>,props.toolbar)}
+    {host?.casting?.standard&&<div className="pending-section">Standard actions</div>}
+    {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
+    <div className="pending-section">Inventory</div>
+  </>;
   if(unplaced||props.historical&&!combat)return <>
     {unplaced&&props.toolbar&&host?.casting?.allowances&&createPortal(<FallbackTurn key={host.casting.key}/>,props.toolbar)}
     {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
@@ -164,7 +186,7 @@ function FallbackTurn(){
     return ()=>{current=false;};
   },[host.actor.id,host.casting?.key]);
   return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
-    <small>{turn===null?"Reopen sheet to check turn":"Checking turn…"}</small>;
+    turn===null?<small className="turn-balances turn-pending">Reopen sheet to check turn</small>:<PendingTurn/>;
 }
 
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
@@ -279,18 +301,23 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   }
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
+  const features=host?<ImmediateActions {...host} onTurn={receive} compact={!!host.casting?.standard}/>:
+    <ClassAbilities abilities={view?.abilities??[]}/>;
   return <>
-    {host?.casting?.standard&&<StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>}
+    {host?.casting?.standard&&<div className="sheet-action-strip">
+      <StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>
+      {features}
+    </div>}
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
-    {host?<ImmediateActions {...host} onTurn={receive}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
+    {!host?.casting?.standard&&features}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(economy?<AllowanceBar key={host.casting.key} value={economy} casting={host.casting} actor={host.actor.id}/>:
-        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
+        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:host.casting.allowances?<PendingTurn/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
-      {(open||preload&&retry)&&<>
+      {(combat||open||preload&&retry)&&<>
         <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}
           aria-label={retry?"Retry inventory":"Refresh inventory"} className="pc-inventory-refresh">
-          <span aria-hidden="true">↻</span>{retry?" Retry":<span className="pc-refresh-label">Refresh inventory</span>}
+          <span aria-hidden="true">↻</span>{retry&&!combat?" Retry":<span className="pc-refresh-label">{retry?"Retry inventory":"Refresh inventory"}</span>}
         </button>
         {!combat&&<>
           {view?.can_review&&<button type="button" disabled={disabled} onClick={()=>{showFilter(false);edit("new");jumpTo(panel.current);}}>+ Item</button>}

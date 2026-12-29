@@ -19,15 +19,15 @@ export type Activate={actor:string;cast:string;activate:string;face?:number};
 export type TurnOptions={menu?:import("./StandardActions").Menu;economy?:import("./AllowanceBar").Allowances};
 export type Projection=({status:"directions";grants:Grant[];abilities?:Ability[]}&TurnOptions)|{status:"loadout";view:Loadout};
 export type Decline={actor:string;cast:string;direction:Direction;decline:true};
-type Props={onTurn?:(options:TurnOptions)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
+type Props={compact?:boolean;onTurn?:(options:TurnOptions)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 type Context=Props&{casting:Casting;read:NonNullable<Casting["directions"]>};
 
 export function canInspect(actor:CombatEntity){
   return !actor.defeated&&!actor.waiting_to_enter&&typeof actor.hp==="number"&&actor.hp>0;
 }
-export function ImmediateActions({actor,draft,casting,onTurn}:Props){
+export function ImmediateActions({actor,draft,casting,onTurn,compact}:Props){
   if(!casting?.directions||!canInspect(actor))return null;
-  return <Offers key={JSON.stringify([casting.key,actor.id])} actor={actor} draft={draft} casting={casting} read={casting.directions} onTurn={onTurn}/>;
+  return <Offers key={JSON.stringify([casting.key,actor.id])} actor={actor} draft={draft} casting={casting} read={casting.directions} onTurn={onTurn} compact={compact}/>;
 }
 
 function Offers(props:Context){
@@ -35,25 +35,28 @@ function Offers(props:Context){
   const [abilities,update]=useState<Ability[]>([]);
   const [grants,show]=useState<Grant[]>([]);
   const [open,select]=useState<{grant:Grant;origin:HTMLButtonElement}>();
+  const [resolved,finish]=useState(false);
+  const summary=useRef<HTMLElement>(null);
   const [retry,again]=useState(0),[failed,fail]=useState(false);
   useEffect(()=>{
     let current=true;
-    fail(false);
+    fail(false);finish(false);
     void Promise.resolve().then(async()=>{
       if(!current)return;
       const reply=await read(actor.id);
       if(reply.status!=="directions")throw Error();
       if(current){
-        show(reply.grants);update(reply.abilities??[]);
+        finish(true);show(reply.grants);update(reply.abilities??[]);
         props.onTurn?.({menu:reply.menu,economy:reply.economy});
       }
     }).catch(()=>{if(current){fail(true);props.onTurn?.({})}});
     return ()=>{current=false};
     // The component key scopes each read to the saved revision and participant.
   },[retry]);
-  if(failed)return <small>Couldn’t check maneuvers. <button type="button" onClick={()=>again(retry+1)}>Retry</button></small>;
-  return <>
-    <ClassAbilities abilities={props.casting.standard?abilities.filter(a=>a.resource):abilities} context={props}/>
+  const available=props.casting.standard?abilities.filter(a=>a.resource):abilities;
+  const count=available.length+grants.length;
+  const content=failed?<small>Couldn’t check maneuvers. <button type="button" onClick={()=>{summary.current?.focus();again(retry+1)}}>Retry</button></small>:<>
+    <ClassAbilities abilities={available} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
       return <div className="sheet-strike immediate-row" key={g.grant}>
@@ -63,6 +66,12 @@ function Offers(props:Context){
     })}
     {open&&<Choose {...props} {...open} close={()=>select(undefined)}/>}
   </>;
+  if(!props.compact)return content;
+  if(!failed&&!count&&!retry)return null;
+  return <details className="ability-options">
+    <summary ref={summary}>{failed?"Check abilities":resolved?"Abilities · "+count:"Abilities"}</summary>
+    {failed||count?content:<small role="status">{resolved?"No extra abilities this turn.":"Checking abilities…"}</small>}
+  </details>;
 }
 
 function price(g:Grant){
@@ -141,7 +150,7 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
 
 export function ClassAbilities({abilities,context}:{abilities:Ability[];context?:Context}){
   if(!abilities.length)return null;
-  return <details className="sheet-attacks" open><summary>Class abilities</summary>
+  return <details className="class-abilities" open><summary>Class abilities</summary>
     {abilities.map(g=><Activation key={g.grant} context={context} grant={g}/>)}
   </details>;
 }
