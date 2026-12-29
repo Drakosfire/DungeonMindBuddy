@@ -138,9 +138,11 @@ def inventory(access):
     )
 
 
-def current_page_passages(prepared):
+def current_page_passages(prepared, *, selected_source=None):
     """Return only proper Core ranges for current ordinary Build revisions.
 
+    With a selection, completeness describes only that exact admitted source.
+    Always use the authorized catalog entry for metadata reads.
     Missing or stale origins have no eligible ranges. A coverage gap must
     never turn into permission to open the complete document.
     """
@@ -159,6 +161,11 @@ def current_page_passages(prepared):
     complete = catalog.complete and len(indices) == len(ordinary)
     result = {}
     selected = (admitted[index] for group in indices.values() for index in group)
+    if selected_source is not None:
+        selected = tuple(item for item in selected if item == selected_source)
+        complete = len(selected) == 1
+        if not complete:
+            selected = ()
     for item, refs, records in _batches(access, selected):
         ranges = {}
         metadata = _source(access, item, refs, records, passage_ids=ranges)

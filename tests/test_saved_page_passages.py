@@ -540,6 +540,7 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
 
     original = refresh()
     first, original_refs = lookup(original)
+    old_source = current_page_passages(original)[0][first][0]
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Arrival")
     assert current_page_passages(original) == ({}, False)
     second, _ = lookup(refresh())
@@ -552,6 +553,11 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
     remaining, complete = current_page_passages(current)
     assert not complete and set(remaining) == {third}
     assert remaining[third][1] == current_refs
+    selected = remaining[third][0]
+    assert current_page_passages(current, selected_source=selected) == (remaining, True)
+    assert current_page_passages(current, selected_source=old_source) == ({}, False)
+    with pytest.raises(ValueError, match="Selected source authority changed"):
+        current_page_passages(original, selected_source=selected)
 
 
 def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
