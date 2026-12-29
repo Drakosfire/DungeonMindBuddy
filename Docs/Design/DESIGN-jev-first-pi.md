@@ -174,6 +174,12 @@ a failed call ends that opportunity. Never spend a review to satisfy a quota.
 Close only a settled batch with actual reads. Preserve the earlier scheduler
 stops for exhaustion and lack of progress. A closed or stale prefix cannot
 admit further reads. No new operation is available to edit or save content.
+Skip optional review when discovery is closed and the only remaining offers
+are Rules or plan and preparation records for a session whose review has
+already supplied a passage, provided Jev explicitly excluded each offer in
+the settled batch. The next ordinary ballot can still reopen any eligible offer using the
+new evidence. A saved passage, another session, or an offer without a verified
+exclusion keeps optional review eligible.
 The absence of a review preserves the existing wire and ledger.
 These types validate scope and settlement. Before issuing a review, the
 producer must verify the actual GenerationEngine request, attempt identity

@@ -13,6 +13,9 @@ from application_state.agent_conversation.native_retrieval import (
 )
 from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
 from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+from application_state.agent_conversation.world_session_selection import (
+    PREFIX as SESSION_PREFIX, WorldSessionRead, catalog as session_catalog, choices as session_choices,
+)
 from .action_arguments import MODEL, resolve_arguments
 
 MAX_REVIEWS = 2
@@ -96,6 +99,33 @@ def _ordered_pages(rows):
         yield page
 
 
+def _has_review_lead(parent, selected, events):
+    remaining = {row.handle for row in parent.candidates if not row.handle.startswith(KEYWORD_PREFIX)}
+    if not remaining:
+        return False
+    if "discover_more" in parent.allowed_operations:
+        return True
+    exclusions = selected.exclusion_replay
+    if exclusions is None or remaining.difference(row.handle for row in exclusions.candidates):
+        return True
+
+    # Rejected Rules and preparation for an already reviewed session can
+    # still be reconsidered by the ordinary ballot after this batch.
+    session_handles = remaining - {RULES_HANDLE}
+    if any(not handle.startswith(SESSION_PREFIX) for handle in session_handles):
+        return True
+    if not session_handles:
+        return False
+    reviewed = {event.record.session for event in events
+                if type(event) is WorldSessionRead and event.record is not None
+                and event.record.source.kind == "review" and event.record.source.passages}
+    reviewed_preparation = {
+        handle for handle, (session, kind) in session_choices(session_catalog(events)).items()
+        if session in reviewed and kind in ("plan", "preparation")
+    }
+    return not session_handles.issubset(reviewed_preparation)
+
+
 def _state(execution, parent, published):
     from application_state.agent_conversation.model_markdown import retained_quote_locator
     from application_state.agent_conversation.world_session_answers import writer_records
@@ -177,11 +207,12 @@ class EvidenceReview:
                 or not callable(getattr(self.adapter, "authorize_saved_context", None))
                 or getattr(selected, "post_read_plan", None) != "review_after_reads"
                 or RULES_HANDLE in selected.selected_handles
-                or "select_candidates" not in parent.allowed_operations
-                or not any(not c.handle.startswith(KEYWORD_PREFIX) for c in parent.candidates)):
+                or "select_candidates" not in parent.allowed_operations):
             return None
         turn = self.adapter.fence.turn
         execution = turn.graph_context_execution
+        if not _has_review_lead(parent, selected, execution.events):
+            return None
         basis = execution.events[-1].event_id
         if (execution.policy.provider_roles.writer.model != MODEL
                 or basis in self.continued.values()
@@ -194,7 +225,6 @@ class EvidenceReview:
                 provider = getattr(event, "provider_attempt_id", None)
                 if provider not in self.continued or (prior and self.continued[provider] != prior):
                     return None
-        from application_state.agent_conversation.world_session_selection import WorldSessionRead
         published = tuple(_published_passages(execution))
         if not any(seq > selected.sequence for seq, _, _ in published) and not any(
                 type(e) is WorldSessionRead and e.record is not None
