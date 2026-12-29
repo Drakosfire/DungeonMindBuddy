@@ -1,5 +1,31 @@
 # Combat Tracker
 
+### H4 and H5 · Character mechanics across games
+
+**[Measured comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/party)** · [Twelve level-one sheets](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/sheets.md) and 988 character-rule rows. All twelve actors projected their own Dash speed through the local worker. Of 33 selected spells, 28 have offline construction evidence. The class permission check held six occurrences. No live character or cast certification. No deployment.
+
+**Next** · Keep the source, recipient and payment account distinct when two grants authorize one action. Test the Forest Gnome Druid’s two routes to Speak with Animals and compare short and long rest recovery on Second Wind and Rage. Combat should quote the chosen payment once and retain the source on spend, replay and undo. Mastery remains disabled in the inspected weapon path.
+
+**Goal** · Determine which operations a ruleset must supply to take a
+character from choices to a playable turn. Use twelve level-one characters
+from SRD 5.2.1 as the first configuration. One character per class, nine
+species and twelve ancestry configurations. Preserve the existing menu
+proof, single catalog and live permissions.
+
+1. Separate reusable operations from the edition’s names, quantities,
+   clocks, permissions and exceptions. Challenge the separation with a
+   contrasting synthetic ruleset. Flag assumptions with no transfer proof.
+2. Check each build and account for its choices, derived values, ongoing
+   traits, equipment, actions, reactions, selected magic and recovery.
+3. Trace each obligation through cited source, Gold evidence, RulesEngine
+   and Buddy. Distinguish a recorded relationship, a tested provider,
+   sheet eligibility and actual live verification. Count no partial feature
+   as complete. Identify the first missing link and shared dependencies.
+4. Replay from pinned inputs, retain failures and prioritize the next
+   reusable primitive. No new runtime behavior or changes to a saved World.
+
+[Character sheets and audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/party) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+
 ### H4 and H5 · Standard actions from Gold
 
 **Combat responsiveness** · The active sheet follows the draft immediately.
