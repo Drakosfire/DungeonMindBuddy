@@ -50,16 +50,18 @@ def test_record_query_preserves_batch_cache_and_exact_digest(monkeypatch):
     def claims(db, *, entity_ids, fact_cache, **kw):
         caches.append(fact_cache)
         batches.append(entity_ids)
-        return tuple(NS(identity=NS(space_id="w", revision_id="r", entity_id=k)) for k in entity_ids)
+        return tuple(NS(found=True, assertions=(), completeness=NS(status="complete"),
+                        identity=NS(space_id="w", revision_id="r", entity_id=k)) for k in entity_ids)
 
     class Checked(Exception):
         pass
 
     claim = NS(assertion_id="shared")
 
+    real_catalog = graph._entity_catalog
+
     def catalog(ids, pin, *, prefetch_entities, assertion_digest, **kw):
-        prefetch_entities("r", ids + ids, pin)
-        prefetch_entities("r", ids, pin)
+        real_catalog(ids, pin, prefetch_entities=prefetch_entities, assertion_digest=assertion_digest, **kw)
         assertion_digest(claim)
         assertion_digest(claim)
         raise Checked
@@ -75,3 +77,13 @@ def test_record_query_preserves_batch_cache_and_exact_digest(monkeypatch):
     assert batches == [keys, keys]
     assert len(caches) == 4 and all(c is caches[0] and c is not None for c in caches)
     assert encoded == [claim]
+
+
+def test_same_hits_with_partial_search_are_rejected(monkeypatch):
+    from scripts import elderwyld_graph_guard as guard
+
+    result = NS(hits=(NS(entity=NS(entity_id="A")),), completeness=NS(status="partial"))
+    reader = NS(head=NS(space_id="w", revision_id="r"), search_entities=lambda q: result)
+    monkeypatch.setattr(guard, "reader", lambda *args: reader)
+    with pytest.raises(ValueError, match="Incomplete Graph search"):
+        guard.read(None, {}, "test")

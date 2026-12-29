@@ -74,6 +74,8 @@ def read(records, baseline, question):
     source = reader(records, baseline)
     space, revision = source.head.space_id, source.head.revision_id
     result = source.search_entities(question)
+    if result.completeness.status != "complete":
+        raise ValueError("Incomplete Graph search")
     ids = tuple(hit.entity.entity_id for hit in result.hits)
 
     def prefetch(_, keys, context):
