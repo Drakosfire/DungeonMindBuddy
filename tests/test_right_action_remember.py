@@ -15,7 +15,7 @@ def test_inventory_checks_world_and_distinguishes_unavailable(monkeypatch):
     adapter.native_principal.auth_method = "hosted_guest"
     assert not inventory.available(adapter)
     adapter.native_principal.auth_method = "hosted_owner"
-    monkeypatch.setattr(inventory.build_related_pages, "discover", lambda request: [dict(world_id="one", title="Available")])
+    monkeypatch.setattr(inventory, "current_titles", lambda *args: ("Available",))
     monkeypatch.setattr(inventory, "statblock_data_root", lambda root: root)
 
     def unavailable(*args, **kwargs):
