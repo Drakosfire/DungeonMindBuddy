@@ -82,7 +82,8 @@ def _published_passages(execution):
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             page.update(role=RECAP_ROLE, session=catalog.source.session_scope,
                         planning=catalog.planning, scope=RECAP_SCOPE)
-            campaign = catalog.source.registered_campaign_id
+            if catalog.campaign_projection:
+                campaign = catalog.source.registered_campaign_id
         yield support.read.sequence, campaign, page
 
 

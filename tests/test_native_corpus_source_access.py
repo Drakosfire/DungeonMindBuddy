@@ -1727,7 +1727,7 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
         saved = type(catalog).model_validate(data)
         assert saved.model_dump(mode="json") == data
         return records.NativeBodySupport(str(index), SimpleNamespace(
-            excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
+            sequence=index, excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
 
     supports = [support(0, "private-east"), support(1, "private-west"), support(2, "private-east"),
                 support(3, None), support(4, "private-east", historical=True)]
@@ -1742,6 +1742,13 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
     rows = wire["native_body_evidence"]["excerpts"]
     assert [row["campaign_scope"] for row in rows] == [
         "Campaign group 1", "Campaign group 2", "Campaign group 1", "unestablished", "unestablished"]
+
+    from apps.live_control_server.services.pi_evidence_review import _ordered_pages, _published_passages
+    with monkeypatch.context() as projection:
+        projection.setattr(records, "writer_passage_supports", lambda *_: supports)
+        reviewed = list(_ordered_pages(_published_passages(SimpleNamespace(events=()))))
+    assert [row.get("campaign_group") for row in reviewed] == [1, 2, 1, None, None]
+    assert "private-" not in str(reviewed)
 
     unknown = supports[3].catalog
     forged = unknown.model_dump(mode="json", exclude={"catalog_sha256"})
