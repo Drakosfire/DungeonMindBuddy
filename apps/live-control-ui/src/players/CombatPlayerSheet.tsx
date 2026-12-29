@@ -26,7 +26,7 @@ function Pinned({world,pin,paper,commands,turnPending,...action}:Props){
   const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
   const prepared=useContext(PreparedActor);
   const initial=prepared?.inventory.peek()?.economy??prepared?.actions?.peek()?.economy;
-  const key=action.casting?.key;
+  const key=JSON.stringify([action.casting?.key,prepared?.scope]);
   return <div className="pc combat-player">
     <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}>
       {data?<CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
@@ -61,6 +61,13 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   const [card,update]=useState<SaveCard|null>(()=>(prepared?.pool?.peek())||null);
   const supported=!!props.spend;
   const [failed,fail]=useState(false);
+  const [owner,replace]=useState(prepared?.scope);
+  if(owner!==prepared?.scope){
+    replace(prepared?.scope);
+    offer(prepared?.summon.peek());
+    update(prepared?.pool?.peek()??null);
+    fail(false);
+  }
   useEffect(()=>{
     if(!reading){offer(undefined);update(null);fail(false);return;}
     if(!visible)return;
@@ -73,12 +80,12 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
       if(!signal.aborted)offer(data);
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
-  },[world,catalog,record,supported,visible,reading]);
+  },[world,catalog,record,supported,visible,reading,prepared?.scope]);
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
   const version=reading?.interpretation.review==='accepted'?reading.interpretation.version:undefined;
-  const key=JSON.stringify([props.casting?.key,props.actor.id,version]);
+  const key=JSON.stringify([props.casting?.key,props.actor.id,version,prepared?.scope]);
   const [offers,setOffers]=useState<{key:string;rows:Offer[]|null}>();
   const request=props.casting?.offers;
   const ask=useRef(request);
@@ -86,12 +93,19 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   useEffect(()=>{
     let current=true;
     if(!version)setOffers(undefined);
-    else if(visible&&ask.current)void (prepared?.spells?.read()??ask.current(props.actor.id,version)).then(rows=>{
-      if(current)setOffers({key,rows});
-    }).catch(()=>{if(current)setOffers({key,rows:null})});
+    else if(visible&&ask.current){
+      const read=prepared?.spells?prepared.spells.read().then(reply=>{
+        if(reply.version!==version)throw Error("Reading changed");
+        return reply.rows;
+      }):ask.current(props.actor.id,version);
+      void read.then(rows=>{
+        if(current)setOffers({key,rows});
+      }).catch(()=>{if(current)setOffers({key,rows:null})});
+    }
     return ()=>{current=false};
   },[key,version,props.actor.id,visible]);
-  const rows=offers?.key===key?offers.rows:version?prepared?.spells?.peek():undefined;
+  const ready=prepared?.spells?.peek();
+  const rows=offers?.key===key?offers.rows:ready&&ready.version===version?ready.rows:undefined;
   return <>
     <Spells reading={reading} raw={record.sheet.spellcasting} combat
       balance={live&&<small>{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></small>}

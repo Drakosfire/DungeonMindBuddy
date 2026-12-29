@@ -14,7 +14,7 @@ type Bank=ReturnType<typeof useEncounterSources>;
 
 // Only store returned data. Never retain dialogs, command closures with
 // write authority, or draft edits in a background copy of the sheet.
-function prepare(id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
+function prepare(scope:string,id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
     {directions,offers}:Pick<Casting,"directions"|"offers">,paid:boolean){
   const world=saved.world_id;
   const reading=cell(async()=>{
@@ -42,7 +42,7 @@ function prepare(id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
     const saved=await reading.read();
     const version=saved?.reading.interpretation;
     if(version?.review!=="accepted")throw Error("Reading unavailable");
-    return offers(id,version.version);
+    return {version:version.version,rows:await offers(id,version.version)};
   });
 
   async function warm(current:()=>boolean){
@@ -53,7 +53,7 @@ function prepare(id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
       await Promise.allSettled([summon.read(),pool?.read(),spells?.read()]);
     })()]);
   }
-  return {id,revision:saved.revision,reading,inventory,actions,summon,pool,spells,warm};
+  return {id,scope,reading,inventory,actions,summon,pool,spells,warm};
 }
 export const PreparedActor=createContext<ReturnType<typeof prepare>|undefined>(undefined);
 
@@ -82,7 +82,7 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
     const actors=new Map<string,ReturnType<typeof prepare>>();
     if(enabled&&saved&&casting){
       for(const [id,{paper}] of bank.sources){
-        if(paper)actors.set(id,prepare(id,paper,saved,casting,paid));
+        if(paper)actors.set(id,prepare(version,id,paper,saved,casting,paid));
       }
     }
     return actors;
@@ -106,5 +106,5 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
     void run();
     return ()=>{live=false;};
   },[prepared,order]);
-  return {prepared,refresh};
+  return prepared;
 }

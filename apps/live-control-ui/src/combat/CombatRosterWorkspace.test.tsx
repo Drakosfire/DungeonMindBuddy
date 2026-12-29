@@ -429,7 +429,7 @@ it("paints a prepared sheet and actions synchronously without another request, g
   const actor=value.entities[0];
   Object.assign(actor,{hp:15,mechanics_snapshot:null,player_sheet:{native_world_id:"n",pc_id:"p",revision:2,operation_id:"op",initiative_bonus:null}});
   const record={pc_id:"p",revision:2,operation_id:"op",digest:"digest",
-    sheet:{...fromFields([]),name:"Scout",level:2,inventory:"Old rope"},created_at:"2026-01-01"};
+    sheet:{...fromFields([]),name:"Scout",level:2,inventory:"Old rope",spellcasting:"Light"},created_at:"2026-01-01"};
   const paper=vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"n",binding_version:4,sheets:[record]} as players.Catalog);
   const reading=vi.spyOn(players,"readCharacter").mockResolvedValue(null);
   const gear=vi.spyOn(combatApi,"readEncounterInventory").mockImplementation(async saved=>({
@@ -459,14 +459,31 @@ it("paints a prepared sheet and actions synchronously without another request, g
   expect(screen.getByText("Scout")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
   expect(gear).toHaveBeenCalledTimes(1);
+  const spell=screen.getByRole("button",{name:"Light"});
+  fireEvent.click(spell);
+  spell.focus();
   directions.mockResolvedValue({status:"directions",grants:[],economy:{
     balances:[{label:"Action",key:"action",left:0}],active:true,rulings:[],locked:[]}});
   rerender(page(2));
   await screen.findByRole("button",{name:"Action spent"});
+  expect(spell).toHaveFocus();
+  expect(spell).toHaveAttribute("aria-expanded","true");
   expect(gear).toHaveBeenCalledTimes(2);
   expect(paper).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
   await waitFor(()=>expect(gear).toHaveBeenCalledTimes(3));
+  let old!:(value:unknown)=>void;
+  directions.mockImplementationOnce(()=>new Promise(resolve=>{old=resolve;}));
+  fireEvent(document,new Event("visibilitychange"));
+  await waitFor(()=>expect(directions).toHaveBeenCalledTimes(3));
+  fireEvent(document,new Event("visibilitychange"));
+  await screen.findByRole("button",{name:"Action spent"});
+  const {act}=await import("@testing-library/react");
+  await act(async()=>old({status:"directions",grants:[],economy:{
+    balances:[{label:"Action",key:"action",left:1}],active:true,rulings:[],locked:[]}}));
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+  expect(screen.getByRole("button",{name:"Action spent"})).toBeVisible();
+  expect(spell).toHaveAttribute("aria-expanded","true");
 });
 
 it("forgets a prepared sheet on access change and rejects late results",async()=>{

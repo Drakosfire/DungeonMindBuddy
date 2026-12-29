@@ -167,6 +167,7 @@ export function Inventory(props:Props){
   const {world,catalog,record}=props;
   const combat=useContext(EncounterInventory);
   const saved=combat?.saved;
+  const prepared=useContext(PreparedActor);
   const printed=useRef<HTMLDetailsElement>(null);
   const id=useId();
   const host=useContext(ItemHost);
@@ -194,7 +195,7 @@ export function Inventory(props:Props){
     <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
     <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
   </details></>;
-  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run,host?.actor.id,host?.casting?.key]);
+  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run,prepared?.scope,host?.actor.id,host?.casting?.key]);
   return <BoundInventory key={key} {...props}/>;
 }
 
