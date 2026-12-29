@@ -27,6 +27,7 @@ class TypeAnswer(BaseModel):
 
 
 class Ruling(BaseModel):
+    sees_attacker: bool | None = Field(None, strict=True,exclude_if=lambda v:v is None)
     distance_ft: int | None = Field(None,ge=0,le=2147483647,exclude_if=lambda v:v is None)
     defenses: (
         dict[str, Literal["normal", "resistance", "immunity", "vulnerability"]] | None
@@ -697,6 +698,10 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.standard:
+            if effect.concentration:
+                facts["effects"][effect.id]={"rule":"reviewed:maintenance-only"}
+            continue
         if effect.activation:
             continue
         if effect.roll_grant and effect.roll_grant.armor:
@@ -809,6 +814,9 @@ def evaluate(saved, attempt, binding):
                 effect["targets"] = []
         if recipients:
             base["recipient_grants"]=recipients
+        from . import standard_actions
+        standard_actions.check_sight(saved.draft,save,attempt.targets)
+        evading = {id:standard_actions.dodge_speed(saved.draft,rows[id]) for id in targets if standard_actions.dodging(saved.draft, rows[id])}
         return save_cast.resolve(
             base,
             attempt,
@@ -823,6 +831,7 @@ def evaluate(saved, attempt, binding):
                 and base["base"]["actors"][k]["hp"]
                 and base["base"]["actors"][k]["maximum"]
             ],
+            evading=evading,
         )
     reviewed = {
         "snapshot": digest(base),
@@ -847,6 +856,23 @@ def evaluate(saved, attempt, binding):
     armor = roll_cast.armor_sources(state)
     if armor and "save" not in spec:
         snap["review"]["armor_grants"] = armor
+    from . import standard_actions
+    once={}
+    if state and any(e.standard for e in state.active):
+        if not targets <= flags.keys():
+            raise Conflict("Check each target before resolving.")
+        for k in targets:
+            ruling=attempt.rulings[k]
+            _,dis,links=standard_actions.attack_modifiers(saved.draft,rows[actor],rows[k],
+                ruling.sees_attacker,None if ruling.distance_ft is None else ruling.distance_ft<=5)
+            flags[k]["disadvantage"] |= dis
+            if standard_actions.terms(saved.draft,k,"prone") and ruling.distance_ft<=5:
+                flags[k]["advantage"]=True
+            for link in links:
+                effect=next(e for e in state.active if e.id==link)
+                once[link]=actor if effect.standard.kind=="hidden" else k
+        if once:
+            snap["review"]["once"]=dict(once)
     if next_attacks:
         snap["review"]["next_attacks"] = next_attacks
     if recipients:
@@ -948,10 +974,14 @@ def evaluate(saved, attempt, binding):
                 if e.target_ids[0]
                 == (actor if e.next_attack.role == "attacker" else event["target"])
             }
+            for link,who in list(once.items()):
+                if who in (actor,event["target"]):
+                    due.add(link)
+                    del once[link]
             if event.get("consumed", []) != sorted(due):
                 raise Conflict("Check the attack modifiers before applying this roll.")
             for key in due:
-                del remaining[key]
+                remaining.pop(key,None)
             expected = None
             if (
                 rider
@@ -1144,6 +1174,8 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
                     if rows
                     else None
                 )
+                from .standard_actions import finish_cast
+                finish_cast(saved.draft,attempt.actor,spec,result)
                 draft = cast_commit.change(saved, attempt, result, payment)
                 account.commit(draft,operation)
                 return cast_commit.save(conn, saved, draft, authorize)

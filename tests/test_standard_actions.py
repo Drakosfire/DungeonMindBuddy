@@ -391,3 +391,145 @@ def test_free_decision_cannot_consume_help():
     assert act(
         s, "object", "b", object="Stone", test=False, outcome="glows"
     ).draft.effects.active
+
+
+@worker
+def test_held_weapon_response_and_dodge():
+    from apps.live_control_server.services import combat_items as c
+
+    saved, sheet, x, items = setup()
+    saved = act(saved, "reserve", choice="weapon", trigger="door opens")
+    trigger = saved.draft.effects.active[0].id
+    saved.draft.active_turn_entity_id = "b"
+    saved = act(saved, "evade", "b")
+    x = x.model_copy(
+        update=dict(revision=saved.revision, triggered=trigger, visible=True)
+    )
+    q = c.resolve(saved, sheet, x, items, [])
+    assert q["decision"]["pools"][0]["dice"] == 2
+    x.answers.append(c.Answer(request=q["request"], value=[1, 1]))
+    draft, _, units, label = c.resolve(saved, sheet, x, items, [])
+    assert units == 1 and label == "Reaction" and draft.active_turn_entity_id == "b"
+    assert [e.name for e in draft.effects.active] == ["Dodge"]
+    assert draft.expenditures[-1].pool == "response"
+
+
+@worker
+def test_hidden_attacker_first_beam_only():
+    from tests.test_live_attack import fixture, c
+
+    saved, a, pair, sheet = fixture()
+    saved.draft.active_turn_entity_id = "a"
+    saved = act(saved, "conceal", cover="total", unseen=True, roll=die(18))
+    a.selected = True
+    a.revision = saved.revision
+    a.targets = ["b", "b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    binding = c.bind(pair, sheet, a)
+    for count in (2, 1):
+        q = c.evaluate(saved, a, binding)
+        assert q["decision"]["kind"] == "attack"
+        assert (q["decision"]["mode"] == "advantage") == (count == 2)
+        a.answers.append(
+            dict(request=q["request"], value=dict(d20=[1] * count, dice={}))
+        )
+    r = c.evaluate(saved, a, binding)
+    assert "consumed" in r["events"][0] and "consumed" not in r["events"][1]
+    assert not cast_commit.change(saved, a, r).effects.active
+
+
+@worker
+def test_dodge_applies_to_only_one_recipient_in_area():
+    from tests.test_live_attack import fixture, c, Widget
+
+    saved, a, pair, sheet = fixture(False)
+    saved.draft.active_turn_entity_id = "b"
+    saved = act(saved, "evade", "b")
+    saved.draft.active_turn_entity_id = "a"
+    fields = {
+        "spellCastingClass0": "Wizard",
+        "spellSource1": "Wizard",
+        "spellCastingAbility0": "INT",
+        "spellName1": "Acid Splash",
+        "spellPage1": "PHB-2024 239",
+        "spellSaveDC0": "15",
+    }
+    for span in pair[1].evidence.spans:
+        if span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = fields.get(span.locator.field, span.text)
+    sheet.update(classes="Wizard 6", abilities={"int": 18}, attacks="")
+    a.revision = saved.revision
+    a.targets = ["a", "b"]
+    a.rulings = {id: c.Ruling(scope="character", modifier=0) for id in a.targets}
+    binding = c.bind(pair, sheet, a)
+    r = c.evaluate(saved, a, binding)
+    a.answers.append(dict(request=r["request"], value={"faces": [1, 1]}))
+    for _ in range(2):
+        r = c.evaluate(saved, a, binding)
+        q = r["decision"]
+        assert (q["mode"] == "advantage") == (q["target"] == "b")
+        a.answers.append(
+            dict(
+                request=r["request"],
+                value=dict(d20=[1, 20] if q["target"] == "b" else [1], dice={}),
+            )
+        )
+    assert c.evaluate(saved, a, binding)["status"] == "proposal"
+
+
+@worker
+def test_verbal_spell_ends_hidden_even_without_an_attack():
+    from apps.live_control_server.services import combat_cast as c, save_cast
+
+    s = act(setup()[0], "conceal", unseen=True, cover="total", roll=die(15))
+    x = c.Attempt(actor="a", cast=uuid4(), revision=2, version="a" * 64, occurrence="a")
+    r = dict(ended=[], events=[], cast=str(x.cast), receipt="f" * 64, artifact="e" * 64)
+    actions.finish_cast(s.draft, "a", dict(components="S"), r)
+    assert r["ended"] == []
+    spec = next(spec for spec in save_cast.catalog() if spec["name"] == "Acid Splash")
+    actions.finish_cast(s.draft, "a", spec, r)
+    draft = cast_commit.change(s, x, r)
+    assert not draft.effects.active
+    assert (
+        cast_commit.undo(
+            s.model_copy(update=dict(draft=draft, revision=3)), x.cast
+        ).effects
+        == s.draft.effects
+    )
+
+
+@worker
+def test_dodge_requires_remaining_speed():
+    from application_state.combat_encounters.effects import SpeedChange
+
+    s = act(setup()[0], "evade")
+    d = s.draft
+    current = d.effects.active[0]
+    reduced = current.model_copy(
+        update=dict(
+            id="slow",
+            standard=None,
+            speed=SpeedChange(
+                action="slow",
+                kind="reduce_speed",
+                feet=30,
+                include_special=True,
+                expires="source_next_start",
+            ),
+        )
+    )
+    d.effects.active.append(reduced)
+    assert not actions.dodging(d, d.entities[0])
+
+
+@worker
+def test_check_sight_only_for_designated_visible_targets():
+    from apps.live_control_server.services import save_cast
+
+    spells = {s["name"]: s["save"] for s in save_cast.catalog() if "save" in s}
+    d = act(setup()[0], "conceal", unseen=True, cover="total", roll=die(15)).draft
+    with pytest.raises(Conflict, match="hidden target"):
+        actions.check_sight(d, spells["Chain Lightning"], ["a", "b"])
+    actions.check_sight(d, spells["Chain Lightning"], ["b", "a"])
+    actions.check_sight(d, spells["Meteor Swarm"], ["a", "b"])

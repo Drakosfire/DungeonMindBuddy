@@ -217,7 +217,7 @@ function validStandard(t:NonNullable<OngoingEffect["standard"]>) {
     t.kind==="retry"?"elapsed":"removed";
   if(t.until!==expected||(t.kind==="held"?!(t.trigger&&t.choice):!!(t.trigger||t.choice))||
       !!t.spell!==(t.choice==="cast")||!!t.intent!==(t.kind==="retry"))return false;
-  if(["extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";
+  if(["evasion","extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";
   return t.kind==="assist_roll"?typeof t.value==="string":t.value===null;
 }
 

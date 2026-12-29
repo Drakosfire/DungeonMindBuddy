@@ -183,7 +183,7 @@ class StandardTerm(_State):
             raise ValueError("Invalid readied action")
         if bool(self.intent) != (self.kind == "retry"):
             raise ValueError("Invalid influence intent")
-        expected = int if self.kind in ("extra_movement","hidden","retry","grappled") else str if self.kind=="assist_roll" else type(None)
+        expected = int if self.kind in ("evasion","extra_movement","hidden","retry","grappled") else str if self.kind=="assist_roll" else type(None)
         if type(self.value) is not expected:
             raise ValueError("Invalid action value")
         return self

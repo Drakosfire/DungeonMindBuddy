@@ -257,10 +257,16 @@ def check_facts(draft, x, stats, dest, a, ended):
         ended.extend(help_ids)
 
 
+def dodge_speed(draft, row):
+    active = terms(draft, row.id, "evasion")
+    return speed(draft, row, {"speed": str(active[-1].standard.value)}) if active else 0
+
+
 def dodging(draft, row):
     return (
-        bool(terms(draft, row.id, "evasion"))
-        and speed(draft, row, {}) != 0
+        bool(dodge_speed(draft, row))
+        and not row.defeated
+        and bool(row.hp)
         and not (
             {v.casefold() for v in row.conditions}
             & {
@@ -295,7 +301,13 @@ def attack_modifiers(draft, src, dst, visible, close):
     if dodging(draft, dst):
         require(visible is not None, "Can the dodging target see the attacker?")
         d, _ = rules.project(
-            "evade", dict(test="attack", speed=1, incapacitated=False, visible=visible)
+            "evade",
+            dict(
+                test="attack",
+                speed=dodge_speed(draft, dst),
+                incapacitated=False,
+                visible=visible,
+            ),
         )
         dis |= d["mode"] == "disadvantage"
     if terms(draft, dst.id, "prone"):
@@ -541,6 +553,10 @@ def settle(saved, x, stats, rows, verified=()):
         receipt=digest([x.model_dump(mode="json"), r]),
     )
     if persistent:
+        if k == "evasion":
+            # Preserve the printed base, applying active speed terms only once.
+            base = re.match(r"^\s*(\d+)\b", stats.get("speed") or "")
+            r = dict(r, value=int(base[1]) if base else a["speed"])
         receipt["standard"] = timed(x, r, form)
     updated = cast_commit.change(saved, x, receipt)
     updated.last_cast.ability = result_label(form["label"], r)[:160]
@@ -562,3 +578,26 @@ def settle(saved, x, stats, rows, verified=()):
             )
         )
     return updated
+
+
+def verbal(spec):
+    components = spec.get("components") or spec.get("save", {}).get("components") or ""
+    return bool(re.search(r"(?:^|,\s*)V(?:,|$)", str(components)))
+
+
+def finish_cast(draft, actor, spec, result):
+    if verbal(spec):
+        result["ended"].extend(
+            e.id for e in terms(draft, actor, "hidden") if e.id not in result["ended"]
+        )
+
+
+def check_sight(draft, save, targets):
+    direct = save.get("visible") or save.get("direct", {}).get("visible")
+    first = save.get("selection", {}).get("first_visible_required")
+    # Point visibility is observed separately from creatures in an area.
+    required = targets if direct else targets[:1] if first else []
+    require(
+        not any(terms(draft, k, "hidden") for k in required),
+        "Reveal the hidden target before casting a spell that requires sight.",
+    )
