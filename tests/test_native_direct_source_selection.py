@@ -188,8 +188,10 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     marked = native_direct_source_handle(context.authority, passage_only=True, **selection)
     offered = {row.handle for row in nav.offered()}
     assert marked in offered and legacy not in offered
-    recovered = nav._acknowledged_sources(SimpleNamespace(selected_handles=(legacy,)))
-    assert recovered[legacy] == recovered[marked]
+    selection_event = SimpleNamespace(selected_handles=(legacy,))
+    assert not nav.legacy_recap_sources(selection_event, eligible=set())
+    recovered = nav.legacy_recap_sources(selection_event, eligible=offered)
+    assert recovered[legacy] == nav._source_choices()[marked]
     assert legacy not in nav._source_choices()
     assert not requested
     result = core.read_direct_native_source(context, authority=context.authority,
@@ -904,6 +906,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
+    pytest.param('direct-legacy-recovery', False, id='direct-legacy-recovery'),
     pytest.param('direct-published-hint', False, id='direct-published-hint'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
@@ -928,6 +931,45 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
+    legacy_recovery = route == "direct-legacy-recovery"
+    if legacy_recovery:
+        from apps.live_control_server.services.corpus_source_navigation import (
+            NativeBodyNavigation,
+        )
+        from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+        route = "direct-published"
+        prior = set()
+        recovered = []
+        original_choices = NativeBodyNavigation._source_choices
+        advance = PlanJevDriver._advance_settled_build
+
+        def old_menu(nav):
+            choices = original_choices(nav)
+            for handle in tuple(nav._recap_handles):
+                pair, digest, _ = choices[handle]
+                old = native_direct_source_handle(nav.adapter.native_corpus_context.authority, *pair, digest)
+                prior.add(old)
+                nav._recap_handles.remove(handle)
+                nav._recap_handles.add(old)
+                choices[old] = choices.pop(handle)
+            return choices
+
+        def resume(driver, previous, *, source_view=None):
+            if previous is not None and prior.intersection(previous.selection_event.selected_handles):
+                active = driver.adapter.fence.turn
+                saved = driver.adapter.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
+                assert previous.selection_event in saved.graph_context_execution.events
+                assert not any(type(e) is NativeDirectSourceAuthorizedV1 for e in saved.graph_context_execution.events)
+                recovered.append(saved.turn_id)
+                monkeypatch.setattr(NativeBodyNavigation, "_source_choices", original_choices)
+                driver.native_sources = None
+                driver.adapter._native_source_navigator = None
+                return advance(driver, None)
+            return advance(driver, previous, source_view=source_view)
+
+        monkeypatch.setattr(NativeBodyNavigation, "_source_choices", old_menu)
+        monkeypatch.setattr(PlanJevDriver, "_advance_settled_build", resume)
     bounded = route == "direct-published"
     authored_full = route == 'broad-with-attachment'
 
@@ -1257,7 +1299,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
         assert opened.status_code == 200 and opened.json()['content'] == additional
 
-    if bounded:
+    if legacy_recovery:
+        assert recovered == [case.turn.turn_id]
+        grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
+        assert any(g.selected_handle() in prior for g in grants)
+        assert all(g.passage_only is None for g in grants)
+    elif bounded:
         grants = [e for e in case.turn.graph_context_execution.events if type(e) is NativeDirectSourceAuthorizedV1]
         marked = {g.event_id for g in grants if g.passage_only}
         assert marked and len(marked) < len(grants)
