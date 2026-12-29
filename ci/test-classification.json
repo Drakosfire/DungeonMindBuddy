@@ -30,6 +30,7 @@
       "tests/test_immediate_attacks.py",
       "tests/test_interventions.py",
       "tests/test_activated.py",
+      "tests/test_standard_actions.py",
       "tests/test_equipment_recognition.py",
       "tests/test_character_features.py",
       "tests/test_character_weapons.py",
