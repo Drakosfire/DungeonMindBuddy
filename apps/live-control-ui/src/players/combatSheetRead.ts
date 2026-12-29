@@ -1,6 +1,6 @@
 import {getNativeGraphAccessGeneration} from "../api/liveTransport";
 
-// Only for the saved sheet and encounter inventory reads. A short outage
+// Only for saved sheet and inventory reads in Players and Combat. A short outage
 // can consume an immediate second attempt before the connection recovers.
 export async function combatSheetRead<T>(
   read:()=>Promise<T>, current:()=>boolean, reconnecting?:()=>void,
