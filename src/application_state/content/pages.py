@@ -940,6 +940,16 @@ def _workspace_state(conn, ident: UUID) -> PageState | ContentSnapshot:
     return content._content_snapshot(conn, WorkObject.model_validate(row))
 
 
+def workspace_document_header(document_id: str) -> AuthoredPageObject | WorkObject:
+    """Read the stored document identity for access checks without editor content."""
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        record = repo.get_work_object(conn, ident)
+    if record is None:
+        raise ApplicationStateNotFoundError(f"workspace document not found: {ident}")
+    return record
+
+
 def workspace_record_state(document_id: str) -> PageState | ContentSnapshot:
     ident = content._require_uuid(document_id)
     with page_read_snapshot() as conn:
