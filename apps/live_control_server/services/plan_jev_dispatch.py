@@ -317,7 +317,7 @@ class PlanJevDispatch:
                             fields["make_action_wording"] = "save_scope_v1"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = (
-                            "lineup_v1" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
+                            "lineup_v2" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
                     if "edit_document" in fields["capabilities"]:
@@ -459,7 +459,7 @@ class PlanJevDispatch:
         menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
         if getattr(self.parent, "inventory_menu", None):
             menu = (*menu, "find", "list")
-            if self.parent.inventory_menu == "lineup_v1":
+            if self.parent.offers_lineup:
                 menu = (*menu, "read_saved_lineup")
         reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
         proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
@@ -485,7 +485,7 @@ class PlanJevDispatch:
                 or self.world_work not in ("find", "list", "read_saved_lineup") or event.world_action != self.world_work):
             raise PiUnavailable("Missing local inventory selection")
         if self.world_work == "read_saved_lineup":
-            if self.parent.inventory_menu != "lineup_v1":
+            if not self.parent.offers_lineup:
                 raise PiUnavailable("Missing saved lineup offer")
             return complete(self.adapter, None)
         if event.inventory_query is not None:

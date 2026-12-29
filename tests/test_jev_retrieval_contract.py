@@ -2167,3 +2167,56 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain):
         for q in before.questions[1:])
     with pytest.raises(ValueError, match="Make Action wording"):
         type(old).model_validate_json(current.model_copy(update={"graph_domain_wording": None}).model_dump_json())
+
+
+@pytest.mark.parametrize("domain", ["remember", "decide"])
+def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
+    from application_state.agent_conversation.domain_link import (
+        bind_domain_v1, domain_question, prepare_action_v1,
+    )
+    from application_state.agent_conversation.hybrid_action import menu
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update={"domain_menu": "document_v4", "inventory_menu": "v2"})
+    before = domain_question(base)
+    q = before.questions[0]
+    wire = json.dumps(dict(model=before.model, state=before.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)
+    })).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+    actions = []
+    for version in ("v2", "lineup_v1", "lineup_v2"):
+        saved = base.model_copy(update={"inventory_menu": version}).model_dump_json(by_alias=True)
+        parent = type(base).model_validate_json(saved)
+        assert domain_question(parent) == before
+        link = bind_domain_v1(parent, wire, response)
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        actions.append(prepare_action_v1(action, link))
+        if version == "lineup_v2":
+            with pytest.raises(ValueError, match="differs"):
+                prepare_action_v1(action.model_copy(update={"inventory_menu": "lineup_v1"}), link)
+    absent, old, current = actions
+    if domain != "remember":
+        assert absent == old == current
+        return
+    assert "read_saved_lineup" not in menu(absent)
+    assert menu(old)["read_source"] == menu(absent)["read_source"]
+    assert "For earlier session preparation" in menu(old)["read_saved_lineup"]
+    assert old.questions[0].options == (*absent.questions[0].options, "read_saved_lineup")
+    assert old.questions[0].options == current.questions[0].options
+    assert old.questions[1:] == current.questions[1:]
+    assert {k for k in menu(old) if menu(old)[k] != menu(current)[k]} == {"read_source", "read_saved_lineup"}
+    assert "past encounter" in menu(current)["read_source"]
+    assert "current saved lineup only" in menu(current)["read_saved_lineup"]
+
+    from application_state.agent_conversation import hybrid_action as flash
+    from tests.test_typed_remember import stream
+
+    vote = flash.decode(stream(dict(action="read_saved_lineup")))
+    for recorded, swapped in ((old, current), (current, old)):
+        vote.validate_menu(recorded, captured=flash.body(recorded))
+        with pytest.raises(ValueError, match="Changed Flash request"):
+            vote.validate_menu(recorded, captured=flash.body(swapped))
+    with pytest.raises(ValueError):
+        vote.validate_menu(absent, captured=flash.body(absent))
