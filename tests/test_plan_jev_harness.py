@@ -2652,8 +2652,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
     assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or source or bool(native_pages) or world_page or session_kind in ("review", "compare_records", "without_notes"))
-    if native_pages:
+    if native_pages or world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
+        for call in [*decisions.calls, *wire.calls]:
+            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
         assert all(b"silver bell" not in call.content for call in decisions.calls)
     if native_pages or (evidence in {"source", "graph"} and (source or published)):
         from application_state.agent_conversation.library import read_active_messages
@@ -2983,14 +2985,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError):
                 validate_claims(invalid, execution)
     if world_page:
-        assert "Névé hid the silver bell." in saved["assistant_text"]
         if not first_read:
             assert "public_rules_lookup" in decisions.calls[1].content.decode()
         claim, = turn.completion.answer_segments
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
-        for call in [*decisions.calls, *wire.calls]:
-            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
-        assert all(b"silver bell" not in call.content for call in decisions.calls)
         from application_state.agent_conversation.build_related_pages import records, validate_claims
         from apps.live_control_server.services.build_related_pages import open_page
         from application_state.agent_conversation.library import read_active_messages
