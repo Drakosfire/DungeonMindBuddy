@@ -241,11 +241,23 @@ old Worlds.
 
 ### Find and List saved Page titles
 
-For a GM lookup, reconcile pending committed saves for the requested World before pinning Core. Join authorized Core source metadata to current App titles by verified producer, revision, classification and digest. Count each Page once even when it has multiple admissions. Matching uses titles alone. Publication can read a pending save to index it. The catalog query never reads passage text.
+For a GM lookup, pin the existing Core revision. Join authorized Core source
+metadata to current App titles by verified producer, revision, classification
+and digest. Count each Page once even when it has multiple admissions. Matching
+uses titles alone. The catalog query never reads passage text.
 
-Report unavailable Page results on pending work, missing membership or incomplete Core data. An authorized empty World can report zero before its first source admission. A statblock-only request skips Page work. A mixed request preserves independently available statblock results. Apply App 0304 before enabling this path and backfill before serving to keep bulk publication off the first request.
+Report unavailable Page inventory when current membership is missing or Core data
+is incomplete. An authorized empty World can report zero before its first source
+admission. A statblock-only request skips Page work. A mixed request preserves
+independently available statblock results.
 
-The server starts the Page search worker when both App and Core are configured. It sweeps committed work on startup and between retries, independently of document processing and source withdrawal. Each sweep stops at its starting generation. Concurrent saves remain eligible for the next sweep or the first authorized question. Shutdown signals the worker and waits for it to exit. Check actual current Core passage coverage before admitting a World for rollout. An empty work queue alone cannot prove coverage.
+Send uses the published index. The server starts the Page search worker when
+both App and Core are configured. It sweeps committed work on startup and
+between retries, independently of document processing and source withdrawal.
+Each sweep stops at its starting generation. Concurrent saves remain eligible
+for the next sweep. Shutdown signals the worker and waits for it to exit.
+Check actual current Core passage coverage before admitting a World for rollout.
+An empty work queue alone cannot prove coverage.
 
 ### Published passage citation compatibility
 
