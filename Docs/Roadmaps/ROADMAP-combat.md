@@ -2650,6 +2650,16 @@ and expanded. Scrolling to the spellbook floor during a cold read also
 exposed a 3 px adjustment when the pending paragraph disappeared.
 Keep that paragraph shorter than the resolved disclosure.
 
+[First release and measured timings](https://github.com/Drakosfire/DungeonMindBuddy/pull/10093).
+Test both a current turn and a locked recording. The live replay
+showed an 18–19 px jump on four sheets, even though current-turn
+tests stayed steady. The cursor and retcon already identify the
+lock before balances arrive. Show its explanation immediately,
+including during the save, without enabling any actions. Retain
+the server as authority for all verified balances. Replayed at 320,
+360 and 1100 px with cursor 2, processed 4, no retcon, then checked
+that a retcon removes the provisional lock notice.
+
 ### Turn and sheet timing
 
 Old Bath House before the change, serving `607d756e69ba`, revision 313.
