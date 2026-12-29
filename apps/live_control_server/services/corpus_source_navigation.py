@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.corpus_source_search import action_handle, enabled, terms, SourceRevisionIdentity
-from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND, RetrievalCandidate
+from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND, DIRECT_SOURCE_PASSAGE_KIND, RetrievalCandidate
 from application_state.source.naming import registered_source_name
 from .native_source_display import source_display_name
 from dungeonmind.domain.canonical import canonical_json
@@ -330,12 +330,28 @@ class NativeBodyNavigation:
                 or not _navigation_source_context_matches(turn, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self._source_choice_context = None
+        self._focused_pair = None
+        self._page_handles = set()
         self._source_display = None
         self._direct_sources = None
         self._recap_handles = set()
         self._captured_recap_passages = {}
 
+    def _page_basis(self):
+        from application_state.agent_conversation.build_source_free import scoped_core_page
+
+        turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
+        from application_state.agent_conversation.native_play_source_settlement import world_page_only
+        if getattr(turn, "graph_context_execution", None) is not None and world_page_only(turn.graph_context_execution):
+            return turn.graph_context_execution.policy.action.intent
+        if turn is not None and scoped_core_page(getattr(turn, "graph_context_execution", None)):
+            return turn.graph_context_receipt.work_context.source_basis
+        return None
+
     def _source_choices(self):
+        if self._page_basis() is not None:
+            self._source_display = {}
+            return {}
         # Existing Core catalogue is metadata only. Source bodies require the
         # later explicit, durable controller selection and refreshed Core read.
         context = self.adapter.native_corpus_context
@@ -343,33 +359,82 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
             from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
+            from ..integrations.dungeonmind.native_corpus_source import _registry_page
+            from ..integrations.dungeonmind.native_source_coverage import current_page_passages
+
             items = context.admitted_source_metadata
+            self._page_handles = set()
+            if any(_registry_page(item) for item in items):
+                pages = current_page_passages(context)[0] if context.record_catalog else {}
+                items = tuple(item for item in items if not _registry_page(item) or (
+                    item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
+                ) in pages)
             labels = source_display_metadata(items, context.authority)
+            from application_state.agent_conversation.native_play_source_settlement import is_comparison_page
+            turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
+            self._focused_pair = None
             self._source_display, self._direct_sources = {}, {}
             self._recap_handles = set()
             for item, label in zip(items, labels):
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
-                handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
+                if getattr(turn, "graph_context_execution", None) is not None and is_comparison_page(
+                        turn.graph_context_execution, item.source_artifact, item.source_revision):
+                    self._focused_pair = pair
+                recap = is_recap_artifact(item.source_artifact)
+                handle = native_direct_source_handle(
+                    context.authority, *pair, item.source_revision.content_sha256, passage_only=True,
+                )
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
-                if is_recap_artifact(item.source_artifact):
+                if recap:
                     self._recap_handles.add(handle)
+                elif _registry_page(item):
+                    self._page_handles.add(handle)
             self._source_choice_context = context
         return self._direct_sources
 
+    def legacy_passage_sources(self, selection, *, eligible=None):
+        """Recover an older selected passage handle without offering it on a new ballot."""
+        from application_state.agent_conversation.native_corpus import (
+            native_direct_source_handle,
+        )
+
+        choices = self._source_choices()
+        if selection is None:
+            return {}
+        missing = {h for h in selection.selected_handles if h.startswith("native-direct-source:")} - choices.keys()
+        if not missing:
+            return {}
+        recovered = {}
+        for marked in self._recap_handles | self._page_handles:
+            if eligible is not None and marked not in eligible:
+                continue
+            pair, digest, _ = choices[marked]
+            legacy = native_direct_source_handle(self.adapter.native_corpus_context.authority, *pair, digest)
+            if legacy in missing:
+                recovered[legacy] = choices[marked]
+        return recovered
+
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
+        if self._focused_pair is not None and self._direct_sources[handle][0] == self._focused_pair:
+            name = "Current Build Page · " + name
+        if handle in self._page_handles:
+            return RetrievalCandidate(handle=handle, label="Read saved page passage: " + name,
+                                      kind=DIRECT_PAGE_PASSAGE_KIND)
         if handle in self._recap_handles:
             return RetrievalCandidate(handle=handle, label='Read recap passage: ' + name,
                 kind=DIRECT_RECAP_PASSAGE_KIND)
-        return RetrievalCandidate(handle=handle, label='Read full document: ' + name,
-            kind='Explicit admitted full-source read; metadata choice, not evidence')
+        return RetrievalCandidate(handle=handle, label='Read source passage: ' + name, kind=DIRECT_SOURCE_PASSAGE_KIND)
 
     def _source_name(self, catalog):
         self._source_choices()
         source = catalog.source
         display = self._source_display.get((source.artifact.source_artifact_id, source.revision.source_revision_id))
-        return source_display_name(display, catalog.sections[0].label)
+        name = source_display_name(display, catalog.sections[0].label)
+        if self._focused_pair == (source.artifact.source_artifact_id, source.revision.source_revision_id):
+            return "Current Build Page · " + name
+        return name
 
     def _read_label(self, catalog, section_id=None):
         name = self._source_name(catalog)
@@ -384,10 +449,9 @@ class NativeBodyNavigation:
     @staticmethod
     def _handle(auth):
         from application_state.agent_conversation.native_corpus import (
-            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1, native_direct_source_handle)
+            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1)
         if isinstance(auth, NativeDirectSourceAuthorizedV1):
-            return native_direct_source_handle(auth.authority, auth.source_artifact_id,
-                auth.source_revision_id, auth.content_sha256)
+            return auth.selected_handle()
         return (native_full_document_handle(auth.catalog_sha256) if auth.retrieval_kind == "full_document"
             else native_body_handle(auth.catalog_sha256, auth.section_id))
 
@@ -429,6 +493,8 @@ class NativeBodyNavigation:
         return source_expansion_selected(view.turn, scope_sha256=view.scope_sha256)
 
     def _scoped_offers(self, rows, search, *, view, event_nominations=frozenset()):
+        if self._page_basis() is not None:
+            return tuple(row for row in rows if row.kind == "Exact source section")
         turn = view.turn
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
@@ -446,6 +512,8 @@ class NativeBodyNavigation:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
         pairs = preferred_source_pairs(scope_text, self._source_display, opened_reference_pairs=references)
+        if pairs is not None and self._focused_pair is not None:
+            pairs = set(pairs) | {self._focused_pair}
         keywords = self._selected_keywords(view) if search is not None else set()
         query = view.query if view.query is not None else _navigation_query(turn)
         cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
@@ -572,7 +640,7 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 
             query = view.query
-            if build_owned and not required_initial:
+            if build_owned and not required_initial and self._page_basis() is None:
                 # The direct recap reader already nominates exact passages.
                 # Leave lexical search on the ballot for additional evidence.
                 from .native_source_candidate_scope import explicit_source_pairs, verified_recap_session
@@ -616,7 +684,7 @@ class NativeBodyNavigation:
                 principal=context.principal, prepared=context, user_text=query,
                 source_scope_text=contextual.query if contextual is not None else query,
                 recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
-                reserve_transfer=reserve_transfer)
+                reserve_transfer=reserve_transfer, page_basis=self._page_basis())
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         if isinstance(reserve_transfer, NativeRecapTransferBudget):
@@ -675,7 +743,14 @@ class NativeBodyNavigation:
             return (source.artifact.source_artifact_id, revision.source_revision_id,
                     revision.content_sha256)
 
+        from application_state.agent_conversation.native_corpus import (
+            NativeDirectSourceAuthorizedV1,
+        )
+
         attempted = {self._handle(auth) for auth in auths}
+        # A historical grant already spent the choice for this revision.
+        spent = {(a.source_artifact_id, a.source_revision_id, a.content_sha256)
+                 for a in auths if isinstance(a, NativeDirectSourceAuthorizedV1)}
         acquired = view.acquired
         opened_pairs = {source_identity(catalog)[:2]
                         for read, catalog in acquired if read.excerpt.selector_policy == 'native_full_document_v1'}
@@ -683,7 +758,7 @@ class NativeBodyNavigation:
         direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
         direct_positions = {}
         for handle, (pair, digest, display) in direct.items():
-            if handle not in attempted and pair not in opened_pairs:
+            if handle not in attempted and pair not in opened_pairs and (*pair, digest) not in spent:
                 direct_positions[(*pair, digest)] = len(rows)
                 rows.append(self._direct_source_offer(handle, display))
         from application_state.agent_conversation.native_corpus import uses_passage_selection
@@ -713,6 +788,8 @@ class NativeBodyNavigation:
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(sha256(query.encode()).hexdigest()),
                 label="Search admitted native source sections for the current question",
                 kind="Source lexical navigation; not evidence or semantic completeness"))
+            if self._page_basis() is not None:
+                return tuple(rows)
             rows.extend(self._keyword_offers(view))
             return self._scoped_offers(rows, search, view=view)
         surface = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None)
@@ -991,10 +1068,14 @@ class NativeBodyNavigation:
                 is_direct = handle.startswith('native-direct-source:')
                 if is_direct:
                     choices = self._source_choices()
+                    if handle not in choices or admitted_selection is not None:
+                        choices = choices | self.legacy_passage_sources(admitted_selection)
                     group = []
                     for selected_handle in handles[index:]:
                         if not selected_handle.startswith('native-direct-source:'):
                             break
+                        if selected_handle not in choices:
+                            raise ValueError("Selected direct source is no longer available")
                         pair, digest, display = choices[selected_handle]
                         group.append((selected_handle, dict(event_id=uuid4(),
                             source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest,
@@ -1095,9 +1176,10 @@ class NativeBodyNavigation:
                                 elif kind == 'worldbuilding' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     phase = getattr(trace, 'phase', nullcontext)
-                                    with measure('native_source_materialization'), phase('native_direct_worldbuilding_body_group') as span:
+                                    with measure('native_source_materialization'), phase('native_direct_worldbuilding_passage_group') as span:
                                         try:
-                                            group = batch.read_worldbuilding_group(tuple(source_key(row) for row in chunk))
+                                            group = batch.read_worldbuilding_group(
+                                                tuple(source_key(row) for row in chunk), user_text=user_text, trace=trace)
                                         except PersistenceUnavailableError:
                                             reopen_direct_transport()
                                         if span is not None:

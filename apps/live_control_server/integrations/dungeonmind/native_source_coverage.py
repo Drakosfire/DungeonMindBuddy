@@ -138,27 +138,43 @@ def inventory(access):
     )
 
 
-def current_page_passages(prepared):
+def admitted_supports(access, sources):
+    """Only verified proper intervals. Partial support never implies full coverage."""
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+    if not callable(getattr(access.source_view, "get_native_span_metadata", None)):
+        return {}
+    result = {}
+    for item, refs, records in _batches(access, sources):
+        if (item.source_artifact.source_classification != "dungeonbuddy.source:worldbuilding"
+                or item.origin and item.origin.namespace == ORIGIN_NAMESPACE):
+            raise ValueError("Ordinary support cannot substitute for a registered Page or recap")
+        ranges = {}
+        metadata = _source(access, item, refs, records, passage_ids=ranges)
+        if not ranges:
+            continue
+        size = metadata["body_bytes"]
+        complete = not metadata["unresolved_refs"] and _geometry(ranges) == size
+        key = metadata["artifact_id"], metadata["revision_id"]
+        result[key] = (item, tuple(ranges[extent] for extent in sorted(ranges)), size, complete)
+    return result
+
+
+def current_page_passages(prepared, *, selected_source=None):
     """Return only proper Core ranges for current ordinary Build revisions.
 
     Missing or stale origins have no eligible ranges. A coverage gap must
     never turn into permission to open the complete document.
     """
-    from application_state.ingest.document_coverage import saved_coordinates
-    from ...services.document_coverage import current_page_refs
-    from .native_world_source_admission import ORIGIN_NAMESPACE
-
     authority = prepared.authority
     access = prepared.access
     catalog = _catalog(access)
-    admitted = [item for item in catalog.sources if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
-    pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
-    ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
-    metadata_catalog = dict(catalog_complete=catalog.complete, sources=[_identity(item) for item in admitted])
-    indices = current_page_refs(ordinary, (), metadata_catalog, require_complete=False)
-    complete = catalog.complete and len(indices) == len(ordinary)
+    selected, complete = current_page_sources(prepared, catalog.sources, complete=catalog.complete)
+    if selected_source is not None:
+        selected = tuple(item for item in selected if item == selected_source)
+        complete = len(selected) == 1
+        if not complete:
+            selected = ()
     result = {}
-    selected = (admitted[index] for group in indices.values() for index in group)
     for item, refs, records in _batches(access, selected):
         ranges = {}
         metadata = _source(access, item, refs, records, passage_ids=ranges)
@@ -172,3 +188,63 @@ def current_page_passages(prepared):
         raise ValueError("Page search binding changed")
     corpus.check_record_source_release(prepared)
     return result, complete
+
+
+def current_page_sources(prepared, items, *, complete=False):
+    """Intersect a fresh selection or the entire Core inventory with committed revisions."""
+    from application_state.ingest.document_coverage import saved_coordinates
+    from ...services.document_coverage import current_page_refs
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+
+    authority = prepared.authority
+    admitted = [item for item in items if item.origin and item.origin.namespace == ORIGIN_NAMESPACE]
+    if not admitted and not complete:
+        return (), False
+    pages, _ = saved_coordinates(authority.managed_world_id, authority.native_world_id, catalog=True)
+    ordinary = [page for page in pages if page["session"] is None and page["document_class"] != "recap"]
+    metadata_catalog = dict(catalog_complete=complete, sources=[_identity(item) for item in admitted])
+    indices = current_page_refs(ordinary, (), metadata_catalog, require_complete=False)
+    complete = complete and len(indices) == len(ordinary)
+    return tuple(admitted[index] for group in indices.values() for index in group), complete
+
+
+def pinned_page_source(prepared, basis):
+    """Bind a Build fact request to one current, authorized Core producer."""
+    from application_state.agent_conversation.types import BuildSourceContextBasisV1, WorldQuestionIntentV1
+    from application_state.ingest.document_coverage import saved_coordinates
+    from ...services.document_coverage import current_page_refs
+    from .build_recap_origin import verified_links
+
+    authority = prepared.authority
+    if type(basis) not in (BuildSourceContextBasisV1, WorldQuestionIntentV1) or basis.world_id != authority.managed_world_id:
+        raise ValueError("Saved Page scope differs from the authorized World")
+    if not prepared.record_catalog:
+        return None
+    pages, links = saved_coordinates(basis.world_id, authority.native_world_id, catalog=True)
+    if type(basis) is WorldQuestionIntentV1:
+        if basis.surface_id != "build" or basis.origin_work is None or basis.origin_work.work.kind != "build":
+            raise ValueError("Focused World search requires the original Build Page")
+        work = basis.origin_work.work
+        # World sends pin revision and digest. Visibility comes from the current
+        # registry and the authorized Core catalog, never from the client.
+        identity = work.object_id, work.expected_revision, work.expected_content_sha256
+        visibility = None
+    else:
+        identity = basis.document_id, basis.registry_revision, basis.content_sha256
+        visibility = basis.visibility
+    exact = [page for page in pages if (
+        page["document_id"], page["revision"], page["sha256"]
+    ) == identity and page["visibility_state"] in ("internal", "player_safe")
+        and (visibility is None or visibility == page["visibility_state"])]
+    if len(exact) != 1:
+        return None
+    admitted = prepared.admitted_source_metadata
+    refs = current_page_refs(
+        exact, verified_links(basis.world_id, authority.native_world_id, links),
+        {"sources": [_identity(item) for item in admitted]}, require_complete=False,
+    ).get(identity[0], ())
+    # Do not combine duplicate publications to increase the readable allowance.
+    if not refs:
+        return None
+    return min((admitted[i] for i in refs), key=lambda item: (
+        item.source_artifact.source_artifact_id, item.source_revision.source_revision_id))

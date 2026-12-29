@@ -11,7 +11,6 @@ from apps.live_control_server.config import ArtifactDataRootError, artifact_data
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
 from . import statblock_saved_revision as mechanics
 from application_state.play import session_evidence
-from .build_related_pages import discover_world_pages
 
 
 def _completed_sessions(world_id):
@@ -73,6 +72,32 @@ def acquire_sheet(adapter, handle, selection):
         "record_world_sheet_read", "event", event, authorize=authorize))
 
 
+def prepare_world_search(adapter, pending):
+    """Publish outstanding saves after the read grant and before fixing the Core head."""
+    if adapter.request.world_question:
+        prepare_page_search(getattr(adapter, "root", None), adapter.request, getattr(adapter, "native_principal", None),
+                            getattr(adapter, "authorize_saved_context", None), pending)
+
+
+def prepare_page_search(root, request, principal, authorize, pending):
+    from .page_search_backfill import reconcile_page_search
+    from .world_inventory import authorized_scope
+
+    from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
+    plan_world = pending.managed_world_id if type(pending) is NativePlanSourcePendingV1 else None
+    if (request.retry_of is not None
+            or getattr(getattr(request, "conversation_baseline", None), "retry_discussion", None) is not None
+            or getattr(request.graph_request, "revision_pin", None) is not None
+            or not authorized_scope(request, principal, authorize, plan_world=plan_world)):
+        return
+    world = request.owner_scope.world_id
+    if pending.managed_world_id != world:
+        raise PermissionError("Pending search belongs to another World")
+    # An incomplete sweep must not remove otherwise eligible sources. The
+    # passage reader checks current Page membership and records missing coverage.
+    reconcile_page_search(root, world_id=world, authorize_world=authorize)
+
+
 def discover_world_catalogs(adapter):
     request = adapter.request
     authorize = getattr(adapter, "authorize_saved_context", None)
@@ -81,4 +106,6 @@ def discover_world_catalogs(adapter):
     world_id = request.owner_scope.world_id
     if authorize(world_id) is not None:
         return (), None, ()
-    return discover_world_pages(request), _completed_sessions(world_id), _sheets(adapter.root, world_id)
+    # The first slot is retained for historical settlements. Fresh Page
+    # navigation comes exclusively from the pinned Core source context.
+    return (), _completed_sessions(world_id), _sheets(adapter.root, world_id)

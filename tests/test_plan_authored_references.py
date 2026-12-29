@@ -1,5 +1,6 @@
 """Reference-aware Plan uses its real authenticated/native/writer boundaries."""
 import pytest
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_native_plan_assertions import lane as lane, _ordinary_native_case
 from tests.application_state.test_native_plan_statements import native_read_admission_probes as native_read_admission_probes
 
@@ -88,15 +89,30 @@ def test_explicit_operation_changes_frozen_intent_fingerprint():
     assert len({submitted_turn_intent_fingerprint_v2(intent) for intent in intents})==2
 
 
+@pytest.fixture
+def archived_plan_opening(monkeypatch):
+    """Build historical saved pointers for the citation and grant replay tests."""
+    from application_state.agent_conversation import native_plan_opening
+    original = native_plan_opening.plan_intent_input
+
+    def retained(*args, **kwargs):
+        kwargs["core_page_search"] = None
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(native_plan_opening, "plan_intent_input", retained)
+
+
 @pytest.mark.parametrize(("recover_after_intent", "saved_page_only"), [(False, False), (True, False), (False, True)])
-def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
+@pytest.mark.usefixtures("archived_plan_opening")
+def test_archived_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
         lane,tmp_path,monkeypatch,native_read_admission_probes,recover_after_intent,saved_page_only,application_state_dsn):
     _ordinary_native_case(lane,tmp_path,monkeypatch,False,False,None,None,False,
         native_read_admission_probes,related_page=True,saved_page_only=saved_page_only,
         recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
-def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
+@pytest.mark.usefixtures("archived_plan_opening")
+def test_archived_ordinary_plan_batches_pages_selected_with_graph_and_source(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn):
     from uuid import uuid4
     import psycopg
@@ -182,12 +198,14 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
     assert len(issued_with_pages) == 1
 
 
-def test_plan_page_failure_does_not_grant_following_passages(lane, tmp_path, monkeypatch, native_read_admission_probes):
+@pytest.mark.usefixtures("archived_plan_opening")
+def test_archived_plan_page_failure_does_not_grant_following_passages(lane, tmp_path, monkeypatch, native_read_admission_probes):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, 'second_page_unavailable', False,
         native_read_admission_probes, related_page=True, two_saved_pages=True)
 
 
-def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
+@pytest.mark.usefixtures("archived_plan_opening")
+def test_archived_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     from application_state.agent_conversation.build_related_pages import RelatedPageRead
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
@@ -212,7 +230,8 @@ def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
     assert not any(type(event) is NativeBodyReadObservedV1 for event in events)
 
 
-def test_ordinary_plan_finds_different_saved_source_after_discussion(
+@pytest.mark.usefixtures("archived_plan_opening")
+def test_archived_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json
     from pathlib import Path
@@ -294,3 +313,79 @@ def test_plan_new_page_rejects_unincluded_origin_or_other_collaboration(
         lane,tmp_path,monkeypatch,native_read_admission_probes,mutation):
     _ordinary_native_case(lane,tmp_path,monkeypatch,False,False,None,None,False,
         native_read_admission_probes,connected_review=True,connected_mutation=mutation)
+
+
+@pytest.fixture
+def record_lane(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    """Create historical facts first, then migrate before mounting the current app."""
+    from tests import test_native_plan_assertions as fixture
+    from tests.test_native_recap_source_admission import upgrade_core_fixture
+    from tests.test_source_statements import convert_statement_lane, make_lane, service
+
+    monkeypatch.setattr(service.native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    repo = service.native.repository()
+    original = fixture.publish
+
+    def publish(lane, **kwargs):
+        result = original(lane, **kwargs)
+        convert_statement_lane(lane)
+        upgrade_core_fixture("head")
+        return result
+
+    monkeypatch.setattr(fixture, "publish", publish)
+    return make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
+
+
+@pytest.mark.parametrize("authoring", [False, True])
+def test_fresh_plan_discussion_cannot_nominate_app_pages(lane, tmp_path, monkeypatch, native_read_admission_probes, authoring):
+    from apps.live_control_server.services import build_related_pages
+    from application_state.agent_conversation.build_related_pages import PlanPageCatalogObservedV1
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    from apps.live_control_server.services import page_search_backfill, plan_source_turn
+
+    order = []
+    prepare = plan_source_turn.prepare_source_and_graph
+
+    def pin(*args, **kwargs):
+        order.append("pin")
+        return prepare(*args, **kwargs)
+
+    def publish(root, *, world_id, authorize_world):
+        authorize_world(world_id)
+        order.append("publish")
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", pin)
+    monkeypatch.setattr(page_search_backfill, "reconcile_page_search", publish)
+    monkeypatch.setattr(build_related_pages, "discover", lambda *_: pytest.fail("App page search"))
+    turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+                                 native_read_admission_probes, authoring=authoring)
+    events = turn.graph_context_execution.events
+    opening, = (e.scope_observation for e in events if isinstance(e, NativePlanAuthorScopeObservedV1))
+    assert opening.uses_core_for_pages and opening.source_use == "source_needed"
+    assert opening.requested_work == ("write_current_page" if authoring else "discuss")
+    catalog, = (e for e in events if isinstance(e, PlanPageCatalogObservedV1))
+    assert not catalog.pages
+    assert order == ["publish", "pin"]
+
+    from uuid import uuid4
+    execution = turn.graph_context_execution
+    changed = execution.model_dump(mode="json", by_alias=True)
+    changed["events"][catalog.sequence]["pages"] = [dict(
+        world_id=turn.provenance.world_id, document_id=str(uuid4()), registry_revision=1,
+        title="Unrequested Page", visibility="internal")]
+    with pytest.raises(ValueError, match="Core Plan search cannot admit App page pointers"):
+        type(execution).model_validate(changed)
+
+
+def test_adventure_writer_receives_committed_passage(record_lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from application_state.content import pages
+    from apps.live_control_server.services import build_related_pages
+    world = record_lane.world.world_id
+    saved = pages.create_page(world_id=world, title="South gate", metadata=pages.PageMetadata(document_class="location"))
+    pages.commit_page(str(saved.page.work_object_id),
+                      "# South gate\n\nB fled through the south gate before dawn.\n\nThe lantern was out.\n",
+                      world_id=world, expected_revision=saved.page.object_revision, expected_working_copy_revision=None)
+    monkeypatch.setattr(build_related_pages, "discover", lambda *_: pytest.fail("App catalog"))
+    _ordinary_native_case(record_lane, tmp_path, monkeypatch, False, False, None, None, False,
+                          native_read_admission_probes, authoring=True, published_page=True)

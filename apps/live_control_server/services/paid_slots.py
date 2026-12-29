@@ -35,7 +35,7 @@ def turn(draft, actor):
     # Legacy receipt key and eligibility only. Live payments use the
     # mechanical window from the installed economy, including across exports.
     state = draft.effects
-    if state and state.cursor < state.processed:
+    if state and state.replay_locked:
         return None
     return digest([draft.round, actor])
 

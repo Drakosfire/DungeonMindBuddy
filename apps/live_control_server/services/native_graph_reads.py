@@ -1056,6 +1056,11 @@ def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_
             access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
             reserve_transfer=reserve_transfer, **reuse_options,
         )
+    remember = getattr(reserve_transfer, "remember_graph_passage", None)
+    if remember is not None:
+        for passage in batch.passages:
+            if passage is not None:
+                remember(passage)
     return dict(zip(support_ids, batch.passages, strict=True))
 
 

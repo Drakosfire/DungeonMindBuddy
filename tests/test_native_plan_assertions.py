@@ -19,6 +19,9 @@ from application_state.agent_conversation.native_plan_assertions import POLICY a
 
 @pytest.fixture
 def lane(application_state_dsn, tmp_path, monkeypatch):
+    # This memory fixture asserts a fixed Graph head. record_lane covers real publication.
+    from apps.live_control_server.services import page_search_backfill
+    monkeypatch.setattr(page_search_backfill, "pending_document_search_work", lambda **_: ())
     return make_lane(tmp_path, monkeypatch, narrow=True)
 
 
@@ -393,7 +396,7 @@ def install_passage_reader(monkeypatch, view_type, requested):
         return tuple(passages), complete
 
     def batch(view, keys, *, allow, transfer_waves, reserve_transfer=None, reuse_transfer=None):
-        assert transfer_waves == 4
+        assert transfer_waves in (1, 4)
         requested.append(keys)
         return load(view, keys, allow, reserve_transfer, reuse_transfer)
 
@@ -421,11 +424,42 @@ def install_passage_reader(monkeypatch, view_type, requested):
                 source_artifact_id=artifact, source_revision_id=revision, span_id=span,
             )
             rows.append(None if source is None else SimpleNamespace(
+                artifact=source.source_artifact, revision=source.source_revision, epoch=source.authority_epoch,
                 proof=source.span_proof, body_size=len(source.body_bytes),
             ))
         return tuple(rows)
 
     monkeypatch.setattr(view_type, 'get_native_span_metadata', span_metadata, raising=False)
+
+
+def test_graph_first_page_assertion_keeps_coverage_after_reclaim(lane, monkeypatch):
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV1
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    publish(lane, qualified=True)
+    context, _ = query(lane)
+    access = context.pinned[1]
+    install_passage_reader(monkeypatch, type(access.source_view), [])
+    budget = NativeRecapTransferBudget(lambda: access)
+    auth = grant(context)
+    reads, missing = read_selected(context, auth, GM, reserve_transfer=budget)
+    assert reads and not missing
+    before = dict(budget._charged)
+    assert before and read_selected(context, auth, GM, reserve_transfer=budget) == (reads, missing)
+    assert budget._charged == before
+    event = NativePlanAssertionReadObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=auth.event_id,
+        reads=reads, unavailable_assertion_ids=(), status="complete")
+    reclaimed = NativeRecapTransferBudget(lambda: access)
+    reclaimed.restore_checkpoint(SimpleNamespace(events=(event,)))
+    span = reads[0].spans[0]
+    ref = access.parsed.get_evidence(span.evidence_ref_id)
+    source = access.source_view.get_native_text_source(source_artifact_id=span.source_artifact_id,
+        source_revision_id=span.source_revision_id, span_id=ref.source_span_ref_id)
+    remainder = SimpleNamespace(start_byte=span.end_byte, end_byte=len(source.body_bytes))
+    assert 0 < remainder.start_byte < remainder.end_byte
+    assert reclaimed.reuse_transfer is None
+    for allowance in (budget, reclaimed):
+        assert not allowance.reserve(source.source_artifact, source.source_revision, remainder, remainder.end_byte)
 
 
 def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypatch):
@@ -642,7 +676,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False, repeated_gap=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False, repeated_gap=False, published_page=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -902,7 +936,7 @@ def _ordinary_native_case(
                 if not different_saved_source and not two_saved_pages and not anchored:
                     for edge in candidates:
                         if edge['label'] == related_title:
-                            assert 'bath' in edge['kind'] and 'house' in edge['kind']
+                            assert 'Request terms' not in edge['kind']
                     assert 'east gate' not in json.dumps(candidates)
                 if different_saved_source and not page_reads:
                     assert set(saved_pages) <= {row['label'] for row in candidates}
@@ -914,6 +948,9 @@ def _ordinary_native_case(
                 assert lane.ids['B'] not in req.content.decode()
                 seen_name_requests.append(sha256(req.content).hexdigest())
             native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and (c['label'] in saved_pages if two_saved_pages else c['label']==related_title)}
+            if published_page:
+                native.update(i for i,c in enumerate(candidates) if c["kind"] == "Exact source section"
+                              and "South gate" in c["label"])
             if two_saved_pages:
                 has_pages = any(c['label'] in saved_pages for c in candidates)
                 source_indexes = {i for i, c in enumerate(candidates)
@@ -1029,7 +1066,7 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in excerpt[0]
                     segments.append(dict(kind='native_body_claim', text='The source describes a source-local episode.',
                         excerpt_handles=[excerpt[1]]))
-                if two_saved_pages:
+                if two_saved_pages or published_page:
                     excerpt = re.search(r'^\[(body\d+)\] [^\n]+$', prose, re.MULTILINE)
                     assert excerpt is not None and source_quote in prose
                     segments.append(dict(kind='native_body_claim', text=source_quote, excerpt_handles=[excerpt[1]]))
@@ -1088,7 +1125,7 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in json.dumps(frame)  # Display selection is not evidence.
                     segments.append({'kind':'native_body_claim','text':'The source describes a source-local episode.',
                         'excerpt_handles':[exposed[0]['excerpt_handle']]})
-                if two_saved_pages:
+                if two_saved_pages or published_page:
                     [excerpt] = frame['native_body_evidence']['excerpts']
                     assert source_quote in excerpt['text']
                     segments.append(dict(kind='native_body_claim', text=source_quote,
@@ -1113,6 +1150,8 @@ def _ordinary_native_case(
                         if not connected_review:
                             segments.append(dict(kind='related_page_claim',text=related_answer,
                                 passage_id='p1.1' if different_saved_source else 'p1.3'))
+            if published_page:
+                assert source_quote in req.content.decode() and "The lantern was out." not in req.content.decode()
             if cite_review:
                 import re
                 note = re.search(r"^\[([^\]]+)\] Visit the old quay\.$", prose, re.MULTILINE)
@@ -1240,6 +1279,9 @@ def _ordinary_native_case(
     wire_request=request.model_dump(mode='json',by_alias=True)
     wire_request["conversation_baseline"] = dict(expected_active_conversation_id=None,
         expected_pointer_revision=0, observed_reply_id=None)
+    if authoring:
+        wire_request["conversation_baseline"] = dict(expected_active_conversation_id=str(pointer.active_conversation_id),
+            expected_pointer_revision=pointer.revision, observed_reply_id=None)
     if different_saved_source:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         from apps.live_control_server.services import build_related_pages
@@ -1567,8 +1609,6 @@ def _ordinary_native_case(
     assert completion['schema']=='dmb_surface_native_completion_v1'
     if authored_source=='source_only' or saved_page_only:
         assert not data['answer']['graph_grounded']
-    else:
-        assert completion['answer_context_status']==('insufficient_evidence' if unavailable else 'graph_grounded')
     retained=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
     turn=retained.base_projection.turn if mixed else retained
     assert type(turn.completion) is t.SurfaceNativeCompletionV1
@@ -1604,6 +1644,11 @@ def _ordinary_native_case(
         grant = request_grants[0]
         search = next(e for e in turn.graph_context_execution.events if type(e) is NativeBodySearchObservedV1
             and e.authorization_event_id == grant.event_id)
+        if authored_source != 'source_only':
+            # A support span for one assertion does not establish complete document coverage.
+            partial = search.published_recaps_incomplete or search.unavailable_source_count > 0
+            expected = 'graph_grounded_partial' if partial else 'graph_grounded'
+            assert completion['answer_context_status'] == ('insufficient_evidence' if unavailable else expected)
         from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
 
         intent, = [event for event in turn.graph_context_execution.events
@@ -1632,6 +1677,28 @@ def _ordinary_native_case(
         assert grant.request_manifest_sha256 == turn.graph_context_receipt.assembled_input.manifest_sha256
     if selected_references is not None:
         assert turn.graph_context_execution.events[0].kind == 'build_authored_references_captured_v1'
+    if published_page:
+        from application_state.agent_conversation.native_corpus import (
+            NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativePublishedPageCatalogV1,
+        )
+
+        events = turn.graph_context_execution.events
+        grant, = (e for e in events if isinstance(e, NativeBodyReadAuthorizedV1))
+        read, = (e for e in events if isinstance(e, NativeBodyReadObservedV1))
+        assert grant.search_event_id == search.event_id and grant.retrieval_kind == "section"
+        assert read.authorization_event_id == grant.event_id
+        catalog, = (row for row in search.catalogs if row.catalog_sha256 == grant.catalog_sha256)
+        assert isinstance(catalog, NativePublishedPageCatalogV1)
+        published_head = lane.repo.get_head(world)
+        assert original_head != published_head
+        assert published_head.head_revision_id == settlement.query.authority.revision_id
+        original_head = published_head
+        citation, = turn.completion.native_body_citations
+        assert citation.read_event_id == read.event_id
+        opened = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/0")
+        assert opened.status_code == 200, opened.text
+        assert opened.json()["content"].strip() == source_quote
+        assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
     if authoring:
         assert opening_choices[0].operation is None
         assert opening_choices[0].selected_handles == []
@@ -1769,8 +1836,13 @@ def _ordinary_native_case(
         proposal=data['plan_proposal']
         assert proposal['capture']==capture.model_dump(mode='json',by_alias=True)
         expected_markdown = turn.completion.answer_segments[0].text
+        if published_page:
+            expected_markdown += "\n\n" + source_quote
         if pdf_region is not None:
             expected_markdown += f" [PDF page {pdf_region.page}](#dmb-ref:citation:pdf_{turn.turn_id}_0)"
+        if completion["answer_context_status"] == "graph_grounded_partial":
+            from application_state.agent_conversation.source_writer_output import LIMITATIONS
+            expected_markdown += "\n\n" + LIMITATIONS["partial_retrieval"]
         assert proposal['replacement_markdown'] == expected_markdown + ('\n\nNo additional applicable rule is established.' if mixed else '')
         if pdf_region is not None:
             assert f"#dmb-ref:citation:pdf_{turn.turn_id}_0" in proposal["replacement_markdown"], (
@@ -2034,65 +2106,8 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         assert not full_frame_validation
 
 
-def test_plan_metadata_offer_does_not_search_until_source_request(monkeypatch):
-    from types import SimpleNamespace
-    from apps.live_control_server.services import build_related_pages as service
-    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
-    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
-
-    driver = object.__new__(PlanJevDriver)
-    scope = SimpleNamespace(requested_work='discuss', source_use='conversation_only')
-    execution = SimpleNamespace(events=[NativePlanAuthorScopeObservedV1.model_construct(scope_observation=scope)])
-    driver.adapter = SimpleNamespace(request=SimpleNamespace(surface=SimpleNamespace(surface_id="plan")),
-                                     _broker_execution=lambda: execution)
-    driver.related_saved_pages = {"page": SimpleNamespace(title="Ledger", document_id="id", registry_revision=1)}
-    driver.shared_build_pages = False
-    driver.attempted_related_pages = set()
-    driver.page_matches = None
-    calls = []
-    monkeypatch.setattr(service, "navigation_matches",
-                        lambda *_: calls.append(scope.source_use) or {("id", 1): ["copper"]})
-    assert "copper" not in driver._related_saved_page_candidates()[0].kind
-    assert calls == []
-    scope.source_use = 'source_needed'
-    for _ in range(2):
-        assert "copper" in driver._related_saved_page_candidates()[0].kind
-    assert calls == ['source_needed']
-
-
-def test_saved_navigation_stays_on_offered_revision_and_survives_lookup_failure(lane, monkeypatch):
-    from types import SimpleNamespace
-    from application_state.content import pages
-    from application_state.errors import ApplicationStateUnavailableError
-    from apps.live_control_server.services.build_related_pages import navigation_matches
-
-    world = lane.world.world_id
-    saved = pages.create_page(world_id=world, title="Ledger",
-                              metadata=pages.PageMetadata(document_class="location"))
-    key = saved.page.work_object_id
-    saved, _ = pages.commit_page(str(key), "Harbor.\n\nCopper Toll, Straße, private note.", world_id=world,
-                                  expected_revision=saved.page.object_revision, expected_working_copy_revision=None)
-    revision = saved.page.object_revision
-    request = SimpleNamespace(message="Harbor TOLL copper Straße", owner_scope=SimpleNamespace(world_id=world))
-    pointer = SimpleNamespace(world_id=world, document_id=key, registry_revision=revision)
-    assert navigation_matches(request, [pointer]) == {(key, revision): ["copper", "straße", "toll"]}
-    pointer.registry_revision -= 1
-    assert navigation_matches(request, [pointer]) == {}
-    pointer.registry_revision = revision
-    pointer.world_id = "elsewhere"
-    assert navigation_matches(request, [pointer]) == {}
-
-    def unavailable(*args, **kwargs):
-        raise ApplicationStateUnavailableError("offline")
-
-    pointer.world_id = world
-    monkeypatch.setattr(pages, "saved_paragraph_matches", unavailable)
-    assert navigation_matches(request, [pointer]) == {}
-
-
-@pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
-        lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
     from apps.live_control_server.services import plan_source_turn
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
@@ -2131,16 +2146,14 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
     turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
         None, None, False, native_read_admission_probes,
-        related_page=saved_page_only, saved_page_only=saved_page_only, cite_review=not saved_page_only)
-    assert len(calls) == (0 if saved_page_only else 1)
-    assert lookups == ([] if saved_page_only else [(turn.provenance.world_id, 3)])
-    if saved_page_only:
-        return  # The ordinary helper also checks no Graph start or lexical grant.
+        cite_review=True)
+    assert len(calls) == 1
+    assert lookups == [(turn.provenance.world_id, 3)]
     pins = plan_session_pins(turn.graph_context_execution)
     assert [(str(pin.run_id), pin.review_revision) for pin in pins] == [(run, 2)]
     import json
     execution = turn.graph_context_execution
-    summary = turn.completion.answer_segments[-1]
+    summary, = (row for row in turn.completion.answer_segments if row.kind == "session_summary")
     assert summary.kind == "session_summary" and summary.supports[0].owner_sha256 == pins[0].sha256
     for changed in ("removed", "review_revision", "sha256"):
         raw = json.loads(turn.model_dump_json(by_alias=True))

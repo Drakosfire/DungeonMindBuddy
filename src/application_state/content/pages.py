@@ -837,43 +837,6 @@ def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str, direct=False
     return None if row is None else _checked_prose(row)
 
 
-def saved_paragraph_matches(world_id, revisions, words, *, recaps=None):
-    """Only request words can leave storage. A match is never a passage grant."""
-    if not revisions or not words:
-        return {}
-    recaps = recaps or {}
-    with page_read_snapshot() as conn:
-        conn.execute("SET LOCAL statement_timeout = '250ms'")
-        rows = conn.execute(r"""
-            WITH offered AS (
-                SELECT page.work_object_id AS id, page.object_revision AS rev, revision.markdown
-        """ + _COMMITTED_PROSE_SCOPE + _SAVED_READ_CLASS + r"""
-                  AND metadata.visibility_state IN ('internal', 'player_safe')
-                  AND ((metadata.recap_session IS NULL AND NOT page.work_object_id = ANY(%s::uuid[]))
-                       OR (metadata.document_class = 'recap'
-                           AND (page.campaign_id IS NULL OR page.campaign_id IN (page.world_id, metadata.recap_campaign_id))
-                           AND (page.work_object_id, metadata.recap_campaign_id, metadata.recap_session)
-                               IN (SELECT * FROM unnest(%s::uuid[], %s::text[], %s::integer[]))))
-                  AND page.work_object_id = ANY(%s)
-                  AND octet_length(revision.markdown) <= 262144
-                  AND encode(sha256(convert_to(revision.markdown, 'UTF8')), 'hex') = revision.content_sha256
-            )
-            SELECT id, rev, best.hits[1:8]
-            FROM offered CROSS JOIN LATERAL (
-                SELECT hits FROM (
-                    SELECT n, ARRAY(
-                        SELECT lower(unnest(%s::text[]))
-                        INTERSECT SELECT unnest(regexp_split_to_array(lower(paragraph), '\W+'))
-                        ORDER BY 1
-                    ) AS hits
-                    FROM unnest(string_to_array(markdown, E'\n\n')) WITH ORDINALITY AS p(paragraph, n)
-                ) AS matched ORDER BY cardinality(hits) DESC, n LIMIT 1
-            ) AS best
-        """, (world_id, list(recaps), list(recaps), [c for c, _ in recaps.values()],
-              [n for _, n in recaps.values()], list(revisions), sorted(words)))
-        return {key: hits for key, revision, hits in rows if hits and revisions[key] == revision}
-
-
 def search_saved_prose(conn, world_id, words, *, tokenize, limit, direct=False):
     """Stream potential matches. Only Buddy's tokenizer determines eligibility."""
     if not words:
@@ -951,6 +914,16 @@ def _workspace_state(conn, ident: UUID) -> PageState | ContentSnapshot:
         return _page_from_row(row)
     # Playable record status depends on the verified working copy and current revision.
     return content._content_snapshot(conn, WorkObject.model_validate(row))
+
+
+def workspace_document_header(document_id: str) -> AuthoredPageObject | WorkObject:
+    """Read the stored document identity for access checks without editor content."""
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        record = repo.get_work_object(conn, ident)
+    if record is None:
+        raise ApplicationStateNotFoundError(f"workspace document not found: {ident}")
+    return record
 
 
 def workspace_record_state(document_id: str) -> PageState | ContentSnapshot:

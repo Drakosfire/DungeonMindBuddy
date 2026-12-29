@@ -6,13 +6,13 @@ import pytest
 from pydantic import ValidationError
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.plan_source_context import capability_bases, require_graph
-from tests.test_native_corpus_source_access import lane as lane, admit, capture  # noqa: F401
+from tests.test_native_corpus_source_access import lane as lane, admit, archived_capture  # noqa: F401
 
 
 def receipt_payload(lane, *, captured=None):
     if captured is None:
         admit(lane)
-        captured = capture(lane)
+        captured = archived_capture(lane)
     source = captured
     value = dict(schema="dmb_plan_source_context_receipt_v1",
         receipt_serializer_version="canonical-json-utf8-v1",
@@ -197,7 +197,7 @@ def native_body_ledger(lane, *, failed_read=False, full_document=False, all_sect
     admit(lane, body=body)
     if second_body is not None:
         admit(lane, 'second', body=second_body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     member = captured.members[0]
     body = captured.bodies[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
@@ -805,7 +805,7 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
         second_body='# Other source\nOther context.\n## More\nMore context.\n' if two_members else None)
     grant, _ = append_native(fixture, 'authorize_native_body_search', event_id=uuid4())
     search, _ = append_native(fixture, 'observe_native_body_search', event_id=uuid4(),
-        authorization_event_id=grant.event_id, capture=capture(lane, revision_id=grant.authority.revision_id))
+        authorization_event_id=grant.event_id, capture=archived_capture(lane, revision_id=grant.authority.revision_id))
     old_search = next(e for e in fixture.ledger.events if isinstance(e, NativeBodySearchObservedV1))
     old_grant = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
     prefix = [*fixture.current.graph_context_execution.events,
@@ -923,7 +923,7 @@ def test_selected_body_batch_settles_exact_members_in_order(application_state_ds
     assert tuple(event.event_id for event in granted.graph_context_execution.events[-len(specs):]) == tuple(
         spec['event_id'] for spec in specs)
     rows = tuple(dict(event_id=uuid4(), authorization_event_id=spec['event_id']) for spec in specs)
-    bodies = capture(lane, revision_id=search.catalogs[0].authority.revision_id).bodies
+    bodies = archived_capture(lane, revision_id=search.catalogs[0].authority.revision_id).bodies
     materials = tuple(NativeBodyCapture(c.authority, c.source,
         bodies[c.source.artifact.source_artifact_id, c.source.revision.source_revision_id])
         for c in search.catalogs)
@@ -978,7 +978,7 @@ def test_body_group_reuses_pregrant_coverage_without_recapturing_the_gap(applica
         append_native(fixture, 'authorize_native_body_reads', grants=grants)
 
     append_native(fixture, 'authorize_native_body_reads', grants=(middle,))
-    bodies = capture(lane).bodies
+    bodies = archived_capture(lane).bodies
     member = catalog.source
     text = bodies[member.artifact.source_artifact_id, member.revision.source_revision_id]
     material = NativeBodyCapture(catalog.authority, member, text)
@@ -1036,7 +1036,7 @@ def test_detached_body_result_requires_current_exact_group(application_state_dsn
     granted = fixture.current
     reads = tuple(dict(event_id=uuid4(), authorization_event_id=spec['event_id']) for spec in specs)
     member = catalog.source
-    text = capture(lane).bodies[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
+    text = archived_capture(lane).bodies[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
     material = NativeBodyCapture(granted.graph_context_receipt.source_authority, member, text)
     revision, attempt = granted.revision, granted.attempt
     if fault == 'stale_revision':
@@ -1083,7 +1083,7 @@ def test_later_physical_group_failure_preserves_previous_committed_extents(appli
     specs = specifications(search.catalogs[0])
     append_native(fixture, 'authorize_native_body_reads', grants=specs[:2])
     rows = tuple(dict(event_id=uuid4(), authorization_event_id=r['event_id']) for r in specs[:2])
-    body = capture(lane).bodies
+    body = archived_capture(lane).bodies
     member = search.catalogs[0].source
     text = body[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
     append_native(fixture, 'observe_native_body_reads', reads=rows, read=lambda *_: text)
@@ -1122,7 +1122,7 @@ def test_native_body_acquisition_uses_durable_grants_and_actual_core_bytes(appli
         calls["capture"] += 1
         durable = AgentConversationService().list_turns("managed", fixture.current.conversation_id)[0]
         assert durable.graph_context_execution.events[-1] == grant
-        return capture(lane, revision_id=grant.authority.revision_id)
+        return archived_capture(lane, revision_id=grant.authority.revision_id)
     detached = acquire()
     search, _ = append_native(fixture, "observe_native_body_search", event_id=uuid4(),
         authorization_event_id=grant.event_id, capture=detached)
@@ -1195,7 +1195,7 @@ def test_native_search_refuses_detached_capture_for_stale_claim(application_stat
     fixture = native_acquisition_fixture(lane, application_state_dsn)
     grant, _ = append_native(fixture, "authorize_native_body_search", event_id=uuid4())
     stale = fixture.current
-    detached = capture(lane, revision_id=grant.authority.revision_id)
+    detached = archived_capture(lane, revision_id=grant.authority.revision_id)
     failed = fixture.service.fail_turn(t.TurnFailure(world_id=stale.world_id, conversation_id=stale.conversation_id,
         turn_id=stale.turn_id, expected_revision=stale.revision, failure_code="synthetic_interruption"))
     with pytest.raises(ApplicationStateConflictError):
