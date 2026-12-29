@@ -1425,7 +1425,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
-                          and direct_source not in {"lexical-then-page-and-passage", "covered-batch", "lexical-world"}
+                          and direct_source not in {"ordinary-passages", "lexical-then-page-and-passage", "covered-batch", "lexical-world"}
                           else 'dungeonbuddy.source:worldbuilding')
         native_origin = None
         if failure in {"native_offer", "native_competing"} or quoted_offer:
@@ -1435,6 +1435,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             original = save_page(tmp_path, original.document_id, human_text)
             native_origin = dict(namespace="dungeonbuddy.workspace-document-registry",
                 object_id=original.document_id, revision_id=f"registry-revision:{original.revision}")
+        if direct_source in {"ordinary-passages", "covered-batch"}:
+            from apps.live_control_server.services.saved_page_passages import support_spans
+            spans.extend(support_spans(raw))
         def publish_selected_text(request):
             return publish_native_text_source_evidence(repository=lane.repo,
                 domain_contract=dungeonbuddy_world_domain_contract(),
@@ -1619,7 +1622,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock == "associated" and c["kind"] == "Saved statblock; bound World reference")
                 or (saved_statblock and saved_statblock != "associated" and c["kind"].startswith("Saved statblock"))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
-                or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence', 'Bounded recap read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+                or (native_body and c['kind'] in ({'Bounded Core source passage; metadata choice, not evidence', 'Bounded recap read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Bounded Core source passage; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
             if direct_source == "search-only":
                 selected.update(i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness")
@@ -1665,7 +1668,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                                 if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
             if direct_source == 'full-document':
                 selected = {i for i, candidate in enumerate(candidates)
-                    if candidate['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'
+                    if candidate['kind'] == 'Bounded Core source passage; metadata choice, not evidence'
                     or (read_optional_page and candidate['kind'] == 'Saved authored Worldbuilding page'
                         and candidate['label'] in optional_contents)}
             if direct_source in {'session-9-recap', 'session-9-and-10-recaps', 'session-9-through-11-recaps'}:
@@ -1683,12 +1686,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 passages = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Exact source section' and 'Session 9 recap' in c['label']}
                 selected = passages | {i for i, c in enumerate(candidates) if c['kind'] == (
-                    'Explicit admitted full-source read; metadata choice, not evidence' if passages
+                    'Bounded Core source passage; metadata choice, not evidence' if passages
                     else 'Source lexical navigation; not evidence or semantic completeness')}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
-                kinds = ({'Explicit admitted full-source read; metadata choice, not evidence', 'Exact source section'}
+                kinds = ({'Bounded Core source passage; metadata choice, not evidence', 'Exact source section'}
                     if scanned else {'Source lexical navigation; not evidence or semantic completeness'})
                 selected = {i for i,c in enumerate(candidates) if c['kind'] in kinds}
             if include_keyword_hint and selected:

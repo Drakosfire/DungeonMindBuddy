@@ -920,3 +920,17 @@ def test_nonregistry_search_reopens_only_matched_support(
         assert catalog.source.session_scope == "unestablished"
         assert reader.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog,
                                                     principal=GM) == excerpt.text
+
+    from contextlib import ExitStack
+
+    (key,) = context.direct_source_index
+    with ExitStack() as stack:
+        budget = reader.NativeRecapTransferBudget(lambda: context.access)
+        batch = reader.DirectNativeSourceBatch(context, context.authority, stack,
+            reserve_transfer=budget, transfer_budget=budget)
+        options = dict(source_artifact_id=key[0], source_revision_id=key[1], content_sha256=key[2])
+        assert batch.read(**options, user_text="episode") is None
+        assert len(opened) == 1
+        selected, evidence = batch.read(**options, user_text="fled")
+        assert evidence.text == excerpt.text and selected.source.session_scope == "unestablished"
+        assert opened == [lane.selection.evidence_ref_id] * 2

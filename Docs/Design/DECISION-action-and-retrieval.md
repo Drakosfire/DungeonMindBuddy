@@ -335,3 +335,5 @@ hit or historical App document body grants no new evidence to a review.
 Saved citations remain available through their own readers.
 
 Ordinary keyword search admits only authorized Core support ranges, including for sources outside the saved page registry. Missing coverage stays unavailable. A full document is never a substitute for a missing passage. Historical full-body fixtures are explicit and separate from fresh search.
+
+Direct selection of an ordinary source authorizes a matching Core passage. Single and grouped reads share the attempt allowance and reuse already captured passages. No match supplies no evidence. Explicit user-selected document operations retain their own access contracts.

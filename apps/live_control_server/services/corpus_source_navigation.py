@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.corpus_source_search import action_handle, enabled, terms, SourceRevisionIdentity
-from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND, RetrievalCandidate
+from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND, DIRECT_SOURCE_PASSAGE_KIND, RetrievalCandidate
 from application_state.source.naming import registered_source_name
 from .native_source_display import source_display_name
 from dungeonmind.domain.canonical import canonical_json
@@ -362,7 +362,7 @@ class NativeBodyNavigation:
                 self._source_display[pair] = label
                 recap = is_recap_artifact(item.source_artifact)
                 handle = native_direct_source_handle(
-                    context.authority, *pair, item.source_revision.content_sha256, passage_only=recap or _registry_page(item),
+                    context.authority, *pair, item.source_revision.content_sha256, passage_only=True,
                 )
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
                 if recap:
@@ -402,8 +402,7 @@ class NativeBodyNavigation:
         if handle in self._recap_handles:
             return RetrievalCandidate(handle=handle, label='Read recap passage: ' + name,
                 kind=DIRECT_RECAP_PASSAGE_KIND)
-        return RetrievalCandidate(handle=handle, label='Read full document: ' + name,
-            kind='Explicit admitted full-source read; metadata choice, not evidence')
+        return RetrievalCandidate(handle=handle, label='Read source passage: ' + name, kind=DIRECT_SOURCE_PASSAGE_KIND)
 
     def _source_name(self, catalog):
         self._source_choices()
@@ -1145,9 +1144,10 @@ class NativeBodyNavigation:
                                 elif kind == 'worldbuilding' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     phase = getattr(trace, 'phase', nullcontext)
-                                    with measure('native_source_materialization'), phase('native_direct_worldbuilding_body_group') as span:
+                                    with measure('native_source_materialization'), phase('native_direct_worldbuilding_passage_group') as span:
                                         try:
-                                            group = batch.read_worldbuilding_group(tuple(source_key(row) for row in chunk))
+                                            group = batch.read_worldbuilding_group(
+                                                tuple(source_key(row) for row in chunk), user_text=user_text, trace=trace)
                                         except PersistenceUnavailableError:
                                             reopen_direct_transport()
                                         if span is not None:

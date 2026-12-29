@@ -1923,6 +1923,18 @@ def _captured_direct_recap_passage(fresh, pin, captured_passages):
     return NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
 
 
+def _ordinary_passages(fresh, sources, budget):
+    from .native_source_coverage import admitted_supports
+
+    if not isinstance(budget, NativeRecapTransferBudget):
+        return {}
+    supports = admitted_supports(fresh.access, sources)
+    for item, _, size, _ in supports.values():
+        if not budget._register_page(item.source_artifact, item.source_revision, size):
+            raise ValueError("Unexpected ordinary source classification")
+    return {key: row[1] for key, row in supports.items()}
+
+
 def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
                         pending_section_handles=frozenset()):
     from application_state.agent_conversation.corpus_source_search import terms
@@ -1941,6 +1953,10 @@ def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, c
         (_, candidates, size), = pages.values()
         if not reserve_transfer._register_page(source.source_artifact, source.source_revision, size):
             return None
+        adjacent = ()
+    elif not is_recap_artifact(source.source_artifact):
+        key = source.source_artifact.source_artifact_id, source.source_revision.source_revision_id
+        candidates = _ordinary_passages(fresh, (source,), reserve_transfer).get(key, ())
         adjacent = ()
     else:
         published, legacy, adjacent = _direct_recap_refs(fresh, source)
@@ -1993,13 +2009,14 @@ class DirectNativeSourceBatch:
     # Even the widest allowed passage at every position must fit one Core wave.
     published_group_limit = min(MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
                                 MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES // MAX_NATIVE_TEXT_PASSAGE_BYTES)
-    # Core bounds each full article to MAX_NATIVE_TEXT_BYTES.
-    worldbuilding_group_limit = 8
+    worldbuilding_group_limit = published_group_limit
 
     def __init__(self, prepared, authority, scope, *, reserve_transfer=None, transfer_budget=None,
                  captured_passages=None, pending_section_handles=frozenset()):
         self.prepared = prepared
         self.authority = authority
+        self.ordinary_budget = (transfer_budget or reserve_transfer or
+                                NativeRecapTransferBudget(lambda: prepared.access))
         self.reserve_transfer = reserve_transfer
         self.transfer_budget = transfer_budget
         self.captured_passages = captured_passages
@@ -2043,49 +2060,13 @@ class DirectNativeSourceBatch:
             return 'published_recap'
         return None
 
-    def read_worldbuilding_group(self, keys) -> _DirectSourceGroup | None:
-        """Reuse exact source access, one physical body wave, and one provenance read."""
+    def read_worldbuilding_group(self, keys, *, user_text='', trace=None) -> _DirectSourceGroup | None:
         if not 2 <= len(keys) <= self.worldbuilding_group_limit:
             raise ValueError('Direct Worldbuilding group exceeds its single-wave limit')
         try:
-            with ExitStack() as scope:
-                fresh = _refresh_native_context(self.prepared, authority=self.authority,
-                    principal=self.prepared.principal, scope=scope)
-                if not callable(getattr(fresh.access.source_view, 'get_native_text_sources', None)):
-                    return None
-                selected = tuple(self._eligible_source(fresh, key) for key in keys)
-                if any(source is None or _registry_page(source) or not source.evidence_ref_ids or
-                       source.source_artifact.source_classification != 'dungeonbuddy.source:worldbuilding'
-                       for source in selected):
-                    return None
-                # The single reader chooses the first available evidence ref.
-                # Preserve that order, including the single-reader fallback.
-                refs = tuple(min(source.evidence_ref_ids) for source in selected)
-                opened = open_admitted_native_text_batch(fresh.access, refs)
-                deferred = frozenset(i for i, row in enumerate(opened) if row.status != 'available')
-                if len(deferred) == len(keys):
-                    return None
-                verified_keys = tuple(key for i, key in enumerate(keys) if i not in deferred)
-                snapshot = fresh.access.source_view.get_provenance_snapshot(
-                    artifact_ids=tuple(dict.fromkeys(key[0] for key in verified_keys)),
-                    revision_ids=tuple(dict.fromkeys(key[1] for key in verified_keys)))
-                results = []
-                for i, (key, source, ref, row) in enumerate(zip(keys, selected, refs, opened, strict=True)):
-                    if i in deferred:
-                        results.append(None)
-                        continue
-                    context = replace(fresh, _selected_metadata=source)
-                    evidence = fresh.access.parsed.get_evidence(ref)
-                    member, body = _build_native_corpus_member(context, evidence, row, snapshot)
-                    results.append(self._direct_body(fresh, key, member, body))
-            epoch = fresh.access.source_view.epoch
-            if not self.group_is_current(epoch):
-                return None
-            return _DirectSourceGroup(epoch, tuple(results), deferred)
+            return self._read_published_group(keys, user_text, trace=trace, ordinary=True)
         except (PersistenceIntegrityError, ValueError):
-            # An incomplete or stale wave grants no results. Ordered fresh
-            # singles preserve the verified prefix if a subsequent read fails.
-            return None
+            return None  # Retry ordered passage reads with fresh access.
 
     def read_published_group(self, keys, *, user_text, trace=None) -> _DirectSourceGroup | None:
         """Read replayable slots together and leave single-only slots for fresh reads."""
@@ -2098,9 +2079,10 @@ class DirectNativeSourceBatch:
             # a later nomination or passage read fails.
             return None
 
-    def _read_published_group(self, keys, user_text, *, trace) -> _DirectSourceGroup | None:
+    def _read_published_group(self, keys, user_text, *, trace, ordinary=False) -> _DirectSourceGroup | None:
         from application_state.agent_conversation.corpus_source_search import terms
 
+        budget = self.ordinary_budget if ordinary else self.transfer_budget
         query = set(terms(user_text))
         result = [None] * len(keys)
         deferred_slots: set[int] = set()
@@ -2110,8 +2092,18 @@ class DirectNativeSourceBatch:
                 self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
             )
             recaps = []
-            for index, key in enumerate(keys):
-                source = self._eligible_source(fresh, key)
+            sources = [self._eligible_source(fresh, key) for key in keys]
+            if ordinary:
+                if not query or any(source is None or _registry_page(source) or
+                        source.source_artifact.source_classification != 'dungeonbuddy.source:worldbuilding'
+                        for source in sources):
+                    return None
+                supports = _ordinary_passages(fresh, sources, budget)
+            for index, (key, source) in enumerate(zip(keys, sources, strict=True)):
+                if ordinary:
+                    if key[:2] in supports:
+                        recaps.append((index, key, source, supports[key[:2]], ()))
+                    continue
                 if source is None:
                     continue
                 if not is_registered_recap(source):
@@ -2125,7 +2117,7 @@ class DirectNativeSourceBatch:
             for index, _, source, published, adjacent in recaps:
                 selected_context = replace(fresh, _selected_metadata=source)
                 nomination = _nominate_direct_recap(selected_context, source, query, published,
-                    budget=self.transfer_budget, captured_passages=self.captured_passages,
+                    budget=budget, captured_passages=self.captured_passages,
                     pending_section_handles=self.pending_section_handles, adjacent=adjacent,
                     prefetched_matches=prefetched.get(index))
                 if nomination is not None:
@@ -2142,15 +2134,15 @@ class DirectNativeSourceBatch:
                 deferred_refs = set()
 
                 def reserve_replayable(artifact, revision, proof, body_size):
-                    reserved = self.transfer_budget.reserve_with_replay(artifact, revision, proof, body_size)
+                    reserved = budget.reserve_with_replay(artifact, revision, proof, body_size)
                     if reserved is None:
                         deferred_refs.add(proof.evidence_ref_id)
                     return reserved is True
 
                 passages = _open_direct_recap_nominations(
                     fresh.access, tuple(row for _, _, _, row in selected),
-                    reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
-                    budget=self.transfer_budget, deferred_refs=deferred_refs,
+                    reserve_transfer=reserve_replayable if budget is not None else None,
+                    budget=budget, deferred_refs=deferred_refs,
                 )
                 deferred_slots.update(positions[ref] for ref in deferred_refs)
                 for (index, source, selected_context, _), passage in zip(selected, passages, strict=True):
@@ -2181,29 +2173,12 @@ class DirectNativeSourceBatch:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
         fresh = replace(fresh, _selected_metadata=eligible)
-        if _registry_page(eligible) or is_recap_artifact(eligible.source_artifact):
-            result = _read_selected_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
-                                        captured_passages=self.captured_passages,
-                                        pending_section_handles=self.pending_section_handles)
-            if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
-                raise ValueError('Native source ownership changed during the selected recap read')
-            _guest_access(self.prepared.principal, self.authority.managed_world_id)
-            return result
-        for evidence_ref_id in sorted(eligible.evidence_ref_ids):
-            result = open_native_corpus_member(fresh, evidence_ref_id)
-            if result is None:
-                continue
-            member, body = result
-            return self._direct_body(fresh, key, member, body)
-        return None
-
-    def _direct_body(self, fresh, key, member, body):
-        from application_state.agent_conversation.native_corpus import build_native_full_document
-
-        if (member.artifact.source_artifact_id, member.revision.source_revision_id,
-                member.revision.content_sha256) != key:
-            raise ValueError("Direct source opening changed the exact selected revision")
-        result = build_native_full_document(fresh.authority, member, body)
+        budget = (self.reserve_transfer if _registry_page(eligible) or is_recap_artifact(eligible.source_artifact)
+                  else self.ordinary_budget)
+        result = _read_selected_passage(fresh, eligible, user_text, reserve_transfer=budget,
+            captured_passages=self.captured_passages, pending_section_handles=self.pending_section_handles)
+        if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
+            raise ValueError('Native source ownership changed during the selected passage read')
         _guest_access(self.prepared.principal, self.authority.managed_world_id)
         return result
 
