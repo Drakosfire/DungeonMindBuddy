@@ -50,7 +50,18 @@ The [writer](../../src/application_state/agent_conversation/native_evidence_view
 
 In the signed-in test World, a fresh Build question about a linked fact returned the correct object and location. The exact Luna request contained the label and location, no link destination, no document ID from that target and no unrelated second paragraph. After reload, the saved answer matched and its citation reopened the linked original. The trace window was 7.6 seconds. This is one production check, separate from Elderwyld scores.
 
-**Open Action conflict.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary. Compare the existing page-only and comparison contrasts with the actual deployed provider and record offered versus executed scope before changing enrollment. Do not attribute these results to a second Jev vote.
+**Observed on serving 9f0fc0b54.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary.
+
+**Remember · candidate default, release held.** [641](https://github.com/Drakosfire/DungeonOverMind/pull/641) compared six conditional Build Actions per provider. Both passed 6/6. Only one was an original retained input. Flash vs Jev HTTP median/p95 was 904/1181 vs 305/641 ms, 4713/232 vs 6222/1021 input/output tokens and $0.000092 vs $0.000261 total. No execution in this contrast.
+
+[642](https://github.com/Drakosfire/DungeonOverMind/pull/642) ran two fresh Build requests per configuration on isolated Elderwyld copies of the serving tree. Both blind readers passed all four answers. Only Jev kept the page question on the pinned page. Flash treated the subject as a document title and chose combined search. Both attached citations and both added an unnecessary corpus warning despite empty writer limitations. Both listed exactly 55 page titles. Jev used an extra Luna argument call and saved the catalog result 440 ms later. No observed page, revision, draft or roster change. All four displays survived reload. All 16 provider bodies matched their exports. Preserve the interruption flags on both completed writer streams.
+
+| Two positions | Correct scope | Visible median/p95 ms | Saved frame median/p95 ms | Calls | Input/output | Gateway + estimated Luna USD |
+|---|---|---|---|---|---|---|
+| Hosted Flash | 1/2 | 21121/22743 | 21232.5/22947 | 8 | 30589/5241 | 0.00268849 |
+| Jev | 2/2 | 20125/20304 | 20229.5/20501 | 8 | 7269/881 | 0.00075207 |
+
+Keep the earlier [75-position comparison](https://github.com/Drakosfire/DungeonOverMind/pull/614) separate. Recheck wider Remember recall, catalog and lineup before rollout. These two positions cannot establish general latency or recall.
 
 ## Elderwyld evidence
 

@@ -566,9 +566,14 @@ subjects require clarification before lookup, using Find with empty terms.
 
 ### Hosted Remember enrollment
 
-On production startup a configured DUNGEONBUDDY_OPENROUTER credential
-enables Flash for eligible Remember turns across Worlds. This sends the
-current request and admitted dialogue through OpenRouter to DeepInfra.
-An unconfigured installation keeps Jev. Set DMB_REMEMBER_FLASH=0 before
-startup to disable new Flash decisions. Retain this release's decision and
-lineup readers for recovery after writes. Guest switches are unchanged.
+Jev selects both Domain and Action by default, including Remember. Credentials
+configure transport only. Hosted startup leaves DMB_REMEMBER_FLASH unchanged.
+Only explicit enrollment with DMB_REMEMBER_FLASH=1 activates the typed Flash
+alternative for eligible new Remember turns. Unset or 0 uses Jev. Preserve
+readers for recorded decisions regardless of current enrollment.
+
+After Jev chooses Find or List, Luna binds only the catalog arguments. Buddy
+executes that operation and presents the results directly. An open-page read
+stays pinned to the selected revision. Named subjects on that page do not
+authorize broader search. A comparison requires the combined Action.
+Guest switches are unchanged.

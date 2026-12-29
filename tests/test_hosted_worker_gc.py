@@ -146,7 +146,8 @@ def test_prestart_only_after_successful_hosted_startup(monkeypatch, environment,
 
 
 @pytest.mark.parametrize("environment,key,override,expected", [
-    ("production", "configured", None, "1"),
+    ("production", "configured", None, None),
+    ("production", "configured", "1", "1"),
     ("production", "configured", "0", "0"),
     ("production", "  ", None, None),
     ("development", "configured", None, None),
