@@ -255,7 +255,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
@@ -348,6 +348,21 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
                 ),
             )
 
+    from apps.live_control_server.services import immediate as grants
+    directed = printed in ("replace", "order")
+    if printed=="adjust":
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        entry, = c.interventions.profiles()
+        monkeypatch.setattr(grants,"adjustment",lambda *_:entry)
+    if directed:
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        key = next(k for k, g in grants.release()["grants"].items() if g["operation"] == printed)
+        monkeypatch.setattr(grants, "owner_data", lambda *_: ([key], dict(classes="Fighter 6"), []))
+        draft.entities.append(CombatEntity(id="leader", name="Leader", order=3, hp=15, max_hp=15, team="ally"))
+        draft.active_turn_entity_id = "leader"
+
     saved = place()
     other = place()
     facts = [assertion("pc", "pc", "classification", "player_character")]
@@ -405,8 +420,69 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         answers=[],
     )
 
+    if directed:
+        quoted = grants.inspect(scope,3,saved,"leader")
+        assert quoted[0]["choices"] == [{"actor":"a","hold":None}]
+        choice = grants.Selection(owner="leader", grant=key, signal="hear" if printed=="replace" else None,
+                                  remaining=3 if printed=="replace" else None)
+        op=op.model_copy(update={"direction":choice})
+
     def run():
         return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
+
+    if printed=="adjust":
+        for value, kind in [([4],"attack"),([1,3,5],"intervention"),([2],"damage")]:
+            ask=run()
+            assert ask["decision"]["kind"]==kind and remaining()==20
+            op.answers.append(c.Answer(request=ask["request"],value=value))
+        calls=[]
+        def rollback():
+            calls.append(True)
+            if len(calls)==2:
+                raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError,match="late failure"):
+            c.handle(scope,3,None,saved.encounter_id,op,rollback)
+        assert remaining()==20 and not repository_read().draft.expenditures
+        assert run()==run() and remaining()==19
+        final=repository_read()
+        assert final.draft.entities[1].hp==8
+        assert sum(e.units for e in final.draft.expenditures if e.pool=="dice")==2
+        combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=4,undo=op.cast),lambda:None)
+        final=repository_read()
+        assert remaining()==20 and final.draft.entities[1].hp==12
+        assert all(r.voided for r in final.draft.expenditures)
+        return
+    if directed:
+        ask=run()
+        assert ask["status"]=="ask" and remaining()==initial
+        op.answers.append(c.Answer(request=ask["request"], value=[12] if printed=="replace" else [1,12]))
+        damage=run()
+        op.answers.append(c.Answer(request=damage["request"],value=[2,3] if printed=="replace" else [2]))
+        calls=[]
+        def fail():
+            calls.append(True)
+            if len(calls)==2:
+                raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError,match="late failure"):
+            c.handle(scope,3,None,saved.encounter_id,op,fail)
+        assert remaining()==20 and not repository_read().draft.expenditures
+        assert run()==run() and remaining()==19
+        final=repository_read()
+        assert final.draft.entities[1].hp==(5 if printed=="replace" else 8)
+        assert final.draft.active_turn_entity_id=="leader"
+        assert {r.actor for r in final.draft.expenditures}=={"leader","a"}
+        with pytest.raises(ApplicationStateConflictError):
+            c.handle(scope,3,None,saved.encounter_id,op.model_copy(update={"cast":uuid4()}),lambda:None)
+        combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=4,undo=op.cast),lambda:None)
+        final=repository_read()
+        assert remaining()==20 and final.draft.entities[1].hp==12
+        assert all(r.voided for r in final.draft.expenditures)
+        decline=grants.Decline(actor="a",direction=choice,revision=final.revision,cast=uuid4(),decline=True,commit=True)
+        for _ in range(2):
+            grants.handle(scope,3,saved.encounter_id,decline,lambda:None)
+        assert {r.actor for r in repository_read().draft.expenditures if not r.voided}=={"leader"}
+        assert remaining()==20
+        return
 
     if os.environ.get("BUDDY_ATTACK_WORKER"):
         prompt = run()

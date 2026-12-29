@@ -706,8 +706,8 @@ def evaluate(saved, attempt, binding):
             continue
         if roll := effect.next_attack:
             if "save" not in spec:
-                if state.cursor < state.processed:
-                    raise Conflict("Return to the current turn before rolling.")
+                if state.replay_locked:
+                    raise Conflict("Unlock this turn before rolling.")
                 term = roll.model_dump(exclude={"action", "program", "turn_started"})
                 if digest(term) != roll.program:
                     raise Conflict("Check the next attack modifier.")
@@ -796,8 +796,8 @@ def evaluate(saved, attempt, binding):
     }
     base = interaction_snapshot(record, facts, context)
     if "save" in spec:
-        if save.get("perception") and state and state.cursor < state.processed:
-            raise Conflict("Return to the current turn before casting.")
+        if save.get("perception") and state and state.replay_locked:
+            raise Conflict("Unlock this turn before casting.")
         if rows[actor].waiting_to_enter or (state and state.pending):
             raise Conflict("Resolve pending turns first.")
         # Preserve concentration ownership and the pinned original record.
@@ -896,7 +896,7 @@ def evaluate(saved, attempt, binding):
         return first
     rider = spec.get("on_hit")
     if rider or spec.get("delayed"):
-        if state and (state.pending or state.cursor < state.processed):
+        if state and (state.pending or state.replay_locked):
             raise Conflict("Resolve pending decisions or return to the current turn.")
         if targets and not attempt.requirements_checked:
             raise Conflict("Confirm casting range and components.")
@@ -1099,7 +1099,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
         from .action_economy import Turn
         from .player_inventory import stock
         prior=[]
-        if saved.placement and binding_version is not None and not any(r.actor==attempt.actor for r in saved.draft.expenditures):
+        if saved.placement and binding_version is not None:
             prior=stock.db.history(scope,binding_version,pin.pc_id,saved.placement.campaign,conn=conn)
         account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"))
         if isinstance(attempt, Inspect):

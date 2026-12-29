@@ -1185,8 +1185,15 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
+            recovered_recaps = set()
             if previous is None:
                 native_offers = {row.handle for row in sources.offered(view=view)}
+                missing = {h for h in selected.selected_handles
+                           if h.startswith("native-direct-source:")} - settled - native_offers
+                if missing:
+                    # Resolve legacy handles only through still-eligible marked recap offers.
+                    recovered_recaps = missing.intersection(sources.legacy_recap_sources(selected, eligible=native_offers))
+                    native_offers.update(recovered_recaps)
                 metadata = set(keyword_catalog_for_turn(turn, scope_sha256)) | {
                     source_expansion_handle(turn, scope_sha256=scope_sha256)}
             else:
@@ -1231,7 +1238,7 @@ class PlanJevDriver:
 
             if apply_acknowledged_reads(
                 adapter, selected, eligible_reads,
-                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None else None),
+                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None or recovered_recaps else None),
                 acquire_support=acquire_support, acquire_pages_first=acquire_pages_first, acquire_tail=acquire_rules,
                 acquire_other=acquire_sheet,
                 search_before_graph=previous is not None,

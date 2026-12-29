@@ -705,3 +705,94 @@ it("keeps staged slot management when an Action is spent without offering target
   fireEvent.click(screen.getByText("Rest · Restore 2"));
   expect(spend).toHaveBeenCalledWith(data.draft,expect.objectContaining({pools:[expect.objectContaining({operation:"rest"})]}),false);
 });
+
+const leader={id:"leader",name:"Leader",team:"pc",hp:30};
+const responder={id:"friend",name:"Scout",team:"pc",hp:21};
+const opposition={id:"foe",name:"Enemy",team:"enemy",hp:11,ac:14};
+const commandDraft={round:8,active_turn_entity_id:leader.id,entities:[leader,responder,opposition]};
+const weaponView={...recognized,item_turn:{...readyTurn,attack:{cost:"Action",spent:true}},
+  rider:"Extra damage",riderWeapons:["bow"]};
+const command={grant:"opaque",name:"Direct Strike",signal:["see","hear"],resource:{capacity:4,units:1,sides:8},
+  remaining:null,choices:[{actor:"friend"},{actor:"foe",hold:"Reaction spent"}]};
+async function openOffer(g:object,send=vi.fn()){
+  const {ImmediateActions}=await import("./Immediate");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const directions=vi.fn(async(_id:string,to?:string)=>to?{status:"loadout",view:weaponView}:{status:"directions",grants:[g]});
+  const context={actor:leader,draft:commandDraft,casting:{key:"r2",send,directions}};
+  await act(async()=>{render(<ImmediateActions {...context as unknown as ComponentProps<typeof ImmediateActions>}/>)});
+  return {directions,send};
+}
+it.each([true,false])("uses scoped off-turn equipment and optional damage with a paid die %s",async(paid)=>{
+  const {send,directions}=await openOffer(paid?command:{...command,resource:null,signal:null,advantage:true,action:"Bonus Action"});
+  send.mockResolvedValue({status:"ask",request:"r",decision:{kind:"attack",pools:[{dice:paid?1:2,sides:20}]}});
+  fireEvent.click(await screen.findByText("Direct"));
+  expect(screen.getByText("Reaction spent").closest("button")).toBeDisabled();
+  fireEvent.click(screen.getByText("Scout"));
+  if(paid){
+    fireEvent.change(screen.getByLabelText(/Dice left/),{target:{value:"3"}});
+    fireEvent.click(screen.getByText("Hears Leader"));
+  }else expect(screen.queryByLabelText(/Dice left/)).toBeNull();
+  fireEvent.click(await screen.findByText("Attack"));
+  expect(screen.getByText("Scout · Reaction"+(paid?"":" · Advantage"))).toBeVisible();
+  fireEvent.click(screen.getByText("Enemy"));
+  fireEvent.click(screen.getByLabelText("Extra damage"));
+  expect(screen.getByLabelText(/Ally within/).hasAttribute("required")).toBe(paid);
+  fireEvent.change(screen.getByLabelText(/Ally within/),{target:{value:"leader"}});
+  fireEvent.click(screen.getByText("Enter roll →"));
+  expect(await screen.findAllByLabelText("d20")).toHaveLength(paid?1:2);
+  expect(directions).toHaveBeenLastCalledWith("leader","friend");
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({actor:"friend",target:"foe",item:printedWeapon.key,
+    ammunition:bolts.key,direction:{grant:"opaque",owner:"leader",signal:paid?"hear":undefined,
+      remaining:paid?3:undefined,optional:true,nearby:"leader"}}));
+});
+it("distinguishes dismissing, declining and retrying the same offer",async()=>{
+  const {send}=await openOffer({...command,remaining:2});
+  send.mockRejectedValueOnce(Error("Lost response")).mockResolvedValue({status:"saved"});
+  fireEvent.click(await screen.findByText("Direct"));
+  fireEvent.click(screen.getByLabelText("Cancel direction"));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Direct"));
+  fireEvent.click(screen.getByText("Scout"));
+  fireEvent.click(screen.getByText("Sees Leader"));
+  fireEvent.click(await screen.findByText("Decline"));
+  fireEvent.click(await screen.findByText("Retry decline"));
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+  expect(send.mock.calls[0][0]).toMatchObject({actor:"friend",decline:true,direction:{grant:"opaque",signal:"see"}});
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+});
+it("explains off-turn holds in the sheet",async()=>{
+  await openOffer({...command,hold:"Available on their turn"});
+  expect(await screen.findByText("Available on their turn")).toBeVisible();
+  expect(screen.queryByText("Direct")).toBeNull();
+});
+
+it.each([true,false])("resolves a provisional miss inside the item dialog (spend %s)",async spend=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const send=vi.fn()
+    .mockResolvedValueOnce({status:"ask",request:"hit",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
+    .mockResolvedValueOnce({status:"ask",request:"miss",decision:{kind:"intervention",name:"Precision Attack",total:14,ac:17,needed:3,sides:8,capacity:4,remaining:null}})
+    .mockRejectedValueOnce(Error("Interrupted"))
+    .mockResolvedValueOnce(spend?{status:"ask",request:"damage",decision:{kind:"damage",pools:[{dice:1,sides:8}],adjustment:{name:"Precision Attack",total:19,ac:17}}}:{status:"saved"});
+  const actor={id:"a",name:"Scout"};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Target",ac:17,hp:10}]};
+  render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={recognized as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  for(const name of ["Attack","Target","Enter roll →"])fireEvent.click(screen.getByText(name));
+  fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"7"}});
+  fireEvent.click(screen.getByText("Resolve →"));
+  expect(await screen.findByText("Miss by 3")).toBeVisible();
+  if(spend){
+    fireEvent.change(screen.getByLabelText("Dice left before use"),{target:{value:"3"}});
+    fireEvent.change(screen.getByLabelText("d8 roll"),{target:{value:"5"}});
+  }
+  fireEvent.click(screen.getByText(spend?"Use Precision Attack":"Accept miss"));
+  fireEvent.click(await screen.findByText("Retry"));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(4));
+  expect(send.mock.calls[3][0]).toEqual(send.mock.calls[2][0]);
+  expect(send.mock.calls[3][0].answers).toEqual([{request:"hit",value:[7]},{request:"miss",value:spend?[1,3,5]:[0]}]);
+  if(spend)expect(await screen.findByText(/Hit 19 vs AC 17/)).toBeVisible();
+});

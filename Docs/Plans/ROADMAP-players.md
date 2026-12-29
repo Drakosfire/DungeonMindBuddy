@@ -1,6 +1,16 @@
 # Players in Buddy
 
-[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · Players supplies accepted, revision-bound feature, class-level and item evidence. Combat owns the turn and its receipts. Do not derive Extra Attack from total character level or equipment ownership.
+**Precision Attack** · [Combat settlement](../Roadmaps/ROADMAP-combat.md#precision-attack-on-a-miss).
+Players supplies the revision, class rank and immutable printed feature.
+The Fighter 6 profile checks the maneuver and die evidence on page 2
+and reuses the same verified extraction as Commander’s Strike. A class,
+actor name or partial text alone cannot grant it. New layouts or ranks
+need separately verified evidence. The current opening balance belongs
+to this encounter. The sheet and its reading remain unchanged.
+
+[Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · [Shipped in standard Combat](../Roadmaps/ROADMAP-combat.md#immediate-attacks-on-another-turn). Resolve grants from the exact pinned revision. Keep printed capacity and class ranks separate from remaining dice and the interrupted turn. A changed or ambiguous sheet needs fresh evidence. Do not accept a whole reading implicitly.
+
+[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [Combat owns turn allowances](../Roadmaps/ROADMAP-combat.md#turn-allowances). The pinned sheet supplies class ranks and occurrences. Editing a slot count or restoring a shared pool does not consume an Action. A GM allowance correction never changes shared inventory or slots.
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
@@ -511,3 +521,12 @@ sheet occurrence remains bound to its version. World custody and an
 unconfirmed custom light remain independent. Unknown facts never pay.
 The installed projection is the H4 items transfer bundle from RulesIngestion
 72bc160. Test with tests/test_inventory_binding.py and Inventory.test.tsx.
+
+### H4/H5 · Intervene before a weapon attack settles
+
+Goal — Let Baergrom spend one shared Superiority Die after a miss and before consequences. Preserve one attack identity, its original d20, action and ammunition. Require consent even when the die could guarantee a hit.
+
+1. RulesIngestion connects reviewed timing, owner, payment and contribution in Gold. Hold incomplete relationships.
+2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
+3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
+4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.

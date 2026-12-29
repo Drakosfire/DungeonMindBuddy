@@ -761,6 +761,15 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     presentation_name: str | None = Field(default=None, min_length=1,
         exclude_if=lambda value: value is None)
+    passage_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def selected_handle(self):
+        return native_direct_source_handle(self.authority, self.source_artifact_id,
+            self.source_revision_id, self.content_sha256, passage_only=self.passage_only is True)
+
+    def verify_extent(self, catalog):
+        if self.passage_only and catalog is not None and not isinstance(catalog, NativePublishedPassage):
+            raise ValueError("Passage-only source selection cannot admit a full document")
 
 
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
@@ -784,10 +793,12 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
         return self
 
 
-def native_direct_source_handle(authority, source_artifact_id, source_revision_id, content_sha256):
+def native_direct_source_handle(authority, source_artifact_id, source_revision_id, content_sha256, *, passage_only=False):
     identity = dict(authority=authority.model_dump(mode="json", exclude={"acquisition_epoch"}),
         source_artifact_id=source_artifact_id, source_revision_id=source_revision_id,
         content_sha256=content_sha256)
+    if passage_only:
+        identity["extent"] = "passage_v1"
     return "native-direct-source:" + sha256(canonical(identity).encode()).hexdigest()
 
 
@@ -964,11 +975,11 @@ def validate_native_body_events(execution):
                 raise ValueError('The selected source extent was acquired twice')
             reads[event.event_id] = event
         elif isinstance(event, NativeDirectSourceAuthorizedV1):
-            handle = native_direct_source_handle(event.authority, event.source_artifact_id,
-                event.source_revision_id, event.content_sha256)
+            handle = event.selected_handle()
             key = (event.source_artifact_id, event.source_revision_id, event.content_sha256)
             if (writer or outcome != "response_received" or provider != event.provider_attempt_id
                     or not selected(handle) or key in selected_sections
+                    or selected(native_direct_source_handle(event.authority, *key, passage_only=not event.passage_only))
                     or sha256(canonical(event.authority).encode()).hexdigest()
                         != authority_commitment()):
                 raise ValueError("Direct source read requires its unique acknowledged controller selection")
@@ -982,6 +993,7 @@ def validate_native_body_events(execution):
                         and row.authorization_event_id == event.authorization_event_id for row in reads.values())):
                 raise ValueError("Direct source observation lacks its current unique authorization")
             if event.catalog is not None:
+                authorized.verify_extent(event.catalog)
                 catalog, authority = event.catalog, authorized.authority
                 if (catalog.authority.model_dump(exclude={"acquisition_epoch"})
                             != authority.model_dump(exclude={"acquisition_epoch"})
