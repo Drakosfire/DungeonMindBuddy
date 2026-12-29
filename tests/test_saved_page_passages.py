@@ -1133,6 +1133,17 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     origin = dict(work=dict(kind="build", object_id=page.document_id,
         expected_revision=current.page.object_revision, expected_content_sha256=current.revision.content_sha256))
     monkeypatch.setattr(discussion_origin_read, "saved_context", lambda *_: pytest.fail("Direct App text read"))
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    openings = []
+    original = PlanJevDispatch.domain_ballot
+
+    def capture_opening(controller):
+        ballot = original(controller)
+        openings.append(ballot.parent.inventory_menu)
+        return ballot
+
+    monkeypatch.setattr(PlanJevDispatch, "domain_ballot", capture_opening)
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "source", request,
         core_world=world.world_id, lexical=not compare, attached=attached,
         message_override=("Compare what Éphanna heard on this page and the other page."
@@ -1156,6 +1167,7 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
         failed = read.model_copy(update={"event_id": uuid4(), "excerpt": None})
         mixed = execution.model_copy(update={"events": [*execution.events, failed]})
         assert not _complete_page_reads(mixed, cites)
+    assert openings == ([None] if attach else ["page_v3"])
     assert bool(replay_checks) == compare
     assert selected.core_focus == ("comparison" if compare else "page") and selected.saved_origin is None
     citation, = turn.completion.native_body_citations
