@@ -1952,11 +1952,14 @@ function combatSheetInspection(path:string,body:RequestInit["body"]){
     const data=JSON.parse(body);
     if(!Number.isSafeInteger(data?.revision))return false;
     if(path.includes("/inventory?")){
-      return Object.keys(data).length===4&&Number.isSafeInteger(data.expected_revision)
+      const run=data.run;
+      if(run!==undefined&&(!run||Object.keys(run).length!==2||
+          typeof run.run_id!=="string"||typeof run.scene_id!=="string"))return false;
+      return Object.keys(data).length===(run===undefined?4:5)&&Number.isSafeInteger(data.expected_revision)
         &&typeof data.pc_id==="string"&&typeof data.operation_id==="string";
     }
     return Object.keys(data).length===3&&typeof data.actor==="string"
-      &&(data.directions===true||typeof data.offers==="string");
+      &&(data.directions===true||data.allowances===true||typeof data.offers==="string");
   }catch{return false;}
 }
 
