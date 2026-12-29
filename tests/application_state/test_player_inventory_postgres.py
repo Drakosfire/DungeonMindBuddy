@@ -255,7 +255,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust", "activate"])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust", "activate", "free"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
@@ -279,6 +279,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
     sheet = sheets.Sheet(
         name="Scout",
+        classes="Rogue 5, Fighter 1" if printed=="free" else "",
         level=6,
         extraction="manual",
         proficiency=3,
@@ -349,11 +350,11 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
             )
 
     from apps.live_control_server.services import immediate as grants
-    if printed=="activate":
+    if printed in ("activate", "free"):
         if not os.environ.get("BUDDY_ATTACK_WORKER"):
             pytest.skip("installed worker replay")
         draft.entities[0].ac=19
-        k,=grants.activations.profiles()
+        k = next(k for k, p in grants.activations.profiles().items() if bool(p.get("payment")) == (printed=="activate") and (printed=="activate" or p["source"]["class"]=="rogue"))
         monkeypatch.setattr(grants,"_features",lambda *_:([],None,[],[k]))
     directed = printed in ("replace", "order")
     if printed=="adjust":
@@ -407,13 +408,13 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         with checked_unit_of_work() as conn:
             return combat_cast._standard(conn, scope.world_id, saved.encounter_id)
 
-    if printed=="activate":
+    if printed in ("activate", "free"):
         def call(x,auth=lambda:None):
             return grants.handle(scope,3,saved.encounter_id,x,auth)
         read=grants.Inspect(actor="a",directions=True,revision=saved.revision)
         offer,=call(read)["abilities"]
-        assert offer["hold"] is None and offer["remaining"]==4
-        use=grants.activations.Use(actor="a",activate=k,face=5,
+        assert offer["hold"] is None and offer["remaining"]==(4 if printed=="activate" else None)
+        use=grants.activations.Use(actor="a",activate=k,face=5 if printed=="activate" else None,
                                     cast=uuid4(),commit=True,revision=saved.revision)
         def deny():
             raise ApplicationStateConflictError("late failure")
@@ -422,6 +423,17 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         assert not repository_read().draft.expenditures
         assert call(use)==call(use)
         updated=repository_read()
+        if printed=="free":
+            effect, = updated.draft.effects.active
+            assert effect.name == "Disengaged" and effect.activation.until == "turn_end"
+            assert [e.pool for e in updated.draft.expenditures] == ["bonus"]
+            again, = call(read.model_copy(update={"revision":updated.revision}))["abilities"]
+            assert "spent" in again["hold"]
+            combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(
+                revision=updated.revision,undo=use.cast),lambda:None)
+            final=repository_read()
+            assert not final.draft.effects.active and all(e.voided for e in final.draft.expenditures)
+            return
         assert len(updated.draft.effects.active)==2 and remaining()==20
         again,=call(read.model_copy(update={"revision":updated.revision}))["abilities"]
         assert again["remaining"]==3 and "spent" in again["hold"]

@@ -14,7 +14,7 @@ def fixture(f=setup):
     saved, sheet, *_ = f()
     saved.draft.entities[0].ac = 19
     stats = vars(sheet.sheet) | dict(classes="Fighter 6", level=6)
-    (key,) = a.profiles()
+    key, = [k for k, p in a.profiles().items() if p.get("payment")]
     x = a.Use(
         actor="a",
         cast=uuid4(),
@@ -148,5 +148,64 @@ def test_retcon_same_round_keeps_only_armor():
 def test_no_class_only_binding():
     from apps.live_control_server.services import immediate
 
-    source = next(iter(a.profiles().values()))["source"]
+    source = next(p for p in a.profiles().values() if p.get("payment"))["source"]["requires"]
     assert not immediate.match(source, ["", "Evasive Footwork"], dict(fighter=6))
+
+def test_self_grants_without_resource():
+    for key, spec in a.profiles().items():
+        if spec.get("payment"):
+            continue
+        saved, x, stats = fixture()
+        stats.update(classes=spec["source"]["class"].title() + " 5, Fighter 1", level=6)
+        x = x.model_copy(update=dict(activate=key, face=None))
+        with pytest.raises(Conflict):
+            a.settle(saved, x.model_copy(update=dict(face=1)), stats, [])
+        draft = a.settle(saved, x, stats, [])
+        assert draft.expenditures == a.settle(saved, x, stats, []).expenditures
+        assert [e.name for e in draft.effects.active] == ["Disengaged"]
+        assert [(e.pool, e.units) for e in draft.expenditures] == [("bonus", 1)]
+        after = saved.model_copy(update=dict(draft=draft, revision=saved.revision+1))
+        turn, quote = a.quote(after, x.actor, key, stats, [], "again")
+        assert quote["hold"] == "Bonus Action spent this turn."
+        assert turn.balances["action"]["left"] == turn.balances["response"]["left"] == 1
+        assert turn.summary()["attacks"] == 1
+
+
+def test_printed_feature_is_required(monkeypatch):
+    saved, x, stats = fixture()
+    key = next(k for k, spec in a.profiles().items() if not spec.get("payment"))
+    monkeypatch.setattr(a, "eligibility", lambda *args: [])
+    with pytest.raises(Conflict, match="No verified"):
+        a.use(None, 1, saved, x.model_copy(update=dict(activate=key, face=None)))
+    assert not saved.draft.expenditures
+
+
+def test_from_verified_pdf_to_sheet_and_turn(monkeypatch):
+    from types import SimpleNamespace as NS
+    from hashlib import sha256
+    from apps.live_control_server.services import immediate
+    from tests.test_character_features import layout, block, profiles
+
+    key = next(k for k, spec in a.profiles().items() if not spec.get("payment"))
+    spec = dict(a.profiles()[key], source=profiles["jump"])
+    monkeypatch.setattr(a, "profiles", lambda: {key: spec})
+    source = b"fixture"
+    sheet = NS(pc_id="pc", revision=1, operation_id=uuid4(), digest=sha256(source).hexdigest(),
+               sheet=NS(classes="Scout 2, Fighter 1", level=3))
+    scope = NS(params=lambda: ("world","native"))
+    calls = []
+    monkeypatch.setattr(immediate.player_sheets, "source", lambda *args: source)
+
+    def read(*args, **kwargs):
+        calls.append(kwargs["input"])
+        return NS(stdout="\f".join(layout(block)).encode())
+
+    monkeypatch.setattr(immediate.subprocess, "run", read)
+    card, = a.printed(scope, sheet)
+    assert card["grant"] == key and card["reference"] == "Test 11"
+    assert immediate._features(scope, sheet)[3] == [key]
+    assert calls == [source]
+    sheet.sheet.classes = "Scout 1, Fighter 2"
+    assert a.printed(scope, sheet) == []
+    sheet.digest = "0" * 64
+    assert a.printed(scope, sheet) == []

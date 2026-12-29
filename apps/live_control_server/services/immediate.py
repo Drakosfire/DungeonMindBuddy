@@ -87,7 +87,7 @@ def match(rule, pages, ranks):
 
 
 @lru_cache(maxsize=64)
-def verified(world, pc, revision, operation, pin, ranks):
+def verified(world, pc, revision, operation, pin, ranks, release_pins):
     # Only immutable, already authorized sources. Never cache PDF contents.
     source = player_sheets.source(
         player_sheets.Scope(world_id=world[0], native_world_id=world[1]), pc, revision
@@ -110,7 +110,13 @@ def verified(world, pc, revision, operation, pin, ranks):
         )
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise Conflict("Could not read the printed feature. Reopen the sheet.") from exc
-    test = lambda r: match(r, pages, dict(ranks))
+    from .character_features import occurrences, resolve
+
+    def test(rule):
+        return match(rule, pages, dict(ranks))
+
+    bindings = {k: row["source"] for k, row in activations.profiles().items()}
+    eligible = resolve(occurrences(pages), dict(ranks), bindings)
     return (
         [
             k
@@ -119,7 +125,7 @@ def verified(world, pc, revision, operation, pin, ranks):
         ],
         next((r for r in release()["riders"] if test(r)), None),
         [k for k, row in interventions.profiles().items() if test(row["source"])],
-        [k for k, row in activations.profiles().items() if test(row["source"])],
+        [k for k in eligible if "requires" not in bindings[k] or test(bindings[k]["requires"])],
     )
 
 
@@ -131,6 +137,7 @@ def _features(scope, sheet):
         sheet.operation_id,
         sheet.digest,
         tuple(economy.ranks_for(vars(sheet.sheet)).items()),
+        (PIN, activations.PIN, activations.SOURCE),
     )
 
 

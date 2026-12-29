@@ -142,7 +142,9 @@ def read(
             ),
         )
         return {"version": expected + 1}
+    from .. import activations
     return dict(
+        abilities=activations.printed(scope, sheet) if isinstance(sheet, sheets.Snapshot) else [],
         campaign=campaign,
         campaigns=campaigns,
         graph_revision=graph,
