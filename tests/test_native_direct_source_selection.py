@@ -1563,6 +1563,8 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
 
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+    install_recap_passage_reader(monkeypatch,
+        type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), [])
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='covered-batch')
     execution = case.turn.graph_context_execution
