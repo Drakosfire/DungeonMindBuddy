@@ -96,7 +96,25 @@ function obstacleCells(bounds: CaptionBounds): string[] | null {
 }
 
 /** Use local bounds to select possible blockers, then apply the exact collision predicate. */
-export function createCaptionObstacles() {
+export function createCaptionObstacles(
+  circles: readonly CaptionCircle[], nodeBounds: readonly CaptionBounds[], captionCount: number,
+) {
+  // Selected connections usually need only a few captions. Avoid building a grid
+  // until the potential collision work makes it worthwhile.
+  if (captionCount * (circles.length + nodeBounds.length + captionCount) < 200_000) {
+    const captions: CaptionBounds[] = [];
+    return {
+      addCaption(bounds: CaptionBounds) {
+        captions.push(bounds);
+      },
+      blocks(caption: EdgeCaption) {
+        return captions.some(bounds => overlaps(bounds, caption.bounds))
+          || nodeBounds.some(bounds => overlaps(bounds, caption.bounds))
+          || circles.some(intersectsCaption(caption));
+      },
+    };
+  }
+
   const cells = new Map<string, CaptionObstacle[]>();
   const all: CaptionObstacle[] = [];
   const unindexed: CaptionObstacle[] = [];
@@ -115,16 +133,18 @@ export function createCaptionObstacles() {
     }
   }
 
+  for (const bounds of nodeBounds) add({ bounds });
+  for (const circle of circles) {
+    const r = Math.abs(circle.radius + 2);
+    add({ circle, bounds: {
+      left: circle.x - r, top: circle.y - r,
+      right: circle.x + r, bottom: circle.y + r,
+    } });
+  }
+
   return {
-    addBounds(bounds: CaptionBounds) {
+    addCaption(bounds: CaptionBounds) {
       add({ bounds });
-    },
-    addCircle(circle: CaptionCircle) {
-      const r = Math.abs(circle.radius + 2);
-      add({ circle, bounds: {
-        left: circle.x - r, top: circle.y - r,
-        right: circle.x + r, bottom: circle.y + r,
-      } });
     },
     blocks(caption: EdgeCaption) {
       const intersectsCircle = intersectsCaption(caption);

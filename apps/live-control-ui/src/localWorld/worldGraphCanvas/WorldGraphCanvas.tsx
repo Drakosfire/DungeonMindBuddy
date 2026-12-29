@@ -1368,30 +1368,23 @@ export function WorldGraphCanvas({
   const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= RELATIONSHIP_ZOOM ? "all" : camera.zoom >= .45 ? "selected" : "none";
   const edgeLabelScale = focusedLayoutId ? Math.min(2.5, Math.max(1, 1 / camera.zoom)) : 1;
   const edgeLayer = useMemo(() => {
-    const obstacles = createCaptionObstacles();
     const captions = new Map<string, ReturnType<typeof edgeCaption>>();
     const selected = (edge: ProjectedGraphEdge) => selectedIds.includes(edge.fromObjectId) || selectedIds.includes(edge.toObjectId);
     const captionEdges = edgeLabelDetail === "none" ? [] : renderedEdges.filter(({ edge }) =>
       selected(edge) || (edgeLabelDetail === "all" && (!fullCorpus || allRelationships)));
-    if (captionEdges.length) {
-      for (const point of positions.values()) {
-        if (nodeShape === "circle") {
-          obstacles.addCircle({
-            x: point.x + CIRCLE_RADIUS, y: point.y + CIRCLE_RADIUS, radius: point.radius ?? CIRCLE_RADIUS,
-          });
-        } else {
-          obstacles.addBounds({
-            left: point.x, top: point.y, right: point.x + dimensions.width, bottom: point.y + dimensions.height,
-          });
-        }
-      }
-    }
+    const nodeCircles = captionEdges.length && nodeShape === "circle" ? Array.from(positions.values(), point => ({
+      x: point.x + CIRCLE_RADIUS, y: point.y + CIRCLE_RADIUS, radius: point.radius ?? CIRCLE_RADIUS,
+    })) : [];
+    const nodeBounds = captionEdges.length && nodeShape !== "circle" ? [...positions.values()].map(point => ({
+      left: point.x, top: point.y, right: point.x + dimensions.width, bottom: point.y + dimensions.height,
+    })) : [];
+    const obstacles = createCaptionObstacles(nodeCircles, nodeBounds, captionEdges.length);
     // Selected connections take precedence; obscured captions remain in the full accessible record.
     captionEdges.sort((a, b) => Number(selected(b.edge)) - Number(selected(a.edge)));
     for (const { edge, geometry } of captionEdges) {
       const caption = edgeCaption(geometry.path, edge.kind, edgeLabelScale, obstacles.blocks);
       if (!caption) continue;
-      obstacles.addBounds(caption.bounds);
+      obstacles.addCaption(caption.bounds);
       captions.set(edge.id, caption);
     }
     return renderedEdges.map(({ edge, geometry }) => {
