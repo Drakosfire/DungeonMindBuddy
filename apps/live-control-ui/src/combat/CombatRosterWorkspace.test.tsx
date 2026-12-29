@@ -494,6 +494,16 @@ it("paints a prepared sheet and actions synchronously without another request, g
   expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
   expect(screen.getByRole("button",{name:"Action spent"})).toBeVisible();
   expect(spell).toHaveAttribute("aria-expanded","true");
+  for(const kind of ["summon-panel","attack-wizard tracker-cast"]){
+    const form=document.createElement("section");
+    form.className=kind;
+    document.body.append(form);
+    const prior=gear.mock.calls.length;
+    fireEvent(document,new Event("visibilitychange"));
+    expect(gear).toHaveBeenCalledTimes(prior);
+    form.remove();
+    await waitFor(()=>expect(gear).toHaveBeenCalledTimes(prior+1));
+  }
 });
 
 it("forgets a prepared sheet on access change and rejects late results",async()=>{

@@ -72,7 +72,7 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
     let deferred:MutationObserver|undefined;
     function resume(){
       if(document.hidden)return;
-      if(document.querySelector(".combat-player .turn-balances form, dialog.attack-wizard[open]")){
+      if(document.querySelector(".combat-player .turn-balances form, dialog.attack-wizard[open], .summon-panel, .attack-wizard.tracker-cast")){
         if(!deferred){
           deferred=new MutationObserver(resume);
           deferred.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open"]});
