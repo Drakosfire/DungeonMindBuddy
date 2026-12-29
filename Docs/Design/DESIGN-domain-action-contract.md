@@ -11,6 +11,8 @@ Preserve every exchange, its speaker, corrections and the current utterance. Dis
 
 Downstream components may bind targets, verify permissions or request missing information. Preserve the effective action and scope. If execution cannot proceed, show the reason or ask for clarification. Record the selected action, actual reads and committed effects separately so a correct answer cannot hide an unrequested operation.
 
+For World reads, carry the opening read verb on the selection record and verify it against the original Action result. The writer receives that verb in `requested_work` alongside any resolved arguments. A subsequent lookup during discussion leaves the original discussion intact. The verb grants no permissions and proves no actual read. Historical records without this field retain their original writer input.
+
 ## What crosses the boundary
 
 Keep one linked record per Send. Reuse the existing records where they already carry these facts.
