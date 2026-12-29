@@ -766,3 +766,33 @@ it("explains off-turn holds in the sheet",async()=>{
   expect(await screen.findByText("Available on their turn")).toBeVisible();
   expect(screen.queryByText("Direct")).toBeNull();
 });
+
+it.each([true,false])("resolves a provisional miss inside the item dialog (spend %s)",async spend=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const send=vi.fn()
+    .mockResolvedValueOnce({status:"ask",request:"hit",decision:{kind:"attack",pools:[{dice:1,sides:20}]}})
+    .mockResolvedValueOnce({status:"ask",request:"miss",decision:{kind:"intervention",name:"Precision Attack",total:14,ac:17,needed:3,sides:8,capacity:4,remaining:null}})
+    .mockRejectedValueOnce(Error("Interrupted"))
+    .mockResolvedValueOnce(spend?{status:"ask",request:"damage",decision:{kind:"damage",pools:[{dice:1,sides:8}],adjustment:{name:"Precision Attack",total:19,ac:17}}}:{status:"saved"});
+  const actor={id:"a",name:"Scout"};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor,{id:"b",name:"Target",ac:17,hp:10}]};
+  render(<ItemHost.Provider value={{actor,draft,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={recognized as unknown as import("./Inventory").View} item={printedWeapon as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  for(const name of ["Attack","Target","Enter roll →"])fireEvent.click(screen.getByText(name));
+  fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"7"}});
+  fireEvent.click(screen.getByText("Resolve →"));
+  expect(await screen.findByText("Miss by 3")).toBeVisible();
+  if(spend){
+    fireEvent.change(screen.getByLabelText("Dice left before use"),{target:{value:"3"}});
+    fireEvent.change(screen.getByLabelText("d8 roll"),{target:{value:"5"}});
+  }
+  fireEvent.click(screen.getByText(spend?"Use Precision Attack":"Accept miss"));
+  fireEvent.click(await screen.findByText("Retry"));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(4));
+  expect(send.mock.calls[3][0]).toEqual(send.mock.calls[2][0]);
+  expect(send.mock.calls[3][0].answers).toEqual([{request:"hit",value:[7]},{request:"miss",value:spend?[1,3,5]:[0]}]);
+  if(spend)expect(await screen.findByText(/Hit 19 vs AC 17/)).toBeVisible();
+});

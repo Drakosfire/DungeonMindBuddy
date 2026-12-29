@@ -74,3 +74,7 @@ dialog.item-wizard [role=alert]{position:static;scroll-margin-top:9rem;margin:2p
 .immediate-row>div>span{margin-inline-start:6px;font-size:13px}
 dialog.item-wizard .immediate-row button{font-size:13px;padding:3px 7px;min-height:30px}
 .immediate-row button[aria-pressed=true]{background:#263955;border-color:#9ac7ff;color:white}
+dialog.item-wizard form.adjust-roll{display:grid;justify-items:start;gap:6px}
+.adjust-roll .adjust-faces,.adjust-roll .adjust-options{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;width:100%}
+.adjust-roll .adjust-options{justify-content:space-between}
+dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-size:13px}
