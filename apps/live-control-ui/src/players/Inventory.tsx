@@ -1,4 +1,4 @@
-import {ImmediateActions} from "./Immediate";
+import {ImmediateActions,ClassAbilities,type Ability} from "./Immediate";
 import {AllowanceBar,type Allowances} from "./AllowanceBar";
 import {combatSheetRead} from "./combatSheetRead";
 import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
@@ -30,7 +30,7 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -121,7 +121,6 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
   const cost=host?.casting&&view?.item_turn?.attack;
   return <details open className="sheet-attacks"><summary>Attacks{cost&&weapons.length>0&&
     <small className="weapon-cost">{view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost}</small>}</summary>
-    {host&&<ImmediateActions {...host}/>}
     {actions}
     {lines.length>0?<div className="pc-lines">{lines.join("\n")}</div>:!actions.length&&<small>No attacks recorded</small>}
     {busy&&<small>Checking equipment…</small>}
@@ -274,6 +273,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const disabled=busy||!!editing;
   return <>
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
+    {host?<ImmediateActions {...host}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(view?.economy?<AllowanceBar key={host.casting.key} value={view.economy} casting={host.casting} actor={host.actor.id}/>:
         (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
