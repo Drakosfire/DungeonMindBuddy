@@ -598,7 +598,6 @@ def test_plain_page_read_scope(application_state_dsn, tmp_path):
     legacy_id = legacy.page.work_object_id
     old = save_page(tmp_path, str(legacy_id), "Another courier.")
     assert old.document_class is None and not old.require_processing_intent
-    assert not pages.saved_paragraph_matches("managed", {legacy_id: old.revision}, {"courier"})
     with pages.page_read_snapshot() as conn:
         assert pages.read_selected_page_body_in_transaction(
             conn, legacy_id, world_id="managed", object_revision=old.revision,

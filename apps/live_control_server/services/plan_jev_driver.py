@@ -60,7 +60,6 @@ class PlanJevDriver:
             from .native_source_navigation import navigator
             self.native_sources = navigator(adapter)
             self.catalog = {}
-            self.page_matches = None
             self.native_statement_attempts = set()
             self.native_assertion_attempts = set()
             self.node_kinds = {}
@@ -199,7 +198,6 @@ class PlanJevDriver:
         pages = self.related_saved_pages
         if not pages:
             return ()
-        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
 
         world = getattr(self.adapter.request, "world_question", False)
         kind = "Saved authored Worldbuilding page"
@@ -208,26 +206,14 @@ class PlanJevDriver:
         elif not self.shared_build_pages:
             kind += ("; read its exact current saved text, not played truth. "
                      "New connected-page review needs a relevant saved page origin.")
-        plan_lookup = not world and self.adapter.request.surface.surface_id == "plan" and any(
-            type(event) is NativePlanAuthorScopeObservedV1
-            and event.scope_observation.requested_work == "discuss"
-            and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
-            for event in self.adapter._broker_execution().events)
-        if self.page_matches is None and (world or plan_lookup):
-            from .build_related_pages import navigation_matches
-            self.page_matches = navigation_matches(self.adapter.request, pages.values())
-
         from application_state.agent_conversation.jev_retrieval_contract import SAVED_RECAP_PREFIX
 
         def description(page):
-            hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
             description = kind
             if world and page.recap is not None:
                 description = (f"{SAVED_RECAP_PREFIX}{page.recap.session}. Read for recorded events "
                                "and participation. Only the passage can establish what happened.")
-            if not hits:
-                return description
-            return description + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
+            return description
 
         from application_state.agent_conversation.model_markdown import project_retained_source_markdown
         return tuple(RetrievalCandidate(handle=handle,

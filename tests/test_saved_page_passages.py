@@ -863,7 +863,6 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
         _committed_source(tmp_path, world=world, provisioned=True,
                           markdown="The bell is cracked.\n\nNo witnesses.")
     monkeypatch.setattr(build_related_pages, "discover", forbidden)
-    monkeypatch.setattr(build_related_pages, "navigation_matches", forbidden)
     monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
     monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "source", request,
