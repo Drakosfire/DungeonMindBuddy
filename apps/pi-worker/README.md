@@ -165,9 +165,13 @@ takes the full Domain and Action path. An explicit question control goes
 straight to the existing owner.
 
 For a fresh World Find or List response, the worker requests `inventory`
-with the selected action digest. The admitted writer binds only records
+with the selected action digest. The admitted writer binds records
 and terms in one `search_corpus_catalog` request using the original dialogue
-and question. It receives no catalog. The host compares normalized title
+and question. Find also binds whether the target is one object, an
+explicit set of objects or unresolved. Spelling variants of one name
+are distinct from alternative targets. An unresolved target clears all
+terms before any read and the host asks for clarification. List retains
+its flat query. The writer receives no catalog. The host compares normalized title
 and statblock name substrings and returns both names and counts. It
 checks access before reading and commits the result with its exact local
 answer. Pi receives `{written: text}` and completes without another writer request.

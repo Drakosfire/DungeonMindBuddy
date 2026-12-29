@@ -1,6 +1,9 @@
 """GM-only name inventory. Never open individual page bodies or run discovery."""
 import asyncio
 from threading import Event
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
 from dungeonmind.domain.errors import PersistenceUnavailableError
 from types import SimpleNamespace
 from unicodedata import normalize
@@ -95,6 +98,17 @@ def execute(action, query, catalog):
     return InventoryResult(world_id=catalog.world_id, query=query, results=results)
 
 
+class FindArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    target: Literal["unresolved", "one", "explicit_set"]
+    query: InventoryQuery
+
+    def resolved_query(self):
+        if self.target == "unresolved":
+            return InventoryQuery(records=self.query.records, terms=())
+        return self.query
+
+
 async def lookup(adapter, dialogue, action, calls):
     from .conversation_document import _context
 
@@ -103,6 +117,8 @@ async def lookup(adapter, dialogue, action, calls):
         _authorize(adapter)
 
     def validate(raw):
+        if action == "find":
+            return FindArguments.model_validate(raw).resolved_query(), {}
         return InventoryQuery.model_validate(raw), {}
 
     _authorize(adapter)
@@ -117,12 +133,13 @@ async def lookup(adapter, dialogue, action, calls):
                      "of titles or names, including relevant spelling variants from the conversation. "
                      "Never invent aliases. Use [] for unfiltered List or unresolved Find. Buddy returns counts and names. "
                      "Do not answer the question."
-                     + (" For Find, resolve which object the user means before expanding spellings. "
-                        "If a singular reference could mean different objects and the dialogue does not "
-                        "settle which, return terms=[] so Buddy asks for the name. Do not combine guesses "
-                        "or guess a record type to disambiguate. Keep variants of one name and multiple "
-                        "explicitly requested targets. Honor the latest correction." if action == "find" else ""),
-        schema=InventoryQuery.model_json_schema(), validate=validate)
+                     + (" For Find, bind target before writing query terms. A singular reference that could "
+                        "mean different objects is unresolved, even if earlier messages name each alternative. "
+                        "Do not combine guesses. Return an empty terms list for unresolved targets. "
+                        "Use explicit_set only when asked to search multiple distinct targets together. "
+                        "Use one for a single identified target, including alternate spellings of that same "
+                        "name. A correction replaces the earlier target." if action == "find" else ""),
+        schema=(FindArguments if action == "find" else InventoryQuery).model_json_schema(), validate=validate)
     return await typed_lookup(adapter, action, query)
 
 

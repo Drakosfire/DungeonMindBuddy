@@ -118,7 +118,7 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
         assert state["completed_exchanges"][0]["earlier_request"] == "Thrinn"
         assert options["document_writer"] == adapter.budget["providerRoles"]["writer"]
         adapter.authorize_saved_context = lambda _: False
-        return options["validate"](dict(records="pages", terms=["Thrinn"]))[0]
+        return options["validate"](dict(target="one", query=dict(records="pages", terms=["Thrinn"])))[0]
 
     monkeypatch.setattr(inventory, "resolve_arguments", resolve)
     monkeypatch.setattr(inventory, "_pages", lambda *_: pytest.fail("Read after access loss"))
@@ -132,6 +132,9 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
     ("find", "Find Thrinn in my page titles.", False, ["Thrinn"]),
     ("find", "Is there a page for her?", True, ["Thrinn"]),
     ("find", "Find the traveler or the guide, I forget which one.", True, []),
+    ("find", "Find Thrinn and the guide.", False, ["Thrinn", "guide"]),
+    ("find", "Find Thrin or Thrinn, same traveler.", False, ["Thrin", "Thrinn"]),
+    ("find", "I meant Thrinn, not the guide.", True, ["Thrinn"]),
     ("list", "List all saved page titles.", False, []),
 ])
 def test_catalog_argument_transport(monkeypatch, action, question, earlier, terms):
@@ -160,10 +163,22 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
         # Check the actual strict provider envelope for both Find and List.
         fmt = body["text"]["format"]
         assert fmt["strict"] and fmt["name"] == "search_corpus_catalog"
-        terms_schema = fmt["schema"]["properties"]["terms"]
+        schema = fmt["schema"]
+        args = dict(records="pages", terms=terms)
+        if action == "find":
+            assert schema["properties"]["target"]["enum"] == ["unresolved", "one", "explicit_set"]
+            assert set(schema["required"]) == {"target", "query"}
+            schema = schema["$defs"]["InventoryQuery"]
+            target = "explicit_set" if "guide" in terms else "one" if terms else "unresolved"
+            if target == "unresolved":
+                args["terms"] = ["traveler", "guide"]  # Alternatives must never trigger a read.
+            args = dict(target=target, query=args)
+        else:
+            assert set(schema["properties"]) == {"records", "terms"}
+        terms_schema = schema["properties"]["terms"]
         assert terms_schema["items"] == {"type": "string", "pattern": r"\S"}
         assert "minItems" not in terms_schema
-        args = json.dumps(dict(records="pages", terms=terms))
+        args = json.dumps(args)
         return httpx.Response(200, request=req, json=dict(
             id="resp_arguments", object="response", created_at=1, status="completed",
             model=body["model"], service_tier="fast",
@@ -179,6 +194,7 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
     if clarify:
         monkeypatch.setattr(inventory, "snapshot", lambda *_: pytest.fail("Read before clarification"))
     result = asyncio.run(inventory.lookup(adapter, dialogue, action, calls))
+    assert result.query.terms == tuple(terms)
     assert len(calls) == 1 and calls[0]["status"] == "ok"
     if clarify:
         from application_state.agent_conversation.inventory_answer import render
