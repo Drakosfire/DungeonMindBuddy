@@ -245,6 +245,8 @@ For a GM lookup, reconcile pending committed saves for the requested World befor
 
 Report unavailable Page results on pending work, missing membership or incomplete Core data. An authorized empty World can report zero before its first source admission. A statblock-only request skips Page work. A mixed request preserves independently available statblock results. Apply App 0304 before enabling this path and backfill before serving to keep bulk publication off the first request.
 
+The server starts the Page search worker when both App and Core are configured. It sweeps committed work on startup and between retries, independently of document processing and source withdrawal. Each sweep stops at its starting generation. Concurrent saves remain eligible for the next sweep or the first authorized question. Shutdown signals the worker and waits for it to exit. Check actual current Core passage coverage before admitting a World for rollout. An empty work queue alone cannot prove coverage.
+
 ### Published passage citation compatibility
 
 The reader accepts a proper Core span of a worldbuilding Page as
