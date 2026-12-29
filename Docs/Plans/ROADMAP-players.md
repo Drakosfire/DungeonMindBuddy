@@ -120,11 +120,17 @@ Check the current record head, source epoch, schema, domain, profile, owner,
 binding and document support before and after reuse. Project campaign,
 encounter placement, sheet revision and GM decisions anew. No cached
 response, stale fallback or reuse for writes, Sight or placement.
-A new worker or changed World still needs a full admitted graph read.
+On cold hosted record reads, select all custody and reviewed identity links,
+PC and campaign declarations and the direct facts of their endpoints. Add
+the saved encounter's event and location to that selection for Combat.
+[Core #538](https://github.com/Drakosfire/DungeonMind/pull/538) checks
+visibility and evidence before expanding links and preserves the campaign
+selector even for campaigns without items. Keep the full listing for
+unregistered storage and edits. No change to saved inventories.
 See the concurrency, revocation and continuity controls in
 `tests/test_combat_inventory.py`.
 
-**Open performance issue.** An earlier release took 19–32 seconds after a
+**Baseline before scoped reads.** An earlier release took 19–32 seconds after a
 graceful drain. In a signed-in Players check after [the weapon sheet
 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52405718759),
 opening Inventory took 11.2 seconds on the first sheet, 0.49 seconds on
