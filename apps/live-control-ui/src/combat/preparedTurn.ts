@@ -67,8 +67,24 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
     const reset=()=>renew(n=>n+1);
     window.addEventListener(WORLD_GRAPH_REVISION_COMMITTED_EVENT,reset);
     document.addEventListener("visibilitychange",resume);
-    function resume(){if(!document.hidden)resumeReads(n=>n+1);}
+    // Returning from another tab is a refresh hint, not a revision change.
+    // Leave a ruling or portalled wizard intact until the GM closes it.
+    let deferred:MutationObserver|undefined;
+    function resume(){
+      if(document.hidden)return;
+      if(document.querySelector(".combat-player .turn-balances form, dialog.attack-wizard[open]")){
+        if(!deferred){
+          deferred=new MutationObserver(resume);
+          deferred.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open"]});
+        }
+        return;
+      }
+      deferred?.disconnect();
+      deferred=undefined;
+      resumeReads(n=>n+1);
+    }
     return ()=>{
+      deferred?.disconnect();
       window.removeEventListener(WORLD_GRAPH_REVISION_COMMITTED_EVENT,reset);
       document.removeEventListener("visibilitychange",resume);
     };
