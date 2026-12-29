@@ -499,7 +499,7 @@ it("paints a prepared sheet and actions synchronously without another request, g
     form.className=kind;
     document.body.append(form);
     const prior=gear.mock.calls.length;
-    fireEvent(document,new Event("visibilitychange"));
+    await act(async()=>{fireEvent(document,new Event("visibilitychange"));});
     expect(gear).toHaveBeenCalledTimes(prior);
     form.remove();
     await waitFor(()=>expect(gear).toHaveBeenCalledTimes(prior+1));
