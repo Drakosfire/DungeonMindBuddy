@@ -5,9 +5,11 @@
 ## Two decisions about intent
 
 1. **Domain.** Jev identifies the help the GM wants now. Remember retrieves what happened, Understand explains it, Imagine opens possibilities, Decide weighs them, Make produces something new, Change modifies something existing, and Run operates the game or application. Keep the recorded name Change until a measured, versioned change to Edit. Domain supplies context and narrows the authorized Action menu. It grants no access. When reported weights tie for first place, use Jev’s explicit top-ranked selection alone. Require all seven weights and a normalized tie within the existing 0.02 tolerance. Never merge menus or pick by order. Preserve historical unique winners and the original trace.
-2. **Action.** Jev selects the requested outcome from the actual available menu, using the domain and the same ordered conversation. Distinguish discussion, reading, drafting in chat, previewing, proposing, committing and reversing. A request to Make can end in chat. A request to Run can save a document. The action owns the outcome.
+2. **Action.** Use Flash for [eligible Remember requests](DESIGN-jev-first-pi.md#hosted-remember-enrollment), including typed argument resolution in the same call. Jev handles the other six domains. The Action model selects the requested outcome from the actual available menu, using the domain and the same ordered conversation. Distinguish discussion, reading, drafting in chat, previewing, proposing, committing and reversing. A request to Make can end in chat. A request to Run can save a document. The action owns the outcome.
 
 Preserve every exchange, its speaker, corrections and the current utterance. Distinguish GM instructions from quoted text, evidence and assistant suggestions. No arbitrary turn or token cutoffs. Make any missing context visible. If a GM asks to create a recap, Buddy asks for notes and the GM supplies them, the creation request is still open. If Buddy merely refreshed the GM on earlier sessions, the same notes alone do not request a save. Completion, cancellation, deferral or supersession ends the original mandate. A new instruction can resume work.
+
+Downstream components may bind targets, verify permissions or request missing information. Preserve the effective action and scope. If execution cannot proceed, show the reason or ask for clarification. Record the selected action, actual reads and committed effects separately so a correct answer cannot hide an unrequested operation.
 
 ## What crosses the boundary
 
@@ -65,7 +67,7 @@ Before retiring a duplicate decision, prove both positive execution and negative
 
 ## Typed arguments
 
-After Jev chooses a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
+After Action selects a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
 
 ### Answering an edit destination question
 
