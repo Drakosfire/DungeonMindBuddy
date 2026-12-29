@@ -1,5 +1,6 @@
 """Compare ordinary APP discovery with the full reader at exactly the same revision."""
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -58,7 +59,7 @@ def test_discovery_keeps_query_support_and_hop_names(converted, monkeypatch, sco
     options = dict(scope_mode=scope, campaign_id="c1" if scope == "campaign" else None)
     lane.allow_catalog_reads()
     with monkeypatch.context() as oracle:
-        oracle.setattr(record_graph_discovery, "discovery", lambda *args: None)
+        oracle.setattr(record_graph_discovery, "discovery", lambda *args, **kwargs: None)
         full, expected = _query(lane, revision, **options)
         assert expected.matches and expected.assertion_matches
         _, exact = _query(lane, revision, question=lane.ids["B"], **options)
@@ -125,6 +126,17 @@ def test_discovery_never_releases_mixed_authority(converted, monkeypatch, change
     revision = advance("search")
     _forbid_export(monkeypatch, lane)
     search = record_graph_discovery.read_record_search_if_active
+    database = lane.repo.record_database
+    snapshot = database._retained_record_snapshot
+    connections = []
+
+    @contextmanager
+    def record_snapshot():
+        with snapshot() as conn:
+            connections.append(conn)
+            yield conn
+
+    monkeypatch.setattr(database, "_retained_record_snapshot", record_snapshot)
 
     def changed(database, **options):
         assert isinstance(options["source_projection"], record_graph_discovery.SourceLocalReadProjection)
@@ -141,6 +153,9 @@ def test_discovery_never_releases_mixed_authority(converted, monkeypatch, change
     monkeypatch.setattr(record_graph_discovery, "read_record_search_if_active", changed)
     with pytest.raises(ValueError):
         _query(lane, revision)
+    assert len(connections) >= 2
+    assert all(conn is connections[0] for conn in connections)
+    assert connections[0].closed
 
 
 @pytest.mark.parametrize("selective", [False, True])
@@ -277,7 +292,7 @@ def test_source_pair_rejects_rollback_or_substituted_owner(converted, monkeypatc
     substituted = replace(source, authority=authority.model_copy(update={"provisioning_id": "test:other"}))
     with pytest.raises(ValueError, match="source authority"):
         _query(lane, revision, source=substituted)
-    monkeypatch.setattr(record_graph_discovery, "discovery", lambda *args: None)
+    monkeypatch.setattr(record_graph_discovery, "discovery", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match="storage changed"):
         _query(lane, revision, source=source)
 

@@ -8,7 +8,7 @@ share the same pinned authority and binding checks.
 from collections import Counter
 from collections.abc import Callable
 from functools import lru_cache, partial, wraps
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -566,7 +566,8 @@ def _checked_discovery(fn):
     @wraps(fn)
     def checked(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            with ExitStack() as read_scopes:
+                return fn(*args, **kwargs, _read_scopes=read_scopes)
         except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
             raise ValueError("Native query authority unavailable") from exc
 
@@ -578,7 +579,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
                   measure_work=None, resolve_event_source_scope=False, authored_only=False,
-                  world_attachments=False):
+                  world_attachments=False, _read_scopes):
     _require_gm(principal)
     from apps.live_control_server.services.hosted_native_graph_access import require_guest_read_access
     require_guest_read_access(principal, managed_world_id)
@@ -631,8 +632,13 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
 
     from .record_graph_discovery import discovery
 
-    records = (discovery(repo, bound, principal, revision_id, scope_mode, campaign_id)
-               if selective is None else None)
+    records = (
+        discovery(
+            repo, bound, principal, revision_id, scope_mode, campaign_id,
+            enter_read_scope=_read_scopes.enter_context,
+        )
+        if selective is None else None
+    )
     if records is None and getattr(source_context, "record_catalog", False):
         raise ValueError("Graph storage changed after source preparation")
     if records is not None:
