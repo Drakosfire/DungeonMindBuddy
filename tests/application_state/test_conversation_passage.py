@@ -781,7 +781,8 @@ def test_repeated_document_selection_and_undo(chat, clarify):
     which = "" if clarify else "the second "
     saved = chat.post("play", f"Replace {which}dusk with dawn in Mirathorn.")
     if clarify:
-        assert saved["assistant_text"].startswith("Which passage")
+        assert saved["user_question"]["mode"] == "edit_location"
+        assert saved["assistant_text"].startswith("Where in “Mirathorn” should I make this edit?")
         assert not saved.get("saved_document")
     else:
         assert saved["saved_document"]
@@ -797,10 +798,16 @@ def test_repeated_selection_after_clarification(chat):
     chat.vote = "edit_document"
     chat.edit = dict(target="named", title="Mirathorn", operation="clarify",
                      first_id=None, last_id=None, replacement="")
-    question = chat.post("play", "In Mirathorn, make dusk read dawn.")
+    instruction = "In Mirathorn, make dusk read dawn."
+    question = chat.post("play", instruction)
+    assert question["user_question"]["mode"] == "edit_location"
     assert not question.get("saved_document") and chat.read().markdown == source
+    chat.answer = "place"
     chat.edit.update(operation="replace", first_id=5, last_id=5, replacement="dawn")
-    saved = chat.post("plan", "Only the last one in Mirathorn.", previous=question)
+    reply = "Only the last one in Mirathorn."
+    saved = chat.post("plan", reply, previous=question)
+    assert chat.input["pending_edit"] == instruction
+    assert chat.input["user_utterance"] == reply
     assert saved["saved_document"]
     assert chat.read().markdown == "First dusk. Second dawn."
     chat.undo(saved)
