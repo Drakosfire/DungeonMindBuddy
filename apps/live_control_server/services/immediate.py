@@ -444,10 +444,19 @@ def inspect(scope, version, saved, actor):
         return []
     row = member(saved.draft, actor)
     data = owner_data(scope, version, saved, row)
+    from . import combat_items as items
+
     offers = []
+    actors = {a.id: a for a in saved.draft.entities}
     for grant in data[0]:
         o = Direction(saved, row, data, grant, "inspect")
         choices = []
+        try:
+            items.actor(row)
+            if saved.draft.effects and saved.draft.effects.pending:
+                items.check_effects(saved.draft.effects, actors, row, row, "melee")
+        except Conflict as e:
+            o.view["hold"] = str(e)
         for a in saved.draft.entities:
             if (
                 a.id == actor
@@ -462,7 +471,13 @@ def inspect(scope, version, saved, actor):
             reaction = economy.Turn(
                 saved, a.id, {}, [], "inspect-response", trigger="offer"
             )
-            choices.append(dict(actor=a.id, hold=reaction.reason("respond")))
+            hold = reaction.reason("respond")
+            try:
+                items.actor(a)
+                items.check_effects(saved.draft.effects, actors, row, a, "melee")
+            except Conflict as e:
+                hold = str(e)
+            choices.append(dict(actor=a.id, hold=hold))
         offers.append(dict(**o.view, choices=choices))
     return offers
 
