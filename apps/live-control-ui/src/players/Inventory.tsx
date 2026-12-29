@@ -128,7 +128,7 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
   const cost=host?.casting&&view?.item_turn?.attack;
   const [more,reveal]=useState(false);
   const label=busy?"Checking equipment…":failed?"Equipment unavailable":cost&&weapons.length?
-    view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
+    view?.economy?.replay?"Locked turn":view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
   return <details open className="sheet-attacks attack-list">
     <summary>Attacks{label&&<small className="weapon-cost">{label}</small>}</summary>
     {rows}
@@ -151,7 +151,7 @@ export function Inventory(props:Props){
   // turn. Render only this pin’s printed facts and no revision-bound readers.
   if(props.turnPending)return <>
     {props.toolbar&&createPortal(<>
-      {host?.casting?.allowances?<PendingTurn saving/>:<span className="sr-only" role="status">Waiting for the turn to save…</span>}
+      {host?.casting?.allowances?<PendingTurn saving effects={host.draft.effects}/>:<span className="sr-only" role="status">Waiting for the turn to save…</span>}
       <button type="button" disabled>↓ Inventory</button>
       {!unplaced&&<button type="button" disabled aria-label="Refresh inventory" className="pc-inventory-refresh">↻</button>}
     </>,props.toolbar)}
@@ -186,7 +186,7 @@ function FallbackTurn(){
     return ()=>{current=false;};
   },[host.actor.id,host.casting?.key]);
   return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
-    turn===null?<small className="turn-balances turn-pending">Reopen sheet to check turn</small>:<PendingTurn/>;
+    turn===null?<small className="turn-balances turn-pending">Reopen sheet to check turn</small>:<PendingTurn effects={host.draft.effects}/>;
 }
 
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
@@ -324,7 +324,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {!host?.casting?.standard&&features}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(economy?<AllowanceBar key={host.casting.key} value={economy} casting={host.casting} actor={host.actor.id}/>:
-        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:host.casting.allowances?<PendingTurn/>:null)}
+        (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:host.casting.allowances?<PendingTurn effects={host.draft.effects}/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
       {(combat||open||preload&&retry)&&<>
         <button type="button" disabled={disabled} onClick={()=>readScope(scope,through)}
