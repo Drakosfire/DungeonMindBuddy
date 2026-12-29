@@ -358,3 +358,63 @@ it('follows effective AC on a turn without a sheet and hides it during edits',as
   view.rerender(page('foe',true));
   expect(screen.getByText(/AC … · HP 8/)).toBeVisible();
 });
+
+it("warms active pins in turn order, joins pending reads and drops old pins on replacement",async()=>{
+  const value=draft();
+  value.entities=["first","now","next","last","out"].map(id=>({...value.entities[0],id,name:id,
+    mechanics_snapshot:null,defeated:id==="out",
+    player_sheet:{native_world_id:"n",pc_id:id,operation_id:id,revision:1,initiative_bonus:null}}));
+  value.active_turn_entity_id="now";
+  const pending=new Map<string,()=>void>();
+  const request=vi.spyOn(players,"roster").mockImplementation((_,id)=>new Promise(resolve=>{
+    pending.set(id!,()=>resolve({native_world_id:"n",binding_version:2,sheets:[{
+      pc_id:id,operation_id:id,revision:1,sheet:{...fromFields([]),name:id+" paper",level:1}
+    }]} as players.Catalog));
+  }));
+  vi.spyOn(players,"readCharacter").mockResolvedValue(null);
+  const board=()=> <CombatRosterWorkspace playerWorld="w" casting={{key:"1"} as import("./AttackCast").Casting}
+    draft={{...value}} renderRow={row}/>;
+  const {rerender}=render(board());
+  await vi.waitFor(()=>expect([...pending.keys()]).toEqual(["now","next"]));
+  fireEvent.click(screen.getByText("Project next"));
+  pending.get("next")!();
+  expect(await screen.findByText("next paper")).toBeVisible();
+  pending.get("now")!();
+  await vi.waitFor(()=>expect([...pending.keys()]).toEqual(["now","next","last","first"]));
+  fireEvent.click(screen.getByText("Project now"));
+  expect(screen.getByText("now paper")).toBeVisible();
+  fireEvent.click(screen.getByText("Project next"));
+  expect(screen.getByText("next paper")).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(4);
+  const scores=screen.getByText("Ability scores");
+  fireEvent.click(scores);
+  scores.focus();
+  value.entities.push({...value.entities[0],id:"arrival",player_sheet:null});
+  rerender(board());
+  expect(screen.getByText("Ability scores")).toBe(scores);
+  expect(scores).toHaveFocus();
+  expect(scores.closest("details")).not.toHaveAttribute("open");
+  expect(request).toHaveBeenCalledTimes(4);
+  value.entities[2].player_sheet!.operation_id="different";
+  rerender(board());
+  expect(screen.queryByText("next paper")).toBeNull();
+  expect(screen.getByText(/Opening player sheet/)).toBeVisible();
+});
+
+it("keeps corpus text across switches and retries a rejected load",async()=>{
+  const value=draft();
+  value.entities.push({...value.entities[0],id:"other",name:"Other"});
+  Object.assign(value.entities[0],{source:"imported",mechanics_snapshot:null,
+    statblock_artifact_id:"artifact:worldbuilding:brute",corpus_fingerprint:"a".repeat(64)});
+  const request=vi.spyOn(combatApi,"getWorldCombatCorpusSheet").mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue("# Brute sheet");
+  render(<CombatRosterWorkspace draft={value} renderRow={row} corpusScope={{worldId:"w",encounterId:"e"}}/>);
+  const inspect=(name:string)=>fireEvent.click(screen.getByText("Project "+name));
+  inspect("Bridge brute");
+  await screen.findByText(/offline/);
+  inspect("Other");inspect("Bridge brute");
+  await screen.findByText("Brute sheet");
+  inspect("Other");inspect("Bridge brute");
+  expect(screen.getByText("Brute sheet")).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+});
