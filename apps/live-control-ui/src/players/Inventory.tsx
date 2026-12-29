@@ -301,10 +301,15 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   }
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
+  const features=host?<ImmediateActions {...host} onTurn={receive} compact={!!host.casting?.standard}/>:
+    <ClassAbilities abilities={view?.abilities??[]}/>;
   return <>
-    {host?.casting?.standard&&<StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>}
+    {host?.casting?.standard&&<div className="sheet-action-strip">
+      <StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>
+      {features}
+    </div>}
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
-    {host?<ImmediateActions {...host} onTurn={receive}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
+    {!host?.casting?.standard&&features}
     {toolbar&&createPortal(<>
       {saved&&host?.casting&&(economy?<AllowanceBar key={host.casting.key} value={economy} casting={host.casting} actor={host.actor.id}/>:
         (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:host.casting.allowances?<PendingTurn/>:null)}

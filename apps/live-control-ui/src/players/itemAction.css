@@ -2,7 +2,7 @@
 .pc .sheet-strike+.sheet-strike{border-top:1px solid #c4a97e80}
 .pc .sheet-strike>div:first-child{display:flex;align-items:baseline;gap:0 7px;flex-wrap:wrap;flex:1 1 9rem;min-width:0}
 .pc .sheet-strike b{color:#472e22}
-.pc .sheet-strike span,.pc .sheet-attacks small{font-size:13px;color:#574026}
+.pc .sheet-strike span,.pc :is(.sheet-attacks,.class-abilities) small{font-size:13px;color:#574026}
 .pc .sheet-attacks .weapon-cost{margin-inline-start:10px;font:400 12px var(--ui-font-body)}
 .pc .strike-options{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-left:auto}
 .pc :is(.pc-inventory .inv-footer,.sheet-strike) button.item-verb{
@@ -112,4 +112,22 @@ dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-s
   .pc .attack-list[open]>summary{padding-right:4.75rem}
   .pc .attack-list .weapon-cost{font-size:11px;margin-inline-start:4px}
   .pc .attack-list .other-weapons{font-size:12px}
+}
+
+/* Verified abilities share the standard action heading. Only a deliberate
+   disclosure can move the attacks and inventory underneath. */
+.pc .sheet-action-strip{
+  position:relative;border-top:1px solid #b99669;margin-top:7px;padding-top:6px
+}
+.pc .sheet-action-strip>details{border:0;padding:0;margin:0}
+.pc .sheet-action-strip:has(.ability-options)>.standard-actions>summary{
+  padding-right:7rem
+}
+.pc .sheet-action-strip>.ability-options>summary{
+  position:absolute;right:0;top:0;line-height:30px;font-size:14px
+}
+@container (max-width:365px){
+  .pc .sheet-action-strip:has(.ability-options)>.standard-actions:not([open])>summary small{display:none}
+  .pc .sheet-action-strip:has(.ability-options)>.standard-actions>summary{padding-right:6.5rem}
+  .pc .sheet-action-strip>.ability-options>summary{font-size:13px}
 }
