@@ -88,6 +88,8 @@ class Offers(BaseModel):
 
 
 class Attempt(BaseModel):
+    ready: str | None = Field(None,min_length=1,max_length=160,exclude_if=lambda v:v is None)
+    triggered: str | None = Field(None,min_length=1,max_length=128,exclude_if=lambda v:v is None)
     label_review: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None
     )
@@ -228,6 +230,11 @@ def available(pair, sheet, query, context=None, account=None):
         row = {"occurrence": span.id, "name": spec["name"], "paid": "slots" in spec}
         if context:
             saved, conn, pin = context
+            from . import prepared_magic
+            if account and prepared_magic.supported(spec, account):
+                if held := prepared_magic.offer(saved.draft, probe, spec):
+                    rows.append(dict(row,held=held))
+                    continue
             pools = (
                 paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
             )
@@ -1136,7 +1143,8 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
         prior=[]
         if saved.placement and binding_version is not None:
             prior=stock.db.history(scope,binding_version,pin.pc_id,saved.placement.campaign,conn=conn)
-        account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"))
+        trigger=getattr(attempt,"triggered",None)
+        account=Turn(saved,attempt.actor,found[0],prior,getattr(attempt,"cast","inspect"),trigger=trigger)
         if isinstance(attempt, Inspect):
             authorize()
             return dict(status="allowances",economy=account.summary())
@@ -1149,14 +1157,19 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
             return reply
         binding = bind(pair, found[0], attempt)
         spec, _, grant = binding
+        from . import prepared_magic
+        if (trigger or attempt.ready is not None) and attempt.adjust is not None:
+            raise Conflict("Manage slots separately.")
         rows = []
-        if "caps" in spec:
+        if "caps" in spec and not trigger:
             rows = paid_slots.balances(conn, pin, spec["caps"])
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)
         operation=account.spell(spec)
         grant["turn_spends"]=int(account.balances["slot"]["left"]==0)
+        if trigger:
+            operation=prepared_magic.unlock(saved,attempt,spec,account,grant)
         if reason:=account.reason(operation):
             authorize()
             return dict(status="hold",reason=reason,pools=rows)
@@ -1168,14 +1181,22 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
             return decision
         try:
             result = evaluate(saved, attempt, binding)
+            if attempt.ready is not None:
+                draft=prepared_magic.prepare(saved,pin,attempt,spec,account,rows,result)
+                return cast_commit.save(conn,saved,draft,authorize)
+            if (not trigger and prepared_magic.supported(spec,account)
+                and result.get("decision",{}).get("kind")=="targets"):
+                result["decision"]["can_ready"]=True
             if attempt.commit and result.get("status") == "proposal":
+                prepared_magic.finish(saved.draft,attempt,spec,result)
                 payment = (
                     paid_slots.charge(saved, pin, attempt, rows, result)
                     if rows
                     else None
                 )
                 from .standard_actions import finish_cast
-                finish_cast(saved.draft,attempt.actor,spec,result)
+                if not trigger:
+                    finish_cast(saved.draft,attempt.actor,spec,result)
                 draft = cast_commit.change(saved, attempt, result, payment)
                 account.commit(draft,operation)
                 return cast_commit.save(conn, saved, draft, authorize)

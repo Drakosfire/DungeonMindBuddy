@@ -533,3 +533,49 @@ def test_check_sight_only_for_designated_visible_targets():
         actions.check_sight(d, spells["Chain Lightning"], ["a", "b"])
     actions.check_sight(d, spells["Chain Lightning"], ["b", "a"])
     actions.check_sight(d, spells["Meteor Swarm"], ["a", "b"])
+
+
+@worker
+def test_held_spell_prepaid_at_ready_only(monkeypatch):
+    from tests.test_paid_attack import wizard, transaction, c
+
+    saved, a, pair, sheet = wizard()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {"2": 0, "3": 0}
+    a.adjust = {"2": 1, "3": 0}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.cast = uuid4()
+    a.slot = 2
+    a.revision = 2
+    a.sequences = {"2": 1, "3": 1}
+    assert run()["decision"]["can_ready"]
+    a.ready = "Opens the door"
+    assert run() == run()
+    s = current[0]
+    (held,) = s.draft.effects.active
+    assert held.concentration and latest(None, None, None, None, "slot:2") == (2, 0)
+    s.draft.active_turn_entity_id = "b"
+    a.triggered = held.id
+    a.ready = None
+    a.revision = s.revision
+    a.cast = uuid4()
+    a.sequences = None
+    a.slot = 3
+    with pytest.raises(Conflict):
+        run()
+    a.slot = 2
+    assert run()["decision"]["count"] == 3
+    a.targets = ["b"] * 3
+    a.rulings = {"b": c.Ruling(scope="character")}
+    for i in range(3):
+        r = run()
+        assert r["decision"]["kind"] == "attack"
+        a.answers.append(dict(request=r["request"], value={"d20": [1], "dice": {}}))
+    assert run()["status"] == "saved"
+    assert not current[0].draft.effects.active
+    assert current[0].draft.expenditures[-1].pool == "response"
+    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    assert run(c.Undo(revision=current[0].revision, undo=a.cast))["status"] == "saved"
+    assert current[0].draft.effects.active == [held]
+    assert latest(None, None, None, None, "slot:2") == (2, 0)
