@@ -526,3 +526,42 @@ it("forgets a prepared sheet on access change and rejects late results",async()=
     expect(screen.queryByText("Earlier identity")).toBeNull();
   }finally{ui.unmount();setNativeGraphAccessToken(null);}
 });
+
+it("preloads the saved renderer only for active snapshots and measures an opted-in switch",async()=>{
+  const {CombatSavedStatblock}=await import("./CombatMechanicsInspection");
+  const preload=vi.spyOn(CombatSavedStatblock,"preload");
+  const value=draft();
+  const {rerender}=render(board({...value,entities:[{...value.entities[0],defeated:true}]}));
+  expect(preload).not.toHaveBeenCalled();
+  expect(document.querySelector(".combat-sheet-timing")).toBeNull();
+  const url=location.href;
+  history.replaceState(null,"","#sheet-timing");
+  try{
+    rerender(board(value));
+    expect(preload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Project Bridge brute"));
+    await screen.findByText("Ironhide Brute");
+    expect(await screen.findByText(/ms · 0 later changes/)).toBeTruthy();
+  }finally{history.replaceState(null,"",url);}
+});
+
+it("allows an explicit citation lookup after a failed background index check",async()=>{
+  vi.resetModules();
+  const {reference,preloadSpellReference}=await import("../spells/reference");
+  const digest=vi.spyOn(crypto.subtle,"digest").mockRejectedValueOnce(Error("unavailable"));
+  expect(await preloadSpellReference()).toBeUndefined();
+  expect((await reference({name:"Hex"})).excerpt).toBeTruthy();
+  expect(digest.mock.calls.length).toBeGreaterThan(1);
+});
+
+it("ends a local timing sample cleanly on cancellation or missing source",async()=>{
+  const {timeSheet}=await import("./sheetTiming");
+  const panel=document.createElement("aside"),result=document.createElement("output");
+  const stop=timeSheet(panel,performance.now(),result);
+  stop();
+  expect(result.textContent).toContain("interrupted");
+  const release=timeSheet(panel,performance.now(),result);
+  panel.innerHTML='<p role="alert">No sheet</p>';
+  await waitFor(()=>expect(result.textContent).toBe("Sheet unavailable"));
+  release();
+});
