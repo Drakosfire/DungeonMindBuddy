@@ -838,7 +838,7 @@ def test_direct_grants_close_pending_reads_and_reject_changed_selection(lane,sur
 @pytest.fixture
 def publication_lane(application_state_dsn,tmp_path,monkeypatch):
     from tests.test_source_statements import make_lane
-    return make_lane(tmp_path,monkeypatch,narrow=True)
+    return make_lane(tmp_path, monkeypatch, narrow=True, historical_page_writer=False)
 
 
 @pytest.mark.parametrize('judgment',['direct_support','qualification_or_conflict','uncertain','irrelevant'])
