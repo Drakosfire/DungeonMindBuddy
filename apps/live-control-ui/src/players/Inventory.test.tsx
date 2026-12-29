@@ -437,16 +437,16 @@ it("targets inside a modal over the sheet and uses the exact reviewed stack thro
   expect(set).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog",{name:"Use Custom crossbow"})).toBeVisible();
   fireEvent.click(screen.getByText("Opponent"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
-  fireEvent.click(screen.getByText("Roll attack →"));
+  fireEvent.click(screen.getByText("Attack options"));
+  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"120"}});
+  fireEvent.click(screen.getByText("Enter roll →"));
   fireEvent.change(await screen.findByLabelText("d20"),{target:{value:"15"}});
   fireEvent.click(screen.getByText("Resolve →"));
   fireEvent.change(await screen.findByLabelText("d8"),{target:{value:"5"}});
   fireEvent.change(screen.getByLabelText("d4"),{target:{value:"1"}});
   fireEvent.click(screen.getByText("Resolve →"));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(3));
-  expect(send.mock.calls[2][0]).toMatchObject({actor:"a",target:"b",item:"bow",ammunition:"my bolts",
+  expect(send.mock.calls[2][0]).toMatchObject({actor:"a",target:"b",item:"bow",ammunition:"my bolts",feet:120,
     answers:[{request:"r1",value:[15]},{request:"r2",value:[5,1]}]});
   unmount();node.remove();
 });
@@ -489,12 +489,14 @@ it.each([20,null])("targets with automatic equipment and %s known bolts",async q
   r.rerender(body("a"));
   fireEvent.click(screen.getByText("Attack"));
   fireEvent.click(screen.getByText("Target"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
+  expect(screen.queryByLabelText(/hands/i)).toBeNull();
+  expect(screen.getByLabelText("Distance (ft)")).not.toBeVisible();
   if(quantity===null)fireEvent.change(screen.getByLabelText(/How many Crossbow Bolts/),{target:{value:"7"}});
   else expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Roll attack →"));
+  fireEvent.click(screen.getByText("Enter roll →"));
   await waitFor(()=>expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0][0].feet).toBeUndefined();
+  expect(send.mock.calls[0][0].hands).toBeUndefined();
   expect(send.mock.calls[0][0]).toMatchObject({opening:quantity===null?7:undefined,item:printedWeapon.key,ammunition:bolts.key,target:"b"});
 });
 
@@ -511,17 +513,15 @@ it("does not retry a stale setup after switching ammunition and targets",async()
   </ItemHost.Provider>);
   fireEvent.click(screen.getByText("Attack"));
   fireEvent.click(screen.getByText("First"));
-  fireEvent.change(screen.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.change(screen.getByLabelText("Hands available"),{target:{value:"2"}});
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:"other"}});
   fireEvent.change(screen.getByLabelText(/How many/),{target:{value:"4"}});
-  fireEvent.click(screen.getByText("Roll attack →"));
+  fireEvent.click(screen.getByText("Enter roll →"));
   expect(await screen.findByText("Check hands")).toHaveFocus();
   fireEvent.click(screen.getByText("Second"));
   fireEvent.change(screen.getByLabelText("Ammunition"),{target:{value:bolts.key}});
   expect(screen.queryByText("Retry")).toBeNull();
   expect(screen.queryByLabelText(/How many/)).toBeNull();
-  fireEvent.click(screen.getByText("Roll attack →"));
+  fireEvent.click(screen.getByText("Enter roll →"));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[1][0]).toMatchObject({target:"c",ammunition:bolts.key,opening:undefined});
 });
@@ -573,14 +573,44 @@ it("shares one read across Attacks and Inventory, keeping the weapon and enemy c
   expect(dialog.getByText("Bard")).not.toBeVisible();
   expect(dialog.queryByText("Defeated")).toBeNull();
   fireEvent.click(dialog.getByText("Hybrid"));
-  fireEvent.change(dialog.getByLabelText("Distance (ft)"),{target:{value:"20"}});
-  fireEvent.click(dialog.getByLabelText("Two hands free"));
+  expect(dialog.queryByLabelText(/hands/i)).toBeNull();
+  expect(dialog.getByLabelText("Distance (ft)")).not.toBeVisible();
   fireEvent.change(dialog.getByLabelText(/Record bolt count/),{target:{value:"7"}});
-  fireEvent.click(dialog.getByText("Roll attack →"));
+  fireEvent.click(dialog.getByText("Enter roll →"));
   await dialog.findByLabelText("d20");
   expect(dialog.getByText("+4 · 1d8+1 Piercing")).toBeVisible();
   expect(dialog.getByText(/80\/320/)).toBeVisible();
   expect(send.mock.calls[0][0]).toMatchObject({target:"b",opening:7,record_ammo:true});
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
+});
+
+it.each([
+  ["Attack","melee",undefined],
+  ["Throw","thrown",1],
+  ["Throw","thrown",3],
+] as const)("uses the selected dagger for %s (%s, opening %s)",async(label,mode,opening)=>{
+  const {ItemAction,ItemHost}=await import("./ItemAction");
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={active_turn_entity_id:"a",entities:[actor,{id:"b",team:"enemy",name:"Target",ac:12,hp:10}]};
+  const send=vi.fn().mockResolvedValue({status:"ask",request:"r1",decision:{kind:"attack",pools:[{dice:1,sides:20}]}});
+  const dagger={...printedWeapon,name:"Dagger",quantity:null,recognition:{binding:{definition:"blade",ready:true}}};
+  const data={...recognized,items:[dagger,{...dagger,key:"second"}],definitions:{blade:{
+    kind:"attack",name:"Dagger",modes:["melee","thrown"],grip:1,damage:"Piercing"}}};
+  render(<ItemHost.Provider value={{draft,actor,casting:{send}} as unknown as React.ContextType<typeof ItemHost>}>
+    <ItemAction view={data as unknown as import("./Inventory").View} item={data.items[1] as unknown as import("./Inventory").Entry}/>
+  </ItemHost.Provider>);
+  fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByText("Target"));
+  expect(screen.queryByLabelText(/hands|how many/i)).toBeNull();
+  for(const input of screen.getAllByRole("spinbutton"))expect(input).not.toBeVisible();
+  if(opening===3){
+    fireEvent.click(screen.getByText("Attack options"));
+    fireEvent.change(screen.getByLabelText("Stack size"),{target:{value:"3"}});
+  }
+  fireEvent.click(screen.getByText("Enter roll →"));
+  expect(await screen.findByLabelText("d20")).toBeVisible();
+  expect(send.mock.calls[0][0]).toMatchObject({target:"b",item:"second",mode,opening});
 });
