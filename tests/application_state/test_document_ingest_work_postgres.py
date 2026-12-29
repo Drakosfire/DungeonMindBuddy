@@ -956,3 +956,51 @@ def test_search_upgrade_queues_saved_recaps_and_pages_without_graph(
         )
         assert pending_document_work() == prior
         assert not pending_document_support_work()
+
+
+def test_recap_refresh_leaves_purge_claimed_checkpoint_intact(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    from alembic import command
+    from application_state import cli
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work, pending_document_search_work,
+    )
+    from tests.application_state.test_purge_journal import _insert
+
+    def checkpoint(conn, work):
+        return conn.execute(
+            """SELECT indexed_generation, indexed_object_revision, indexed_native_world_id, indexed_binding_version
+                 FROM ingest.document_support_work WHERE world_id = %s AND source_id = %s""",
+            (work.world_id, work.source_id),
+        ).fetchone()
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(cli.alembic_config(), "20261228_0304")
+        with monkeypatch.context() as old:
+            old.setattr(cli, "_alembic_head", lambda: "20261228_0304")
+            world, page = _page()
+            saved, _ = _save(world, page, "The party crossed the river.")
+            pages.update_page(
+                str(saved.page.work_object_id), world_id=world, expected_revision=saved.page.object_revision,
+                recap_campaign_id="river-campaign", recap_session=8,
+            )
+            with psycopg.connect(dsn) as conn:
+                conn.execute(
+                    """UPDATE workspace.world_native_binding
+                       SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                           initialization_revision_id = 'rev:test', binding_version = binding_version + 1
+                       WHERE world_id = %s""", (world,),
+                )
+            work, = pending_document_search_work()
+            assert complete_document_search_work(work)
+            with psycopg.connect(dsn) as conn:
+                _insert(conn, world, work.native_world_id, target_kind="world")
+                before = checkpoint(conn, work)
+                assert before == (work.generation, work.object_revision, work.native_world_id, work.binding_version)
+
+        upgrade_to_head(dsn=dsn)
+        with psycopg.connect(dsn) as conn:
+            assert checkpoint(conn, work) == before
