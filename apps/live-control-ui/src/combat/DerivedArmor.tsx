@@ -10,7 +10,7 @@ const Armor=createContext<View|null>(null);
 export function ArmorProvider({world,id,revision,draft,dirty,children}:{
  world?:string|null;id:string;revision:number;draft:CombatEncounterDraft;dirty:boolean;children:ReactNode
 }){
- const active=draft.effects?.active.some(e=>e.roll_grant?.armor);
+ const active=draft.effects?.active.some(e=>(e.roll_grant?.armor||e.activation?.kind==="armor"));
  const key=active&&world&&!dirty?JSON.stringify([world,id,revision]):'';
  const [result,set]=useState<{key:string;rows:View['rows'];error:boolean}>();
  useEffect(()=>{
@@ -30,7 +30,7 @@ export function ArmorProvider({world,id,revision,draft,dirty,children}:{
 export function ArmorValue({entity,children}:{entity:CombatEntity;children?:ReactNode}){
  const context=useContext(Armor);
  const ref=useRef<HTMLDialogElement>(null);
- const grants=context?.draft.effects?.active.filter(e=>e.roll_grant?.armor&&e.target_ids.includes(entity.id));
+ const grants=context?.draft.effects?.active.filter(e=>(e.roll_grant?.armor||e.activation?.kind==="armor")&&e.target_ids.includes(entity.id));
  if(!grants?.length)return <>{children??entity.ac??'?'}</>;
  const value=context?.rows[entity.id];
  const projected=value&&value.recorded===entity.ac?value:undefined;

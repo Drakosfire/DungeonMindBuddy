@@ -697,6 +697,8 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.activation:
+            continue
         if effect.roll_grant and effect.roll_grant.armor:
             if effect.concentration:
                 facts["effects"][effect.id] = {"rule":"reviewed:maintenance-only"}
@@ -839,6 +841,9 @@ def evaluate(saved, attempt, binding):
             effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
+    for actor_id, ac in snap["ac"].items():
+        if ac is not None:
+            snap["ac"][actor_id] = ac + roll_cast.activation_bonus(state, actor_id)
     armor = roll_cast.armor_sources(state)
     if armor and "save" not in spec:
         snap["review"]["armor_grants"] = armor

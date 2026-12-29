@@ -255,7 +255,7 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust"])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust", "activate"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
@@ -349,6 +349,12 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
             )
 
     from apps.live_control_server.services import immediate as grants
+    if printed=="activate":
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        draft.entities[0].ac=19
+        k,=grants.activations.profiles()
+        monkeypatch.setattr(grants,"_features",lambda *_:([],None,[],[k]))
     directed = printed in ("replace", "order")
     if printed=="adjust":
         if not os.environ.get("BUDDY_ATTACK_WORKER"):
@@ -401,6 +407,36 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         with checked_unit_of_work() as conn:
             return combat_cast._standard(conn, scope.world_id, saved.encounter_id)
 
+    if printed=="activate":
+        def call(x,auth=lambda:None):
+            return grants.handle(scope,3,saved.encounter_id,x,auth)
+        read=grants.Inspect(actor="a",directions=True,revision=saved.revision)
+        offer,=call(read)["abilities"]
+        assert offer["hold"] is None and offer["remaining"] is None
+        use=grants.activations.Use(actor="a",activate=k,face=5,remaining=3,
+                                    cast=uuid4(),commit=True,revision=saved.revision)
+        def deny():
+            raise ApplicationStateConflictError("late failure")
+        with pytest.raises(ApplicationStateConflictError,match="late failure"):
+            call(use,deny)
+        assert not repository_read().draft.expenditures
+        assert call(use)==call(use)
+        updated=repository_read()
+        assert len(updated.draft.effects.active)==2 and remaining()==20
+        again,=call(read.model_copy(update={"revision":updated.revision}))["abilities"]
+        assert again["remaining"]==2 and "spent" in again["hold"]
+        forged=updated.draft.model_copy(deep=True)
+        forged.effects.active[1].activation.value=8
+        from application_state.errors import ApplicationStateValidationError
+        with pytest.raises(ApplicationStateValidationError):
+            service.save_encounter(world_id=scope.world_id,encounter_id=saved.encounter_id,
+                verified_player_world=scope.native_world_id,
+                request=SaveCombatEncounterRequest(expected_revision=updated.revision,draft=forged))
+        assert updated.draft.last_cast.ability=="Evasive Footwork"
+        combat_cast.handle(scope,"owner",saved.encounter_id,combat_cast.Undo(revision=updated.revision,undo=use.cast),lambda:None)
+        final=repository_read()
+        assert not final.draft.effects.active and all(e.voided for e in final.draft.expenditures)
+        return
     initial = 20 if printed else None
 
     op = c.Use(

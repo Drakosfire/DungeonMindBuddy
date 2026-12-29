@@ -11,7 +11,11 @@ type Grant={
   choices:{actor:string;hold:string|null}[];
 };
 type Loadout=View&{rider?:string};
-export type Projection={status:"directions";grants:Grant[]}|{status:"loadout";view:Loadout};
+type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"action">&{
+  effects:{kind:"nonprovoking"|"armor";until:"turn_end"|"next_start"}[];
+};
+export type Activate={actor:string;cast:string;activate:string;face?:number;remaining?:number};
+export type Projection={status:"directions";grants:Grant[];abilities?:Ability[]}|{status:"loadout";view:Loadout};
 export type Decline={actor:string;cast:string;direction:Direction;decline:true};
 type Props={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 type Context=Props&{casting:Casting;read:NonNullable<Casting["directions"]>};
@@ -23,6 +27,7 @@ export function ImmediateActions({actor,draft,casting}:Props){
 
 function Offers(props:Context){
   const {actor,read}=props;
+  const [abilities,update]=useState<Ability[]>([]);
   const [grants,show]=useState<Grant[]>([]);
   const [open,select]=useState<{grant:Grant;origin:HTMLButtonElement}>();
   const [retry,again]=useState(0),[failed,fail]=useState(false);
@@ -31,13 +36,14 @@ function Offers(props:Context){
     fail(false);
     void read(actor.id).then(reply=>{
       if(reply.status!=="directions")throw Error();
-      if(current)show(reply.grants);
+      if(current){show(reply.grants);update(reply.abilities??[])}
     }).catch(()=>{if(current)fail(true)});
     return ()=>{current=false};
     // The component key scopes each read to the saved revision and participant.
   },[retry]);
   if(failed)return <small>Couldn’t check maneuvers. <button type="button" onClick={()=>again(retry+1)}>Retry</button></small>;
   return <>
+    {abilities.map(g=><Activation key={g.grant} {...props} grant={g}/>)}
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
       return <div className="sheet-strike immediate-row" key={g.grant}>
@@ -124,5 +130,55 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
     {error&&<div role="alert">{error} {!pending&&who&&<button type="button" onClick={()=>void choose(who)}>Retry</button>}</div>}
     {who&&ready&&<div className="immediate-row"><small>Decline spends only {g.action??"1 attack and the die"}.</small>
       <button type="button" disabled={sending} onClick={()=>void decline()}>{pending?"Retry decline":"Decline"}</button></div>}
+  </dialog>,document.body);
+}
+
+function Activation({actor,casting,grant:g}:Context&{grant:Ability}){
+  const [origin,open]=useState<HTMLButtonElement>();
+  const die=g.resource;
+  const cost=[g.action,die&&"1d"+die.sides,g.remaining!==null&&g.remaining+" left"].filter(Boolean).join(" · ");
+  return <div className="sheet-strike immediate-row">
+    <div><b>{g.name}</b><span>{g.hold??cost}</span></div>
+    {!g.hold&&<button type="button" className="item-verb" aria-label={"Use "+g.name} onClick={e=>open(e.currentTarget)}>Use</button>}
+    {origin&&<ActivateDialog {...{actor,casting,g,origin,cost}} close={()=>open(undefined)}/>}
+  </div>;
+}
+
+function ActivateDialog({actor,casting,g,origin,cost,close}:{
+  actor:CombatEntity;casting:Casting;g:Ability;origin:HTMLButtonElement;cost:string;close:()=>void
+}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  useItemDialog(dialog,origin);
+  const [error,warn]=useState(""),[sending,wait]=useState(false);
+  const lock=useRef(false),request=useRef<Activate|null>(null);
+  const [remaining,count]=useState<number>(),[face,roll]=useState<number>();
+  const die=g.resource;
+  const valid=(n:number|undefined,max:number)=>n!==undefined&&Number.isInteger(n)&&n>=1&&n<=max;
+  const ready=!die||(valid(face,die.sides)&&(g.remaining!==null||valid(remaining,die.capacity)));
+  async function apply(){
+    if(lock.current||!ready)return;
+    lock.current=true;wait(true);
+    request.current??={actor:actor.id,activate:g.grant,cast:crypto.randomUUID(),face,remaining};
+    try{
+      const reply=await casting.send(request.current);
+      if(reply.status!=="saved")throw Error("Reopen the sheet to check this turn.");
+      close();
+    }catch(e){warn(e instanceof Error?e.message:"Check the saved turn.")}
+    finally{lock.current=false;wait(false)}
+  }
+  return createPortal(<dialog aria-label={g.name} className="combat-effects attack-wizard item-wizard" ref={dialog}
+    onCancel={e=>{e.preventDefault();e.stopPropagation();if(!sending)close()}}>
+    <header><div><strong>{g.name}</strong><div>{cost}</div></div>
+      <button type="button" aria-label="Close ability" disabled={sending} onClick={close}>×</button></header>
+    {g.effects.map(e=><div key={e.kind}>
+      {e.kind==="armor"?"Add the roll to AC":"Movement won’t provoke opportunity attacks"}
+      {e.until==="turn_end"?" this turn.":" until your next turn starts."}
+    </div>)}
+    {die&&<fieldset disabled={sending||!!error}>
+      {g.remaining===null&&<label>Dice left before use <input type="number" min={1} max={die.capacity} onChange={e=>count(e.target.valueAsNumber)}/></label>}
+      <label>d{die.sides} result <input type="number" min={1} max={die.sides} onChange={e=>roll(e.target.valueAsNumber)}/></label>
+    </fieldset>}
+    {error&&<div role="alert">{error}</div>}
+    <footer><button type="button" className="item-verb" disabled={!ready||sending} onClick={()=>void apply()}>{error?"Retry":"Apply"}</button></footer>
   </dialog>,document.body);
 }
