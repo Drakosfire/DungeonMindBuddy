@@ -183,6 +183,10 @@ export class NativeGraphDemoApiError extends Error {
   }
 }
 
+export function isGraphAccessDenied(error: unknown): boolean {
+  return error instanceof NativeGraphDemoApiError && (error.status === 401 || error.status === 403);
+}
+
 const NATIVE_OBJECT_KINDS: readonly NativeObjectKind[] = ["person", "location", "event"];
 
 function record(value: unknown): value is Record<string, unknown> {
