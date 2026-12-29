@@ -454,6 +454,7 @@ class CombatEncounterDraft(BaseModel):
             raise ValueError("companions require a top-level controller in this encounter")
         if self.effects is not None:
             self.effects.check_roster(id_set)
+            self.effects.check_retcon(self.active_turn_entity_id, self.round)
         if self.active_turn_entity_id is not None and self.active_turn_entity_id not in id_set:
             raise ValueError("active turn must reference a combatant in this encounter")
         if any(entity.waiting_to_enter and entity.id == self.active_turn_entity_id for entity in self.entities):
