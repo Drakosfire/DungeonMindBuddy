@@ -913,7 +913,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
 
     bounded = route == "direct-published-bound"
     if bounded:
-        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+        from apps.live_control_server.services.corpus_source_navigation import (
+            NativeBodyNavigation,
+        )
 
         original_choices = NativeBodyNavigation._source_choices
 
