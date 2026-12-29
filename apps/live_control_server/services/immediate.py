@@ -400,6 +400,31 @@ class Direction:
             )
 
 
+def confirm_pins(conn, scope, saved, x):
+    """Recheck both owners inside the same serialization boundary as sheet append."""
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+        ("players:" + scope.world_id,),
+    )
+    seen = set()
+    for actor in (x.direction.owner, x.actor):
+        row = member(saved.draft, actor)
+        p = row.player_sheet
+        if p is None:
+            ensure(actor == x.direction.owner)
+            continue
+        ensure(p.native_world_id == scope.native_world_id and p.pc_id not in seen)
+        seen.add(p.pc_id)
+        current = conn.execute(
+            "SELECT revision,operation_id FROM public.player_sheet_revision WHERE world_id=%s AND native_world_id=%s AND pc_id=%s ORDER BY revision DESC LIMIT 1",
+            (*scope.params(), p.pc_id),
+        ).fetchone()
+        ensure(
+            current == (p.revision, p.operation_id),
+            "Participant sheet changed. Reopen the encounter.",
+        )
+
+
 def prepare(scope, version, saved, x):
     owner = member(saved.draft, x.direction.owner)
     recipient = member(saved.draft, x.actor)
@@ -522,4 +547,5 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
     offer.commit(draft, result, x.actor)
     with checked_unit_of_work() as conn:
         ensure(_standard(conn, scope.world_id, encounter_id) == saved)
+        confirm_pins(conn, scope, saved, x)
         return cast_commit.save(conn, saved, draft, authorize)

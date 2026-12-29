@@ -115,27 +115,41 @@ def test_live_grants(officer, roll, damage, amount):
 @worker
 def test_optional_cost_and_replay():
     saved, sheet, x, items = situation()
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(optional=True))))
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(nearby="owner"))))
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(optional=True)))
+    )
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(nearby="owner")))
+    )
     first = run(saved, sheet, x, items, [12])
     assert first["decision"]["pools"][-1] == dict(key="optional", dice=3, sides=6)
     draft, *_ = run(saved, sheet, x, items, [12], [3, 6, 3, 4, 5])
     assert draft.last_cast.damage == 25
     later = saved.model_copy(update=dict(draft=draft, revision=2))
-    x=x.model_copy(update=dict(cast=uuid4()))
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(remaining=None))))
+    x = x.model_copy(update=dict(cast=uuid4()))
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(remaining=None)))
+    )
     offer = prepare(later, x)
     assert offer.left == 2
     with pytest.raises(Conflict, match="Reaction"):
         run(later, sheet, x, items)
     with pytest.raises(Conflict, match="changed"):
-        x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(remaining=4))))
+        x = x.model_copy(
+            update=dict(direction=x.direction.model_copy(update=dict(remaining=4)))
+        )
         prepare(later, x)
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(remaining=0))))
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(remaining=0)))
+    )
     with pytest.raises(Conflict, match="remaining"):
         prepare(saved, x)
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(remaining=4))))
-    x=x.model_copy(update=dict(direction=x.direction.model_copy(update=dict(signal=None))))
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(remaining=4)))
+    )
+    x = x.model_copy(
+        update=dict(direction=x.direction.model_copy(update=dict(signal=None)))
+    )
     with pytest.raises(Conflict, match="sees or hears"):
         prepare(saved, x)
 
@@ -209,3 +223,28 @@ def test_source_binding():
     assert not i.match(s, ["a b   a b"], {"example": 2})
     assert not i.match(s, ["a b"], {"another": 1})
     assert not i.match(s, ["a c"], {"example": 1})
+
+
+@pytest.mark.parametrize("changed", ["pc", "leader"])
+def test_current_sheet_checked_for_both_payers(changed):
+    from unittest.mock import Mock
+
+    saved, sheet, x, items = situation()
+    pin = saved.draft.entities[0].player_sheet
+    saved.draft.entities[-1].player_sheet = pin.model_copy(update={"pc_id": "leader"})
+    conn = Mock()
+
+    def execute(sql, params):
+        result = Mock()
+        result.fetchone.return_value = (
+            2 if params[-1] == changed else 1,
+            pin.operation_id,
+        )
+        return result
+
+    conn.execute.side_effect = execute
+    with pytest.raises(Conflict, match="sheet changed"):
+        i.confirm_pins(
+            conn, i.player_sheets.Scope(world_id="world", native_world_id="n"), saved, x
+        )
+    assert "pg_advisory_xact_lock" in conn.execute.call_args_list[0].args[0]
