@@ -8,7 +8,7 @@ import './itemAction.css';
 import type {View,Entry} from './Inventory';
 import type {Definition} from './ItemBinding';
 
-type Host={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
+type Host={publish?:(value:import("./AllowanceBar").Allowances)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 export const ItemHost=createContext<Host|null>(null);
 type Cost={cost:string;spent:boolean};
 export type ItemTurn={round:number;attack:Cost;restore:Cost};
@@ -62,7 +62,9 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   const turn=view.item_turn;
   if(!turn||turn.round!==host.draft.round)return <small>Checking turn…</small>;
   const cost=d.kind==="attack"?turn.attack:turn.restore;
-  const reason=cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost;
+  const loading=d.kind==="attack"&&view.economy?.locked.includes(item.key);
+  if(loading)return <small>Loading · switch weapons</small>;
+  const reason=view.economy?.hold??(view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
   return <>
     {!compact&&summary}
     {!compact&&<small>{reason}</small>}

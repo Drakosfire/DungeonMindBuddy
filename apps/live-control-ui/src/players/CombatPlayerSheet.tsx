@@ -12,6 +12,7 @@ import {roster,type Catalog,type Snapshot} from "./api";
 import {CharacterSheet} from "./SheetView";
 import "./players.css";
 
+import type {Allowances} from "./AllowanceBar";
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
 type Props={commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
@@ -27,13 +28,15 @@ function Pinned({world,pin,commands,...action}:Props){
     }).catch(()=>{if(!stale)set(null);});
     return ()=>{stale=true;};
   },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
+  const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
+  const key=action.casting?.key;
   if(!data)return <header><p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>{commands}</header>;
   return <div className="pc combat-player">
-    <ItemHost.Provider value={action}><CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
-      <CombatSpells {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
+    <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}><CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
+      <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
 }
 
-function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]}){
+function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]}){
   const {world,catalog,record,reading}=props;
   const [result,offer]=useState<Capability>();
   const [card,update]=useState<SaveCard|null>(null);
@@ -73,10 +76,15 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=rows?.find(r=>r.occurrence===id);
-        if(row?.state==='hold')return {note:<p>Check {row.reason}.</p>};
+        if(row?.state==='hold')return {note:<p>{row.reason?.endsWith(".")?row.reason:"Check "+row.reason+"."}</p>};
         if(row&&row.state!=='facts'&&props.casting&&reading)return {trigger:inspecting=><AttackCast state={row.state} inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>};
+        const cost=live?.occurrence===id?"paid":bound?.occurrence===id?"magic":undefined;
+        if(cost&&props.casting?.allowances){
+          if(!props.turn)return {note:<p>Checking turn…</p>};
+          if(props.turn[cost])return {note:<p>{props.turn[cost]}</p>};
+        }
         if(live&&live.occurrence===id&&props.spend)return {form:dismiss=>
           <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>};
         if(!bound||bound.occurrence!==id){

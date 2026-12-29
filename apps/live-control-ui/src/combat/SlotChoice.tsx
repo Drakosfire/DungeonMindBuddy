@@ -18,7 +18,7 @@ export function SlotChoice({pools,options,reason,choose,save}:Props){
   const dirty=pools.some(p=>counts[p.level]!==p.remaining);
   const valid=pools.every(p=>counts[p.level]!==null&&counts[p.level]!<=p.capacity);
   return <>
-    {reason&&reason!=='slots'&&<p role="status">{reason==='turn limit'?'Already spent a slot this turn.':`Check ${reason}.`}</p>}
+    {reason&&reason!=='slots'&&<p role="status">{reason==='turn limit'?'Already spent a slot this turn.':reason.endsWith(".")?reason:`Check ${reason}.`}</p>}
     {available.length>0&&<div className="cast-levels">
       {pools.filter(p=>available.includes(p.level)).map(p=>
         <button key={p.level} type="button" disabled={dirty} onClick={()=>choose(p.level)}>
