@@ -10,7 +10,7 @@ import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
-import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
+import {guardLinks,lostActivation,useEffectControls} from '../../combat/useEffectControls';
 import {priorTurn} from '../../combat/ongoingEffects';
 import {traverseRecorded} from '../../combat/combatTurn';
 import {damageCheck} from '../../combat/effectResolution';
@@ -1146,7 +1146,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                   }} key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
+                  undo={defeatUndo?.after === visibleDraft && !lostActivation(defeatUndo.before,visibleDraft) && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
                     autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
                     onClick={() => {
                       const trigger = defeatUndo.trigger;
