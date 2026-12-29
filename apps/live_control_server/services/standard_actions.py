@@ -98,7 +98,13 @@ def terms(draft, actor, kind, *, source=None):
     ]
 
 
+def ready_window(draft):
+    state = draft.effects
+    return not state or (state.cursor == state.processed and not state.pending)
+
+
 def readied(draft, actor, link, choice):
+    require(ready_window(draft), "Return to the current turn and resolve pending checks.")
     e = next((e for e in terms(draft, actor, "held") if e.id == link), None)
     require(
         e and e.standard.choice == choice,
@@ -432,6 +438,7 @@ def settle(saved, x, stats, rows, verified=()):
     if dest:
         a.update(target=dest.id)
     if key == "reserve":
+        require(ready_window(draft), "Ready an action on the current turn.")
         require(
             not terms(draft, x.actor, "held"), "End the earlier readied action first."
         )
