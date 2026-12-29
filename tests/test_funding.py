@@ -145,3 +145,91 @@ def test_unknown_and_transfer():
     after = apply(*args, pool="rage_uses", clear=True)
     assert "manually" in after.draft.effects.active[0].notes
     assert after.draft.pools[0].remaining == 1
+
+
+def test_revised_capacity_refuses_spend_but_allows_correction():
+    saved, stats, state = fixture()
+    state[2]["slot:1"] = (9, 4)
+    view = f.project(*state)
+    assert view["accounts"]["slot:1"]["left"] is None
+    with pytest.raises(Conflict):
+        apply(saved, stats, state, pool="slot:1")
+    fixed = apply(saved, stats, state, correct="slot:1", remaining=2)
+    (receipt,) = fixed.draft.pools
+    assert (receipt.sequence, receipt.starting, receipt.remaining) == (10, 4, 2)
+    later = fixed.model_copy(update=dict(revision=fixed.revision + 1))
+    f.undo(None, later, fixed.draft.last_cast.cast, later.draft)
+    assert not later.draft.funding_history[-1].undone
+
+
+def test_speech_ends_hidden_and_undo_restores():
+    from tests.test_standard_actions import act, die
+
+    s, stats, state = fixture()
+    hidden = act(s, "conceal", unseen=True, cover="total", roll=die(15))
+    hidden.draft.expenditures = []
+    cast = apply(hidden, stats, state, pool=None, elapsed=100)
+    assert [e.name for e in cast.draft.effects.active] == ["Speak with Animals"]
+    assert (
+        f.cast_commit.undo(cast, cast.draft.last_cast.cast).effects
+        == hidden.draft.effects
+    )
+
+
+def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace as NS
+    from application_state.player_sheets import Scope
+    from apps.live_control_server.services import immediate as i, combat_cast as c
+
+    s, stats, state = fixture()
+    row = s.draft.entities[0]
+    p = row.player_sheet
+    scope = Scope(world_id=s.world_id, native_world_id="n")
+    sheet = NS(
+        pc_id=p.pc_id,
+        revision=p.revision,
+        operation_id=p.operation_id,
+        sheet=NS(**stats),
+    )
+    monkeypatch.setattr(i.player_sheets, "history", lambda *_: [sheet])
+    monkeypatch.setattr(i, "checked_unit_of_work", lambda: nullcontext(None))
+
+    class Conn:
+        def execute(self, *a):
+            return self
+
+        def fetchone(self):
+            return (p.revision, p.operation_id)
+
+    monkeypatch.setattr(f, "checked_unit_of_work", lambda: nullcontext(Conn()))
+    monkeypatch.setattr(c, "_standard", lambda *_: s)
+    monkeypatch.setattr(f.character_storage, "_history", lambda *_: None)
+    x = f.Use(
+        revision=s.revision,
+        cast=uuid4(),
+        actor="a",
+        funding=f.project(*state)["token"],
+        commit=True,
+        occurrence="finish_long_rest",
+    )
+    auth = []
+
+    def handle():
+        return i.handle(
+            scope, 1, s.encounter_id, x, lambda: auth.append(True), NS(subject="owner")
+        )
+
+    with pytest.raises(Conflict, match="Accept"):
+        handle()
+    sheet.revision += 1
+    with pytest.raises(Conflict):
+        handle()
+    assert not auth
+    s = apply(s, stats, state, occurrence="finish_long_rest")
+    s.draft.last_cast.cast = x.cast
+    s.draft.last_cast.request = f.digest(x.model_dump(mode="json"))
+    assert handle()["status"] == "saved" and auth == [True]
+    x = x.model_copy(update=dict(occurrence="finish_short_rest"))
+    with pytest.raises(Conflict):
+        handle()

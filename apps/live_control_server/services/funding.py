@@ -20,7 +20,7 @@ from . import (
     cast_commit,
 )
 
-PIN = "0cb950651d02368701f60e28633ba6cf2a51bb8c0c560464863441c852f6f117"
+PIN = "d047148f0a225444153b2a2b0fb13552bdd95cb7bbbb7d8dded10d4a91bca7b9"
 
 
 class Use(Closed):
@@ -75,9 +75,18 @@ def sources(stats):
     }
 
 
+def observed(stock):
+    # A lower capacity on a later sheet cannot erase the earlier receipt.
+    accounts = release()[1]["accounts"]
+    return {
+        k: left if left is not None and left <= accounts[k]["capacity"] else None
+        for k, (_, left) in stock.items()
+    }
+
+
 def project(grants, reading, stock, turn=None):
     spec = release()[1]
-    query = dict(sources=sorted(grants), balances={k: v[1] for k, v in stock.items()})
+    query = dict(sources=sorted(grants), balances=observed(stock))
     reply = attack_worker.ask(dict(funding=query))
     check("offers" in reply)
     routes = []
@@ -93,7 +102,9 @@ def project(grants, reading, stock, turn=None):
     return dict(
         token=digest([PIN, reading, stock, query]),
         routes=routes,
-        accounts={k: dict(**spec["accounts"][k], left=v[1]) for k, v in stock.items()},
+        accounts={
+            k: dict(**spec["accounts"][k], left=query["balances"][k]) for k in stock
+        },
     )
 
 
@@ -138,12 +149,12 @@ def settle(saved, row, x, turn, state):
     check(not any(e.cast == x.cast for e in saved.draft.funding_history))
     query = dict(
         sources=sorted(grants),
-        balances={k: v[1] for k, v in stock.items()},
+        balances=observed(stock),
         choice=x.choice,
         occurrence=x.occurrence,
         face=x.face,
         hp=row.hp,
-        maximum=row.max_hp,
+        maximum=row.max_hp if type(row.max_hp) is int else None,
         elapsed=x.elapsed,
         clear=x.clear,
     )
@@ -205,12 +216,17 @@ def settle(saved, row, x, turn, state):
             )
         else:
             raise Conflict("Unsupported consequence.")
+    from .standard_actions import finish_cast
+
+    ending = {"ended": []}
+    if route:
+        finish_cast(saved.draft, x.actor, route["effect"], ending)
     draft = cast_commit.change(
         saved,
         x,
         dict(
             events=events,
-            ended=[],
+            ended=ending["ended"],
             cast=str(x.cast),
             artifact=PIN,
             receipt=digest([query, result, changes]),
@@ -238,6 +254,7 @@ def settle(saved, row, x, turn, state):
         receipts.append(receipt)
     draft.funding_history.append(
         FundingEvent(
+            revision=saved.revision + 1,
             cast=x.cast,
             actor=row.id,
             label=label,
@@ -258,7 +275,12 @@ def settle(saved, row, x, turn, state):
 
 def undo(conn, saved, cast, draft):
     prior = saved.draft.funding_history
-    if not prior or prior[-1].cast != cast or prior[-1].undone:
+    if (
+        not prior
+        or prior[-1].revision != saved.revision
+        or prior[-1].cast != cast
+        or prior[-1].undone
+    ):
         return
     event = draft.funding_history[-1]
     for r in event.receipts:

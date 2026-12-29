@@ -415,6 +415,7 @@ class Expenditure(BaseModel):
 
 
 class FundingEvent(BaseModel):
+    revision: int
     model_config = ConfigDict(extra="forbid")
     cast: UUID
     actor: str
