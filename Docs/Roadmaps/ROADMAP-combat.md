@@ -1,5 +1,30 @@
 # Combat Tracker
 
+### H4 and H5 · Character capability projection
+
+**Goal** · Open a pinned sheet in standard Combat and offer the supported
+options granted by its verified features. A generic action list, class name
+or repeated heading alone cannot grant an option. Use the existing action
+program, allowance ledger and fictional clock. Keep the original reading.
+
+1. Players extracts cited feature occurrences from the supported layout.
+   Reconcile summaries and full entries. Check all six Old Bath House
+   sheets including Rogue 5 / Fighter 1 and contradictory evidence.
+2. RulesIngestion follows the reviewed progression, option, cost and
+   consequence links. Bind the 2024 sheet reference explicitly. Check the
+   resulting programs against the unchanged RulesEngine worker.
+3. Buddy exposes Cunning Action’s Disengage for one Bonus Action on the
+   owner's turn. Keep Dash and Hide manual. Verify no extra questions,
+   expiry on departure, pending checks, retry, Undo, retcon and existing
+   Evasive Footwork. Never submit a live party payment for verification.
+4. Freeze the readers, compiler, worker and UI. Supply a Monk fixture
+   and reviewed data only. Require free Patient Defense to work on that
+   same path. Hold paid Dodge, Tactical Shift and ambiguous evidence.
+   Record the six-sheet audit and transfer in the existing
+   [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+   and report actual live availability separately from offline support.
+
+
 ## Evasive Footwork on your turn
 
 Open the pinned sheet in a saved, placed Combat encounter. Under
