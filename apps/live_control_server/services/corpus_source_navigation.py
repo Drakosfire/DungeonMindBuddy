@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.corpus_source_search import action_handle, enabled, terms, SourceRevisionIdentity
-from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND, RetrievalCandidate
+from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND, RetrievalCandidate
 from application_state.source.naming import registered_source_name
 from .native_source_display import source_display_name
 from dungeonmind.domain.canonical import canonical_json
@@ -343,7 +343,16 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
             from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
+            from ..integrations.dungeonmind.native_corpus_source import _registry_page
+            from ..integrations.dungeonmind.native_source_coverage import current_page_passages
+
             items = context.admitted_source_metadata
+            self._page_handles = set()
+            if any(_registry_page(item) for item in items):
+                pages = current_page_passages(context)[0] if context.record_catalog else {}
+                items = tuple(item for item in items if not _registry_page(item) or (
+                    item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
+                ) in pages)
             labels = source_display_metadata(items, context.authority)
             self._source_display, self._direct_sources = {}, {}
             self._recap_handles = set()
@@ -352,11 +361,13 @@ class NativeBodyNavigation:
                 self._source_display[pair] = label
                 recap = is_recap_artifact(item.source_artifact)
                 handle = native_direct_source_handle(
-                    context.authority, *pair, item.source_revision.content_sha256, passage_only=recap,
+                    context.authority, *pair, item.source_revision.content_sha256, passage_only=recap or _registry_page(item),
                 )
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
                 if recap:
                     self._recap_handles.add(handle)
+                elif _registry_page(item):
+                    self._page_handles.add(handle)
             self._source_choice_context = context
         return self._direct_sources
 
@@ -384,6 +395,9 @@ class NativeBodyNavigation:
 
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
+        if handle in self._page_handles:
+            return RetrievalCandidate(handle=handle, label="Read saved page passage: " + name,
+                                      kind=DIRECT_PAGE_PASSAGE_KIND)
         if handle in self._recap_handles:
             return RetrievalCandidate(handle=handle, label='Read recap passage: ' + name,
                 kind=DIRECT_RECAP_PASSAGE_KIND)

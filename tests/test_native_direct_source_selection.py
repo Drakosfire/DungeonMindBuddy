@@ -122,7 +122,7 @@ def test_direct_adjacent_passage_uses_only_a_budget_refused_nomination(monkeypat
     monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
 
     def read():
-        return core._read_recap_passage(fresh, source, 'what happened at the gate wall?',
+        return core._read_selected_passage(fresh, source, 'what happened at the gate wall?',
             reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending)
 
     if mode == 'geometry-mismatch':
@@ -2775,7 +2775,7 @@ def test_direct_recap_cached_ballot_prefers_adjacent_novel_term(monkeypatch, con
     pending = () if condition == 'no-pending-section' else (
         native_body_handle(selected.evidence_ref_id, selected.span_id),
     )
-    assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
+    assert core._read_selected_passage(fresh, source, 'what happened at the gate wall river signal?',
         reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
     assert calls == (['terms', 'adjacent'] if condition in {'pending-exact-section', 'unavailable-alternative'}
                      else ['terms'])
@@ -2837,7 +2837,7 @@ def test_direct_recap_uncached_ballot_prefers_equal_count_disjoint_text(
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
 
-    assert core._read_recap_passage(fresh, source, 'tower river bell', reserve_transfer=budget) == expected
+    assert core._read_selected_passage(fresh, source, 'tower river bell', reserve_transfer=budget) == expected
     assert len(term_calls) == 1 and opened == expected_opens
 
 
@@ -2970,7 +2970,7 @@ def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode,
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
 
-    assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
+    assert core._read_selected_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
         captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
     assert tuple(opened) == expected
 

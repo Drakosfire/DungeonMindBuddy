@@ -630,3 +630,53 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
         requested.clear()
         assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
         assert requested == {pair}
+
+
+def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from contextlib import ExitStack
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="South.\n\nViolet arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Whole Page acquisition")
+
+    monkeypatch.setattr(reader, "open_native_corpus_member", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    from types import SimpleNamespace
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND
+
+    def offers():
+        adapter = SimpleNamespace(fence=None, native_source_authority=context.authority,
+            native_corpus_context=context, request=SimpleNamespace(message="Find Indigo"))
+        return NativeBodyNavigation(adapter).offered()
+
+    choices = offers()
+    assert len([row for row in choices if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 2
+    assert all("full document" not in row.label.lower() for row in choices)
+
+    budget = reader.NativeRecapTransferBudget(lambda: context.access)
+    with ExitStack() as scope:
+        batch = reader.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=budget,
+                                               transfer_budget=budget)
+        keys = tuple(context.direct_source_index)
+        assert len(keys) == 2 and all(batch.group_kind(key) is None for key in keys)
+        assert batch.read_worldbuilding_group(keys) is None
+        key, = [key for key, item in context.direct_source_index.items() if item.origin.object_id == page.document_id]
+        def lookup(text):
+            return batch.read(source_artifact_id=key[0], source_revision_id=key[1],
+                              content_sha256=key[2], user_text=text)
+        assert lookup("Violet") is None
+        catalog, excerpt = lookup("Indigo")
+        assert excerpt.text == "Indigo arrived." and budget.covers_pin(catalog.span_pin)
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
+        assert lookup("Indigo") is None
+        assert len([row for row in offers() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1

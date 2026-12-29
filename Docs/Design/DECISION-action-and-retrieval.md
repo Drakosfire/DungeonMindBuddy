@@ -289,3 +289,16 @@ only for an already acknowledged selection against the original source identity.
 Never offer both handles, or offer the same source again after a historical
 grant. Both versions read through the same bounded Core recap path. After a
 marked grant is saved, recovery requires the reader introduced in #9995.
+
+### Direct registered Page selection
+
+A fresh direct choice for an ordinary registered Build page authorizes only Core
+passages. Check the current revision and digest at offer and again at acquisition.
+An absent range, stale selection or missing attempt budget returns no passage.
+Grouped World note reads cannot open registered pages. Preserve ordinary search
+words such as “session” and “recap” on pages without a session number. Charge
+selected bytes against the same attempt allowance as Graph support.
+Legacy recap aliases remain specific to recaps.
+
+Release together with Core terminal-range coverage and the separate keyword
+search conversion. Direct selection alone does not cover broad discovery.

@@ -827,6 +827,12 @@ def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack 
     return fresh
 
 
+def _registry_page(source):
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+
+    return getattr(source, "origin", None) is not None and source.origin.namespace == ORIGIN_NAMESPACE
+
+
 def is_recap_artifact(artifact):
     return artifact.source_classification == 'dungeonbuddy.source:session_recap'
 
@@ -862,7 +868,7 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
-    def _register_graph_page(self, artifact, revision, size):
+    def _register_page(self, artifact, revision, size):
         # Graph may precede lexical discovery. Use the size from Core's span
         # proof, never the length of the asserted text or a selected clause.
         from .native_world_source_admission import SOURCE_CLASSIFICATION
@@ -970,9 +976,13 @@ class NativeRecapTransferBudget:
         from application_state.agent_conversation.native_plan_statements import selected_read_records as statements
 
         ranges = {}
+        from application_state.agent_conversation.native_corpus import NativePublishedPageCatalogV1
+
         for catalog in acquired_body_catalogs(execution).values():
             source = catalog.source
-            if is_recap_artifact(source.artifact):
+            if (is_recap_artifact(source.artifact) or
+                    isinstance(catalog, NativePublishedPageCatalogV1) and
+                    self._register_page(source.artifact, source.revision, catalog.body_bytes)):
                 revision = source.revision
                 key = revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
                 ranges.setdefault(key, set()).add((source.access_start_byte, source.access_end_byte))
@@ -1013,7 +1023,7 @@ class NativeRecapTransferBudget:
             if record is None or (record.artifact.source_artifact_id, record.revision.source_revision_id,
                     record.proof.span_id) != key or not 0 <= record.epoch <= access.source_view.epoch:
                 raise ValueError('Committed Graph source span is unavailable')
-            if not (is_recap_artifact(record.artifact) or self._register_graph_page(
+            if not (is_recap_artifact(record.artifact) or self._register_page(
                     record.artifact, record.revision, record.body_size)):
                 continue
             proof, digest = record.proof, record.revision.content_sha256
@@ -1272,7 +1282,7 @@ class NativeRecapTransferBudget:
         return self._reserve(artifact, revision, proof, body_size, allow_replay=True)
 
     def _reserve(self, artifact, revision, proof, body_size, *, allow_replay):
-        if not is_recap_artifact(artifact) and not self._register_graph_page(artifact, revision, body_size):
+        if not is_recap_artifact(artifact) and not self._register_page(artifact, revision, body_size):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
@@ -1725,7 +1735,7 @@ def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, bud
 
 def _direct_recap_term_batches(fresh, source_key, query):
     _, session, _ = fresh.source_presentation.get(source_key, ('', 'unestablished', None))
-    locator_terms = {'session', 'recap'}
+    locator_terms = {'session', 'recap'} if isinstance(session, int) else set()
     if isinstance(session, int):
         locator_terms.add(str(session))
     tokens = tuple(sorted(query - locator_terms or query))
@@ -1888,17 +1898,28 @@ def _captured_direct_recap_passage(fresh, pin, captured_passages):
     return NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
+def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
                         pending_section_handles=frozenset()):
     from application_state.agent_conversation.corpus_source_search import terms
 
     query = set(terms(user_text))
     if not query:
         return None
-    published, legacy, adjacent = _direct_recap_refs(fresh, source)
-    # Older recaps may only have support refs. Search those through Core
-    # before transferring prose. A miss on published ranges remains a miss.
-    candidates = published or legacy
+    if _registry_page(source):
+        from .native_source_coverage import current_page_passages
+
+        if not fresh.record_catalog or not isinstance(reserve_transfer, NativeRecapTransferBudget):
+            return None
+        pages, complete = current_page_passages(fresh, selected_source=source)
+        if not complete:
+            return None
+        (_, candidates, size), = pages.values()
+        if not reserve_transfer._register_page(source.source_artifact, source.source_revision, size):
+            return None
+        adjacent = ()
+    else:
+        published, legacy, adjacent = _direct_recap_refs(fresh, source)
+        candidates = published or legacy
     if not candidates:
         return None
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
@@ -1926,6 +1947,10 @@ def _registered_recap_passage(prepared, source, passage):
     member = _captured_member(prepared, artifact, revision, evidence_ref_id=pin.evidence_ref_id,
         span_id=pin.span_id, start=pin.start_byte, end=pin.end_byte, digest=pin.slice_sha256,
         epoch=passage.source_authority_epoch)
+    if _registry_page(source):
+        from application_state.agent_conversation.native_corpus import build_published_page_passage
+
+        return build_published_page_passage(prepared.authority, member, passage)
     return build_published_recap_passage(prepared.authority, member, passage,
         planning=_recap_passage_planning(prepared.access, pin))
 
@@ -1985,6 +2010,8 @@ class DirectNativeSourceBatch:
         source = self.prepared.direct_source_index.get(key)
         if source is None:
             return None
+        if _registry_page(source):
+            return None
         if source.source_artifact.source_classification == 'dungeonbuddy.source:worldbuilding':
             return 'worldbuilding'
         if is_registered_recap(source) and (self.reserve_transfer is None or self.transfer_budget is not None):
@@ -2002,7 +2029,7 @@ class DirectNativeSourceBatch:
                 if not callable(getattr(fresh.access.source_view, 'get_native_text_sources', None)):
                     return None
                 selected = tuple(self._eligible_source(fresh, key) for key in keys)
-                if any(source is None or not source.evidence_ref_ids or
+                if any(source is None or _registry_page(source) or not source.evidence_ref_ids or
                        source.source_artifact.source_classification != 'dungeonbuddy.source:worldbuilding'
                        for source in selected):
                     return None
@@ -2129,8 +2156,8 @@ class DirectNativeSourceBatch:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
         fresh = replace(fresh, _selected_metadata=eligible)
-        if is_recap_artifact(eligible.source_artifact):
-            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
+        if _registry_page(eligible) or is_recap_artifact(eligible.source_artifact):
+            result = _read_selected_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
                                         captured_passages=self.captured_passages,
                                         pending_section_handles=self.pending_section_handles)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
