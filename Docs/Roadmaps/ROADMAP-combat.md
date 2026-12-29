@@ -2639,6 +2639,17 @@ the same pinned actors, including manual inspection during a delayed
 save, before attributing visible verification changes to network time.
 Only verified availability may enable an action.
 
+Open Inventory before the World read finishes, choose a printed item,
+and return the sheet rows in reverse order with a new World item.
+Preserve source line order and the existing inspection. At 1100 px
+the crossbow previously moved 24 px even without a World item.
+It now stayed at y=696, and at y=816 on the 360 px run. When already
+reading printed gear the World group stays folded unless opened by
+the GM. Ordinary opens after verification still show World items first
+and expanded. Scrolling to the spellbook floor during a cold read also
+exposed a 3 px adjustment when the pending paragraph disappeared.
+Keep that paragraph shorter than the resolved disclosure.
+
 ### Turn and sheet timing
 
 Old Bath House before the change, serving `607d756e69ba`, revision 313.
