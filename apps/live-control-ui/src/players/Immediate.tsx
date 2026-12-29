@@ -14,7 +14,7 @@ type Loadout=View&{rider?:string};
 type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"action">&{
   effects:{kind:"nonprovoking"|"armor";until:"turn_end"|"next_start"}[];
 };
-export type Activate={actor:string;cast:string;activate:string;face?:number;remaining?:number};
+export type Activate={actor:string;cast:string;activate:string;face?:number};
 export type Projection={status:"directions";grants:Grant[];abilities?:Ability[]}|{status:"loadout";view:Loadout};
 export type Decline={actor:string;cast:string;direction:Direction;decline:true};
 type Props={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
@@ -64,7 +64,7 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
   const dialog=useRef<HTMLDialogElement>(null);
   useItemDialog(dialog,origin);
   const [who,pick]=useState<CombatEntity>(),[view,load]=useState<Loadout>();
-  const [signal,signalBy]=useState<string>(),[remaining,count]=useState<number>();
+  const [signal,signalBy]=useState<string>();
   const [error,warn]=useState(""),[sending,wait]=useState(false);
   const lock=useRef(false),id=useRef(0),receipt=useRef<Decline|null>(null);
   const [pending,uncertain]=useState(false);
@@ -79,10 +79,8 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
       if(id.current===n)load(result.view);
     }catch(e){if(id.current===n)warn(e instanceof Error?e.message:"Check the selected sheet.")}
   }
-  const direction={owner:actor.id,grant:g.grant,remaining,signal};
-  const opening=g.resource&&g.remaining===null?g.resource:null;
-  const validDice=!opening||(remaining!==undefined&&Number.isInteger(remaining)&&remaining>=opening.units&&remaining<=opening.capacity);
-  const ready=validDice&&(!g.signal||!!signal);
+  const direction={owner:actor.id,grant:g.grant,signal};
+  const ready=!g.signal||!!signal;
   async function decline(){
     if(!who||!ready||lock.current)return;
     lock.current=true;wait(true);warn("");
@@ -100,8 +98,6 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
     <header><div><strong>{g.name}</strong><div>{actor.name} · {price(g)}</div></div>
       <button type="button" aria-label="Cancel direction" disabled={sending} onClick={close}>×</button></header>
     <fieldset disabled={sending||pending}>
-      {opening&&<label>Dice left before use <input type="number" min={opening.units} max={opening.capacity} required
-        onChange={e=>count(e.target.valueAsNumber)}/> of {opening.capacity}</label>}
       {!who?<div className="item-targets">
         <small>{g.signal?"Choose a willing creature":"Choose an ally"} · 1 Reaction</small>
         {[true,false].map(friendly=>{
@@ -115,7 +111,7 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
       </div>:<>
         <div className="immediate-row"><button type="button" onClick={()=>{++id.current;pick(undefined);signalBy(undefined);warn("")}}>‹ {who.name}</button>
           {g.signal?.map(s=><button type="button" aria-pressed={signal===s} key={s} onClick={()=>signalBy(s)}>{s==="see"?"Sees":"Hears"} {actor.name.split(" ")[0]}</button>)}</div>
-        {!ready?<small>{!validDice?"Enter the available dice.":"Choose how the direction reaches them."}</small>:
+        {!ready?<small>Choose how the direction reaches them.</small>:
           !view?!error&&<small role="status">Checking weapons…</small>:
           <ItemHost.Provider value={{draft,actor:who,casting,direction,advantage:g.advantage,rider:view.rider}}>
             <small>Use {who.name}’s Reaction</small>
@@ -151,14 +147,14 @@ function ActivateDialog({actor,casting,g,origin,cost,close}:{
   useItemDialog(dialog,origin);
   const [error,warn]=useState(""),[sending,wait]=useState(false);
   const lock=useRef(false),request=useRef<Activate|null>(null);
-  const [remaining,count]=useState<number>(),[face,roll]=useState<number>();
+  const [face,roll]=useState<number>();
   const die=g.resource;
   const valid=(n:number|undefined,max:number)=>n!==undefined&&Number.isInteger(n)&&n>=1&&n<=max;
-  const ready=!die||(valid(face,die.sides)&&(g.remaining!==null||valid(remaining,die.capacity)));
+  const ready=!die||valid(face,die.sides);
   async function apply(){
     if(lock.current||!ready)return;
     lock.current=true;wait(true);
-    request.current??={actor:actor.id,activate:g.grant,cast:crypto.randomUUID(),face,remaining};
+    request.current??={actor:actor.id,activate:g.grant,cast:crypto.randomUUID(),face};
     try{
       const reply=await casting.send(request.current);
       if(reply.status!=="saved")throw Error("Reopen the sheet to check this turn.");
@@ -175,8 +171,7 @@ function ActivateDialog({actor,casting,g,origin,cost,close}:{
       {e.until==="turn_end"?" this turn.":" until your next turn starts."}
     </div>)}
     {die&&<fieldset disabled={sending||!!error}>
-      {g.remaining===null&&<label>Dice left before use <input type="number" min={1} max={die.capacity} onChange={e=>count(e.target.valueAsNumber)}/></label>}
-      <label>d{die.sides} result <input type="number" min={1} max={die.sides} onChange={e=>roll(e.target.valueAsNumber)}/></label>
+      <label>d{die.sides} result <input autoFocus type="number" min={1} max={die.sides} onChange={e=>roll(e.target.valueAsNumber)}/></label>
     </fieldset>}
     {error&&<div role="alert">{error}</div>}
     <footer><button type="button" className="item-verb" disabled={!ready||sending} onClick={()=>void apply()}>{error?"Retry":"Apply"}</button></footer>

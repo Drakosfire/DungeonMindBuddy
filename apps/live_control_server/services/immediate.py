@@ -24,7 +24,6 @@ PIN = "504b81e2727e3f87cb8fe08a883a4a91d4cc3c169ed3d14a980eee43c570b813"
 class Selection(Closed):
     owner: str = Field(min_length=1, max_length=128)
     grant: str = Field(min_length=1, max_length=128)
-    remaining: int | None = Field(default=None, ge=0, strict=True)
     signal: Literal["see", "hear"] | None = None
     optional: bool = Field(default=False, strict=True)
     nearby: str | None = None
@@ -252,29 +251,6 @@ class Direction:
                 choice.signal in self.view["signal"],
                 "Choose how the willing ally sees or hears the direction.",
             )
-        if self.resource and self.left is None:
-            ensure(
-                choice.remaining is not None
-                and self.resource["units"]
-                <= choice.remaining
-                <= self.resource["capacity"],
-                "Enter the remaining dice before use.",
-            )
-            self.left = choice.remaining
-            t.prior.append(
-                Expenditure(
-                    actor=self.owner.id,
-                    event=t.event,
-                    pool="dice",
-                    units=self.resource["capacity"] - self.left,
-                    operation="opening",
-                    window=t.windows["rest"],
-                    own=t.windows["own"],
-                    turn=t.windows["turn"],
-                )
-            )
-        else:
-            ensure(choice.remaining is None)
         self.choice = choice
         self.body = actor(self.owner)
         self.body.update(can_act=True, **economy.weapon_profile(self.stats))

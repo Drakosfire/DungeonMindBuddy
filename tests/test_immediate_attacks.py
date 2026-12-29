@@ -33,7 +33,6 @@ def situation(officer=False):
         owner=owner.id,
         grant=grant,
         signal=None if officer else "hear",
-        remaining=None if officer else 3,
     )
     dagger = next(k for k, d in c.grants.options().items() if d["name"] == "Dagger")
     binding = items[0]["reviews"][0]["observation"]["binding"]
@@ -127,26 +126,14 @@ def test_optional_cost_and_replay():
     assert draft.last_cast.damage == 25
     later = saved.model_copy(update=dict(draft=draft, revision=2))
     x = x.model_copy(update=dict(cast=uuid4()))
-    x = x.model_copy(
-        update=dict(direction=x.direction.model_copy(update=dict(remaining=None)))
-    )
     offer = prepare(later, x)
-    assert offer.left == 2
+    assert offer.left == 3
     with pytest.raises(Conflict, match="Reaction"):
         run(later, sheet, x, items)
-    with pytest.raises(Conflict, match="changed"):
-        x = x.model_copy(
-            update=dict(direction=x.direction.model_copy(update=dict(remaining=4)))
-        )
-        prepare(later, x)
-    x = x.model_copy(
-        update=dict(direction=x.direction.model_copy(update=dict(remaining=0)))
-    )
-    with pytest.raises(Conflict, match="remaining"):
-        prepare(saved, x)
-    x = x.model_copy(
-        update=dict(direction=x.direction.model_copy(update=dict(remaining=4)))
-    )
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        i.Selection(**x.direction.model_dump(), remaining=4)
     x = x.model_copy(
         update=dict(direction=x.direction.model_copy(update=dict(signal=None)))
     )
@@ -334,7 +321,6 @@ def test_off_turn_receipt_replay_and_rider():
             x.model_copy(
                 update=dict(
                     cast=uuid4(),
-                    direction=x.direction.model_copy(update={"remaining": None}),
                 )
             ),
             items,

@@ -28,7 +28,7 @@ def test_explicit_sheet_grant(monkeypatch):
 
 @worker
 @pytest.mark.parametrize(
-    "choice,hp,left", [([0], 12, None), ([1, 3, 1], 12, 2), ([1, 3, 4], 5, 2)]
+    "choice,hp,left", [([0], 12, 4), ([1, 1], 12, 3), ([1, 4], 5, 3)]
 )
 def test_shared_balance(choice, hp, left):
     saved, sheet, x, items = setup()
@@ -54,7 +54,7 @@ def test_shared_balance(choice, hp, left):
     draft, _, count, _ = attempt()
     assert count == 1 and draft.entities[1].hp == hp
     assert {r.pool for r in draft.expenditures} == (
-        {"action", "dice"} if left else {"action"}
+        {"action", "dice"} if choice[0] else {"action"}
     )
     after = saved.model_copy(update=dict(draft=draft, revision=x.revision + 1))
     grant = next(
@@ -86,7 +86,23 @@ def test_unlocked_turn_and_existing_balance():
         attempt()
     saved.draft.effects.retcon = "first"
     t = c.economy.Turn(saved, "a", vars(sheet.sheet), [], uuid4(), granted=["maneuver"])
+    from application_state.combat_encounters.types import Expenditure
+
+    saved.draft.expenditures.append(
+        Expenditure(
+            actor="a",
+            event="prior",
+            own=t.windows["own"],
+            turn=t.windows["turn"],
+            pool="dice",
+            window=t.windows["rest"],
+            units=2,
+            operation="opening",
+        )
+    )
+    t = c.economy.Turn(saved, "a", vars(sheet.sheet), [], uuid4(), granted=["maneuver"])
     fact = i.quote(t, key)
+    assert fact["remaining"] == 2
     i.charge(
         t,
         fact,

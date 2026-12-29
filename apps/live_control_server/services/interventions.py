@@ -38,9 +38,9 @@ def remaining(t, pool, cost):
     b = t.balances[pool]
     if not b["enabled"] or b["capacity"] != cost["capacity"]:
         raise Conflict("Check the ability’s resource limit.")
-    if any(r.pool == pool and r.window == b["window"] for r in t.receipts):
-        return b["left"]
-    return None
+    # The policy already subtracts all saved spends, including historical
+    # opening debits. An empty window has its verified capacity available.
+    return b["left"]
 
 
 def quote(t, key):
@@ -64,25 +64,20 @@ def charge(t, fact, trace):
         and trace["pool"] == fact["pool"]
         and 1 <= before <= cost["capacity"]
         and trace["remaining"] == before - cost["units"]
-        and fact["remaining"] in (None, before)
+        and fact["remaining"] == before
     ):
         raise Conflict("Reopen the attack to check the remaining dice.")
     pool = row["pool"]
 
-    def debit(units, operation):
-        t.prior.append(
-            Expenditure(
-                actor=t.actor,
-                event=t.event,
-                own=t.windows["own"],
-                turn=t.windows["turn"],
-                window=t.balances[pool]["window"],
-                pool=pool,
-                units=units,
-                operation=operation,
-            )
+    t.prior.append(
+        Expenditure(
+            actor=t.actor,
+            event=t.event,
+            own=t.windows["own"],
+            turn=t.windows["turn"],
+            window=t.balances[pool]["window"],
+            pool=pool,
+            units=cost["units"],
+            operation="adjust " + row["name"],
         )
-
-    if fact["remaining"] is None:
-        debit(cost["capacity"] - before, "opening")
-    debit(cost["units"], "adjust " + row["name"])
+    )
