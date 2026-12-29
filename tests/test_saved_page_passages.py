@@ -602,8 +602,12 @@ def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_stat
 
 
 def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
-    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
-    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import (
+        current_page_passages,
+    )
+    from apps.live_control_server.services.page_search_backfill import (
+        reconcile_page_search,
+    )
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
     world, _ = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
