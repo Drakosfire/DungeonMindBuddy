@@ -1,3 +1,4 @@
+import {ArmorValue} from "./DerivedArmor";
 import {ImmediateActions} from "../players/Immediate";
 import {TrackerTargets,TargetRow,type Targeting} from './TrackerTargets';
 import {Lines} from './SummonAction';
@@ -136,7 +137,7 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
       {controls}
     </CombatSheetNavigation>}
     {!pin && <header>
-      <div><strong>{selected.name}</strong><p>{summary ? <>AC {selected.ac ?? '—'} · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
+      <div><strong>{selected.name}</strong><p>{summary ? <>AC <ArmorValue entity={selected}/> · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
       {!snapshot && controls}
     </header>}
     {!pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
