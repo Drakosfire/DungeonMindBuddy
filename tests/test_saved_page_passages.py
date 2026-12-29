@@ -599,3 +599,30 @@ def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_stat
     edit.undo()
     assert edit.current().markdown == "First version"
     assert context.resolve_managed_source_identity(scope) == binding
+
+
+def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="South.\n\nViolet arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    prepared = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    sources, complete = current_page_passages(prepared)
+    assert complete and len(sources) == 2
+    view = type(prepared.access.source_view)
+    original = view.get_native_span_metadata
+    requested = set()
+
+    def track(self, keys):
+        requested.update(key[:2] for key in keys)
+        return original(self, keys)
+
+    monkeypatch.setattr(view, "get_native_span_metadata", track)
+    for pair, source in sources.items():
+        requested.clear()
+        assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
+        assert requested == {pair}
