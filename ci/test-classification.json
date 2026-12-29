@@ -1709,6 +1709,7 @@
       "tests/test_recap_source_faithfulness_profile.py",
       "tests/test_recap_source_observation_followup.py",
       "tests/test_recap_source_observation_producer.py",
+      "tests/test_recap_passage_upgrade.py",
       "tests/test_recap_source_quote_beat_summary.py",
       "tests/test_recap_source_read_continuity.py",
       "tests/test_recap_source_world_binding.py",
