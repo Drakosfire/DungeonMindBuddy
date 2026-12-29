@@ -1,0 +1,129 @@
+import os
+from uuid import uuid4
+
+import pytest
+from apps.live_control_server.services import action_economy as e
+from tests.test_item_actions import setup
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed worker"
+)
+
+
+def test_shared_projection():
+    saved, sheet, x, _ = setup()
+
+    def quote():
+        return e.Turn(saved, x.actor, vars(sheet.sheet), [], uuid4())
+
+    t = quote()
+    t.commit(saved.draft, "Magic")
+    assert quote().equipment()["attack"]["spent"]
+    assert quote().choices["bonus"]
+    assert quote().reason("paid") == "Action spent this turn."
+
+
+def test_attack_continuation():
+    from apps.live_control_server.services import combat_items as c, cast_commit
+
+    saved, sheet, x, items = setup()
+    sheet.sheet.classes = "Fighter 6"
+
+    def miss(x):
+        nonlocal saved
+        ask = c.resolve(saved, sheet, x, items, [])
+        assert ask["status"] == "ask"
+        x.answers.append(c.Answer(request=ask["request"], value=[1]))
+        draft, *_ = c.resolve(saved, sheet, x, items, [])
+        saved=saved.model_copy(update={"draft":draft,"revision":saved.revision+1})
+
+    miss(x)
+
+    def quote():
+        return e.Turn(saved, x.actor, vars(sheet.sheet), [], uuid4())
+
+    assert quote().summary()["locked"] == ["bow"]
+    assert quote().summary()["attacks"] == 1
+    assert quote().reason("Magic")
+    second = x.model_copy(
+        update=dict(answers=[], cast=uuid4(), revision=saved.revision)
+    )
+    with pytest.raises(e.Conflict, match="Loading"):
+        miss(second)
+    items.append(dict(items[0], key="other"))
+    second = second.model_copy(update={"item":"other"})
+    miss(second)
+    assert quote().reason("Attack")
+    assert [(r.sequence, r.units) for r in saved.draft.expenditures] == [(1, 1), (2, 0)]
+    saved=saved.model_copy(update={"draft":cast_commit.undo(saved,second.cast)})
+    assert quote().summary()["attacks"] == 1
+    assert quote().reason("Magic")
+
+
+def test_response_survives_interruption_and_replay():
+    from application_state.combat_encounters.effects import (
+        EncounterEffects,
+        MechanicalHistory,
+        TurnAnchor,
+    )
+
+    saved, sheet, x, _ = setup()
+    state = saved.draft.effects = EncounterEffects(
+        cursor=1, processed=1, active=[], recent=[], pending=[], review_summons=[]
+    )
+
+    def quote(event=None):
+        return e.Turn(saved, "a", {}, [], event or uuid4())
+
+    def start(actor, n):
+        saved.draft.active_turn_entity_id = actor
+        state.history = MechanicalHistory(
+            version=1,
+            stream="s",
+            ticks=[dict(id=str(n), actor=actor, kind="turn.start", number=1)],
+            decisions=[],
+            intervals=[],
+        )
+
+    def decide(spend, pool="response"):
+        d = e.Decision(
+            actor="a",
+            revision=1,
+            cast=uuid4(),
+            adjust=pool,
+            spend=spend,
+            reason="Table decision",
+            commit=True,
+        )
+        saved.draft.expenditures = quote(d.cast).adjudicate(d).expenditures
+        with pytest.raises(e.Conflict):
+            quote(d.cast)
+
+    start("a", 1)
+    quote().commit(saved.draft, "Magic")
+    state.anchors = [TurnAnchor(actor="a", stream="s", id="1")]
+    state.history = None
+    assert quote().reason("Attack")
+    start("b", 2)
+    decide(True)
+    with pytest.raises(e.Conflict):
+        decide(True)
+    with pytest.raises(e.Conflict):
+        decide(False, "action")
+    start("b", 3)
+    assert quote().balances["response"]["left"] == 0
+    decide(False)
+    decide(True)
+    state.cursor = 0
+    assert quote().replay
+    with pytest.raises(e.Conflict):
+        decide(False)
+    state.cursor = 1
+    assert quote().balances["response"]["left"] == 0
+    start("a", 4)
+    assert quote().balances["response"]["left"] == 1
+    assert not quote().reason("Magic")
+    decide(True, "action")
+    assert quote().reason("Attack")
+    decide(False, "action")
+    assert not quote().reason("Attack")

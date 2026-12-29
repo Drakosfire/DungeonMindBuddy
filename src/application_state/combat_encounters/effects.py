@@ -393,7 +393,14 @@ class MechanicalHistory(_State):
                 raise ValueError("Missing mechanical decision")
 
 
+class TurnAnchor(_State):
+    actor: Identity
+    stream: Identity
+    id: Identity
+
+
 class EncounterEffects(_State):
+    anchors: list[TurnAnchor] = Field(default_factory=list, max_length=100, exclude_if=lambda v: not v)
     history: MechanicalHistory | None = Field(default=None, exclude_if=lambda value: value is None)
     active: list[OngoingEffect] = Field(max_length=100)
     pending: list[EffectPrompt] = Field(max_length=500)
