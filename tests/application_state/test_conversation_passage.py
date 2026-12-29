@@ -782,7 +782,7 @@ def test_repeated_document_selection_and_undo(chat, clarify):
     saved = chat.post("play", f"Replace {which}dusk with dawn in Mirathorn.")
     if clarify:
         assert saved["user_question"]["mode"] == "edit_location"
-        assert "Mirathorn" in saved["assistant_text"]
+        assert saved["assistant_text"].startswith("Where in “Mirathorn” should I make this edit?")
         assert not saved.get("saved_document")
     else:
         assert saved["saved_document"]
