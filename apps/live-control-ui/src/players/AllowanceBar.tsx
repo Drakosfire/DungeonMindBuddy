@@ -21,10 +21,12 @@ export function AllowanceBar({value,casting,actor}:{value:Allowances;casting:Cas
     explain("");warn("");
   }
   async function record(b:Balance){
-    if(!reason.trim()||busy)return;
+    if(busy||(b.left>0&&!reason.trim()))return;
+    if(!b.left)choose();
+    warn("");
     wait(true);
     try{
-      const result=await casting.send({actor,adjust:b.key,spend:b.left>0,reason:reason.trim(),cast:crypto.randomUUID()});
+      const result=await casting.send({actor,adjust:b.key,spend:b.left>0,reason:b.left?reason.trim():"GM reset",cast:crypto.randomUUID()});
       if(result.status!=="saved")throw Error("Refresh the sheet before adjusting this turn.");
       choose();
     }catch(err){warn(err instanceof Error?err.message:"Reopen the encounter to check the ruling.");}
@@ -37,23 +39,23 @@ export function AllowanceBar({value,casting,actor}:{value:Allowances;casting:Cas
       const state=off?"—":!b.left?"spent":value.hold?"held":"ready";
       const verb=b.left?"Record":"Restore";
       return <button key={b.key} type="button" disabled={busy||off||value.replay}
-        title={off?"Available on their turn":verb+" "+b.label+" · GM ruling"}
-        aria-expanded={pool?.key===b.key} data-state={state}
-        onClick={()=>choose(b.key)}>{label} <strong>{state}</strong></button>;
+        title={off?"Available on their turn":b.left?verb+" "+b.label+" · GM ruling":"Restore "+b.label+" only · HP, slots and items stay as recorded"}
+        aria-expanded={b.left?pool?.key===b.key:undefined} data-state={state}
+        onClick={()=>b.left?choose(b.key):void record(b)}>{label} <strong>{state}</strong></button>;
     })}
     {value.hold&&<small role="status">{value.hold}</small>}
-    {pool&&<form onSubmit={e=>{e.preventDefault();void record(pool);}} onKeyDown={e=>{
+    {pool&&pool.left>0&&<form onSubmit={e=>{e.preventDefault();void record(pool);}} onKeyDown={e=>{
       if(e.key==="Escape"){e.stopPropagation();choose();}
     }}>
       <label>GM ruling · {pool.label}
         <input autoFocus placeholder="Ability or reason" maxLength={160} required value={reason}
           disabled={busy} onChange={e=>explain(e.target.value)}/>
       </label>
-      <button disabled={busy||!reason.trim()} type="submit">{pool.left?"Record use":"Restore"}</button>
+      <button disabled={busy||!reason.trim()} type="submit">Record use</button>
       <button type="button" disabled={busy} onClick={()=>choose()} aria-label="Cancel ruling">×</button>
       <small>Changes this allowance only. HP, slots and items stay as recorded.</small>
       {value.rulings.map((r,i)=><small key={i}>{r.label} {r.spent?"used":"restored"} · {r.text}</small>)}
-      {error&&<small role="alert">{error}</small>}
     </form>}
+    {error&&<small role="alert">{error}</small>}
   </div>;
 }
