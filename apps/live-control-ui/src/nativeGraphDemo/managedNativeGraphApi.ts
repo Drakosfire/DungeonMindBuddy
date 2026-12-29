@@ -30,6 +30,9 @@ const CONFIRM_PATH = `${BASE}/confirm`;
 const OPERATIONS_READ_PATH = `${BASE}/operations/read`;
 const INSPECTION_READ_PATH = "/api/live/native-graph-inspection/read";
 
+const graphTimingHeaders: Record<string, string> = graphStartupTimingEnabled
+  ? { "X-Buddy-Graph-Timing": "1" } : {};
+
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 interface ManagedBinding {
@@ -351,12 +354,8 @@ export function createManagedNativeGraphApi(
     activeControllers.add(controller);
     try {
       if (path === GRAPH_PATH) markGraphStartup("projection request started");
-      const headers = graphStartupTimingEnabled && (path === PREPARE_PATH || path === CONFIRM_PATH)
-        ? new Headers(init.headers) : undefined;
-      headers?.set("X-Buddy-Graph-Timing", "1");
       const response = await fetcher(path, {
         ...init,
-        ...(headers ? { headers } : {}),
         signal: controller.signal,
         cache: "no-store",
         redirect: "error",
@@ -401,7 +400,7 @@ export function createManagedNativeGraphApi(
       const input = body as unknown as NativePrepareRequest;
       const { response, body: value } = await send(PREPARE_PATH, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: { Accept: "application/json", "Content-Type": "application/json", ...graphTimingHeaders },
         body: JSON.stringify({
           ...input,
           managed_world_id: managedWorldId,
@@ -440,7 +439,7 @@ export function createManagedNativeGraphApi(
       }
       const { response, body: value } = await send(CONFIRM_PATH, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: { Accept: "application/json", "Content-Type": "application/json", ...graphTimingHeaders },
         body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operationId }),
         signal: init.signal,
       }, startedGeneration);
@@ -503,6 +502,7 @@ export function createManagedNativeGraphApi(
         method: "POST",
         headers: {
           Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1",
+          ...(path === CONFIRM_PATH ? graphTimingHeaders : {}),
           ...(base ? { "X-Buddy-Graph-Display": base.key } : {}),
         },
         body: JSON.stringify(checkDraft && path === OPERATIONS_READ_PATH
@@ -614,7 +614,7 @@ export function createManagedNativeGraphApi(
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
+            ...graphTimingHeaders,
             "X-Buddy-Graph-Projection": retained?.validator ?? "1",
             "X-Buddy-Graph-Display": "1",
             ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
