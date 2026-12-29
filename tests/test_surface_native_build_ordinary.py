@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.page_fixtures import create_page_fixture, save_page
-from tests.test_native_plan_assertions import lane as lane, publish, admit_unrelated
+from tests.test_native_plan_assertions import publish, admit_unrelated, install_passage_reader
 from tests.test_build_jev_estimated_continuations import counter
 from application_state.agent_conversation import AgentConversationService, types as t
 from application_state.agent_conversation.native_plan_assertions import POLICY as NATIVE_ANSWER_POLICY
@@ -20,6 +20,15 @@ from apps.live_control_server.services.workspace_document_registry import get_wo
 
 
 STORED_STATBLOCK_EVIDENCE_ID = "ev:" + "a" * 64
+
+
+@pytest.fixture
+def lane(application_state_dsn, tmp_path, monkeypatch):
+    from tests.test_source_statements import make_lane
+
+    fixture = make_lane(tmp_path, monkeypatch, narrow=True)
+    install_passage_reader(monkeypatch, type(fixture.repo.open_native_source_view(fixture.world.world_id)), [])
+    return fixture
 
 
 def test_source_projection_requires_exact_live_detached_checkpoint():
