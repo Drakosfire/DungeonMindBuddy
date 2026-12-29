@@ -1,4 +1,4 @@
-# What can change a decision after Jev?
+# What can change a decision after Action?
 
 Baseline [2bd01d2963b](https://github.com/Drakosfire/DungeonMindBuddy/tree/2bd01d2963b4a26ba113dd4f5da1082501ec5aa3). This is a source inventory and a review of retained evidence. Only the examples below establish observed behavior. A code path alone establishes neither frequency nor reachability for a particular principal.
 
@@ -50,7 +50,13 @@ The [writer](../../src/application_state/agent_conversation/native_evidence_view
 
 In the signed-in test World, a fresh Build question about a linked fact returned the correct object and location. The exact Luna request contained the label and location, no link destination, no document ID from that target and no unrelated second paragraph. After reload, the saved answer matched and its citation reopened the linked original. The trace window was 7.6 seconds. This is one production check, separate from Elderwyld scores.
 
-**Open Action conflict.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary. Compare the existing page-only and comparison contrasts with the actual deployed provider and record offered versus executed scope before changing enrollment. Do not attribute these results to a second Jev vote.
+**Open page scope issue.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary. Keep Flash enrolled per the [release decision](../Roadmaps/ROADMAP-agent-intelligence.md). Check selected scope separately from actual reads.
+
+## Historical preparation
+
+[#10116](https://github.com/Drakosfire/DungeonMindBuddy/pull/10116) and [serving #10118](https://github.com/Drakosfire/DungeonMindBuddy/pull/10118) distinguish historical preparation from a currently linked lineup. Existing Right Action cases included two current questions and three historical turns. [Jev #651](https://github.com/Drakosfire/DungeonOverMind/pull/651) and [Flash #652](https://github.com/Drakosfire/DungeonOverMind/pull/652) each moved from 4/5 to 5/5. R02 switched to read_source. Action HTTP median/p95 in ms went from 292/722 to 278/317 for Jev and 698/802 to 721/743 for Flash. Estimated five-call costs went from $0.000206 to $0.000213 and $0.000101 to $0.000242 respectively. These are routing measurements only.
+
+After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52628930862), signed-in Combat Tracker in the isolated test World showed the original plan, then the prepared roster, then the closing reflection confirming none of those enemies appeared. All three replies survived reload and the closing citation reopened. The workspace had no current encounter. This checks historical follow-up and persistence only. It does not independently confirm the session number or competition with a linked roster.
 
 ## Elderwyld evidence
 
