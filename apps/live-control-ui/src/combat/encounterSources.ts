@@ -13,10 +13,15 @@ export function cell<T>(load:()=>Promise<T>){
   let pending:Promise<T>|undefined;
   return {
     peek:()=>value,
+    clear(){pending=undefined;value=undefined;},
     read(){
       if(value!==undefined)return Promise.resolve(value);
-      return pending??=Promise.resolve().then(load).then(result=>value=result)
-        .finally(()=>{pending=undefined});
+      if(pending)return pending;
+      const next:Promise<T>=Promise.resolve().then(load).then(result=>{
+        if(pending===next)value=result;
+        return result;
+      }).finally(()=>{if(pending===next)pending=undefined;});
+      return pending=next;
     },
   };
 }

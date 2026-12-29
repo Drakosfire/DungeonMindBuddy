@@ -1,8 +1,9 @@
+import {PreparedActor} from "../combat/preparedTurn";
 import {combatSheetRead} from "./combatSheetRead";
 import {Spells} from "./Spells";
 import {Availability} from "./Availability";
 import {ReadingReview} from "./ReadingReview";
-import {useEffect,useState} from "react";
+import {useContext,useEffect,useState} from "react";
 import {InvalidSheet,PreviewUnavailable,message,readCharacter,type SavedReading,type Catalog,type Snapshot} from "./api";
 import {ReadingView} from "./Reading";
 import {SheetActions} from "./SheetActions";
@@ -20,20 +21,28 @@ export function CharacterReader(props:ReaderProps){
 
 function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
   const combat=!!combatSpells;
-  const [savedData,set]=useState<SavedReading|null>();
+  const prepared=useContext(PreparedActor);
+  const [savedData,set]=useState<SavedReading|null|undefined>(()=>prepared?.reading.peek());
+  // Keep the inspected printed row mounted while retiring the old reading.
+  const [owner,replace]=useState(prepared?.scope);
+  if(owner!==prepared?.scope){
+    replace(prepared?.scope);
+    set(prepared?.reading.peek());
+  }
   const data=turnPending?undefined:savedData;
   const [error,fail]=useState("");
   const [showSource,reveal]=useState(!combat);
   const [request,retry]=useState({preview:false});
   useEffect(()=>{
-    if(turnPending){fail("");set(undefined);return;}
+    fail("");
+    if(turnPending){set(undefined);return;}
     const controller=new AbortController();
     const {signal}=controller;
     // Avoid duplicate requests on StrictMode mount.
     void Promise.resolve().then(async()=>{
       if(signal.aborted)return;
       try{
-        const read=()=>readCharacter(world,catalog,record,false,signal);
+        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal);
         const saved=request.preview?null:await combatSheetRead(read,()=>!signal.aborted);
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.
@@ -50,7 +59,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
       }catch(e){if(!signal.aborted)fail(message(e));}
     });
     return ()=>controller.abort();
-  },[world,catalog,record,request,combat,turnPending]);
+  },[world,catalog,record,request,combat,turnPending,prepared?.scope]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
   if(!data)return <>
     {combatSpells?combatSpells():(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}

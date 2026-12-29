@@ -418,3 +418,111 @@ it("keeps corpus text across switches and retries a rejected load",async()=>{
   expect(screen.getByText("Brute sheet")).toBeVisible();
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+import {EncounterInventory} from "../players/Inventory";
+import {waitFor} from "@testing-library/react";
+import type {Casting} from "./AttackCast";
+import type {CombatEncounterRecord} from "./combatTypes";
+
+it("paints a prepared sheet and actions synchronously without another request, gated by saved turn",async()=>{
+  const value=draft();
+  const actor=value.entities[0];
+  Object.assign(actor,{hp:15,mechanics_snapshot:null,player_sheet:{native_world_id:"n",pc_id:"p",revision:2,operation_id:"op",initiative_bonus:null}});
+  const record={pc_id:"p",revision:2,operation_id:"op",digest:"digest",
+    sheet:{...fromFields([]),name:"Scout",level:2,inventory:"Old rope",spellcasting:"Light"},created_at:"2026-01-01"};
+  const paper=vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"n",binding_version:4,sheets:[record]} as players.Catalog);
+  const reading=vi.spyOn(players,"readCharacter").mockResolvedValue(null);
+  const gear=vi.spyOn(combatApi,"readEncounterInventory").mockImplementation(async saved=>({
+    encounter_id:"e",revision:saved.revision,campaign:"c",session:3,items:[],campaigns:[],expected:1,graph_revision:"g",can_review:false,
+  }));
+  const directions=vi.fn().mockResolvedValue({status:"directions",grants:[],abilities:[],
+    economy:{balances:[{label:"Action",key:"action",left:1}],active:true,rulings:[],locked:[]}});
+  const page=(revision:number,pending=false)=><EncounterInventory.Provider value={{saved:{
+    world_id:"w",encounter_id:"e",revision,draft:value,placement:{campaign:"c",session:3}
+  } as CombatEncounterRecord}}>
+    <CombatRosterWorkspace draft={value} playerWorld="w" turnPending={pending} renderRow={row}
+      casting={{key:String(revision),directions,allowances:async()=>{throw Error()}} as unknown as Casting}/>
+  </EncounterInventory.Provider>;
+  const {rerender}=render(page(1));
+  await waitFor(()=>expect(gear).toHaveBeenCalledTimes(1));
+  const open=()=>fireEvent.click(screen.getByText("Project Bridge brute"));
+  for(let i=0;i<2;i++){
+    open();
+    expect(screen.getByText("Scout")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Action ready"})).toBeVisible();
+    expect(screen.queryByText(/Checking equipment|Opening player|Loading spells/)).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Close projected statblock"}));
+  }
+  expect([paper,reading,directions,gear].map(fn=>fn.mock.calls.length)).toEqual([1,1,1,1]);
+  open();
+  fireEvent.click(screen.getByRole("button",{name:"Action ready"}));
+  const field=screen.getByPlaceholderText("Ability or reason");
+  fireEvent.change(field,{target:{value:"Defending the bridge"}});
+  fireEvent(document,new Event("visibilitychange"));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("Defending the bridge");
+  fireEvent.click(screen.getByRole("button",{name:"Cancel ruling"}));
+  await waitFor(()=>expect(gear).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button",{name:"Close projected statblock"}));
+  rerender(page(1,true));
+  open();
+  expect(screen.getByText("Scout")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+  expect(gear).toHaveBeenCalledTimes(2);
+  const spell=screen.getByRole("button",{name:"Light"});
+  fireEvent.click(spell);
+  spell.focus();
+  directions.mockResolvedValue({status:"directions",grants:[],economy:{
+    balances:[{label:"Action",key:"action",left:0}],active:true,rulings:[],locked:[]}});
+  rerender(page(2));
+  await screen.findByRole("button",{name:"Action spent"});
+  expect(spell).toHaveFocus();
+  expect(spell).toHaveAttribute("aria-expanded","true");
+  expect(gear).toHaveBeenCalledTimes(3);
+  expect(paper).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
+  await waitFor(()=>expect(gear).toHaveBeenCalledTimes(4));
+  let old!:(value:unknown)=>void;
+  directions.mockImplementationOnce(()=>new Promise(resolve=>{old=resolve;}));
+  fireEvent(document,new Event("visibilitychange"));
+  await waitFor(()=>expect(directions).toHaveBeenCalledTimes(4));
+  fireEvent(document,new Event("visibilitychange"));
+  await screen.findByRole("button",{name:"Action spent"});
+  const {act}=await import("@testing-library/react");
+  await act(async()=>old({status:"directions",grants:[],economy:{
+    balances:[{label:"Action",key:"action",left:1}],active:true,rulings:[],locked:[]}}));
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+  expect(screen.getByRole("button",{name:"Action spent"})).toBeVisible();
+  expect(spell).toHaveAttribute("aria-expanded","true");
+  for(const kind of ["summon-panel","attack-wizard tracker-cast"]){
+    const form=document.createElement("section");
+    form.className=kind;
+    document.body.append(form);
+    const prior=gear.mock.calls.length;
+    await act(async()=>{fireEvent(document,new Event("visibilitychange"));});
+    expect(gear).toHaveBeenCalledTimes(prior);
+    form.remove();
+    await waitFor(()=>expect(gear).toHaveBeenCalledTimes(prior+1));
+  }
+});
+
+it("forgets a prepared sheet on access change and rejects late results",async()=>{
+  const {setNativeGraphAccessToken}=await import("../api/liveTransport");
+  const {act}=await import("@testing-library/react");
+  const value=draft();
+  Object.assign(value.entities[0],{mechanics_snapshot:null,player_sheet:{
+    native_world_id:"n",pc_id:"p",revision:2,operation_id:"op",initiative_bonus:null}});
+  let deliver!:(result:players.Catalog)=>void;
+  const request=vi.spyOn(players,"roster").mockImplementationOnce(()=>new Promise(resolve=>{deliver=resolve;}))
+    .mockRejectedValue(Error("no access"));
+  const ui=render(<CombatRosterWorkspace playerWorld="w" draft={value} renderRow={row}/>);
+  try{
+    fireEvent.click(screen.getByText("Project Bridge brute"));
+    await waitFor(()=>expect(request).toHaveBeenCalledOnce());
+    act(()=>setNativeGraphAccessToken("different-scope"));
+    await screen.findByText(/Pinned sheet unavailable/);
+    await act(async()=>deliver({native_world_id:"n",sheets:[{pc_id:"p",revision:2,operation_id:"op",
+      sheet:{...fromFields([]),name:"Earlier identity"}}]} as players.Catalog));
+    expect(screen.queryByText("Earlier identity")).toBeNull();
+  }finally{ui.unmount();setNativeGraphAccessToken(null);}
+});
