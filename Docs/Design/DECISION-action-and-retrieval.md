@@ -366,3 +366,19 @@ that label again against the retained execution when reopening a request.
 Stored choices retain their original meaning. Deploy the matching reader and
 writer together. After new writes, use forward recovery with a reader that
 understands the focus and comparison fields.
+
+## Graph discovery performance contract
+
+Keep each ordered group of entity keys in one authorized Core claim read.
+A later group can depend on results from an earlier one. Never perform
+individual object display reads to assemble a group. Pass the same bounded
+fact cache to record search and claim reads. Reuse a digest only for the
+identical immutable assertion on the same revision. Verify endpoint and
+evidence dependencies, audience, binding and release authority on every
+request. A cache hit proves nothing about current access.
+
+Reader, cache and storage changes must retain the ordinary query path and
+pass [the populated Graph guard](../Reports/REPORT-record-graph-discovery.md#regression-guard)
+before release. Equal answers alone cannot justify retiring the faster reader.
+CI checks grouped work and reuse without a private fixture. Measure the
+private corpus separately from model calls and end-to-end chat delivery.

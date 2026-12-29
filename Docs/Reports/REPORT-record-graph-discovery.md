@@ -29,3 +29,33 @@ A separate verification with the pinned Core and WorldKeeper packages matched al
 The per-entity loop and uncached digest selection were introduced on the record path in 7e5f8b553 (December 25 Mountain time), integrated in 2094f1129 (#9350). These measurements isolate their costs on today's storage. The December comparison also includes other changes between the two builds.
 
 These figures supersede an exploratory pass that used truncated display labels for X01 and X04. All four question strings here come from trace.exchange.user_text. The isolated fact-cache measurement overlapped a short unrelated test run. Compare the two integrated runs for the overall effect.
+
+## Regression guard
+
+Run this release check on the same controlled host for changes to Graph
+storage, discovery, caching, admission or projection. Use the approved private
+December 29 Elderwyld fixture (active event 4019, epoch 2689), its matching
+source proofs, and the original seven-string UTF-8 JSON file. Keep dumps,
+questions and credentials outside Git and CI. The private lab retains
+`elder.gz`, `sources.gz` and `full/questions.json`. Restore only into a
+disposable local PostgreSQL instance with the matching Core schema. The
+database must be named `current`. Supply its loopback DSN including port
+through ELDERWYLD_LAB_DSN. Never use a tunnel to production. The component
+replay uses a fixed GM fixture grant and makes no App or model calls.
+
+    uv run --locked python -m scripts.elderwyld_graph_guard "$PRIVATE/full/questions.json"
+
+The script checks the workload bytes and pinned authority, probes one
+name, then runs three ordered passes. It compares all 21 proofs against
+the serving reader's stored fingerprints, including claims, order, hops,
+gaps and evidence references. Retain stdout and exit status privately.
+Any error or nonzero exit blocks release. Require median ≤400 ms, nearest
+rank p95 ≤650 ms and neither more than 15% above the accepted optimized
+baseline (365 and 545 ms). Do not reset the baseline on a failure. A new
+fixture or host needs a reviewed matched comparison before changing the
+manifest. Never substitute live authorization timings for this component
+threshold. Verify those separately on the serving image.
+
+The World conversation workflow runs the synthetic work-count checks in
+`tests/test_graph_performance_guard.py` and the ordered-key test from
+`tests/test_record_graph_discovery.py`. These run without model access.
