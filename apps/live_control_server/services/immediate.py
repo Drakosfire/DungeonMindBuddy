@@ -438,7 +438,11 @@ def inspect(scope, version, saved, actor):
     if not saved.placement:
         return []
     row = member(saved.draft, actor)
-    data = owner_data(scope, version, saved, row)
+    return _directions(saved, row, owner_data(scope, version, saved, row))
+
+
+def _directions(saved, row, data):
+    actor = row.id
     from . import combat_items as items
 
     offers = []
@@ -480,6 +484,28 @@ def inspect(scope, version, saved, actor):
     return offers
 
 
+def _player_options(scope, version, saved, row):
+    """One current sheet and custody read for the open actor's turn controls."""
+    ensure(saved.placement.binding_version == version, "Choose a saved, placed turn.")
+    sheet = pinned(scope, row)
+    entries, _, _, keys = _features(scope, sheet)
+    stats = vars(sheet.sheet)
+    rows, _ = combat_inventory.reviews(scope, version, sheet.pc_id, saved.placement)
+    grants = _directions(saved, row, (entries, stats, rows))
+    abilities = [
+        activations.quote(saved, row.id, key, stats, rows, "inspect-activation")[1]
+        for key in keys
+    ]
+    turn = economy.Turn(saved, row.id, stats, rows, "inspect", granted=list(keys))
+    return dict(
+        status="directions",
+        grants=grants,
+        abilities=abilities,
+        economy=turn.summary(),
+        menu=dict(status="standard", **standard_actions.inspect(turn, row, stats, keys)),
+    )
+
+
 def handle(scope, version, encounter_id, x, authorize, principal=None):
     from .combat_cast import _standard
     from .combat_items import actor
@@ -497,6 +523,12 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
         return dict(status="saved", record=saved.model_dump(mode="json", by_alias=True))
     ensure(saved.revision == x.revision)
     if isinstance(x, Inspect):
+        if saved.placement and not x.recipient:
+            row = member(saved.draft, x.actor)
+            if row.player_sheet:
+                reply = _player_options(scope, version, saved, row)
+                authorize()
+                return reply
         grants = inspect(scope, version, saved, x.actor)
         if x.recipient:
             ensure(

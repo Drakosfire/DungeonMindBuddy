@@ -411,9 +411,19 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     if printed in ("activate", "free", "standard"):
         def call(x,auth=lambda:None):
             return grants.handle(scope,3,saved.encounter_id,x,auth)
+        projection = grants.Inspect(actor="a",directions=True,revision=saved.revision)
+        def revoked():
+            raise ApplicationStateConflictError("late revocation")
+        with pytest.raises(ApplicationStateConflictError,match="late revocation"):
+            call(projection,revoked)
+        with pytest.raises(ApplicationStateConflictError):
+            call(projection.model_copy(update={"revision":saved.revision+1}))
+        together=call(projection)
+        assert together["economy"] == view(saved)["economy"]
         if printed=="standard":
             actions=grants.standard_actions
             menu=call(actions.Inspect(actor="a",standard=True,revision=saved.revision))
+            assert together["menu"]==menu
             assert len(menu["roots"])==12 and len(menu["grants"][0]["roots"])==3
             use=actions.Use(actor="a",form="extend",grant=k,cast=uuid4(),commit=True,
                             facts={"speed":30},revision=saved.revision)

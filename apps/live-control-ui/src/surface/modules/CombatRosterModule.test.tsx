@@ -5,7 +5,7 @@ import * as playersApi from '../../players/api';
 import {fromFields} from '../../players/importSheet';
 import {playerActor} from '../../players/CombatPlayers';
 import {rollEnemyInitiative} from '../../combat/combatTurn';
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {testCombatLocks} from "../../combat/combatRecovery.testSupport";
 import {combatRecoveryKey, combatSelectionKey} from "../../combat/combatRecovery";
@@ -1035,6 +1035,45 @@ describe("CombatRosterModule", () => {
     await waitFor(() => expect(screen.getByLabelText("Encounter title")).toHaveValue("Server latest"));
     expect(await screen.findByText("Saved · rev 2")).toBeInTheDocument();
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("submits a pinned player's turn without the text-edit delay and waits for acknowledgement", async()=>{
+    const sheet={pc_id:"p",operation_id:crypto.randomUUID(),revision:1,digest:"a".repeat(64),
+      created_at:"",sheet:fromFields([{CharacterName:"Pilot","CLASS  LEVEL":"Pilot 6"}])};
+    const initial=record();
+    const pc=playerActor(sheet,"w");
+    const other={...pc,id:"other",name:"Other",order:2,player_sheet:{...pc.player_sheet!,pc_id:"other",operation_id:crypto.randomUUID()}};
+    initial.draft.entities=[pc,other];
+    initial.draft.active_turn_entity_id=pc.id;
+    initial.draft.round_start_entity_id=pc.id;
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,"listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    vi.spyOn(playersApi,"roster").mockResolvedValue({native_world_id:"w",sheets:[sheet]} as playersApi.Catalog);
+    vi.spyOn(playersApi,"readCharacter").mockResolvedValue(null);
+    const read=vi.spyOn(combatApi,"turnAllowances").mockReturnValue(new Promise(()=>{}));
+    const pending=deferred<CombatEncounterRecord>();
+    const next=deferred<CombatEncounterRecord>();
+    const save=vi.spyOn(combatApi,"saveWorldCombatEncounter").mockReturnValueOnce(pending.promise).mockReturnValue(next.promise);
+    mount(undefined,true);
+    fireEvent.click(await screen.findByLabelText("Open player sheet for Pilot"));
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
+    try{
+      fireEvent.click(screen.getByLabelText("Set Other as current actor"));
+      act(()=>vi.advanceTimersByTime(1));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][3].active_turn_entity_id).toEqual(other.id);
+      fireEvent.click(screen.getByLabelText("Set Pilot as current actor"));
+      expect(read).toHaveBeenCalledTimes(1);
+    }finally{vi.useRealTimers()}
+    expect(await screen.findByText("Waiting for the turn to save…")).toBeVisible();
+    pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[1][3].active_turn_entity_id).toEqual(pc.id);
+    next.resolve({...initial,revision:3,draft:save.mock.calls[1][3]});
+    await waitFor(()=>expect(read).toHaveBeenLastCalledWith(initial.world_id,initial.encounter_id,3,pc.id));
   });
 
   it("starts the turn pointer at the first living combatant and advances the round on wrap", async () => {
