@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 
@@ -19,6 +20,15 @@ def hosted_discussion(monkeypatch):
     monkeypatch.setenv(hosted_auth.HOSTED_WORLD_ACCESS_ENV, json.dumps({"managed": ["owner", "peer"]}))
     monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner",
                         lambda world: "owner" if world == "managed" else None)
+
+    # History loads the container, including after a simulated ownership transfer.
+    def container(world, *, required_owner_subject=None):
+        owner = hosted_native_graph_access.catalog.get_world_owner(world)
+        if required_owner_subject is not None and owner != required_owner_subject:
+            raise hosted_native_graph_access.WorldContainerRegistryError("Unknown World")
+        return SimpleNamespace(world_id=world, owner_subject=owner)
+
+    monkeypatch.setattr(hosted_native_graph_access, "get_world_container", container)
 
     def identity(request):
         assert str(request.url) == "https://dms.example.test/api/auth/current-user"
