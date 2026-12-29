@@ -751,6 +751,8 @@ it("expires movement at departure and preserves rolled armor until the next own 
     {...shared,id:"ac",activation:{...link,kind:"armor",until:"next_start",value:5}},
   ];
   const start=withEffects(encounter(),{...due(focus),active,pending:[]});
+  const switched=step({...start,active_turn_entity_id:"wolf"});
+  expect(switched.effects?.active.map(e=>e.id)).toEqual(["ac"]);
   const away=step(start);
   expect(away.effects?.active.map(e=>e.id)).toEqual(["ac"]);
   const replay=step(step(away,"previous"));
