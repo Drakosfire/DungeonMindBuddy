@@ -210,7 +210,7 @@ class _PublishedPassage(Strict):
 
 class NativePublishedRecapCatalogV1(_PublishedPassage):
     # Historical catalogs can carry a registered ID without projecting it to the writer.
-    campaign_projection: Literal["request_local_v1"] | None = Field(
+    campaign_projection: Literal["request_local_v1", "equality_only_v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
@@ -305,7 +305,7 @@ def _published_passage(authority, source, passage, planning, record):
         selector_policy=record.model_fields["selector_policy"].default, sections=[section],
         body_bytes=passage.source_body_size, planning=planning)
     if record is NativePublishedRecapCatalogV1 and source.registered_campaign_id:
-        payload["campaign_projection"] = "request_local_v1"
+        payload["campaign_projection"] = "equality_only_v2"
     catalog = record.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
     if catalog.span_pin != pin:
@@ -1446,6 +1446,23 @@ def body_source_name(catalog):
     return catalog.source.presentation_name or catalog.sections[0].label
 
 
+def recap_campaign_scope(catalog: NativePublishedRecapCatalogV1, groups: dict[str, int], *,
+                         review: bool = False) -> str | int:
+    """A private join within this input. Never expose the registration key."""
+    campaign = catalog.source.registered_campaign_id
+    if not campaign or not catalog.campaign_projection:
+        raise ValueError("Campaign grouping requires a marked registered recap")
+    index = groups.setdefault(campaign, len(groups) + 1)
+    if catalog.campaign_projection == "request_local_v1":
+        # Reconstruct previously authorized provider bytes.
+        return index if review else f"Campaign group {index}"
+    label = ""
+    while index:
+        index, letter = divmod(index - 1, 26)
+        label = chr(ord("A") + letter) + label
+    return f"Link {label} (same campaign within this input only; no campaign name or number implied)"
+
+
 def model_body_frame_rows(source_authority, pairs, selector, *, search=None, catalog_count=None,
                           passage_supports=None):
     """Pure shared presentation of already owner-verified reads, not a read grant.
@@ -1472,8 +1489,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
             if catalog.campaign_projection:
-                campaign = catalog.source.registered_campaign_id
-                row["campaign_scope"] = campaign_groups.setdefault(campaign, f"Campaign group {len(campaign_groups) + 1}")
+                row["campaign_scope"] = recap_campaign_scope(catalog, campaign_groups)
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines
