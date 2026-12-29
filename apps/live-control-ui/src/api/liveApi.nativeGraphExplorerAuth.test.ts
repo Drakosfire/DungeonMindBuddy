@@ -8,11 +8,13 @@ async function setup(base = "") {
   return import("./liveApi");
 }
 
+const createContextRoute = ["create-context", "/api/live/native-graph-explorer/create-context", { managed_world_id: "managed-a" }] as const;
 const routes = [
   ["graph", "/api/live/native-graph-explorer/graph", { managed_world_id: "managed-a" }],
   ["prepare", "/api/live/native-graph-explorer/prepare", { managed_world_id: "managed-a", operation_id: "op-a" }],
   ["confirm", "/api/live/native-graph-explorer/confirm", { managed_world_id: "managed-a", operation_id: "op-a" }],
   ["operations-read", "/api/live/native-graph-explorer/operations/read", { managed_world_id: "managed-a", operation_id: "op-a" }],
+  createContextRoute,
 ] as const;
 
 it.each(routes)("authenticates only the exact managed explorer %s route", async (_name, path, body) => {
@@ -54,7 +56,7 @@ it("refuses a remote managed explorer destination before sending credentials", a
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it.each([routes[0], routes[3]])("renews the local graph cookie and retries the exact %s read body once", async (_name, path, body) => {
+it.each([routes[0], routes[3], createContextRoute])("renews the local graph cookie and retries the exact %s read body once", async (_name, path, body) => {
   const api = await setup();
   let sessionBoots = 0;
   let readCalls = 0;
