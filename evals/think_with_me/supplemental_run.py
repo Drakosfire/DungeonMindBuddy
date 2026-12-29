@@ -259,9 +259,7 @@ def provision(app, core, root, record, reader):
     prepared = native.corpus.prepare_native_source_context(
         managed_world_id=world, principal=principal
     )
-    capture = native.corpus.capture_native_sources(
-        managed_world_id=world, principal=principal, prepared=prepared
-    )
+    capture = native.fixture_capture(prepared, (status.evidence_ref_id,))
     member = only_source(capture)
     text = native.corpus.read_native_corpus_member(
         authority=prepared.authority,
