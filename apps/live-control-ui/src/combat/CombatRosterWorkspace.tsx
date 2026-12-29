@@ -1,3 +1,4 @@
+import {PreparedActor,usePreparedTurn} from "./preparedTurn";
 import {useEncounterSources,useSource} from "./encounterSources";
 import {ArmorValue} from "./DerivedArmor";
 import {ImmediateActions} from "../players/Immediate";
@@ -55,6 +56,7 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   const selected = draft.entities.find(entity => entity.id === selection?.id);
   const snapshot = selected?.mechanics_snapshot;
   const bank=useEncounterSources(draft,playerWorld,corpusScope,!!casting);
+  const {prepared,refresh}=usePreparedTurn(bank,draft,playerWorld,casting,!!spend,turnPending);
   const actorId = selected?.id;
   const source=actorId?bank.sources.get(actorId):undefined;
   const {value:markdown,error:corpusError}=useSource(source?.corpus);
@@ -116,7 +118,7 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       if (reader) reader.scrollTop = 0;
     }
   }, [actorId, !!snapshot, modal]);
-  const sheet = hasSource && selected && <>
+  const sheet = hasSource && selected && <PreparedActor.Provider value={prepared.get(selected.id)}>
     {!pin && snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
       {controls}
     </CombatSheetNavigation>}
@@ -125,14 +127,14 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       {!snapshot && controls}
     </header>}
     {!turnPending && !pin && markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
-    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={source?.identity} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={JSON.stringify([source?.identity,refresh])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : summary ? null
       : corpusError ? <p role="alert">{corpusError}</p>
       : markdown !== undefined ? <div className="combat-corpus-paper"><MarkdownDocumentReader markdown={markdown}/></div>
       : <p role="status">Opening the original corpus sheet…</p>}
-  </>;
+  </PreparedActor.Provider>;
 
   return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
     onKeyDownCapture={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>

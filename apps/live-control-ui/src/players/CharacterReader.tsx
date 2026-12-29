@@ -1,8 +1,9 @@
+import {PreparedActor} from "../combat/preparedTurn";
 import {combatSheetRead} from "./combatSheetRead";
 import {Spells} from "./Spells";
 import {Availability} from "./Availability";
 import {ReadingReview} from "./ReadingReview";
-import {useEffect,useState} from "react";
+import {useContext,useEffect,useState} from "react";
 import {InvalidSheet,PreviewUnavailable,message,readCharacter,type SavedReading,type Catalog,type Snapshot} from "./api";
 import {ReadingView} from "./Reading";
 import {SheetActions} from "./SheetActions";
@@ -14,13 +15,15 @@ export type ReaderProps={
 };
 export function CharacterReader(props:ReaderProps){
   const {world,catalog,record}=props;
-  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.operation_id,record.digest]);
+  const turn=useContext(PreparedActor);
+  const key=JSON.stringify([world,turn?.revision,catalog.native_world_id,catalog.binding_version,record.operation_id,record.digest]);
   return <Reader key={key} {...props}/>;
 }
 
 function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
   const combat=!!combatSpells;
-  const [savedData,set]=useState<SavedReading|null>();
+  const prepared=useContext(PreparedActor);
+  const [savedData,set]=useState<SavedReading|null|undefined>(()=>prepared?.reading.peek());
   const data=turnPending?undefined:savedData;
   const [error,fail]=useState("");
   const [showSource,reveal]=useState(!combat);
@@ -33,7 +36,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
     void Promise.resolve().then(async()=>{
       if(signal.aborted)return;
       try{
-        const read=()=>readCharacter(world,catalog,record,false,signal);
+        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal);
         const saved=request.preview?null:await combatSheetRead(read,()=>!signal.aborted);
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.

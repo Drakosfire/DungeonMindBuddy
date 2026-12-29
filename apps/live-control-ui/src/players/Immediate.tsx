@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from "react";
+import {PreparedActor} from "../combat/preparedTurn";
+import {useContext,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import type {Casting} from "../combat/AttackCast";
 import type {CombatEntity,CombatEncounterDraft} from "../combat/combatTypes";
@@ -32,18 +33,22 @@ export function ImmediateActions({actor,draft,casting,onTurn,compact}:Props){
 
 function Offers(props:Context){
   const {actor,read}=props;
-  const [abilities,update]=useState<Ability[]>([]);
-  const [grants,show]=useState<Grant[]>([]);
+  const actorPlan=useContext(PreparedActor);
+  const prepared=actorPlan?.id===actor.id?actorPlan.actions:undefined;
+  const initial=prepared?.peek();
+  const [abilities,update]=useState<Ability[]>(initial?.abilities??[]);
+  const [grants,show]=useState<Grant[]>(initial?.grants??[]);
   const [open,select]=useState<{grant:Grant;origin:HTMLButtonElement}>();
-  const [resolved,finish]=useState(false);
+  const [resolved,finish]=useState(!!initial);
   const summary=useRef<HTMLElement>(null);
   const [retry,again]=useState(0),[failed,fail]=useState(false);
   useEffect(()=>{
     let current=true;
+    if(initial&&!retry){props.onTurn?.(initial);return;}
     fail(false);finish(false);
     void Promise.resolve().then(async()=>{
       if(!current)return;
-      const reply=await read(actor.id);
+      const reply=await (prepared?.read()??read(actor.id));
       if(reply.status!=="directions")throw Error();
       if(current){
         finish(true);show(reply.grants);update(reply.abilities??[]);

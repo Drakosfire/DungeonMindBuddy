@@ -1,3 +1,4 @@
+import {PreparedActor} from "../combat/preparedTurn";
 import {pinnedPaper,cell,useSource,type Cell,type Paper} from "../combat/encounterSources";
 import {ItemHost} from "./ItemAction";
 import {AttackCast,type Casting,type Offer} from '../combat/AttackCast';
@@ -7,7 +8,7 @@ import {stagedOffer} from './api';
 import {Spells} from './Spells';
 import {companion,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
-import {useEffect,useRef,useState} from "react";
+import {useContext,useEffect,useRef,useState} from "react";
 import type {CombatEntity} from "../combat/combatTypes";
 import {type Catalog,type Snapshot} from "./api";
 import {CharacterSheet} from "./SheetView";
@@ -23,11 +24,13 @@ function Pinned({world,pin,paper,commands,turnPending,...action}:Props){
   const [local]=useState(()=>cell(()=>pinnedPaper(world,pin)));
   const {value:data,error}=useSource(paper??local);
   const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
+  const prepared=useContext(PreparedActor);
+  const initial=prepared?.inventory.peek()?.economy??prepared?.actions?.peek()?.economy;
   const key=action.casting?.key;
   return <div className="pc combat-player">
     <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}>
       {data?<CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
-        <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/>:
+        <CombatSpells turn={turnPending?undefined:turn?.key===key?turn?.value:initial} {...action} world={world} {...data} reading={reading}/>}/>:
         <CharacterSheet opening={action.actor.name} unavailable={!!error} commands={commands}/>}
     </ItemHost.Provider>
   </div>;
@@ -53,8 +56,9 @@ function CombatSpells(props:SpellProps){
 }
 function SpellOffers(props:SpellProps&{visible:boolean}){
   const {world,catalog,record,reading,visible}=props;
-  const [result,offer]=useState<Capability>();
-  const [card,update]=useState<SaveCard|null>(null);
+  const prepared=useContext(PreparedActor);
+  const [result,offer]=useState<Capability|undefined>(()=>prepared?.summon.peek());
+  const [card,update]=useState<SaveCard|null>(()=>(prepared?.pool?.peek())||null);
   const supported=!!props.spend;
   const [failed,fail]=useState(false);
   useEffect(()=>{
@@ -62,10 +66,10 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
     if(!visible)return;
     const controller=new AbortController();
     const {signal}=controller;
-    if(supported)void stagedOffer(world,catalog,record,signal).then(value=>{
+    if(supported)void (prepared?.pool?prepared.pool.read():stagedOffer(world,catalog,record,signal)).then(value=>{
       if(!signal.aborted)update(value);
     }).catch(()=>{if(!signal.aborted)fail(true);});
-    void companion(world,catalog,record,signal).then(data=>{
+    void (prepared?prepared.summon.read():companion(world,catalog,record,signal)).then(data=>{
       if(!signal.aborted)offer(data);
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
@@ -82,12 +86,12 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   useEffect(()=>{
     let current=true;
     if(!version)setOffers(undefined);
-    else if(visible&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
+    else if(visible&&ask.current)void (prepared?.spells?.read()??ask.current(props.actor.id,version)).then(rows=>{
       if(current)setOffers({key,rows});
     }).catch(()=>{if(current)setOffers({key,rows:null})});
     return ()=>{current=false};
   },[key,version,props.actor.id,visible]);
-  const rows=offers?.key===key?offers.rows:undefined;
+  const rows=offers?.key===key?offers.rows:version?prepared?.spells?.peek():undefined;
   return <>
     <Spells reading={reading} raw={record.sheet.spellcasting} combat
       balance={live&&<small>{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></small>}

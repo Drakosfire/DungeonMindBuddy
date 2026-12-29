@@ -1,3 +1,4 @@
+import {PreparedActor} from "../combat/preparedTurn";
 import {StandardActions} from "./StandardActions";
 import {ImmediateActions,canInspect,ClassAbilities,type Ability,type TurnOptions} from "./Immediate";
 import {AllowanceBar,PendingTurn,type Allowances} from "./AllowanceBar";
@@ -139,6 +140,29 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
   </details>;
 }
 
+export function checkedInventory(result:View,saved?:AnyCombatRecord|null):View{
+  const position=saved?.placement;
+  if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
+    result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
+    throw Error("Encounter changed. Reload inventory.");
+  }
+  // A location can contain several joined Graph labels. An unresolved
+  // endpoint is neither a place to print nor a GM default to persist.
+  // The server admits one World revision, then filters its records by campaign.
+  // Never turn that filter into a different Graph inspection scope.
+  if(result.items.some(i=>i.history.some(h=>h.campaign&&h.campaign!==result.campaign&&h.campaign!==position?.prior?.campaign))){
+    throw Error("Campaign changed. Reload inventory.");
+  }
+  const items=result.items.map(item=>{
+    const unknown=item.history.some(h=>
+      (h.subject&&h.from_name===h.subject&&item.place?.includes(h.subject))||
+      (h.target&&h.to_name===h.target&&item.place?.includes(h.target)));
+    return {...item,place:unknown?"":item.place,
+      name:item.key==="graph:"+item.name?"Unnamed item":item.name};
+  });
+  return {...result,items};
+}
+
 export function Inventory(props:Props){
   const {world,catalog,record}=props;
   const combat=useContext(EncounterInventory);
@@ -201,8 +225,10 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const pinnedGear=!!(position&&showAttacks&&record.sheet.inventory?.trim());
   const panel=useRef<HTMLDetailsElement>(null);
   const [retrying,recover]=useState(false);
-  const [scope,select]=useState<string>();
-  const [view,show]=useState<View>();
+  const prepared=useContext(PreparedActor);
+  const ready=prepared?.inventory.peek();
+  const [scope,select]=useState<string|undefined>(ready?.campaign);
+  const [view,show]=useState<View|undefined>(ready);
   const [busy,wait]=useState(false),[error,warn]=useState(""),[notice,announce]=useState("");
   const [editing,edit]=useState<Entry|"new">(),[through,at]=useState("");
   const identity={pc_id:record.pc_id,revision:record.revision,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version};
@@ -210,15 +236,17 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   // A mount, Strict Mode replay and the inventory shortcut share one read.
   const reading=useRef(false);
   const host=useContext(ItemHost);
-  // One response per mounted actor and saved revision. No shared balance cache.
-  const [options,receive]=useState<TurnOptions>();
+  const [options,receive]=useState<TurnOptions|undefined>(()=>prepared?.actions?.peek());
   const waiting=!!host?.casting?.directions&&canInspect(host.actor)&&!options;
   const economy=view?.economy??options?.economy;
   useEffect(()=>{
     if(options?.economy&&!view?.economy)host?.publish?.(options.economy);
   },[options]);
   const preload=!!showAttacks||!!host?.casting;
-  useEffect(()=>{if(preload)void load();},[preload]);
+  useEffect(()=>{
+    if(preload&&!view)void load();
+    else if(view?.economy)host?.publish?.(view.economy);
+  },[preload]);
   async function load(campaign?:string,time="",write?:object){
     if(reading.current)return;
     reading.current=true;
@@ -235,34 +263,17 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       if(campaign!==undefined)q.set("campaign",campaign);
       if(time)q.set("through",time);
       // Combat uses a read-only POST. Never include the observation write in recovery.
-      const read=async():Promise<View>=>saved
+      const fetchView=async():Promise<View>=>saved
         ?await (await import("../combat/combatApi")).readEncounterInventory(saved,record,combat?.run)
         :await (await api(world,"/inventory?"+q)).json();
+      const read=()=>prepared?prepared.inventory.read():fetchView().then(value=>checkedInventory(value,saved));
       const result=await combatSheetRead(read,
         ()=>!!panel.current&&(preload||panel.current.open),()=>recover(true));
-      if(saved&&(result.encounter_id!==saved.encounter_id||result.revision!==saved.revision||
-        result.campaign!==position?.campaign||result.session!==position.session||result.can_review)){
-        throw Error("Encounter changed. Reload inventory.");
-      }
-      // A location can contain several joined Graph labels. An unresolved
-      // endpoint is neither a place to print nor a GM default to persist.
-      // The server admits one World revision, then filters its records by campaign.
-      // Never turn that filter into a different Graph inspection scope.
-      if(result.items.some(i=>i.history.some(h=>h.campaign&&h.campaign!==result.campaign&&h.campaign!==position?.prior?.campaign))){
-        throw Error("Campaign changed. Reload inventory.");
-      }
-      const items=result.items.map(item=>{
-        const unknown=item.history.some(h=>
-          (h.subject&&h.from_name===h.subject&&item.place?.includes(h.subject))||
-          (h.target&&h.to_name===h.target&&item.place?.includes(h.target)));
-        return {...item,place:unknown?"":item.place,
-          name:item.key==="graph:"+item.name?"Unnamed item":item.name};
-      });
       if(result.economy&&panel.current)host?.publish?.(result.economy);
       // If the GM is already looking at the printed list, do not insert a
       // whole expanded group before it. Keep the World disclosure in place.
       if(pinnedGear&&readingGear===undefined)keepGear(!!panel.current?.open);
-      show({...result,items});select(result.campaign);
+      show(result);select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
         ?saving?"Save unconfirmed. Check inventory before saving again.":"World items unavailable. Retry from the sheet toolbar."
@@ -309,6 +320,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   function readScope(campaign?:string,time=""){
     showFilter(false);
     jumpTo(panel.current);
+    prepared?.inventory.clear();
     void load(campaign,time);
   }
   const retry=!view&&!!error;
