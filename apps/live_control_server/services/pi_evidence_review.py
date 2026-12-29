@@ -78,7 +78,7 @@ def _published_passages(execution):
         catalog = support.catalog
         if not isinstance(catalog, NativePublishedPassage):
             continue
-        campaign = None
+        recap = None
         _, text = support.passage()
         page = dict(role=ROLE, title=retained_quote_locator(body_source_name(catalog), saved_citations=True)[0],
                     text=retained_quote_locator(text, saved_citations=True)[0])
@@ -86,16 +86,18 @@ def _published_passages(execution):
             page.update(role=RECAP_ROLE, session=catalog.source.session_scope,
                         planning=catalog.planning, scope=RECAP_SCOPE)
             if catalog.campaign_projection:
-                campaign = catalog.source.registered_campaign_id
-        yield support.read.sequence, campaign, page
+                recap = catalog
+        yield support.read.sequence, recap, page
 
 
 def _ordered_pages(rows):
-    # Give separate campaigns stable request-local numbers without exposing IDs.
-    groups = {}
-    for _, campaign, page in sorted(rows, key=lambda row: row[0]):
-        if campaign:
-            page = dict(page, campaign_group=groups.setdefault(campaign, len(groups) + 1))
+    from application_state.agent_conversation.native_corpus import recap_campaign_scopes
+
+    ordered = sorted(rows, key=lambda row: row[0])
+    groups = recap_campaign_scopes((recap for _, recap, _ in ordered), review=True)
+    for _, recap, page in ordered:
+        if recap is not None:
+            page = dict(page, campaign_group=groups[recap.source.registered_campaign_id])
         yield page
 
 

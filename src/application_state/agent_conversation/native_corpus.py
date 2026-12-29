@@ -210,7 +210,7 @@ class _PublishedPassage(Strict):
 
 class NativePublishedRecapCatalogV1(_PublishedPassage):
     # Historical catalogs can carry a registered ID without projecting it to the writer.
-    campaign_projection: Literal["request_local_v1"] | None = Field(
+    campaign_projection: Literal["request_local_v1", "equality_only_v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
@@ -305,7 +305,7 @@ def _published_passage(authority, source, passage, planning, record):
         selector_policy=record.model_fields["selector_policy"].default, sections=[section],
         body_bytes=passage.source_body_size, planning=planning)
     if record is NativePublishedRecapCatalogV1 and source.registered_campaign_id:
-        payload["campaign_projection"] = "request_local_v1"
+        payload["campaign_projection"] = "equality_only_v2"
     catalog = record.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
     if catalog.span_pin != pin:
@@ -1446,6 +1446,30 @@ def body_source_name(catalog):
     return catalog.source.presentation_name or catalog.sections[0].label
 
 
+def recap_campaign_scopes(catalogs, *, review=False):
+    """One presentation per input, including any retained older citations."""
+    groups = {}
+    legacy = True
+    for catalog in catalogs:
+        if not isinstance(catalog, NativePublishedRecapCatalogV1) or not catalog.campaign_projection:
+            continue
+        campaign = catalog.source.registered_campaign_id
+        groups.setdefault(campaign, len(groups) + 1)
+        legacy &= catalog.campaign_projection == "request_local_v1"
+    if legacy:
+        # Reconstruct previously authorized provider bytes.
+        return groups if review else {key: f"Campaign group {index}" for key, index in groups.items()}
+    return {key: _campaign_link(index) for key, index in groups.items()}
+
+
+def _campaign_link(index: int) -> str:
+    label = ""
+    while index:
+        index, letter = divmod(index - 1, 26)
+        label = chr(ord("A") + letter) + label
+    return f"Link {label} (same campaign within this input only; no campaign name or number implied)"
+
+
 def model_body_frame_rows(source_authority, pairs, selector, *, search=None, catalog_count=None,
                           passage_supports=None):
     """Pure shared presentation of already owner-verified reads, not a read grant.
@@ -1457,7 +1481,8 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
     if passage_supports is None:
         passage_supports = (NativeBodySupport(selector(read), read, catalog)
                             for read, catalog in pairs)
-    campaign_groups = {}
+    passage_supports = tuple(passage_supports)
+    campaign_groups = recap_campaign_scopes(s.catalog for s in passage_supports)
     rows = []
     for support in passage_supports:
         excerpt, catalog = support.read.excerpt, support.catalog
@@ -1472,8 +1497,7 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
         if isinstance(catalog, NativePublishedRecapCatalogV1):
             row['recap_planning_status'] = catalog.planning
             if catalog.campaign_projection:
-                campaign = catalog.source.registered_campaign_id
-                row["campaign_scope"] = campaign_groups.setdefault(campaign, f"Campaign group {len(campaign_groups) + 1}")
+                row["campaign_scope"] = campaign_groups[catalog.source.registered_campaign_id]
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines

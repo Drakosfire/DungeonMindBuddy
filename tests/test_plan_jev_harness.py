@@ -1789,7 +1789,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
                     if review_move == "finish" or core_world:
                         assert observed["role"] == "saved_session_recap_v1" and observed["session"] == 31
-                        assert observed["campaign_group"] == 1 and "sole account" in observed["scope"]
+                        group = ("Link A (same campaign within this input only; no campaign name or number implied)"
+                                 if core_world else 1)
+                        assert observed["campaign_group"] == group and "sole account" in observed["scope"]
                     else:
                         assert observed["role"] == "saved_authored_reference_not_world_or_played_truth"
                 assert packet["parallel_tool_calls"] is False and packet["store"] is False
