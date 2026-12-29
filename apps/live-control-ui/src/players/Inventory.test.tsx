@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"https://buddy.example/players"}
 import {act,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
-import {useState,type ComponentProps} from "react";
+import {StrictMode,useState,type ComponentProps} from "react";
 import {EncounterInventory, Inventory as SheetInventory} from "./Inventory";
 import {api} from "./api";
 import type {Snapshot} from "./api";
@@ -306,13 +306,36 @@ it("keeps the shared Combat read through two drops and stops on a sheet switch",
   }finally{vi.useRealTimers();read.mockRestore();}
 });
 
-it("stops after one reconnect, labels incomplete inventory and leaves manual recovery available",async()=>{
-  const get=vi.mocked(api).mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch"))
-    .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(json(view));
-  render(<Inventory {...props}/>);open();
-  expect(await screen.findByRole("alert")).toHaveTextContent("World items unavailable");
+it("shows pinned gear immediately and shares one Players read with Attacks and Inventory",async()=>{
+  let finish!:(response:Response)=>void;
+  const get=vi.mocked(api).mockReset().mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  render(<StrictMode><Inventory {...props} showAttacks/></StrictMode>);
+  expect(get).toHaveBeenCalledTimes(1);
+  open();
   expect(screen.getByText("Rope")).toBeVisible();
-  expect(get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Update item")).toBeNull();
+  expect(screen.queryByText("Attack")).toBeNull();
+  finish(json(view));
+  expect(await screen.findByText("Gem")).toBeVisible();
+  expect(screen.queryByText("Rope")).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("gives Players the same reconnect schedule and leaves manual recovery available",async()=>{
+  const get=vi.mocked(api).mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.useFakeTimers();
+  try{
+    render(<Inventory {...props} showAttacks/>);open();
+    await act(()=>vi.advanceTimersByTimeAsync(499));
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(()=>vi.advanceTimersByTimeAsync(2501));
+    expect(get).toHaveBeenCalledTimes(3);
+    await act(()=>vi.advanceTimersByTimeAsync(8000));
+    expect(screen.getByRole("alert")).toHaveTextContent("World items unavailable");
+    expect(screen.getByText("Rope")).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(4);
+  }finally{vi.useRealTimers();}
+  get.mockReset().mockResolvedValueOnce(json(view));
   fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
   expect(await screen.findByText("Gem")).toBeVisible();
 });
