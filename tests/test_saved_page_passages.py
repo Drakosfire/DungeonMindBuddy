@@ -1059,9 +1059,11 @@ def test_nonregistry_search_reopens_only_matched_support(
 
 
 @pytest.mark.parametrize("recap", [False, True])
-@pytest.mark.parametrize("compare,attach", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize("compare,attach,explicit", [
+    (False, False, False), (True, False, False), (False, True, False), (False, False, True),
+])
 def test_world_open_build_page_uses_only_pinned_core_passages(
-        tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request, recap, compare, attach):
+        tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request, recap, compare, attach, explicit):
     from application_state.content import pages
     from apps.live_control_server.services import discussion_origin_read
     from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
@@ -1135,8 +1137,11 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
         core_world=world.world_id, lexical=not compare, attached=attached,
         message_override=("Compare what Éphanna heard on this page and the other page."
                           if compare else "What did Éphanna hear on this page?"),
+        writer_limitations=("partial_retrieval",) if explicit else (),
         recap=recap, saved_origin=origin, read_choice="read_saved_work_and_source" if compare else "read_saved_work")
     selected, = [e for e in turn.graph_context_execution.events if getattr(e, "core_focus", None)]
+    notices = [s.code for s in turn.completion.answer_segments if s.kind == "limitation"]
+    assert ("partial_retrieval" in notices) == (compare or explicit)
     assert bool(replay_checks) == compare
     assert selected.core_focus == ("comparison" if compare else "page") and selected.saved_origin is None
     citation, = turn.completion.native_body_citations
