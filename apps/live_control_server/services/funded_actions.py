@@ -343,6 +343,7 @@ def resolve(saved, row, x, turn, query, route):
     require("result" in raw, "Check the visible target, range and roll. Nothing spent.")
     return dict(
         raw,
+        replace=f.replace,
         ended=ended,
         target=facts.get("target"),
         expires=draft.round
@@ -364,7 +365,17 @@ def project(row, route, result):
             notes=f"+{out['standard']['value']} ft this turn.",
         )
     if "temporary" in out:
-        events.append(dict(target=row.id, hit=False, temporary=out["temporary"]))
+        term = next(t for t in route["effect"]["effects"] if t["kind"] == "temporary")
+        until = next((v for v in term["until"] if v != "depletion"), None)
+        expiry = row.temp_expires if result.get("replace") == "keep_old" else until
+        events.append(
+            dict(
+                target=row.id,
+                hit=False,
+                temporary=out["temporary"],
+                temp_expires=expiry,
+            )
+        )
         extra["funded_bundle"] = True
     if "hit" in out:
         event = dict(target=out["target"], hit=out["hit"])

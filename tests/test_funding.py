@@ -339,3 +339,24 @@ def test_transfer_requires_drop_retains_deadline_and_undo():
     marked.draft.effects.active = []
     with pytest.raises(Conflict):
         apply(marked, stats, state, **move)
+
+
+def test_owned_temporary_points_expire_once_and_undo():
+    before, stats, state = fixture("Ranger", "Human")
+    actor = before.draft.entities[0]
+    actor.temp_hp = 1
+    actor.temp_expires = "finish_long_rest"
+    restored = apply(before, stats, state, occurrence="finish_long_rest")
+    assert not restored.draft.entities[0].temp_hp
+    undone = f.cast_commit.undo(restored, restored.draft.last_cast.cast)
+    assert (
+        undone.entities[0].temp_hp == 1
+        and undone.entities[0].temp_expires == "finish_long_rest"
+    )
+    actor.temp_expires = None
+    assert (
+        apply(before, stats, state, occurrence="finish_long_rest")
+        .draft.entities[0]
+        .temp_hp
+        == 1
+    )

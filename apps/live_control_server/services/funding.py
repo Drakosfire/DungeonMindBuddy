@@ -235,6 +235,9 @@ def settle(saved, row, x, turn, state):
         changes = {x.correct: x.remaining}
         label = "Correct " + view["accounts"][x.correct]["label"]
     elif x.occurrence:
+        if row.temp_expires == x.occurrence and row.temp_hp:
+            events = [dict(target=row.id, hit=False, temporary=0)]
+            extra["funded_bundle"] = True
         label = x.occurrence.replace("_", " ").capitalize()
     else:
         check(continuing or (route["ready"] and not route["hold"]))

@@ -202,7 +202,12 @@ def change(saved, attempt, result, payment=None):
                 for field in ("hp", "temp_hp", "conditions", "defeated")
             },
         )
+        if "temp_expires" in row:
+            prior[k].setdefault("temp_expires",row["temp_expires"])
         if "temporary" in event:
+            row.pop("temp_expires",None)
+            if event.get("temp_expires"):
+                row["temp_expires"]=event["temp_expires"]
             row["temp_hp"] = event["temporary"]
             continue
         if "restored" in event:
@@ -212,6 +217,8 @@ def change(saved, attempt, result, payment=None):
             continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
+        if not row["temp_hp"]:
+            row.pop("temp_expires",None)
         if "death_marker" in event:
             if not life["dead"] or event["death_marker"] != {
                 "kind": "frozen_statue",
@@ -439,6 +446,7 @@ def undo(saved, cast, refund=None):
         raise Conflict("Only the most recent unchanged cast can be undone.")
     for row in data["entities"]:
         if row["id"] in last["before"]:
+            row.pop("temp_expires",None)
             row.update(last["before"][row["id"]])
     if last["effects"] is not None:
         data["effects"] = last["effects"]
