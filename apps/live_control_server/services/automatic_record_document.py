@@ -74,7 +74,8 @@ def _selection(admission, head):
     )
 
 
-def _resolve(repo, pin, spans, *, allowed, role):
+def _resolve(repo, pin, spans, *, allowed, role="support"):
+    """Standard document consumers require support. Recap extensions explicitly request context."""
     from .automatic_markdown_evidence import AutomaticSupportRoleConflict
 
     pairs = tuple((s.start_byte, s.end_byte) for s in spans)
