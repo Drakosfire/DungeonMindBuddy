@@ -819,6 +819,23 @@ def test_actual_sdk_shared_input_closes_direct_source_and_existing_citations(lan
 
 
 @pytest.mark.parametrize('surface',['build','plan'])
+def test_passage_choice_rejects_original_full_body_even_at_same_revision(lane, surface):
+    _, execution, grant, observed = direct_case(surface, lane)
+    validate_native_body_events(execution)
+    assert 'passage_only' not in grant.model_dump(mode="json")
+    bounded = grant.model_copy(update={'passage_only': True})
+    assert bounded.selected_handle() != grant.selected_handle()
+    events = list(execution.events)
+    selector = events[grant.sequence - 1]
+    events[grant.sequence - 1] = selector.model_copy(update={'selected_handles': [bounded.selected_handle()]})
+    with pytest.raises(ValueError, match="controller selection"):
+        validate_native_body_events(execution.model_copy(update={'events': events}))
+    events[grant.sequence] = bounded
+    with pytest.raises(ValueError, match="Passage-only"):
+        validate_native_body_events(execution.model_copy(update={'events': events}))
+
+
+@pytest.mark.parametrize('surface',['build','plan'])
 def test_direct_grants_close_pending_reads_and_reject_changed_selection(lane,surface):
     _, execution, grant, observed = direct_case(surface,lane)
     validate_native_body_events(execution)
@@ -1641,7 +1658,7 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
         assert not nav._fulfilled_in_current_selection(handle)
 
 
-def direct_grant_case(dsn, *, second_selection=False, boundary=False, count=3):
+def direct_grant_case(dsn, *, passage_only=False, second_selection=False, boundary=False, count=3):
     """Actual SDK selection; metadata grants do not claim that fake sources were read."""
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from tests.application_state.test_surface_native_decisions import sdk_case
@@ -1652,8 +1669,9 @@ def direct_grant_case(dsn, *, second_selection=False, boundary=False, count=3):
             case.grants = tuple(dict(event_id=uuid4(), source_artifact_id=f'artifact:{i}',
                 source_revision_id=f'revision:{i}', content_sha256=f'{i:064x}') for i in range(count))
         rows = tuple(RetrievalCandidate(handle=native_direct_source_handle(authority,
-            row['source_artifact_id'], row['source_revision_id'], row['content_sha256']),
-            label=f'Source {i}', kind='Explicit admitted full-source read; metadata choice, not evidence')
+            row['source_artifact_id'], row['source_revision_id'], row['content_sha256'], passage_only=passage_only),
+            label=f'Source {i}', kind=('Bounded recap read; metadata choice, not evidence'
+                if passage_only else 'Explicit admitted full-source read; metadata choice, not evidence'))
             for i, row in enumerate(case.grants))
         if boundary:
             from hashlib import sha256
@@ -1688,13 +1706,35 @@ def commit_grants(case, grants=None, **overrides):
             grants=case.grants if grants is None else grants) | overrides))
 
 
-def test_direct_grants_commit_together_and_complete_replay_does_not_advance(application_state_dsn):
-    case = direct_grant_case(application_state_dsn)
+@pytest.mark.parametrize("grouped", [False, True])
+def test_passage_grant_rejects_body_before_commit(application_state_dsn, lane, grouped):
+    from application_state.agent_conversation import native_reads
+
+    _, _, _, body = direct_case("build", lane)
+    case = direct_grant_case(application_state_dsn, count=1, passage_only=True)
+    turn, _ = commit_grants(case)
+    auth_id = case.grants[0]["event_id"]
+    result = body.catalog, body.excerpt
+    with pytest.raises(ValueError, match="Passage-only"):
+        if grouped:
+            native_reads.observe_direct_sources_locked(turn, reads=(
+                dict(event_id=uuid4(), authorization_event_id=auth_id, result=result),
+            ))
+        else:
+            native_reads.observe_direct_source_locked(
+                turn, event_id=uuid4(), authorization_event_id=auth_id, read=lambda _: result,
+            )
+
+
+@pytest.mark.parametrize("passage_only", [False, True])
+def test_direct_grants_commit_together_and_complete_replay_does_not_advance(application_state_dsn, passage_only):
+    case = direct_grant_case(application_state_dsn, passage_only=passage_only)
     before = case.turn
     case.turn, fresh = commit_grants(case)
     assert fresh and case.turn.revision == before.revision + 1
     appended = case.turn.graph_context_execution.events[len(before.graph_context_execution.events):]
     assert len(appended) == 3 and all(type(e) is NativeDirectSourceAuthorizedV1 for e in appended)
+    assert all((e.passage_only is True) == passage_only for e in appended)
     assert [e.event_id for e in appended] == [row['event_id'] for row in case.grants]
     assert [e.sequence for e in appended] == list(range(appended[0].sequence, appended[0].sequence + 3))
     checkpoint = grant_snapshot(case)

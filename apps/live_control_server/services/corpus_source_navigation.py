@@ -384,10 +384,9 @@ class NativeBodyNavigation:
     @staticmethod
     def _handle(auth):
         from application_state.agent_conversation.native_corpus import (
-            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1, native_direct_source_handle)
+            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1)
         if isinstance(auth, NativeDirectSourceAuthorizedV1):
-            return native_direct_source_handle(auth.authority, auth.source_artifact_id,
-                auth.source_revision_id, auth.content_sha256)
+            return auth.selected_handle()
         return (native_full_document_handle(auth.catalog_sha256) if auth.retrieval_kind == "full_document"
             else native_body_handle(auth.catalog_sha256, auth.section_id))
 

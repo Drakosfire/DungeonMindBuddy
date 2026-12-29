@@ -263,3 +263,12 @@ the matching App World binding. A reserved source space requires the exact
 provisioning ID. A display token alone never grants access. Graph operations
 still require their own verified active binding. Saving a recap neither
 initializes a Graph nor registers a new campaign.
+
+### Direct source extent
+
+A direct selection can bind a passage-only extent into the source handle.
+The host derives the grant from the acknowledged selection. A marked grant
+admits a verified published passage or an unavailable result. Reject a full
+body even at an identical revision, including on replay. Unmarked historical
+grants retain their original identity and replay rules. Deploy compatible
+readers before offering marked handles and recover forward after new writes.
