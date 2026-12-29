@@ -815,7 +815,11 @@ def evaluate(saved, attempt, binding):
         if recipients:
             base["recipient_grants"]=recipients
         from . import standard_actions
-        evading = {id for id in targets if standard_actions.dodging(saved.draft, rows[id])}
+        if (save.get("visible") or save.get("direct",{}).get("visible") or
+                "visible" in save.get("mixed",{}).get("requirements",[])) and any(
+                standard_actions.terms(saved.draft,k,"hidden") for k in targets):
+            raise Conflict("Reveal the hidden target before casting a spell that requires sight.")
+        evading = {id:standard_actions.dodge_speed(saved.draft,rows[id]) for id in targets if standard_actions.dodging(saved.draft, rows[id])}
         return save_cast.resolve(
             base,
             attempt,
@@ -1173,6 +1177,8 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
                     if rows
                     else None
                 )
+                from .standard_actions import finish_cast
+                finish_cast(saved.draft,attempt.actor,spec,result)
                 draft = cast_commit.change(saved, attempt, result, payment)
                 account.commit(draft,operation)
                 return cast_commit.save(conn, saved, draft, authorize)

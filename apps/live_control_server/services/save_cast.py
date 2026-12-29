@@ -175,7 +175,7 @@ def resolve(base, attempt, spec, grant, eligible, *, evading=()):
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
         if key in evading and not forced:
             from .standard_program import project
-            mode,_=project("evade",dict(speed=1,incapacitated=False,test="save",ability=ability))
+            mode,_=project("evade",dict(speed=evading[key],incapacitated=False,test="save",ability=ability))
             if mode.get("mode")=="advantage":
                 facts[key]["initial_advantage"]=True
         if answer:

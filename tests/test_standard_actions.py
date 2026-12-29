@@ -476,3 +476,48 @@ def test_dodge_applies_to_only_one_recipient_in_area():
             )
         )
     assert c.evaluate(saved, a, binding)["status"] == "proposal"
+
+
+@worker
+def test_verbal_spell_ends_hidden_even_without_an_attack():
+    from apps.live_control_server.services import combat_cast as c, save_cast
+
+    s = act(setup()[0], "conceal", unseen=True, cover="total", roll=die(15))
+    x = c.Attempt(actor="a", cast=uuid4(), revision=2, version="a" * 64, occurrence="a")
+    r = dict(ended=[], events=[], cast=str(x.cast), receipt="f" * 64, artifact="e" * 64)
+    actions.finish_cast(s.draft, "a", dict(components="S"), r)
+    assert r["ended"] == []
+    spec = next(spec for spec in save_cast.catalog() if spec["name"] == "Acid Splash")
+    actions.finish_cast(s.draft, "a", spec, r)
+    draft = cast_commit.change(s, x, r)
+    assert not draft.effects.active
+    assert (
+        cast_commit.undo(
+            s.model_copy(update=dict(draft=draft, revision=3)), x.cast
+        ).effects
+        == s.draft.effects
+    )
+
+
+@worker
+def test_dodge_requires_remaining_speed():
+    from application_state.combat_encounters.effects import SpeedChange
+
+    s = act(setup()[0], "evade")
+    d = s.draft
+    current = d.effects.active[0]
+    reduced = current.model_copy(
+        update=dict(
+            id="slow",
+            standard=None,
+            speed=SpeedChange(
+                action="slow",
+                kind="reduce_speed",
+                feet=30,
+                include_special=True,
+                expires="source_next_start",
+            ),
+        )
+    )
+    d.effects.active.append(reduced)
+    assert not actions.dodging(d, d.entities[0])
