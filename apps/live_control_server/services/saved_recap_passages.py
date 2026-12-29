@@ -1,12 +1,20 @@
 """Publish the committed recap binding without requesting semantic extraction."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection
+from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
+from dungeonmind.infrastructure.postgres.record_source_catalog import open_record_source_catalog_if_active
+
+from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 from application_state.ingest.document_search_work import DocumentSearchWork, complete_document_search_work
 from application_state.source.service import get_source_revision_metadata
 from ..integrations.dungeonmind import native_world_source_admission as pages
+from ..integrations.dungeonmind import native_registry_source as native
+from ..integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 from . import native_recap_source_admission as admission
+from .automatic_record_document import _register_intervals
 from .recap_ingest_context import resolve_recap_source_scope
 from .source_artifact_registry import create_recap_source_artifact_from_workspace_document
 
@@ -68,4 +76,63 @@ def publish_pending_recap(
         ):
             return False
         check()
+        _refresh_passages(status, command, snapshot.markdown, check)
+        check()
     return complete_document_search_work(work)
+
+
+def _refresh_passages(status, command, markdown, check):
+    """Extend older admissions under the saved Page fence. Never rewrite their receipt."""
+    stored = command.resolve(markdown).spans
+    expected = _recap_source_spans(markdown, markdown.encode(), status.app_body_sha256)
+    if expected == stored:
+        return
+    if expected[0] != stored[0]:
+        raise ValueError("Recap coverage or substantive extent changed")
+    # Only primary ranges are required for coverage. Leave existing optional
+    # adjacent windows intact, even when their boundaries would now differ.
+    spans = [s for s in expected[1:] if s.domain_metadata[0].payload["context_type"] == "recap_passage"]
+    repo = native.repository()
+    space = status.native_world_id
+
+    def allowed():
+        check()
+        return True
+
+    def refresh():
+        head = read_record_head_if_active(
+            repo.record_database, space_id=space, expected_revision_id=None,
+            authorize=lambda _, selected, rev: selected == space and rev is None and allowed(),
+        )
+        if head is None:
+            raise ValueError("Recap refresh requires Core record storage")
+        return head
+
+    head = refresh()
+    receipt = status.native_receipt
+    pin = RecordAdmissionSelection(
+        space, head.revision_id, head.source_epoch, status.admission_id,
+        receipt.bindings[0].evidence_ref_id, receipt.source_artifact_id,
+        receipt.source_revision_id, status.app_body_sha256,
+    )
+    pin, refs = _register_intervals(repo, pin, spans, allowed=allowed, refresh=refresh, role="context")
+    # Interval readback verifies byte ranges, digests and roles. Also require
+    # the exact planned/played metadata before acknowledging this generation.
+    domain, _ = resolve_dungeonbuddy_descriptors(domain_ref=command.domain_ref, profile_ref=command.profile_ref)
+    access = open_record_source_catalog_if_active(
+        repo, space_id=space, revision_id=pin.revision_id, domain_contract=domain,
+        audience_labels=(GM_LABEL,), evidence_ref_ids=tuple(refs.values()),
+        authorize=lambda _, selected, revision: (selected, revision) == (space, pin.revision_id) and allowed(),
+    )
+    for span in spans:
+        evidence = access.parsed.get_evidence(refs[span.client_ref]) if access else None
+        if (evidence is None or evidence.source_artifact_id != pin.source_artifact_id
+                or evidence.source_revision_id != pin.source_revision_id
+                or evidence.evidence_role != "context" or len(evidence.domain_metadata) != 1):
+            raise ValueError("Recap passage identity differs")
+        actual, = evidence.domain_metadata
+        required, = span.domain_metadata
+        if (actual.schema_term != required.schema_term or not isinstance(actual.payload, Mapping)
+                or actual.payload.get("planned") is not required.payload["planned"]
+                or dict(actual.payload) != required.payload):
+            raise ValueError("Recap passage authority differs")
