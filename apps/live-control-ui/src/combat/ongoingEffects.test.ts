@@ -713,3 +713,32 @@ it.each(['maintained','elapsed'] as const)('restores and expires %s armor withou
  expect(expired.effects!.active).toHaveLength(0);
  expect(expired.entities.map(e=>e.ac)).toEqual(initial.entities.map(e=>e.ac));
 });
+
+it('keeps only recorded turns across reordering, retcon, reload and replay',()=>{
+  const original=step(step(step(encounter())));
+  const reordered={...original,entities:[...original.entities].reverse()};
+  const before=step(reordered,'previous');
+  expect(before.active_turn_entity_id).toBe('target');
+  expect(before.round).toBe(1);
+  const key=before.effects!.history!.ticks.find(t=>t.kind==='turn.start'&&t.actor==='target')!.id;
+  before.effects!.retcon=key;
+  expect(()=>checkpoint(before)).toThrow(/latest turn/);
+  const saved=JSON.parse(JSON.stringify(before));
+  const earlier=step(saved,'previous');
+  expect(earlier.active_turn_entity_id).toBe('wolf');
+  expect(earlier.effects?.retcon).toBeUndefined();
+  expect(step(saved)).toEqual(reordered);
+  expect(step(step(earlier))).toEqual(reordered);
+});
+
+it('keeps a defeat while replaying and avoids replacing an unrecorded live selection',async()=>{
+  const {traverseRecorded}=await import('./combatTurn');
+  const live=step(step(encounter()));
+  expect(traverseRecorded({...live,active_turn_entity_id:'caster'},'previous')).toBeUndefined();
+  const prior=step(live,'previous');
+  const entities=prior.entities.map(e=>e.id==='wolf'?{...e,defeated:true}:e);
+  const result=effectBoundary(prior,{...stepCombatTurn(prior,'next'),entities});
+  expect(result.entities[1].defeated).toBe(true);
+  expect(result.active_turn_entity_id).toBe('target');
+  expect(result.effects).toEqual(live.effects);
+});

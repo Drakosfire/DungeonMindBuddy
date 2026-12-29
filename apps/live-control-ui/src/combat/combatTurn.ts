@@ -1,3 +1,4 @@
+import {recordedTurns} from './ongoingEffects';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 
 export function isCombatantInAction(entity: CombatEntity): boolean {
@@ -43,4 +44,31 @@ export function stepCombatTurn(current: CombatEncounterDraft, direction: "next" 
     round: Math.max(1, current.round + (wrapped ? (direction === "next" ? 1 : -1) : 0)),
     round_start_entity_id: current.round_start_entity_id ?? living[0]?.id ?? null,
   };
+}
+
+/** Follow the mechanical record across reordered or departed participants.
+ * A saved legacy cursor may precede the retained history. In that case
+ * Next returns to the first known turn and never fabricates a new start. */
+export function traverseRecorded(draft: CombatEncounterDraft, direction:'next'|'previous') {
+  const state = draft.effects;
+  if (!state || (direction==='next' && state.cursor===state.processed)) return;
+  const turns = recordedTurns(state);
+  if (direction==='previous') {
+    if (state.pending.length) return;
+    const tip = turns.at(-1);
+    if (state.cursor===state.processed &&
+        (tip?.actor!==draft.active_turn_entity_id || tip.number!==draft.round)) return;
+  }
+  const offset = state.processed - turns.length + 1;
+  const eligible = new Set(draft.entities.filter(isCombatantInAction).map(row=>row.id));
+  const move = direction==='next' ? 1 : -1;
+  for (let i=Math.max(0,state.cursor-offset+move); i>=0 && i<turns.length; i+=move) {
+    const cursor = offset+i;
+    if (cursor<0 || (move<0 && cursor>=state.cursor)) break;
+    const tick = turns[i];
+    if (!tick.actor || !tick.number || !eligible.has(tick.actor)) continue;
+    const effects = {...state, cursor};
+    delete effects.retcon;
+    return {...draft, effects, active_turn_entity_id:tick.actor, round:tick.number};
+  }
 }
