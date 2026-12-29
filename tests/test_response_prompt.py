@@ -356,10 +356,21 @@ def test_session_claim_scope_follows_available_selectors():
         play = instructions("discussion", "session_record_claim", mixed=mixed)
         both = instructions("native_body_claim", "session_record_claim", mixed=mixed)
         for text in (pages, both):
-            assert "cite each relevant page fact with native_body_claim" in text
+            assert "cite facts from native_body_evidence with native_body_claim" in text
         for text in (empty, play):
-            assert "cite each relevant page fact" not in text
+            assert "cite facts from native_body_evidence" not in text
         for text in (play, both):
             assert "Never attach a play claim to a plan or roster citation" in text
         for text in (empty, pages):
             assert "play claim" not in text
+
+
+def test_session_native_and_related_page_claims_use_their_own_selectors():
+    choices = [{"properties": {"kind": {"const": kind}}}
+               for kind in ("native_body_claim", "related_page_claim", "discussion")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     recap_pages=True, page_selection=True, answer_schema=schema)
+    assert "cite facts from native_body_evidence with native_body_claim" in prompt.instructions
+    assert "use related_page_claim with one passage_id" in prompt.instructions
+    assert "session_record_claim" not in prompt.instructions

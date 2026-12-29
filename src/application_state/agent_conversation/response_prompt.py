@@ -454,7 +454,7 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         kinds = _segment_kinds(schema)
         if "native_body_claim" in kinds:
             components += (ResponsePromptComponent("session_page_support", "1",
-                "Even when the requested fact is unknown, cite each relevant page fact with native_body_claim. "
+                "Even when the requested fact is unknown, cite facts from native_body_evidence with native_body_claim. "
                 "Keep the uncertainty in discussion, separate from those facts. Omit unrelated recap lists."),)
         if "session_record_claim" not in kinds:
             gap = (
