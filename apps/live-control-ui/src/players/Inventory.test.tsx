@@ -1014,3 +1014,17 @@ it("retains an expanded World group on refresh after a normal Combat open",async
     expect(screen.getByText("World items")).toBe(world);
   }finally{read.mockRestore()}
 });
+
+it("keeps the recorded lock notice when the fallback balance check fails",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const host={actor:{id:"a"},draft:{effects:{cursor:1,processed:2}},
+    casting:{key:"a",allowances:vi.fn().mockRejectedValue(Error("Offline"))}};
+  render(<EncounterInventory.Provider value={{saved:null}}>
+    <ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+      <Inventory {...props} showAttacks/>
+    </ItemHost.Provider>
+  </EncounterInventory.Provider>);
+  expect(await screen.findByText("Reopen sheet to check turn")).toBeVisible();
+  expect(screen.getByText("Unlock this turn to make changes.")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+});

@@ -12,11 +12,11 @@ export type Allowances={
 };
 
 // Keep the toolbar geometry without claiming a balance for an unverified turn.
-export function PendingTurn({saving=false,effects}:{saving?:boolean;effects?:CombatEncounterDraft["effects"]}){
+export function PendingTurn({saving=false,effects,failed=false}:{saving?:boolean;failed?:boolean;effects?:CombatEncounterDraft["effects"]}){
   // The recorded cursor is already known. Only the server can confirm balances.
   const locked=effects&&effects.cursor<effects.processed&&!effects.retcon;
   return <div className="turn-balances turn-pending" role="status">
-    <span>{saving?"Waiting for the turn to save…":"Checking turn…"}</span>
+    <span>{failed?"Reopen sheet to check turn":saving?"Waiting for the turn to save…":"Checking turn…"}</span>
     {locked&&<small>Unlock this turn to make changes.</small>}
   </div>;
 }
