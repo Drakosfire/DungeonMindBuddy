@@ -429,8 +429,8 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play', capabilities=capabilities)),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
-        from .world_conversation_catalog import discover_world_catalogs, prepare_world_search
-        prepare_world_search(adapter, pending)
+        from .world_conversation_catalog import discover_world_catalogs
+
         if getattr(intent, "core_focus", None) == "page":
             from application_state.agent_conversation.build_source_free import page_producer_digest
             from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
