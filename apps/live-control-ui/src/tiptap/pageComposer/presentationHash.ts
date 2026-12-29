@@ -1,3 +1,5 @@
+import type { PagePresentation } from "./presentation";
+
 /** Synchronous SHA-256 for exact UTF-8 source bindings (not an authentication primitive). */
 export function presentationSha256(input: string | Uint8Array): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
@@ -26,4 +28,14 @@ export function presentationSha256(input: string | Uint8Array): string {
     [a,b,c,d,e,f,g,j].forEach((n,i) => { h[i] = (h[i]+n) >>> 0; });
   }
   return h.map(n => n.toString(16).padStart(8,'0')).join('');
+}
+
+// Sort keys for comparisons/fingerprints; never normalize source text.
+export function presentationCanonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(presentationCanonicalJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.entries(value).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0).map(([k,v]) => `${JSON.stringify(k)}:${presentationCanonicalJson(v)}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+export function presentationFingerprint(value: PagePresentation | null | undefined): string | null {
+  return value == null ? null : presentationSha256(presentationCanonicalJson(value));
 }
