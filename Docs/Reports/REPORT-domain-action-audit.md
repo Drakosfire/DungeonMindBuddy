@@ -4,6 +4,14 @@ Baseline [2bd01d2963b](https://github.com/Drakosfire/DungeonMindBuddy/tree/2bd01
 
 **First finding.** A successful answer can conceal two competing decisions about what the GM asked for. Fix Action on the negative example before removing the downstream veto. Keep the [execution contract](../Design/DESIGN-domain-action-contract.md) and the [delivery sequence](../Roadmaps/ROADMAP-agent-intelligence.md) together.
 
+## Downstream recheck
+
+First source comparison at main `260528dd7` and running Buddy image `607d756e69`. The files below and `domain_menu.py` match on both revisions. This comparison establishes code parity only. Keep the [numbered findings](#downstream-register) and [prior evidence](#current-disposition-after-graph-integration) as the starting inventory.
+
+**01–02 · Raw selection and permission to act.** [conversation_work](../../src/application_state/agent_conversation/surface_action_catalog.py) narrows a split vote on gated actions. [selected_world_action](../../src/application_state/agent_conversation/jev_retrieval_contract.py) checks the offered origin and, when present, the result vote for editor proposals. [The dispatcher](../../apps/live_control_server/services/plan_jev_dispatch.py) explains the narrowing in `_record_action_resolution`. A retained source read confers no edit permission. Keep these checks distinct from a downstream model choosing a different goal.
+
+**Open proof.** Trace B01 and the existing proposal contrasts from both Jev choices through the effective operation, actual reads, observed writes and reopened answer. Distinguish a mistaken raw choice from a permitted fallback and an executor failure. Recheck rows 03–17 against the same products before closing them. Historical scores remain attached to their original revisions.
+
 ## Elderwyld evidence
 
 The two isolated Session 32 follow-ups in [registration 377](https://github.com/Drakosfire/DungeonOverMind/pull/377) had the same incoming notes and creation instructions. Each writer received the previous exchange. The difference was what the GM had asked for earlier.
