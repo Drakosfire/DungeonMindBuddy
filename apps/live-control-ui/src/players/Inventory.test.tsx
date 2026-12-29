@@ -958,3 +958,53 @@ it("adds controls to exact printed rows without sorting, conflating duplicates o
     expect(read).toHaveBeenCalledOnce();
   }finally{read.mockRestore()}
 });
+
+it("keeps inspected Combat gear in printed order and in focus when World items arrive",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:9,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  let done!:(v:Awaited<ReturnType<typeof combat.readEncounterInventory>>)=>void;
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(resolve=>{done=resolve}));
+  const gear={...item,key:"sheet:3:1",name:"Rope",history:[],source:"sheet",state:"unknown",reviews:[]};
+  try{
+    render(<EncounterInventory.Provider value={{saved}}>
+      <Inventory {...props} record={{...props.record,sheet:{...props.record.sheet,inventory:"Rope\nBag"}}} showAttacks/>
+    </EncounterInventory.Provider>);
+    open();
+    const world=await screen.findByText("World items");
+    const rope=screen.getByRole("button",{name:/Rope/});
+    const bag=screen.getByRole("button",{name:/Bag/});
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rope.focus();
+    fireEvent.click(rope);
+    await act(async()=>done({...view,session:3,encounter_id:"fight",revision:9,can_review:false,
+      items:[item,{...gear,key:"sheet:3:2",name:"Bag"},gear]} as Parameters<typeof done>[0]));
+    expect(screen.getByText("World items")).toBe(world);
+    expect(screen.getByText("Gem")).not.toBeVisible();
+    expect(rope).toHaveFocus();
+    expect(rope).toHaveAttribute("aria-expanded","true");
+    expect(screen.getByRole("button",{name:/Rope/})).toBe(rope);
+    expect(screen.getByRole("button",{name:/Bag/})).toBe(bag);
+    expect(rope.compareDocumentPosition(bag)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(world);
+    expect(screen.getByText("Gem")).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+  }finally{read.mockRestore()}
+});
+
+it("retains an expanded World group on refresh after a normal Combat open",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:9,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const result={...view,session:3,encounter_id:"fight",revision:9,can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValueOnce(result)
+    .mockResolvedValueOnce({...result,items:[{...item,name:"Ruby"}]});
+  try{
+    render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} showAttacks/></EncounterInventory.Provider>);
+    await screen.findByText("Gem");
+    open();
+    expect(screen.getByText("Gem")).toBeVisible();
+    const world=screen.getByText("World items");
+    fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
+    expect(await screen.findByText("Ruby")).toBeVisible();
+    expect(screen.getByText("World items")).toBe(world);
+  }finally{read.mockRestore()}
+});
