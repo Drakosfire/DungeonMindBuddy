@@ -101,6 +101,11 @@ def project(grants, reading, stock, turn=None):
         )
     return dict(
         token=digest([PIN, reading, stock, query]),
+        witnesses={
+            k: v.get("origin")
+            or k.removeprefix(v.get("job", "").lower() + "_").replace("_", " ").title()
+            for k, v in grants.items()
+        },
         routes=routes,
         accounts={
             k: dict(**spec["accounts"][k], left=query["balances"][k]) for k in stock

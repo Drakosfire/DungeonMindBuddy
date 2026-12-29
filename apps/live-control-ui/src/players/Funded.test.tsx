@@ -4,9 +4,9 @@ import {Funded,type Funding} from "./Funded";
 
 function fixture(){
   const account={label:"Lineage",capacity:2,left:1,recover:{finish_long_rest:"full" as const}};
-  const route={action:"speak",key:"line",operation:"Magic",turns:0,pool:"line",label:"Speak with Animals",ready:true,
+  const route={sources:["a","b"],action:"speak",key:"line",operation:"Magic",turns:0,pool:"line",label:"Speak with Animals",ready:true,
     effect:{kind:"communication",rounds:100,route:{category:"Beast",recall_hours:24}}};
-  const view:Funding={token:"token",accounts:{line:account,slot:{...account,label:"Level 1 slot"}},
+  const view:Funding={token:"token",witnesses:{a:"Druidic",b:"Forest Gnome"},accounts:{line:account,slot:{...account,label:"Level 1 slot"}},
     routes:[route,{...route,key:"slot",pool:"slot"},{...route,key:"ritual",pool:null,turns:100}]};
   const send=vi.fn().mockResolvedValue({status:"saved"});
   return {view,send,host:{actor:{id:"f"},casting:{key:"turn",send}}};
@@ -15,6 +15,7 @@ it("presents one spell in both views and submits only the selected ritual proof"
   const {view,send,host}=fixture();
   const v=render(<Funded view={view}/>);
   expect(screen.getAllByText("Speak with Animals")).toHaveLength(1);
+  expect(screen.getByText("Druidic · Forest Gnome")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   v.rerender(<Funded view={view} host={host}/>);
   expect(screen.getByText(/Lineage · 1/)).toBeTruthy();
@@ -39,4 +40,19 @@ it("asks only for the roll on a known healing account",()=>{
   fireEvent.change(screen.getByLabelText("Second Wind result"),{target:{value:"7"}});
   fireEvent.click(screen.getByText("Heal"));
   expect(send.mock.calls[0][0]).toMatchObject({choice:"line",face:7});
+});
+
+it("refreshes the quote after a different encounter spent the last use",async()=>{
+  const {ImmediateActions}=await import("./Immediate");
+  const {view,send}=fixture();
+  send.mockRejectedValueOnce(Error("Balance changed"));
+  const directions=vi.fn().mockResolvedValueOnce({status:"directions",grants:[],funding:view})
+    .mockResolvedValueOnce({status:"directions",grants:[],funding:{...view,token:"next",accounts:{...view.accounts,line:{...view.accounts.line,left:0}},routes:[{...view.routes[0],ready:false,sources:["b"]}]}});
+  render(<ImmediateActions actor={{id:"f",hp:10} as import("../combat/combatTypes").CombatEntity}
+    draft={{} as import("../combat/combatTypes").CombatEncounterDraft} casting={{key:"x",send,directions}}/>);
+  fireEvent.click((await screen.findAllByText("Cast"))[0]);
+  fireEvent.click(await screen.findByText("Refresh"));
+  expect(await screen.findByText("Spent")).toBeTruthy();
+  expect(screen.getByText("Forest Gnome")).toBeTruthy();
+  expect(directions).toHaveBeenCalledTimes(2);
 });

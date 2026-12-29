@@ -63,7 +63,7 @@ function Offers(props:Context){
   const available=props.casting.standard?abilities.filter(a=>a.resource):abilities;
   const count=available.length+grants.length+new Set(funding?.routes.map(r=>r.action)).size;
   const content=failed?<small>Couldn’t check maneuvers. <button type="button" onClick={()=>{summary.current?.focus();again(retry+1)}}>Retry</button></small>:<>
-    <Funded view={funding} host={props}/>
+    <Funded view={funding} host={{...props,refresh:()=>{prepared?.clear();prices(null);again(n=>n+1)}}}/>
     <ClassAbilities abilities={available} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);

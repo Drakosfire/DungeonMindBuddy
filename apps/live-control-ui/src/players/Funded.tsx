@@ -3,12 +3,12 @@ import type {Casting} from "../combat/AttackCast";
 import "./funding.css";
 
 type Account={label:string;capacity:number;left:number|null;recover:Record<string,number|"full">};
-type Route={action:string;label:string;key:string;operation:string;turns:number;pool:string|null;ready:boolean;hold?:string|null;
+type Route={sources?:string[];action:string;label:string;key:string;operation:string;turns:number;pool:string|null;ready:boolean;hold?:string|null;
   effect:{kind:string;sides?:number;add?:number;forbid?:string;rounds?:number;route?:{category:string;recall_hours:number}}};
-export type Funding={token:string;routes:Route[];accounts:Record<string,Account>};
+export type Funding={witnesses?:Record<string,string>;token:string;routes:Route[];accounts:Record<string,Account>};
 type Decision={choice?:string;occurrence?:string;correct?:string;remaining?:number;face?:number;elapsed?:number;clear?:true};
 export type Fund=Decision&{actor:string;cast:string;funding:string};
-type Host={actor:{id:string};casting:Casting};
+type Host={refresh?:()=>void;actor:{id:string};casting:Casting};
 
 const words=(s:string)=>s.replaceAll("_"," ");
 const balance=(a:Account)=>a.left===null?"unrecorded":a.left+"/"+a.capacity;
@@ -52,8 +52,10 @@ function Controls({view,host}:{view:Funding;host?:Host}){
     {[...new Set(routes.map(r=>r.action))].map(id=>{
       const options=routes.filter(r=>r.action===id);
       const first=options[0],die=first.effect.sides;
+      const via=[...new Set(options.flatMap(r=>r.sources??[]).map(s=>view.witnesses?.[s]).filter(s=>s&&s!==first.label))];
       return <div key={id}>
         <b>{first.label}</b> · {first.operation==="bonus"?"Bonus action":"Action"}
+        {via.length>0&&<small>{via.join(" · ")}</small>}
         <small>{description(first)}</small>
         {options.map(r=>{
           const account=r.pool?accounts[r.pool]:null;
@@ -75,6 +77,7 @@ function Controls({view,host}:{view:Funding;host?:Host}){
       </div>;
     })}
     {host&&entries.length>0&&<details><summary>Uses &amp; recovery</summary>
+      {host.refresh&&<div className="sheet-strike"><button type="button" className="item-verb" disabled={busy} onClick={host.refresh}>Refresh uses</button></div>}
       {entries.map(([k,a])=><form className="sheet-strike" key={k} onSubmit={e=>{e.preventDefault();void send({correct:k,remaining:Number(inputs[k])})}}>
         <span>{a.label}</span>
         {a.left===null&&<button type="button" disabled={busy} className="item-verb" onClick={()=>void send({correct:k,remaining:a.capacity})}>Start full</button>}
@@ -90,6 +93,6 @@ function Controls({view,host}:{view:Funding;host?:Host}){
         </button>;
       })}</div>
     </details>}
-    {error&&<small role="alert">{error}</small>}
+    {error&&<small role="alert">{error}{host?.refresh&&<button type="button" onClick={host.refresh}>Refresh</button>}</small>}
   </div>;
 }
