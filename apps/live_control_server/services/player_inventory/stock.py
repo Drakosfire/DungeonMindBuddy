@@ -5,6 +5,20 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state import player_inventory as db
 
 
+ITEM_COSTS = {"attack": "Action", "restore": "Bonus Action"}
+
+
+def item_turn(rows, encounter, turn):
+    """Use the same character history and refund rules as settlement."""
+    return {
+        "round": turn,
+        **{
+            kind: dict(cost=cost, spent=not available(rows, encounter, turn, cost))
+            for kind, cost in ITEM_COSTS.items()
+        },
+    }
+
+
 def current(rows):
     return rows[-1]["version"] if rows else 0
 
