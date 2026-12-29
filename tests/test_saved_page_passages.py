@@ -11,6 +11,7 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
 from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 from apps.live_control_server.services.saved_page_passages import publish_page_passages, support_spans
 from tests.test_demo_j1_native_world_source_admission import _committed_source, native
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 
 
@@ -870,3 +871,52 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
     assert opened.content.strip() == passage
     assert opened.citation.excerpt_sha256 == citation.excerpt_sha256
     assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize("records", [False, True])
+def test_nonregistry_search_reopens_only_matched_support(
+    tmp_path, monkeypatch, application_state_dsn, native_core_dsn, records,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from tests.test_native_plan_statements import bound
+    from tests.test_source_statements import BODY, GM, convert_statement_lane, make_lane, service
+
+    monkeypatch.setattr(config, 'world_graph_authority_database_url', lambda: native_core_dsn)
+    repo = service.native.repository()
+    lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True, historical_page_writer=False)
+    if records:
+        convert_statement_lane(lane)
+    world = lane.world.world_id
+    identity = bound(lane)
+    identity.provisioning_id = "provisioned:source"
+    context = prepare_native_source_context(managed_world_id=world, principal=GM, repository=lane.repo,
+                                           resolve_identity=lambda _: identity)
+    assert context.record_catalog is records
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Ordinary discovery opened whole non-registry text")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+    opened = []
+    original = reader.open_admitted_native_evidence_spans
+
+    def open_spans(access, refs, **kwargs):
+        opened.extend(refs)
+        return original(access, refs, **kwargs)
+
+    monkeypatch.setattr(reader, "open_admitted_native_evidence_spans", open_spans)
+    for query in (None, "episode", "fled"):
+        capture = reader.capture_native_sources(managed_world_id=world, principal=GM, prepared=context,
+                                                user_text=query)
+        assert not capture.bodies and not capture.members
+        if query != "fled":
+            assert not capture.published_recaps and not opened
+            continue
+        assert capture.published_recaps_incomplete
+        (catalog, excerpt), = capture.published_recaps
+        assert opened == [lane.selection.evidence_ref_id]
+        assert excerpt.text == BODY.splitlines(keepends=True)[0]
+        assert catalog.source.session_scope == "unestablished"
+        assert reader.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog,
+                                                    principal=GM) == excerpt.text

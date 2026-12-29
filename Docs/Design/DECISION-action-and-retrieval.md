@@ -333,3 +333,5 @@ Derive review inputs from the same selected Core passage supports used by the
 writer. Keep recap scope, session and campaign grouping. A page pointer, search
 hit or historical App document body grants no new evidence to a review.
 Saved citations remain available through their own readers.
+
+Ordinary keyword search admits only authorized Core support ranges, including for sources outside the saved page registry. Missing coverage stays unavailable. A full document is never a substitute for a missing passage. Historical full-body fixtures are explicit and separate from fresh search.

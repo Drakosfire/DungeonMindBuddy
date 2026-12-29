@@ -522,7 +522,6 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
              else nullcontext())
     event_offers_enabled = os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1"
     with scope:
-        opened_members = []
         published_recaps = ()
         published_recaps_incomplete = False
         unavailable = 0
@@ -537,35 +536,41 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
-        # Parsed references can outlive admission. Never pass those or a
-        # registered Page to the legacy non-registry body reader.
-        if pairs:
-            from .native_source_coverage import current_page_passages
+        # Only current registered pages and separately admitted non-registry
+        # supports can enter search. Neither path can fall back to the body.
+        from .native_source_coverage import admitted_supports, current_page_passages
+        from .native_world_source_admission import SOURCE_CLASSIFICATION
 
-            registered, other = set(), set()
-            for item in prepared.admitted_source_metadata:
-                pair = item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
-                (registered if _registry_page(item) else other).add(pair)
-            requested = pairs.keys() & registered
-            unavailable += len(pairs.keys() - registered - other)
-            allowed = other - registered
-            pairs = {key: refs for key, refs in pairs.items() if key in allowed}
-            if requested:
-                pages, complete = current_page_passages(prepared) if prepared.record_catalog else ({}, False)
-                missing = requested - pages.keys()
-                unavailable += len(missing)
-                published_recaps_incomplete |= bool(missing) or not complete
-                if user_text and pages:
-                    if reserve_transfer is None:
-                        reserve_transfer = NativeRecapTransferBudget(lambda: access)
-                    if not isinstance(reserve_transfer, NativeRecapTransferBudget):
-                        raise ValueError("Page search requires the attempt transfer budget")
-                    for pair in sorted(requested & pages.keys()):
-                        item, refs, size = pages[pair]
-                        if not reserve_transfer._register_page(item.source_artifact, item.source_revision, size):
-                            raise ValueError("Unexpected registered Page classification")
-                        published_sources[pair] = (item, refs, True)
-        if pairs or named_recaps or published_sources:
+        registered, other = set(), {}
+        for item in prepared.admitted_source_metadata:
+            pair = item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
+            if pair not in pairs:
+                continue
+            if _registry_page(item):
+                registered.add(pair)
+            elif item.source_artifact.source_classification == SOURCE_CLASSIFICATION:
+                other[pair] = item
+        ordinary = [other[key] for key in sorted(other.keys() - registered)]
+        supports = admitted_supports(access, ordinary) if ordinary and user_text else {}
+        if registered and user_text and prepared.record_catalog:
+            pages, complete = current_page_passages(prepared)
+            published_recaps_incomplete |= not complete
+            for pair in registered & pages.keys():
+                item, refs, size = pages[pair]
+                supports[pair] = item, refs, size, True
+        unavailable += len(pairs.keys() - supports.keys())
+        published_recaps_incomplete |= bool(unavailable)
+        if supports:
+            if reserve_transfer is None:
+                reserve_transfer = NativeRecapTransferBudget(lambda: access)
+            if not isinstance(reserve_transfer, NativeRecapTransferBudget):
+                raise ValueError("Page search requires the attempt transfer budget")
+            for pair in sorted(supports):
+                item, refs, size, complete = supports[pair]
+                if not reserve_transfer._register_page(item.source_artifact, item.source_revision, size):
+                    raise ValueError("Unexpected Page classification")
+                published_sources[pair] = (item, refs, complete)
+        if named_recaps or published_sources:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
                 raise ValueError("Native source ownership changed before capture")
             with access.source_view.read_scope() as source_view:
@@ -593,32 +598,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
-                ordered = [(pair, sorted(candidates, key=lambda row: row.evidence_ref_id))
-                           for pair, candidates in sorted(pairs.items())]
-                first_reads = (open_admitted_native_text_batch(scoped_access,
-                    [candidates[0].evidence_ref_id for _, candidates in ordered]) if ordered else ())
-                for (pair, candidates), opened in zip(ordered, first_reads, strict=True):
-                    evidence = candidates[0]
-                    for fallback in candidates[1:]:
-                        if opened.status == "available":
-                            break
-                        evidence = fallback
-                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
-                    if opened.status == "available":
-                        opened_members.append((pair, evidence, opened))
-                    else:
-                        unavailable += 1
-                if opened_members:
-                    snapshot = source_view.get_provenance_snapshot(
-                        artifact_ids=sorted({pair[0] for pair, _, _ in opened_members}),
-                        revision_ids=sorted({pair[1] for pair, _, _ in opened_members}),
-                    )
-        members, bodies = [], {}
-        for pair, evidence, opened in opened_members:
-            member, text = _build_native_corpus_member(prepared, evidence, opened, snapshot)
-            members.append(member)
-            bodies[pair] = text
-        capture = NativeCorpusCapture(authority, tuple(members), bodies, unavailable,
+        capture = NativeCorpusCapture(authority, (), {}, unavailable,
             published_recaps=published_recaps, published_recaps_incomplete=published_recaps_incomplete)
         if event_offers_enabled:
             source_order = ()
@@ -640,7 +620,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 capture = replace(capture, lexical_search=(
                     sha256(user_text.encode()).hexdigest(), catalogs, matches,
                 ))
-            sources = [(member.artifact, member.revision) for member in members]
+            sources = [(item.source_artifact, item.source_revision) for item in ordinary]
             sources.extend((item.source_artifact, item.source_revision) for item in recaps.values())
             event_pairs = {(artifact.source_artifact_id, rev.source_revision_id) for artifact, rev in sources}
             events = _capture_event_passages(prepared, sources, tuple(key for key in source_order if key in event_pairs))
@@ -1992,7 +1972,7 @@ def _registered_recap_passage(prepared, source, passage):
     member = _captured_member(prepared, artifact, revision, evidence_ref_id=pin.evidence_ref_id,
         span_id=pin.span_id, start=pin.start_byte, end=pin.end_byte, digest=pin.slice_sha256,
         epoch=passage.source_authority_epoch)
-    if _registry_page(source):
+    if not is_recap_artifact(artifact):
         from application_state.agent_conversation.native_corpus import build_published_page_passage
 
         return build_published_page_passage(prepared.authority, member, passage)

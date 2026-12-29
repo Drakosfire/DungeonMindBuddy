@@ -476,7 +476,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
 
 @pytest.mark.parametrize('route', ['named-legacy', 'named-miss', 'named-scope-only', 'named-specific', 'clarified-name', 'clarified-placement',
     'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
-def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
+def test_recap_capture_excludes_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
     from datetime import timedelta
     from hashlib import sha256
@@ -494,8 +494,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     raw = body.encode()
     body_sha256 = sha256(raw).hexdigest()
     fragments = ('Éphanna repaired the bridge.\n', 'The guard saw the bridge.\n')
-    spans = [dict(client_ref='whole', evidence_role='context', start_byte=0, end_byte=len(raw),
-                  expected_slice_sha256=sha256(raw).hexdigest())]
+    root = _recap_source_spans(body, raw, body_sha256)[0]
+    spans = [root.model_copy(update={"domain_metadata": [
+        tag for tag in root.domain_metadata if tag.payload["context_type"] == core.SUBSTANTIVE_EXTENT]})]
     for i, text in enumerate(fragments):
         data = text.encode(); start = raw.index(data)
         spans.append(dict(client_ref=f'support-{i}', evidence_role='support', start_byte=start,
@@ -535,11 +536,9 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    full_open = core.open_admitted_native_text_batch
-    def check_full(access, evidence_ids):
-        assert all(access.parsed.get_evidence(ref).source_artifact_id != receipt.source_artifact_id
-                   for ref in evidence_ids)
-        return full_open(access, evidence_ids)
+    def check_full(*args, **kwargs):
+        pytest.fail('Factual search opened a whole source')
+    monkeypatch.setattr(core, 'open_admitted_native_text', check_full)
     monkeypatch.setattr(core, 'open_admitted_native_text_batch', check_full)
     if event_offers:
         event_scope = []
@@ -595,7 +594,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
         expected = fragments[1:]
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(expected)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
-    assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies
+    assert not capture.bodies
     if event_offers:
         assert set(event_scope) == {receipt.source_artifact_id, unrelated.source_artifact_id}
     if route == 'event-only':
@@ -1237,11 +1236,14 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     if published_geometry:
         assert len(nominations) == (2 if lexical_then_direct else 1)
         evidence_ids, result = nominations[0]
-        assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
+        expected_refs = {binding.evidence_ref_id for binding in published[0].bindings[1:]}
+        if lexical:
+            expected_refs.add(publication_lane.selection.evidence_ref_id)
+        assert set(evidence_ids) == expected_refs
         if prefix_case:
             assert not result.complete
         else:
-            assert result.complete and result.scanned_spans == (4 if lexical else 3)
+            assert result.complete and result.scanned_spans == len(expected_refs)
         assert len(result.matches) == (2 if lexical else 1)
     else:
         (evidence_ids, result), = nominations
@@ -2985,12 +2987,12 @@ def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode,
     ("A story.\n\n[Map](dmb-node:map)", False),
 ])
 def test_direct_indivisible_note_keeps_exact_full_source_label(lane, text, eligible):
-    from tests.test_native_corpus_source_access import capture
+    from tests.test_native_corpus_source_access import archived_capture
     from application_state.agent_conversation import native_corpus as bodies
     from application_state.agent_conversation.native_writer import body_handle
 
     admit(lane, body=text)
-    snapshot = capture(lane)
+    snapshot = archived_capture(lane)
     catalog, excerpt = bodies.build_native_full_document(snapshot.authority, snapshot.members[0], text)
     read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
         catalog=catalog, excerpt=excerpt, failure_code=None, passage_policy="short_prose_v1")

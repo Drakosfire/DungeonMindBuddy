@@ -138,6 +138,27 @@ def inventory(access):
     )
 
 
+def admitted_supports(access, sources):
+    """Only verified proper intervals. Partial support never implies full coverage."""
+    from .native_world_source_admission import ORIGIN_NAMESPACE
+    if not callable(getattr(access.source_view, "get_native_span_metadata", None)):
+        return {}
+    result = {}
+    for item, refs, records in _batches(access, sources):
+        if (item.source_artifact.source_classification != "dungeonbuddy.source:worldbuilding"
+                or item.origin and item.origin.namespace == ORIGIN_NAMESPACE):
+            raise ValueError("Ordinary support cannot substitute for a registered Page or recap")
+        ranges = {}
+        metadata = _source(access, item, refs, records, passage_ids=ranges)
+        if not ranges:
+            continue
+        size = metadata["body_bytes"]
+        complete = not metadata["unresolved_refs"] and _geometry(ranges) == size
+        key = metadata["artifact_id"], metadata["revision_id"]
+        result[key] = (item, tuple(ranges[extent] for extent in sorted(ranges)), size, complete)
+    return result
+
+
 def current_page_passages(prepared, *, selected_source=None):
     """Return only proper Core ranges for current ordinary Build revisions.
 
