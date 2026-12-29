@@ -29,8 +29,8 @@ class Use(Closed):
     record_ammo: Literal[True] | None = Field(None, exclude_if=lambda v: v is None)
     ammunition: str | None = Field(None, max_length=512)
     mode: Literal["melee", "thrown", "ranged", "drink", "administer"]
-    feet: int = Field(strict=True, ge=0, le=100000)
-    hands: int = Field(strict=True, ge=0, le=2)
+    feet: int | None = Field(None, strict=True, ge=0, le=100000, exclude_if=lambda v: v is None)
+    hands: int | None = Field(None, strict=True, ge=0, le=2, exclude_if=lambda v: v is None)
     defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
     wake: str | None = Field(None, max_length=128)
@@ -178,8 +178,19 @@ def resolve(saved, sheet, x, items, rows):
     a = actor(source)
     a["can_act"] = True
     actors = {x.target: actor(dest, not attack), x.actor: a}
+    hands, feet = x.hands, x.feet
+    if attack:
+        check(x.mode in rule["modes"], "Choose a listed attack mode.")
+        # The table selects a legal attack in ordinary reach/range. Represent
+        # that band by its Gold boundary only inside this worker request.
+        if hands is None:
+            hands = 2 if rule.get("ammo") else rule["grip"]
+        if feet is None:
+            feet = grants.normal_distance(b.definition, x.mode)
+    else:
+        check(feet is not None and hands is not None, "Check potion range.")
     stack = dict(
-        hands=x.hands, quantity=dict(s=item["quantity"]), ready=dict(s=True), ammo={}
+        hands=hands, quantity=dict(s=item["quantity"]), ready=dict(s=True), ammo={}
     )
     q = dict(
         owner=x.actor,
@@ -196,7 +207,7 @@ def resolve(saved, sheet, x, items, rows):
         targets={
             x.target: dict(
                 eligible=True,
-                feet=x.feet,
+                feet=feet,
                 advantage=x.roll == "advantage",
                 disadvantage=x.roll == "disadvantage",
             )
@@ -225,7 +236,6 @@ def resolve(saved, sheet, x, items, rows):
     if attack:
         check(
             source != dest
-            and x.mode in rule["modes"]
             and type(dest.ac) is int
             and dest.ac > 0,
             "Choose a legal attack mode and a target with AC.",
@@ -240,7 +250,7 @@ def resolve(saved, sheet, x, items, rows):
             and (not b.trained or stats.proficiency and stats.proficiency > 0),
             "Check ability scores and proficiency on the pinned sheet.",
         )
-        check(x.hands >= rule["grip"], "Check available hands.")
+        check(hands >= rule["grip"], "Check available hands.")
         profile = {
             "class": stats.classes or "unclassified",
             "class_level": stats.level or 1,

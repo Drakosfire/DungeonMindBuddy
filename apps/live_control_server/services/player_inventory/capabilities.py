@@ -61,6 +61,20 @@ def options():
     return result
 
 
+def normal_distance(definition, mode):
+    """A worker input for the ordinary band, never a measured position."""
+    data = bundle()
+    binding = data["bindings"][definition]
+    offer = data["programs"][binding["program"]]["ports"]["offer"]
+    weapon = offer["weapons"][binding["weapon"]]
+    if mode != "melee":
+        return weapon["range"]
+    reach = offer["unarmed"]["range"]
+    if "Reach" in weapon["traits"]:
+        reach += offer["rules"]["reach"]["added_feet"]
+    return reach
+
+
 class Binding(Record):
     definition: str = Field(max_length=120)
     ready: StrictBool
