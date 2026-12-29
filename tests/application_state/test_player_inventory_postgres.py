@@ -412,8 +412,15 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         with pytest.raises(ApplicationStateConflictError, match="late failure"):
             c.handle(scope, 3, None, saved.encounter_id, op, stop)
         assert not db.history(scope, 3, "pc", "a")
+    ready = view(saved)["item_turn"]
+    assert ready == dict(round=saved.draft.round,
+                        attack=dict(cost="Action", spent=False),
+                        restore=dict(cost="Bonus Action", spent=False))
     assert remaining() == initial and run() == run() and remaining() == 19
+    assert view(repository_read())["item_turn"] == dict(ready, attack=dict(cost="Action", spent=True))
+    assert view(other)["item_turn"] == ready
     undo = combat_cast.Undo(revision=4, undo=op.cast)
     for _ in range(2):
         combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
         assert remaining() == 20
+        assert view(repository_read())["item_turn"] == ready

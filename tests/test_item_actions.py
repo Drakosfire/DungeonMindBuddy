@@ -203,3 +203,28 @@ def test_pending_decision_wins_over_plain_focus():
     )])
     with pytest.raises(Conflict, match="Open Effects.*Scout.*Concentration"):
         c.resolve(saved, sheet, x, items, [])
+
+
+def test_equipment_round_spends_even_without_a_stock_debit():
+    saved, sheet, x, items = setup()
+    encounter = saved.encounter_id
+    saved.draft.round = 8
+    saved.draft.entities[0].name = "Scout"
+
+    def entry(version, activation, **extra):
+        return dict(version=version, stock_event=dict(
+            encounter=str(encounter), turn=8, activation=activation, units=0, **extra
+        ))
+
+    spent = [entry(1, "Action")]
+    assert stock.item_turn(spent, encounter, 8)["attack"]["spent"]
+    assert not stock.item_turn(spent, encounter, 8)["restore"]["spent"]
+    assert not stock.item_turn(spent, encounter, 9)["attack"]["spent"]
+    assert not stock.item_turn(spent, uuid4(), 8)["attack"]["spent"]
+    with pytest.raises(Conflict, match="Scout spent their Action in round 8"):
+        c.resolve(saved, sheet, x, items, spent)
+    spent.append(entry(2, "Bonus Action"))
+    assert stock.item_turn(spent, encounter, 8)["restore"]["spent"]
+    spent.append(entry(3, "Bonus Action", refund=2))
+    assert not stock.item_turn(spent, encounter, 8)["restore"]["spent"]
+    assert stock.item_turn(spent, encounter, 8)["attack"]["spent"]
