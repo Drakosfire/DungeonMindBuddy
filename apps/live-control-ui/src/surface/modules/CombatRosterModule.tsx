@@ -731,6 +731,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const turnChanged = !!visibleRecord && !!visibleDraft && (
     visibleRecord.draft.active_turn_entity_id !== visibleDraft.active_turn_entity_id ||
     visibleRecord.draft.round !== visibleDraft.round ||
+    visibleRecord.draft.effects?.retcon !== visibleDraft.effects?.retcon ||
     (visibleRecord.draft.effects?.cursor ?? 0) !== (visibleDraft.effects?.cursor ?? 0)
   );
   // A rapid reversal can match the saved turn while a different turn is
@@ -739,6 +740,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const turnPending = turnChanged || (!!submittedTurn && !!visibleRecord && (
     submittedTurn.active_turn_entity_id !== visibleRecord.draft.active_turn_entity_id ||
     submittedTurn.round !== visibleRecord.draft.round ||
+    submittedTurn.effects?.retcon !== visibleRecord.draft.effects?.retcon ||
     submittedTurn.effects?.cursor !== visibleRecord.draft.effects?.cursor
   ));
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
