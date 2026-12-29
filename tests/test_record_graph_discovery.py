@@ -279,3 +279,23 @@ def test_source_pair_rejects_rollback_or_substituted_owner(converted, monkeypatc
     monkeypatch.setattr(record_graph_discovery, "discovery", lambda *args: None)
     with pytest.raises(ValueError, match="storage changed"):
         _query(lane, revision, source=source)
+
+
+def test_record_claims_use_one_authorized_ordered_batch(monkeypatch):
+    head = SimpleNamespace(space_id="w", revision_id="rev")
+    records = SimpleNamespace(repo=SimpleNamespace(record_database=object()), allowed=lambda: True,
+                              _sources=None)
+    discovery = record_graph_discovery.RecordDiscovery(records, head)
+    calls = []
+
+    def capture(database, *, entity_ids, authorize, **options):
+        calls.append(entity_ids)
+        assert authorize(None, "w", "rev", entity_ids)
+        assert not authorize(None, "w", "rev", tuple(reversed(entity_ids)))
+        return tuple(SimpleNamespace(identity=SimpleNamespace(
+            space_id="w", revision_id="rev", entity_id=key)) for key in entity_ids)
+
+    monkeypatch.setattr(record_graph_discovery, "read_record_entity_claims_if_active", capture)
+    keys = ("b", "a", "missing")
+    assert tuple(row.identity.entity_id for row in discovery.get_entity_claims(keys)) == keys
+    assert calls == [keys]
