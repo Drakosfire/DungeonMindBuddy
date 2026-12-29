@@ -9,7 +9,10 @@ Evasive Footwork and his Attack dialog offered Shove, Grapple and Unarmed.
 The encounter stayed saved at revision 301.
 
 **At the table** · Open a participant’s pinned player sheet in a placed
-encounter. Expand **Standard actions** above Attacks. The first row
+encounter. An open statblock follows the active turn in both directions.
+Inspect anyone else until the turn changes. Rows without a sheet show
+their tracker vitals. Close the panel to stop following. Expand
+**Standard actions** above Attacks. The first row
 shows verified alternate costs when available. Bonogo can use Dash,
 Disengage or Hide with his Bonus Action there. The ordinary row always
 uses the usual cost. His other Action remains available after Cunning

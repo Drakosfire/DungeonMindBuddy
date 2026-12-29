@@ -306,3 +306,33 @@ it('pins one copy of identity, sheet stats and window controls above the Combat 
   expect(nav.getByRole('button',{name:'Close projected statblock'}).querySelector('svg')).toBeTruthy();
   expect(screen.queryByText(/tracker edits stay separate/)).toBeNull();
 });
+
+it('follows turns both ways while open, including unlinked rows, without stealing focus',async()=>{
+  const value=draft();
+  value.active_turn_entity_id='brute';
+  value.entities.push({...structuredClone(value.entities[0]),id:'scout',name:'Scout'},
+    {...value.entities[0],id:'foe',name:'Foe',hp:8,ac:13,mechanics_snapshot:null});
+  const turn=(id:string)=>board({...value,active_turn_entity_id:id});
+  const view=render(turn('brute'));
+  view.rerender(turn('scout'));
+  expect(screen.queryByRole('complementary')).toBeNull();
+  await userEvent.click(screen.getByText('Project Bridge brute'));
+  const name=()=>screen.getByRole('complementary').getAttribute('aria-label');
+  view.rerender(turn('scout'));
+  expect(name()).toContain('Bridge brute');
+  const focus=screen.getByText('Project Scout');
+  focus.focus();
+  view.rerender(turn('foe'));
+  expect(name()).toContain('Foe');
+  expect(screen.getByText(/AC 13 · HP 8 · No sheet linked/)).toBeVisible();
+  expect(focus).toHaveFocus();
+  view.rerender(turn('scout'));
+  expect(name()).toContain('Scout');
+  await userEvent.click(screen.getByText('Project Bridge brute'));
+  expect(name()).toContain('Bridge brute');
+  view.rerender(turn('foe'));
+  expect(name()).toContain('Foe');
+  await userEvent.click(screen.getByRole('button',{name:'Close projected statblock'}));
+  view.rerender(turn('brute'));
+  expect(screen.queryByRole('complementary')).toBeNull();
+});
