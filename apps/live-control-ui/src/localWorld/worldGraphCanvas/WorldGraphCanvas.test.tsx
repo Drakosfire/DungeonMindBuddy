@@ -1333,9 +1333,12 @@ describe("full loaded SVG overview", () => {
     const layoutSpy = vi.spyOn(projectionModule, "createGraphFallbackPositions");
     const projectionSpy = vi.spyOn(projectionModule, "projectLocalWorldGraph");
     const geometrySpy = vi.spyOn(Math, "hypot");
-    const view = render(<WorldGraphCanvas record={record} nodeShape="circle" projectionOptions={{ fullCorpus: true }} />);
+    const view = render(<WorldGraphCanvas record={record} nodeShape="circle" projectionOptions={{ fullCorpus: true }}
+      layoutControls={<span>Graph layout</span>} />);
     const first = document.querySelector(`[data-node-id="${record.snapshot.objects[0].id}"]`)!;
+    const projectionCount = projectionSpy.mock.calls.length;
     fireEvent.click(first);
+    expect(projectionSpy).toHaveBeenCalledTimes(projectionCount);
     const scene = screen.getByTestId("graph-scene");
     const edges = [...document.querySelectorAll("[data-edge-id] path")];
     const paths = edges.map((edge) => edge.getAttribute("d"));
@@ -1925,14 +1928,19 @@ it("filters loaded objects and their incident relationships on the mounted canva
   document.body.append(host);
   const onCameraFocusChange = vi.fn();
   const props = { record, externalControls: true, controlsHost: host,
-    projectionOptions: { fullCorpus: true }, onCameraFocusChange };
+    projectionOptions: { fullCorpus: true }, layoutControls: <span>Graph layout</span>, onCameraFocusChange };
   const view = render(<WorldGraphCanvas {...props} />);
   try {
     const canvas = view.container.querySelector(".world-graph-canvas__svg");
     const scene = view.container.querySelector(".world-graph-canvas__scene");
     const camera = scene?.getAttribute("transform");
+    const mara = screen.getByRole("button", { name: /Mara Venn/ });
+    fireEvent.click(mara);
     fireEvent.click(within(host).getByText("Object types"));
     fireEvent.click(within(host).getByRole("checkbox", { name: "person" }));
+    expect(mara).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /Tomas Reed/ })).not.toBeInTheDocument();
+    fireEvent.click(mara);
     expect(screen.queryByRole("button", { name: /Mara Venn/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /The Winter Accord/ })).toBeInTheDocument();
     expect(view.container.querySelectorAll("[data-edge-id]")).toHaveLength(1);

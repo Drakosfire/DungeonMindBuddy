@@ -510,7 +510,13 @@ export function WorldGraphCanvas({
   useLayoutEffect(() => { if (fallback) fallbackRef.current = fallback; }, [fallback]);
   const fallbackPositions = fallback?.positions;
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
-  const retainedSelectionId = layoutControls && !clearingSelection ? selectedIds.at(-1) : undefined;
+  const selectionId = layoutControls && !clearingSelection ? selectedIds.at(-1) : undefined;
+  const selection = selectionId ? index.objects.get(selectionId) : undefined;
+  // A visible object in the full overview needs no membership exception.
+  const selectionAlreadyVisible = fullCorpus && !useCompactLayout && !projectionOptions?.focusObjectId
+    && selection && !hiddenKinds.has(selection.kind)
+    && (showUnconnected || Boolean(index.relationshipCounts.get(selection.id)));
+  const retainedSelectionId = selectionAlreadyVisible ? undefined : selectionId;
   const previewObjectId = cameraFocusRequest?.selectNode === false ? cameraFocusRequest.nodeId ?? undefined : undefined;
   const projection = useMemo(() => projectLocalWorldGraph(record, {
     ...projectionOptions, fallbackPositions, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
