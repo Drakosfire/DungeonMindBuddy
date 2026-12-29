@@ -477,6 +477,8 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("players:" + scope.world_id,),
         )
+        if offer:
+            immediate.confirm_pins(conn,scope,saved,x)
         for key in {x.item, debit["key"]}:
             stock.db.require_uncontested(
                 conn, scope, version, pin.pc_id, key, saved.placement
