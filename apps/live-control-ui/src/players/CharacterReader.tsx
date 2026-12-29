@@ -21,6 +21,7 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
   const combat=!!combatSpells;
   const [data,set]=useState<SavedReading|null>();
   const [error,fail]=useState("");
+  const [showSource,reveal]=useState(!combat);
   const [request,retry]=useState({preview:false});
   useEffect(()=>{
     const controller=new AbortController();
@@ -51,10 +52,12 @@ function Reader({world,catalog,record,combatSpells}:ReaderProps){
   if(!data)return <>
     {(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
     {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
-    <details key="actions" open><summary>Actions &amp; features</summary>
+    <details key="actions" open={data!==null||showSource} onToggle={e=>{
+      if(data===null&&e.currentTarget.open)reveal(true);
+    }}><summary>Actions &amp; features</summary>
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
-      data===null?<SheetActions world={world} record={record}/>:
-      <p role="status">Loading actions…</p>}
+      data===null?showSource&&<SheetActions world={world} record={record}/>:
+      <p role="status" tabIndex={-1} className="pc-reading-pending">{combat?"Loading spells and features…":"Loading actions…"}</p>}
     {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
     </details>
   </>;

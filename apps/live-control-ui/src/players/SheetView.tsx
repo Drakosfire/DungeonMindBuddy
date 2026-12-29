@@ -38,7 +38,7 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 }
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
-export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {pending?:boolean;commands?:ReactNode}){
+export function CharacterSheet({pending=false,turnPending=false,commands,...props}:ReaderProps & {pending?:boolean;turnPending?:boolean;commands?:ReactNode}){
   const [inventoryBar,setInventoryBar]=useState<HTMLDivElement|null>(null);
   const {world,catalog,record}=props;
   const identity=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.operation_id]);
@@ -97,11 +97,11 @@ export function CharacterSheet({pending=false,commands,...props}:ReaderProps & {
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     </div>}
     <div>
-    {pending&&p.level!=null&&<details open>
+    {(pending||turnPending)&&p.level!=null&&<details open>
     <summary>Attacks</summary><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </details>}
-    {!pending&&<Inventory showAttacks={p.level!=null} toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
-    {pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
+    {!pending&&!turnPending&&<Inventory showAttacks={p.level!=null} toolbar={inventoryBar} world={world} catalog={catalog} record={record} historical={!latest}/>}
+    {turnPending?<p role="status">Waiting for the turn to save…</p>:pending?<p role="status">Checking saved reading…</p>:<CharacterReader {...props}/>}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
     </div></div>
   </section></>;

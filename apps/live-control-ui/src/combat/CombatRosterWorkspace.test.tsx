@@ -294,6 +294,10 @@ it('does not stage, accept or offer actions when the Combat sheet has no saved r
   expect(offers).not.toHaveBeenCalled();
   expect(players.companion).not.toHaveBeenCalled();
   expect(screen.getByText('Inventory')).toBeVisible();
+  expect(players.original).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Actions & features'));
+  expect(await screen.findByText('Retry actions')).toBeVisible();
+  expect(players.original).toHaveBeenCalledTimes(1);
 });
 
 it('pins one copy of identity, sheet stats and window controls above the Combat reader',async()=>{
