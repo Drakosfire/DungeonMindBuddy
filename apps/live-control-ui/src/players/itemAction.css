@@ -131,3 +131,7 @@ dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-s
   .pc .sheet-action-strip:has(.ability-options)>.standard-actions>summary{padding-right:6.5rem}
   .pc .sheet-action-strip>.ability-options>summary{font-size:13px}
 }
+
+.pc .pc-sheet-nav .turn-pending>span{
+  min-height:26px;display:flex;align-items:center
+}

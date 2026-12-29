@@ -885,7 +885,8 @@ it("keeps the turn row and inventory commands in place without reading the previ
   const combat=await import("../combat/combatApi");
   const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(()=>{}));
   const directions=vi.fn().mockReturnValue(new Promise(()=>{}));
-  const host={actor:{id:"a",hp:12},draft:{},casting:{key:"a",directions,standard:vi.fn(),allowances:vi.fn()}};
+  const effects={cursor:2,processed:4,retcon:undefined as string|undefined};
+  const host={actor:{id:"a",hp:12},draft:{effects},casting:{key:"a",directions,standard:vi.fn(),allowances:vi.fn()}};
   const sheet=(turnPending:boolean)=>{
     const saved={encounter_id:"fight",world_id:"test",revision:turnPending?1:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
     return <EncounterInventory.Provider value={{saved}}><ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
@@ -896,12 +897,17 @@ it("keeps the turn row and inventory commands in place without reading the previ
     const page=render(sheet(true));
     const nav=within(screen.getByRole("navigation"));
     expect(nav.getByRole("status")).toHaveTextContent("Waiting for the turn to save");
+    expect(nav.getByText("Unlock this turn to make changes.")).toBeVisible();
     expect(nav.getByRole("button",{name:"Refresh inventory"})).toBeDisabled();
     expect(screen.getByText("Standard actions")).toBeVisible();
     expect(read).not.toHaveBeenCalled();
     expect(directions).not.toHaveBeenCalled();
     page.rerender(sheet(false));
     expect(nav.getByRole("status")).toHaveTextContent("Checking turn");
+    expect(nav.getByText("Unlock this turn to make changes.")).toBeVisible();
+    effects.retcon="recorded-turn";
+    page.rerender(sheet(false));
+    expect(nav.queryByText("Unlock this turn to make changes.")).toBeNull();
     expect(nav.queryByRole("button",{name:"Action ready"})).toBeNull();
     await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
     expect(read.mock.calls[0][0].revision).toBe(2);
