@@ -32,7 +32,9 @@ def _lines(pages):
         lines = text.splitlines()
         footer = ("ADDITIONAL " if page > 2 else "") + "FEATURES & TRAITS"
         ends = [i for i, line in enumerate(lines) if clean(line) == footer]
-        if len(ends) != 1 or not 48 <= ends[0] <= 55:
+        # pdftotext omits unused lines on short additional feature pages.
+        minimum = 48 if page == 2 else 9
+        if len(ends) != 1 or not minimum <= ends[0] <= 55:
             if ends or "FEATURES & TRAITS" in text:
                 raise ValueError("Malformed continuation")
             break
