@@ -365,6 +365,14 @@ def change(saved, attempt, result, payment=None):
                 "source_turn_started": False,
             },
         )
+    if terms := result.get("activations"):
+        old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
+        for term in terms:
+            name = "Disengaged" if term["kind"] == "nonprovoking" else f"AC +{term['value']}"
+            notes = ("Movement doesn't provoke opportunity attacks this turn."
+                     if term["kind"] == "nonprovoking" else "Until the start of your next turn.")
+            _timed(data, term["kind"] + ":" + str(attempt.cast), name,
+                   attempt.actor, [attempt.actor], notes=notes, activation=term)
     if (grant := result.get("roll_effect")) and grant["targets"]:
         if not payment or not set(grant["targets"]) <= set(targets):
             raise Conflict("Check concentration recipients and payment.")

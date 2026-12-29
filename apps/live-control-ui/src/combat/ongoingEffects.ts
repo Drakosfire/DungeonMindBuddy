@@ -87,6 +87,7 @@ export interface OngoingEffect extends EffectLinks {
     ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
+  activation?: {grant:string;event:string;proof:string;kind:"nonprovoking"|"armor";until:"turn_end"|"next_start";value:number|null};
   roll_grant?: {armor?:"maintained"|"elapsed";retry?:{ability:string;condition:string;dc:number;bonuses:Record<string,number>};action:string;program:string;remaining_cycles:number;awaiting_source:boolean};
   sense?: {action:string;program:string;feet:number;remaining_cycles:number;awaiting_source:boolean};
   speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"}
@@ -244,6 +245,12 @@ export function validEffectState(draft: {schema?: string; effects?: EncounterEff
       (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
     if(effect.sense&&(effect.speed||effect.prevention||effect.condition||effect.next_attack||effect.terrain||
       effect.delayed||effect.target_ids.length!==1))return false;
+    if(effect.activation&&(draft.schema!=="dmb_combat_encounter_draft_v1"||
+      effect.target_ids.length!==1||effect.target_ids[0]!==effect.source_id||effect.concentration||
+      effect.instructions.length||effect.summon_ids.length||effect.rounds_left!==null||effect.owner_id||
+      effect.roll_grant||effect.delayed||effect.stages||effect.sense||effect.next_attack||effect.speed||
+      effect.condition||effect.prevention||effect.terrain||effect.end_queued_for||effect.round_queued||
+      (effect.activation.kind==="armor")!==(effect.activation.value!==null)))return false;
     if(effect.roll_grant&&(draft.schema!=="dmb_combat_encounter_draft_v1"||
       effect.concentration!==(effect.roll_grant.armor!=="elapsed")||
       (effect.roll_grant.armor?(!!effect.roll_grant.retry||effect.target_ids.length!==1):effect.roll_grant.remaining_cycles>10)||

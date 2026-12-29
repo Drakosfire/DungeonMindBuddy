@@ -89,6 +89,10 @@ def check_effects(state, actors, source, dest, mode):
         name = actors[prompt.actor_id].name
         raise Conflict(f"Open Effects and resolve {name}’s {prompt.instruction} first.")
     for effect in state.active:
+        if effect.activation:
+            continue
+        if effect.roll_grant and effect.roll_grant.armor and not effect.concentration:
+            continue
         if effect.sense:
             continue
         linked = {effect.source_id, *effect.target_ids}
@@ -296,7 +300,8 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         )
         data.update(mode=x.mode, hands=rule["grip"])
         target = actors[x.target]
-        target["ac"] = dest.ac
+        from .roll_cast import project_armor
+        target["ac"] = project_armor(saved)["projections"].get(dest.id, {}).get("effective", dest.ac)
         if x.defense != "normal":
             target["state"]["defenses"].append(
                 dict(source="review", kind=x.defense, damage_type=rule["damage"])
