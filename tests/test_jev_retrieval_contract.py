@@ -2199,3 +2199,44 @@ def test_graph_domain_wording_requires_eligible_opening(boundary):
         fields["source_scope"] = None
     with pytest.raises(ValueError, match="Graph creation wording"):
         type(source).model_validate_json(source.model_copy(update=fields).model_dump_json(by_alias=True))
+
+
+@pytest.mark.parametrize("flash", [False, True])
+@pytest.mark.parametrize("work, scope", [
+    ("read_saved_work", "page"), ("read_saved_work_and_source", "comparison"),
+    ("discuss", None), ("read_current_draft", None), ("read_source", None),
+])
+def test_world_build_focus_selects_core_without_app_text(work, scope, flash):
+    from application_state.agent_conversation import jev_retrieval_contract as contract
+    from application_state.agent_conversation.hybrid_action import FlashResult, MODEL as FLASH, READS
+
+    fields = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What is here?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin="build",
+        draft_origin="build", world_opening_version="v4", source_scope="optional_v1",
+        inventory_menu="v2", allowed_operations=("discover_more", "finish_retrieval"))
+    prior = contract.NativeRetrievalDecisionInputV2(**fields)
+    current = contract.NativeRetrievalDecisionInputV2(**fields, core_build_focus=True)
+    assert current.digest != prior.digest
+    assert "core_build_focus" not in prior.model_dump()
+    assert prepare_decision(prior).questions == prepare_decision(current).questions
+    if flash:
+        selection = dict(action=work)
+        if work in READS:
+            selection.update(subject="here", document_title="", question="What is here?")
+        vote = FlashResult(raw=json.dumps(dict(selection=selection)), response_model=FLASH,
+                           input_tokens=1, output_tokens=1, transport="test")
+    else:
+        vote = result(answers=dict(requested_work=ChoiceDecisionAnswer(selected=work),
+                                   source_scope=ChoiceDecisionAnswer(selected="exclude")))
+    assert contract.selected_saved_origin(prior, vote) == ("build" if scope else None)
+    assert contract.selected_saved_origin(current, vote) is None
+    assert contract.selected_core_focus(prior, vote) is None
+    assert contract.selected_core_focus(current, vote) == scope
+    assert decode_selection(current, vote).operation == (
+        "discover_more" if scope or work == "read_source" else "finish_retrieval")
+    assert decode_selection(prior, vote).operation == (
+        "discover_more" if scope == "comparison" or work == "read_source" else "finish_retrieval")
+    with pytest.raises(ValidationError, match="saved Build origin"):
+        contract.NativeRetrievalDecisionInputV2(**(fields | dict(saved_origin="plan", draft_origin="plan")),
+                                               core_build_focus=True)

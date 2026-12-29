@@ -395,6 +395,12 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 
 
+@pytest.fixture
+def historical_world_saved_read(monkeypatch):
+    from apps.live_control_server.services import plan_jev_dispatch
+    monkeypatch.setattr(plan_jev_dispatch, "_saved_read_fields", lambda surface: {"saved_origin": surface})
+
+
 @pytest.mark.parametrize("surface,origin", [
     ("build", dict(work=dict(kind="build", object_id="private-page", expected_revision=3,
                             expected_content_sha256="a" * 64))),
@@ -407,6 +413,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
                   play_target=dict(beat_id="beat:dawn", scene_id="scene:bell", marker_grammar_version="v2"))),
 ])
 @pytest.mark.parametrize("evidence", ["direct", "saved_read", "saved_stale", "saved_reclaim", "saved_compare"])
+@pytest.mark.usefixtures("historical_world_saved_read")
 def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, monkeypatch, tmp_path,
                                                         surface, origin, request, evidence):
     from hashlib import sha256
@@ -418,11 +425,13 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
     if surface != "play":
         origin = dict(origin, work=dict(origin["work"], expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request,
-        message_override=None if evidence == "direct" else "What happens here?",
+        message_override=("What happens here and what did Éphanna hear?" if evidence == "saved_compare"
+                          else None if evidence == "direct" else "What happens here?"),
         saved_origin=origin, saved_markdown=markdown)
 
 
 @pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.usefixtures("historical_world_saved_read")
 def test_focused_plain_build_page(application_state_dsn, monkeypatch, tmp_path, request, stale):
     from hashlib import sha256
     from tests.page_fixtures import create_page_fixture, save_page
@@ -444,6 +453,7 @@ def test_focused_plain_build_page(application_state_dsn, monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("compare", [False, True])
+@pytest.mark.usefixtures("historical_world_saved_read")
 def test_focused_recap_writer_and_reopen(application_state_dsn, monkeypatch, tmp_path, request, compare):
     from hashlib import sha256
     from application_state.content import pages
@@ -462,11 +472,13 @@ def test_focused_recap_writer_and_reopen(application_state_dsn, monkeypatch, tmp
     with hosted_discussion(monkeypatch) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build",
             "saved_compare" if compare else "saved_read", request, recap=True, saved_origin=origin,
-            message_override="What did Névé hide?", hosted=boundary)
+            message_override="What did Névé hide and what did Éphanna hear?" if compare else "What did Névé hide?",
+            hosted=boundary)
     assert turn.completion.answer_segments[0].page.registry_revision == updated.page.object_revision
 
 
 @pytest.mark.parametrize("serialized", [False, True])
+@pytest.mark.usefixtures("historical_world_saved_read")
 def test_world_rejects_false_focused_recap_before_writing(
         application_state_dsn, monkeypatch, tmp_path, request, serialized):
     from hashlib import sha256
@@ -598,7 +610,6 @@ def test_plain_page_read_scope(application_state_dsn, tmp_path):
     legacy_id = legacy.page.work_object_id
     old = save_page(tmp_path, str(legacy_id), "Another courier.")
     assert old.document_class is None and not old.require_processing_intent
-    assert not pages.saved_paragraph_matches("managed", {legacy_id: old.revision}, {"courier"})
     with pages.page_read_snapshot() as conn:
         assert pages.read_selected_page_body_in_transaction(
             conn, legacy_id, world_id="managed", object_revision=old.revision,
@@ -1323,7 +1334,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = draft_choice == "read_saved_lineup"
     domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
@@ -1395,7 +1406,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         evidence = "offer"
     source = source_placement or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
     lane = request.getfixturevalue("published_lane") if published else None
-    if source:
+    if source and not core_world:
         from tests.test_native_corpus_source_access import admit, BODY
         lane = request.getfixturevalue("source_lane")
         body = BODY
@@ -1418,11 +1429,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
             monkeypatch.setattr("apps.live_control_server.services.managed_world_graph_projection.resolve_managed_source_identity",
                                 lambda world: lane.bound)
-        admit(lane, body=body, origin=origin)
-    world = lane.world.world_id if published else "managed"
+        from apps.live_control_server.services.saved_page_passages import support_spans
+        from tests.test_native_direct_source_selection import install_recap_passage_reader
+        install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.bound.native_world_id)), [])
+        admit(lane, body=body, origin=origin, spans=list(support_spans(body.encode())))
+    world = lane.world.world_id if published else core_world or "managed"
+    from apps.live_control_server.services.plan_source_turn import prepare as original_prepare
     preparations = []
     def prepare(world_id, *args, **kwargs):
         preparations.append(world_id)
+        if core_world:
+            return original_prepare(world_id, *args, **kwargs)
         if not lane:
             from application_state.agent_conversation.types import NativeCorpusUnavailableV1
             return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
@@ -1440,7 +1457,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
-        working_text=draft, origin_work=saved_origin,
+        working_text=draft, origin_work=saved_origin, authored_references=attached,
         surface=dict(surface_id=surface, instance_id="admission-combat" if lineup else "empty"),
         **({"saved_lineup": lineup_pin} if lineup else {}),
         message=message_override if message_override is not None else
@@ -1628,7 +1645,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         probabilities={k: float(k == "read_current_draft")
                                        for k in body["questions"]["requested_work"]["criteria"]})
             if source:
-                assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
+                assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2 and read_choice != "read_saved_work")
             if tied_scope and "source_scope" in answer["answers"]:
                 answer["answers"]["source_scope"].update(choice="include", probabilities={"include":.5, "exclude":.5})
             if first_read and "requested_work" in answer["answers"]:
@@ -1648,14 +1665,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     item.update(choice="use_action", probabilities={
                         key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source or (
+                    choice = "finish_if_selected_reads_succeed" if published or (source and not review_move) or (
                         world_page and (not review_move or (len(self.calls) > 2 and not second_review))) or (
                         session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
-                    target = "Explicit admitted full-source read" if source else "Native Graph object"
+                    target = "Bounded Core source passage" if source else "Native Graph object"
+                    if lexical:
+                        assert "full document" not in candidate["label"].lower()
+                        target = "Source lexical navigation" if len(self.calls) == 2 else "Exact source section"
+                    elif read_choice == "read_saved_work_and_source":
+                        target = ("Bounded recap read", "Bounded saved page passage")
+                    elif core_world:
+                        target = "Bounded recap read" if recap else "Bounded saved page passage"
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
                     if sheet:
@@ -1740,7 +1764,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert review_move and not self.calls
                 if recap:
                     observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
-                    if review_move == "finish":
+                    if review_move == "finish" or core_world:
                         assert observed["role"] == "saved_session_recap_v1" and observed["session"] == 31
                         assert observed["campaign_group"] == 1 and "sole account" in observed["scope"]
                     else:
@@ -1750,7 +1774,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert packet["text"]["format"]["schema"]["properties"]["move"]["enum"] == ["finish","clarify"]
                 reconsider = second_review and len(decisions.calls) == 3
                 assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
-                if session_kind:
+                if core_world:
+                    observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
+                    assert observed["text"].strip() == "Éphanna heard the guard."
+                    if not recap:
+                        assert observed["role"] == "saved_authored_reference_not_world_or_played_truth"
+                    assert "bell is cracked" not in req.content.decode()
+                elif session_kind:
                     assert "The ferryman joined." in req.content.decode()
                 else:
                     assert ("silver bell" in req.content.decode()) == ((reconsider and not third_read) or review_move != "read_source")
@@ -1942,7 +1972,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
-                excerpt, = frame["native_body_evidence"]["excerpts"]
+                excerpts = frame["native_body_evidence"]["excerpts"]
+                if read_choice == "read_saved_work_and_source":
+                    excerpt, = [e for e in excerpts if e.get("current_build_page")]
+                    other, = [e for e in excerpts if not e.get("current_build_page")]
+                    assert excerpt["text"].strip() == "Éphanna heard the guard."
+                    assert other["text"].strip() == "Éphanna heard the bell."
+                else:
+                    excerpt, = excerpts
                 assert "Éphanna heard" in excerpt["text"] and "bell is cracked" not in req.content.decode()
                 if evidence in {"note", "reordered"}:
                     assert "later reunited" not in req.content.decode()
@@ -2857,7 +2894,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 prefix = execution.model_copy(update={"events": execution.events[:count]})
                 assert not recoverable_writer_handoff(turn.model_copy(update={
                     "status":"running", "graph_context_execution": prefix}))
-    assert len(queries) == int(research) and len(wire.calls) == 1
+    scoped_page = read_choice == "read_saved_work" and surface == "build" and bool(core_world)
+    assert len(queries) == int(research and not scoped_page) and len(wire.calls) == 1
     if review_move:
         frame = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
         assert ("unresolved_question" in frame) == (review_move == "clarify")
@@ -2868,11 +2906,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
             if third_read:
                 assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
-    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or lexical or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
-        assert opening["state"] == {"surface": "world", "user_utterance": request.message}
-        scope = experiment is None or experiment[0].get("opening", {}).get("optional_lookup", True)
+        expected_state = {"surface": "world", "user_utterance": request.message}
+        if attached:
+            expected_state["attached_references"] = ["full_document"]
+        assert opening["state"] == expected_state
+        scope = not attached and (experiment is None or experiment[0].get("opening", {}).get("optional_lookup", True))
         assert list(opening["questions"]) == (["requested_work", "source_scope"] if scope else ["requested_work"])
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
@@ -3077,13 +3118,22 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 with pytest.raises(ValueError, match="changed its World"):
                     type(turn.graph_context_execution).model_validate(forged)
         assert retained.work.object_id == saved_origin["work"]["object_id"]
-        assert bool(preparations) == bool(queries) == (compare_saved or reservation_source)
+        if read_choice == "read_saved_work_and_source":
+            assert len(preparations) == len(queries) == 1
+            menu = json.loads(decisions.calls[1].content)["state"]["candidates"]
+            assert sum("Current Build Page" in row["label"] for row in menu) == 1
+        elif scoped_page:
+            assert len(preparations) == 1 and not queries
+            assert all(b"The bell is cracked" not in call.content for call in [*decisions.calls, *wire.calls])
+            assert all(b"public_rules_lookup" not in call.content for call in decisions.calls)
+        else:
+            assert bool(preparations) == bool(queries) == (compare_saved or reservation_source)
         for call in [*decisions.calls, *wire.calls]:
             assert retained.work.object_id.encode() not in call.content
             assert b"scene:bell" not in call.content
         changed = dict(saved_origin, work=dict(saved_origin["work"], expected_revision=41))
         assert asyncio.run(post(overrides={"origin_work": changed})).status_code == 409
-        assert len(decisions.calls) == (3 if compare_saved or reservation_source else 1) and len(wire.calls) == 1
+        assert len(decisions.calls) == (2 if read_choice == "read_saved_work_and_source" or compare_saved or reservation_source else 3 if scoped_page else 1) and len(wire.calls) == 1
         wrong_surface = dict(surface_id="workspace", instance_id="empty")
         with pytest.raises(ValueError, match="another surface"):
             AgentTurnRequest.model_validate(dict(request.model_dump(by_alias=True), surface=wrong_surface))
@@ -3952,7 +4002,6 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
 
     adapter = SimpleNamespace(request=SimpleNamespace(
         world_question=True, owner_scope=SimpleNamespace(world_id="managed")))
-    monkeypatch.setattr(catalog, "discover_world_pages", lambda _: pytest.fail("unauthorized pages"))
     monkeypatch.setattr(catalog, "_completed_sessions", lambda _: pytest.fail("unauthorized sessions"))
     monkeypatch.setattr(catalog, "_sheets", lambda *_: pytest.fail("unauthorized sheet lookup"))
     assert catalog.discover_world_catalogs(adapter) == ((), None, ())

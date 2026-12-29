@@ -59,9 +59,26 @@ def admit(lane, name="first", *, body=BODY, multiple=False, origin=None, recap=F
             spans=default_spans if spans is None else spans))
 
 
+def archived_capture(lane, **options):
+    from tests.archived_native_sources import archived_sources
+    prepared = options.pop('prepared', None) or prepare_native_source_context(
+        managed_world_id="managed", principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound,
+        **options)
+    return archived_sources(prepared)
+
+
 def capture(lane, **options):
     return capture_native_sources(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound, **options)
+
+
+def install_watchtower(lane, monkeypatch, body):
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    data = body.encode()
+    start = data.index(b'The watchtower')
+    admit(lane, body=body, spans=[dict(client_ref="watch", evidence_role="support", start_byte=start,
+          end_byte=len(data), expected_slice_sha256=sha256(data[start:]).hexdigest())])
+    install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view('world:test')), [])
 
 
 def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
@@ -69,7 +86,7 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
     from dungeonmind.infrastructure.postgres import selective_query
 
     body = BODY + "\n## Afterward\n\nThe watchtower fell."
-    admit(lane, body=body)
+    install_watchtower(lane, monkeypatch, body)
     admit(lane, name="ordinary", body=BODY + "\n## Later\n\nThe party returned.")
     monkeypatch.delenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", raising=False)
     calls = []
@@ -80,10 +97,10 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
         raise PersistenceUnavailableError("No Event proof")
 
     monkeypatch.setattr(selective_query, "read_selective_event_passages", unavailable)
-    baseline = capture(lane)
+    baseline = capture(lane, user_text=None)
     assert not calls
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
-    assert capture(lane) == baseline
+    assert capture(lane, user_text=None) == baseline
     request, = calls
     assert len(request.sources) == 2
     pin, = (pin for pin in request.sources if pin.content_sha256 == sha256(body.encode()).hexdigest())
@@ -91,7 +108,8 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
 
     ranked = capture(lane, user_text="What happened to the watchtower?")
     assert ranked.members == baseline.members
-    assert ranked.bodies == baseline.bodies
+    assert not ranked.bodies and not baseline.bodies
+    assert [e.text for _, e in ranked.published_recaps] == ["The watchtower fell."]
     assert ranked.event_passages is None
     assert calls[-1].sources == request.sources
     assert calls[-1].source_priority == (pin,)
@@ -103,7 +121,7 @@ def test_event_scope_cap_does_not_truncate_ordinary_capture(lane, monkeypatch):
     from dungeonmind.infrastructure.postgres import selective_query
 
     preferred = BODY + "\n## Afterward\n\nThe watchtower fell."
-    admit(lane, body=preferred)
+    install_watchtower(lane, monkeypatch, preferred)
     admit(lane, name="ordinary", body=BODY + "\n## Later\n\nThe party returned.")
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
     monkeypatch.setattr(event_passage_reads, "MAX_EVENT_PASSAGE_SOURCES", 1)
@@ -122,7 +140,8 @@ def test_event_scope_cap_does_not_truncate_ordinary_capture(lane, monkeypatch):
     pin, = request.sources
     assert request.source_priority == (pin,)
     assert pin.content_sha256 == sha256(preferred.encode()).hexdigest()
-    assert set(captured.bodies.values()) == {preferred, BODY + "\n## Later\n\nThe party returned."}
+    assert not captured.bodies
+    assert [e.text for _, e in captured.published_recaps] == ["The watchtower fell."]
     assert captured.event_passages is not None and not captured.event_passages.complete
 
 
@@ -147,9 +166,9 @@ def test_ordinary_search_leaves_unprepared_recaps_unexplored(lane, monkeypatch, 
         event_sources.extend(artifact.source_artifact_id for artifact, _ in sources))
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1" if event_offers else "0")
     result = capture(lane, user_text="What did the party report?")
-    assert whole_reads == [ordinary.bindings[0].evidence_ref_id]
+    assert not whole_reads
     assert result.published_recaps == () and result.published_recaps_incomplete
-    assert set(result.bodies) == {(ordinary.source_artifact_id, ordinary.source_revision_id)}
+    assert not result.bodies
     expected = {ordinary.source_artifact_id, recap.source_artifact_id}
     assert set(event_sources) == (expected if event_offers else set())
 
@@ -194,7 +213,7 @@ def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_nam
         corrupt.setattr(display, "captured_source_presentation",
             lambda *_: pytest.fail("Captured names before verifying the source bytes"))
         with pytest.raises(ValueError, match="body differs from its source revision"):
-            capture(lane, prepared=prepared)
+            archived_capture(lane, prepared=prepared)
 
     decode = SourceArtifactV3.model_validate_json
     decoded = []
@@ -204,7 +223,7 @@ def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_nam
         return decode(raw)
 
     monkeypatch.setattr(SourceArtifactV3, "model_validate_json", count_artifact_validation)
-    member, = capture(lane, prepared=prepared).members
+    member, = archived_capture(lane, prepared=prepared).members
     assert decoded == [member.artifact_json]
     assert member.evidence_ref_id == receipt.bindings[0].evidence_ref_id
 
@@ -214,7 +233,7 @@ def test_historical_catalog_bytes_remain_omitted_and_name_tampering_breaks_commi
     from application_state.agent_conversation import native_corpus as corpus
     from application_state.agent_conversation.native_statement_input import canonical
     admit(lane)
-    result = capture(lane)
+    result = archived_capture(lane)
     source = result.members[0]
     assert source.presentation_name == 'Source name unavailable'
     historical = source.model_dump(mode='json')
@@ -237,7 +256,7 @@ def test_historical_catalog_bytes_remain_omitted_and_name_tampering_breaks_commi
 def test_provisioned_source_only_admission_discovers_full_body_without_assertions(lane):
     receipt = admit(lane)
     before = lane.repo.get_head("world:test")
-    result = capture(lane)
+    result = archived_capture(lane)
     assert lane.repo.get_head("world:test") == before
     assert result.authority.provisioning_id == lane.bound.provisioning_id
     assert result.authority.revision_id == receipt.published_revision_id
@@ -257,8 +276,8 @@ def test_provisioned_source_only_admission_discovers_full_body_without_assertion
 def test_old_revision_excludes_later_source_despite_current_source_epoch(lane):
     first = admit(lane)
     second = admit(lane, "second", body="# Later\n\nA different source.\n")
-    old = capture(lane, revision_id=first.published_revision_id)
-    current = capture(lane, revision_id=second.published_revision_id)
+    old = archived_capture(lane, revision_id=first.published_revision_id)
+    current = archived_capture(lane, revision_id=second.published_revision_id)
     assert len(old.members) == 1
     assert len(current.members) == 2
     assert old.authority.acquisition_epoch == current.authority.acquisition_epoch
@@ -268,7 +287,7 @@ def test_old_revision_excludes_later_source_despite_current_source_epoch(lane):
 
 def test_multiple_evidence_intervals_deduplicate_source_pair(lane):
     admit(lane, multiple=True)
-    result = capture(lane)
+    result = archived_capture(lane)
     assert len(result.members) == len(result.bodies) == 1
     assert result.unavailable_source_count == 0
 
@@ -291,13 +310,13 @@ def test_wrong_managed_identity_refuses_before_native_io(lane):
 def test_missing_head_is_unavailable_not_complete_empty_inventory(lane):
     lane.bound.native_world_id = "world:missing"
     with pytest.raises(ValueError, match="no head"):
-        capture(lane)
+        archived_capture(lane)
 
 
 def test_wrong_revision_refuses_instead_of_using_current_head(lane):
     admit(lane)
     with pytest.raises(ValueError, match="missing"):
-        capture(lane, revision_id="rev:not-this-world")
+        archived_capture(lane, revision_id="rev:not-this-world")
 
 
 def test_binding_change_during_capture_refuses(lane):
@@ -320,17 +339,19 @@ def test_binding_change_after_discovery_batch_refuses_capture(lane, monkeypatch)
     current = lane.bound
     prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: current)
-    open_batch = owner.open_admitted_native_text_batch
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    install_recap_passage_reader(monkeypatch, type(prepared.access.source_view), [])
+    search = owner.search_admitted_native_spans
 
-    def change_after_open(access, evidence_ref_ids):
+    def change_after_search(*args, **kwargs):
         nonlocal current
-        opened = open_batch(access, evidence_ref_ids)
+        result = search(*args, **kwargs)
         current = changed
-        return opened
+        return result
 
-    monkeypatch.setattr(owner, "open_admitted_native_text_batch", change_after_open)
+    monkeypatch.setattr(owner, "search_admitted_native_spans", change_after_search)
     with pytest.raises(ValueError, match="ownership changed during capture"):
-        capture(lane, prepared=prepared)
+        capture(lane, prepared=prepared, user_text="Source")
 
 
 def test_corrupt_source_body_refuses_at_core_boundary(lane):
@@ -347,7 +368,7 @@ def test_corrupt_source_body_refuses_at_core_boundary(lane):
         lane.repo._by_span[span_key] = (corrupt, proof)
     from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
     with pytest.raises(NativeTextSourceAccessIntegrityError, match="integrity"):
-        capture(lane)
+        archived_capture(lane)
 
 
 def test_preparation_does_not_open_body_before_search_authorization(lane, monkeypatch):
@@ -360,14 +381,14 @@ def test_preparation_does_not_open_body_before_search_authorization(lane, monkey
     prepared = owner.prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
     monkeypatch.setattr(owner, "open_admitted_native_text", original)
-    result = capture(lane, prepared=prepared)
+    result = archived_capture(lane, prepared=prepared)
     assert result.authority == prepared.authority
     assert len(result.members) == 1
 
 
 def test_captured_provenance_cannot_be_mutated_through_core_models(lane):
     admit(lane)
-    member = capture(lane).members[0]
+    member = archived_capture(lane).members[0]
     before = member.model_dump_json()
     exposed = member.artifact
     exposed.source_classification = "dungeonbuddy.source:session_recap"
@@ -391,7 +412,7 @@ def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, bo
         select_native_body_excerpt, select_native_full_document,
     )
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
     direct, _ = build_native_full_document(captured.authority, captured.members[0], body)
     if len(catalog.sections) > 1:
@@ -465,7 +486,7 @@ def test_soft_wrapped_source_keeps_whole_revision_lead(lane, separator):
     paragraph = f"A courier left at dawn.{separator}She found the agreement."
     body = paragraph + separator * 2
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     section, = catalog.sections
@@ -489,7 +510,7 @@ def test_search_reconstructs_a_heading_free_citation(lane, separator, recap):
         captured = archived_recap_capture(lane, body)
     else:
         admit(lane, body=body)
-        captured = capture(lane)
+        captured = archived_capture(lane)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     match, = matches
@@ -715,7 +736,7 @@ def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(la
     )
     body = "# Opening\n\nOriginal interval is only this heading.\n\n# Later\n\nThe party reunited.\n"
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     member = captured.members[0]
     catalog = build_native_body_catalog(captured.authority, member, body)
     section = catalog.sections[-1]
@@ -733,7 +754,7 @@ def test_forged_catalog_boundaries_cannot_select_different_body_text(lane):
     from application_state.agent_conversation.native_statement_input import canonical
     body = "# One\n\nFirst.\n\n# Two\n\nSecond.\n"
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
     changed = catalog.model_dump(mode="json", exclude={"catalog_sha256"})
     # Preserve continuity and recompute an apparently valid catalog digest while
@@ -753,7 +774,7 @@ def test_changed_body_and_unknown_section_refuse(lane):
         build_native_body_catalog, select_native_body_excerpt,
     )
     admit(lane)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], BODY)
     with pytest.raises(ValueError, match="source revision"):
         select_native_body_excerpt(catalog, BODY + "changed", catalog.sections[0].section_id)
@@ -768,7 +789,7 @@ def test_degenerate_whole_body_section_requires_explicit_full_document(lane):
     body = "x" * 63 + "\n"
     assert len(body.encode()) == 64
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
     with pytest.raises(ValueError, match="explicit full-document decision"):
         select_native_body_excerpt(catalog, body, catalog.sections[0].section_id)
@@ -781,12 +802,12 @@ def test_selected_native_read_rechecks_core_at_original_revision_after_epoch_adv
     admit(lane)
     prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    original = capture(lane, prepared=prepared)
+    original = archived_capture(lane, prepared=prepared)
     admit(lane, "unrelated", body="""# Different
 
 A later unrelated document.
 """)
-    current = capture(lane)
+    current = archived_capture(lane)
     assert current.authority.acquisition_epoch > original.authority.acquisition_epoch
     head = lane.repo.get_head("world:test")
     assert read_native_corpus_member(authority=original.authority, member=original.members[0], principal=GM,
@@ -797,7 +818,7 @@ A later unrelated document.
 def test_selected_native_read_refuses_changed_world_binding_and_player_before_body_io(lane):
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import read_native_corpus_member
     admit(lane)
-    original = capture(lane)
+    original = archived_capture(lane)
     prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
     prepared = replace(prepared, resolve_identity=lambda _: SimpleNamespace(
@@ -816,7 +837,7 @@ def test_selected_read_batch_reuses_prepared_graph_and_refreshes_each_source_vie
     admit(lane)
     prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    original = capture(lane, prepared=prepared)
+    original = archived_capture(lane, prepared=prepared)
     open_view = lane.repo.open_native_source_view
     epochs = []
     closed = []
@@ -851,7 +872,7 @@ def test_selected_read_keeps_unavailable_and_corrupt_source_failures(lane, monke
     admit(lane)
     prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    original = capture(lane, prepared=prepared)
+    original = archived_capture(lane, prepared=prepared)
     monkeypatch.setattr(owner, "open_admitted_native_text", lambda *args: SimpleNamespace(status="unavailable"))
     assert owner.read_native_corpus_member(authority=original.authority,
         member=original.members[0], principal=GM, prepared=prepared) is None
@@ -983,7 +1004,7 @@ def test_corpus_batches_bodies_and_provenance_for_verified_sources(lane, monkeyp
     monkeypatch.setattr(view_type, "get_native_text_sources", observe_batch, raising=False)
     monkeypatch.setattr(view_type, "get_native_text_source",
         lambda *_args, **_kwargs: pytest.fail("Discovery opened the first witness individually"))
-    result = capture(lane, prepared=prepared)
+    result = archived_capture(lane, prepared=prepared)
     assert batch_requests == [tuple(sorted(
         (r.source_artifact_id, r.source_revision_id, r.bindings[0].span_id) for r in receipts))]
     assert requests == [
@@ -1016,7 +1037,7 @@ def test_corpus_uses_next_verified_witness_when_first_is_unavailable(lane, monke
 
     monkeypatch.setattr(owner, "open_admitted_native_text_batch", unavailable_batch)
     monkeypatch.setattr(owner, "open_admitted_native_text", open_witness)
-    result = capture(lane)
+    result = archived_capture(lane)
     assert opened_ids == [second]
     assert [member.evidence_ref_id for member in result.members] == [second]
     assert result.unavailable_source_count == 0
@@ -1029,7 +1050,7 @@ def test_corpus_rejects_missing_batched_provenance(lane, monkeypatch):
     monkeypatch.setattr(type(prepared.access.source_view), "get_provenance_snapshot",
         lambda *args, **kwargs: SimpleNamespace(get_artifact=lambda _: None, get_revision=lambda _: None))
     with pytest.raises(ValueError, match="Authorized native corpus provenance is unavailable"):
-        capture(lane, prepared=prepared)
+        archived_capture(lane, prepared=prepared)
 
 
 @pytest.mark.parametrize('session_cutoff', [None, 14])
@@ -1586,7 +1607,7 @@ def test_native_cited_destination_keeps_second_utf8_occurrence(lane):
     prefix = f"# West\n\n{prose}\n\n# Île de l’Est\n\n"
     body = prefix + prose + "\n"
     admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
     read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
         excerpt=select_native_full_document(catalog, body), catalog=catalog, failure_code=None)
@@ -1727,7 +1748,7 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
         saved = type(catalog).model_validate(data)
         assert saved.model_dump(mode="json") == data
         return records.NativeBodySupport(str(index), SimpleNamespace(
-            excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
+            sequence=index, excerpt=records.published_recap_excerpt(saved, passage.text)), saved)
 
     supports = [support(0, "private-east"), support(1, "private-west"), support(2, "private-east"),
                 support(3, None), support(4, "private-east", historical=True)]
@@ -1742,6 +1763,13 @@ def test_published_recap_writer_groups_campaigns_without_disclosing_ids(lane, mo
     rows = wire["native_body_evidence"]["excerpts"]
     assert [row["campaign_scope"] for row in rows] == [
         "Campaign group 1", "Campaign group 2", "Campaign group 1", "unestablished", "unestablished"]
+
+    from apps.live_control_server.services.pi_evidence_review import _ordered_pages, _published_passages
+    with monkeypatch.context() as projection:
+        projection.setattr(records, "writer_passage_supports", lambda *_: supports)
+        reviewed = list(_ordered_pages(_published_passages(SimpleNamespace(events=()))))
+    assert [row.get("campaign_group") for row in reviewed] == [1, 2, 1, None, None]
+    assert "private-" not in str(reviewed)
 
     unknown = supports[3].catalog
     forged = unknown.model_dump(mode="json", exclude={"catalog_sha256"})

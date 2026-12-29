@@ -444,7 +444,7 @@ def test_exact_passages_adopt_the_native_retrieval_selector(inspection, text):
     from application_state.agent_conversation.native_source_catalog import section_catalog
     from application_state.agent_conversation.native_corpus import build_native_body_catalog
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
-        prepare_native_source_context, capture_native_sources,
+        prepare_native_source_context,
     )
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 
@@ -463,7 +463,8 @@ def test_exact_passages_adopt_the_native_retrieval_selector(inspection, text):
     principal = NativeGraphPrincipal(role="gm", subject="operator", auth_method="local_operator")
     context = prepare_native_source_context(managed_world_id="managed", principal=principal,
         repository=inspection.lane.repo)
-    captured = capture_native_sources(managed_world_id="managed", principal=principal, prepared=context)
+    from tests.archived_native_sources import archived_sources
+    captured = archived_sources(context)
     catalog = build_native_body_catalog(context.authority, captured.members[0], text)
     assert [(row.section_id,row.line_start,row.line_end,row.char_start,row.char_end) for row in catalog.sections] == [
         (row.section_id,row.line_start,row.line_end,row.char_start,row.char_end) for row in expected]

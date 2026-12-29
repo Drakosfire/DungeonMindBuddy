@@ -11,6 +11,7 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
 from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 from apps.live_control_server.services.saved_page_passages import publish_page_passages, support_spans
 from tests.test_demo_j1_native_world_source_admission import _committed_source, native
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 
 
@@ -722,3 +723,438 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
         requested.clear()
         assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
         assert requested == {pair}
+
+
+def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from contextlib import ExitStack
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    _committed_source(tmp_path, world=world, provisioned=True, markdown="South.\n\nViolet arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Whole Page acquisition")
+
+    monkeypatch.setattr(reader, "open_native_corpus_member", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    from types import SimpleNamespace
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND
+
+    def navigation():
+        adapter = SimpleNamespace(fence=None, native_source_authority=context.authority,
+            native_corpus_context=context, request=SimpleNamespace(message="Find Indigo"))
+        return NativeBodyNavigation(adapter)
+
+    choices = navigation().offered()
+    assert len([row for row in choices if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 2
+    assert all("full document" not in row.label.lower() for row in choices)
+
+    budget = reader.NativeRecapTransferBudget(lambda: context.access)
+    with ExitStack() as scope:
+        batch = reader.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=budget,
+                                               transfer_budget=budget)
+        keys = tuple(context.direct_source_index)
+        assert len(keys) == 2 and all(batch.group_kind(key) is None for key in keys)
+        assert batch.read_worldbuilding_group(keys) is None
+        key, = [key for key, item in context.direct_source_index.items() if item.origin.object_id == page.document_id]
+        from application_state.agent_conversation.native_corpus import native_direct_source_handle
+        legacy = native_direct_source_handle(context.authority, *key)
+        marked = native_direct_source_handle(context.authority, *key, passage_only=True)
+        selected = SimpleNamespace(selected_handles=(legacy,))
+        eligible = {row.handle for row in choices}
+        assert marked in eligible and legacy not in eligible
+        assert not navigation().legacy_passage_sources(selected, eligible=set())
+        recovered = navigation().legacy_passage_sources(selected, eligible=eligible)
+        assert recovered[legacy][:2] == (key[:2], key[2])
+
+        def lookup(text):
+            return batch.read(source_artifact_id=key[0], source_revision_id=key[1],
+                              content_sha256=key[2], user_text=text)
+        assert lookup("Violet") is None
+        catalog, excerpt = lookup("Indigo")
+        assert excerpt.text == "Indigo arrived." and budget.covers_pin(catalog.span_pin)
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
+        assert lookup("Indigo") is None
+        assert not navigation().legacy_passage_sources(selected, eligible=eligible)
+        assert len([row for row in navigation().offered() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1
+
+
+def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Opened whole Page during factual discovery")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+
+    def lookup(query, *, catalog_enabled=True, graph_first=False):
+        assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+        assert context.record_catalog
+        if not catalog_enabled:
+            from dataclasses import replace
+            context = replace(context, record_catalog=False)
+        budget = reader.NativeRecapTransferBudget(lambda: context.access)
+        if graph_first:
+            from contextlib import nullcontext
+            from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
+            from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
+
+            (_, refs, _), = current_page_passages(context)[0].values()
+            ref = refs[-1]
+            prior = _bounded_assertion_passages(context.access, (ref,), nullcontext, reserve_transfer=budget)
+            assert prior[ref].text == "Indigo arrived."
+            assert not budget.allows_pin(prior[ref].pin)
+            # A full shortlist must retain the strong match even when a narrower
+            # adjacent range would fit the unused transfer allowance.
+            from types import SimpleNamespace
+            pin = prior[ref].pin
+            sibling = SimpleNamespace(source_artifact_id=pin.source_artifact_id,
+                source_revision_id=pin.source_revision_id, content_sha256=pin.content_sha256,
+                evidence_ref_id="neighbor", start_byte=pin.start_byte - 1, end_byte=pin.start_byte)
+            assert budget.allows_pin(sibling)
+            assert budget.refill_shortlist((pin,), (sibling,)) == (pin,)
+            monkeypatch.setattr(budget, "_reserve", forbidden)
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                batch = reader.DirectNativeSourceBatch(context, context.authority, stack,
+                    reserve_transfer=budget, transfer_budget=budget)
+                _, selected = batch.read(source_artifact_id=pin.source_artifact_id,
+                    source_revision_id=pin.source_revision_id, content_sha256=pin.content_sha256,
+                    user_text=query)
+                assert selected.text == prior[ref].text
+        result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                               prepared=context, user_text=query, reserve_transfer=budget)
+        assert not result.bodies
+        if not catalog_enabled:
+            assert result.published_recaps_incomplete
+        for catalog, excerpt in result.published_recaps:
+            assert reader.reopen_published_recap_passage(context, authority=context.authority,
+                catalog=catalog, principal=principal) == excerpt.text
+        return [excerpt.text for _, excerpt in result.published_recaps]
+
+    assert lookup("Indigo") == ["Indigo arrived."]
+    assert lookup("Indigo", graph_first=True) == ["Indigo arrived."]
+    assert lookup("Absent") == []
+    assert lookup("Indigo", catalog_enabled=False) == []
+
+
+@pytest.mark.parametrize("recap", [False, True])
+def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, recap):
+    from types import SimpleNamespace
+    from application_state.content import pages
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from uuid import UUID
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.world_conversation_catalog import prepare_world_search
+    from tests.application_state.test_document_journal import prepare
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    before = "Unrelated note.\n\nIndigo arrived."
+    after = "Unrelated note.\n\nViolet arrived."
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=before)
+    if recap:
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Whole document opened during passage lookup")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+
+    def check(expected, absent):
+        pending, = pending_document_search_work()
+        assert str(pending.source_id) == page.document_id
+        wid = world.world_id
+        query = NativePlayWorldPendingV1(managed_world_id=wid, question=expected)
+        request = SimpleNamespace(world_question=True, message=expected, retry_of=None,
+                                  graph_request=SimpleNamespace(world_id=wid),
+                                  owner_scope=SimpleNamespace(kind="world", world_id=wid))
+        adapter = SimpleNamespace(root=tmp_path, request=request, native_principal=principal,
+                                  authorize_saved_context=lambda _: False)
+        with pytest.raises(PermissionError, match="Page search access denied"):
+            prepare_world_search(adapter, query)
+        assert tuple(pending_document_search_work()) == (pending,)
+
+        authorized = []
+        adapter.authorize_saved_context = authorized.append
+        request.conversation_baseline = SimpleNamespace(retry_discussion=object())
+        prepare_world_search(adapter, query)
+        assert not authorized and tuple(pending_document_search_work()) == (pending,)
+        request.conversation_baseline = None
+        prepare_world_search(adapter, query)
+        assert set(authorized) == {wid}
+        assert not pending_document_search_work()
+        context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+
+        def find(term):
+            result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                                   prepared=context, user_text=term)
+            assert not result.bodies
+            return result.published_recaps
+
+        assert not find(absent)
+        (catalog, excerpt), = find(expected)
+        assert excerpt.text == expected + " arrived."
+        assert reader.reopen_published_recap_passage(context, authority=context.authority,
+            catalog=catalog, principal=principal) == excerpt.text
+        assert not pending_document_search_work()
+        return context, catalog
+
+    def check_stale(snapshot, query):
+        context, catalog = snapshot
+        assert reader.reopen_published_recap_passages(context, authority=context.authority,
+            catalogs=(catalog,), principal=principal) == (None,)
+        result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
+                                               prepared=context, user_text=query)
+        assert not result.bodies and not result.published_recaps
+        assert result.published_recaps_incomplete
+
+    original = check("Indigo", "Violet")
+    if recap:
+        from apps.live_control_server.services import recap_ingest_context as context
+        binding = context.resolve_managed_source_identity(world.world_id)
+        context.register_recap_campaign(binding, "river-campaign")
+    edit = prepare(monkeypatch, world.world_id, UUID(page.document_id), after)
+    edit.commit()
+    assert edit.current().markdown == after
+    check_stale(original, "Indigo")
+    changed = check("Violet", "Indigo")
+    edit.undo()
+    assert edit.current().markdown == before
+    check_stale(changed, "Violet")
+    check("Indigo", "Violet")
+
+
+@pytest.mark.parametrize(("surface", "recap"), [
+    ("workspace", False), ("plan", False), ("play", False), ("build", False), ("workspace", True),
+])
+@pytest.mark.parametrize("lexical", [True, False])
+def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services import build_related_pages
+    from tests.test_plan_jev_harness import _world_discussion
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    passage = "Éphanna heard the guard."
+    world, page = _committed_source(tmp_path, provisioned=True,
+        markdown=passage + "\n\nThe bell is cracked.")
+    if recap:
+        from application_state.content import pages
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("World read bypassed Core passages")
+
+    if lexical:
+        _committed_source(tmp_path, world=world, provisioned=True,
+                          markdown="The bell is cracked.\n\nNo witnesses.")
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "source", request,
+                      core_world=world.world_id, lexical=lexical,
+                      message_override="What did Éphanna hear?", recap=recap,
+                      review_move="clarify" if surface == "workspace" else None)
+    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    citation, = turn.completion.native_body_citations
+    opened = open_native_body_excerpt(world_id=world.world_id, turn_id=turn.turn_id,
+                                      citation_index=0, principal=principal)
+    assert opened.content.strip() == passage
+    assert opened.citation.excerpt_sha256 == citation.excerpt_sha256
+    assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize("records", [False, True])
+def test_nonregistry_search_reopens_only_matched_support(
+    tmp_path, monkeypatch, application_state_dsn, native_core_dsn, records,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from tests.test_native_plan_statements import bound
+    from tests.test_source_statements import BODY, GM, convert_statement_lane, make_lane, service
+
+    monkeypatch.setattr(config, 'world_graph_authority_database_url', lambda: native_core_dsn)
+    repo = service.native.repository()
+    lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True, historical_page_writer=False)
+    if records:
+        convert_statement_lane(lane)
+    world = lane.world.world_id
+    identity = bound(lane)
+    identity.provisioning_id = "provisioned:source"
+    context = prepare_native_source_context(managed_world_id=world, principal=GM, repository=lane.repo,
+                                           resolve_identity=lambda _: identity)
+    assert context.record_catalog is records
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Ordinary discovery opened whole non-registry text")
+
+    monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
+    monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
+    opened = []
+    original = reader.open_admitted_native_evidence_spans
+
+    def open_spans(access, refs, **kwargs):
+        opened.extend(refs)
+        return original(access, refs, **kwargs)
+
+    monkeypatch.setattr(reader, "open_admitted_native_evidence_spans", open_spans)
+    for query in (None, "episode", "fled"):
+        capture = reader.capture_native_sources(managed_world_id=world, principal=GM, prepared=context,
+                                                user_text=query)
+        assert not capture.bodies and not capture.members
+        if query != "fled":
+            assert not capture.published_recaps and not opened
+            continue
+        assert capture.published_recaps_incomplete
+        (catalog, excerpt), = capture.published_recaps
+        assert opened == [lane.selection.evidence_ref_id]
+        assert excerpt.text == BODY.splitlines(keepends=True)[0]
+        assert catalog.source.session_scope == "unestablished"
+        assert reader.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog,
+                                                    principal=GM) == excerpt.text
+
+    from contextlib import ExitStack
+
+    (key,) = context.direct_source_index
+    with ExitStack() as stack:
+        budget = reader.NativeRecapTransferBudget(lambda: context.access)
+        batch = reader.DirectNativeSourceBatch(context, context.authority, stack,
+            reserve_transfer=budget, transfer_budget=budget)
+        options = dict(source_artifact_id=key[0], source_revision_id=key[1], content_sha256=key[2])
+        assert batch.read(**options, user_text="episode") is None
+        assert len(opened) == 1
+        selected, evidence = batch.read(**options, user_text="fled")
+        assert evidence.text == excerpt.text and selected.source.session_scope == "unestablished"
+        assert opened == [lane.selection.evidence_ref_id] * 2
+
+
+@pytest.mark.parametrize("recap", [False, True])
+@pytest.mark.parametrize("compare,attach", [(False, False), (True, False), (False, True)])
+def test_world_open_build_page_uses_only_pinned_core_passages(
+        tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request, recap, compare, attach):
+    from application_state.content import pages
+    from apps.live_control_server.services import discussion_origin_read
+    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+    from tests.test_plan_jev_harness import _world_discussion
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    passage = "Éphanna heard the guard."
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=passage + "\n\nThe bell is cracked.")
+    if recap:
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=31, recap_campaign_id="river-campaign")
+    _, other = _committed_source(tmp_path, world=world, provisioned=True, markdown="Éphanna heard the bell.\n\nSecond Page.")
+    replay_checks = []
+    if compare:
+        import json
+        from application_state.agent_conversation import native_writer
+        verify = native_writer._verify_bound_input_records
+
+        def check_replay(receipt, execution, authorization, raw, **kwargs):
+            result = verify(receipt, execution, authorization, raw, **kwargs)
+            if not replay_checks and "current_build_page" in raw:
+                body = json.loads(raw)
+                message, = [m for m in body["input"] if "current_build_page" in m["content"]]
+                frame = json.loads(message["content"])
+                row, = [e for e in frame["native_body_evidence"]["excerpts"] if e.get("current_build_page")]
+                del row["current_build_page"]
+                message["content"] = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+                with pytest.raises(ValueError, match="Comparison evidence"):
+                    verify(receipt, execution, authorization, json.dumps(body),
+                           **dict(kwargs, retained_build_proof=True))
+                replay_checks.append(True)
+            return result
+
+        monkeypatch.setattr(native_writer, "_verify_bound_input_records", check_replay)
+    attached = None
+    if attach:
+        from apps.live_control_server.services import native_authored_references
+        other_saved = native.get_committed_page_snapshot(tmp_path, other.document_id)
+        native.admit_native_world_source(tmp_path, other.document_id, expected_revision=other_saved.loaded_revision,
+            expected_body_sha256=other_saved.content_sha256, expected_campaign_id=world.world_id)
+        ctx = prepare_native_source_context(managed_world_id=world.world_id,
+            principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+        item, = ctx.admitted_source_metadata
+        attached = dict(schema="dmb_authored_references_v2", references=[dict(
+            schema="dmb_authored_source_reference_v1", managed_world_id=world.world_id,
+            native_world_id=ctx.authority.native_world_id, binding_version=ctx.authority.binding_version,
+            knowledge_revision=ctx.authority.revision_id, source_artifact_id=item.source_artifact.source_artifact_id,
+            source_revision_id=item.source_revision.source_revision_id, evidence_ref_id=item.evidence_ref_ids[0],
+            content_sha256=other_saved.content_sha256, selection_kind="full_document", section_id=None, label="Other")])
+        monkeypatch.setattr(native_authored_references, "acquire", lambda *_: pytest.fail("Out-of-scope read"))
+    current = pages.committed_page(page.document_id, world_id=world.world_id)
+    origin = dict(work=dict(kind="build", object_id=page.document_id,
+        expected_revision=current.page.object_revision, expected_content_sha256=current.revision.content_sha256))
+    monkeypatch.setattr(discussion_origin_read, "saved_context", lambda *_: pytest.fail("Direct App text read"))
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "source", request,
+        core_world=world.world_id, lexical=not compare, attached=attached,
+        message_override=("Compare what Éphanna heard on this page and the other page."
+                          if compare else "What did Éphanna hear on this page?"),
+        recap=recap, saved_origin=origin, read_choice="read_saved_work_and_source" if compare else "read_saved_work")
+    selected, = [e for e in turn.graph_context_execution.events if getattr(e, "core_focus", None)]
+    assert bool(replay_checks) == compare
+    assert selected.core_focus == ("comparison" if compare else "page") and selected.saved_origin is None
+    citation, = turn.completion.native_body_citations
+    opened = open_native_body_excerpt(world_id=world.world_id, turn_id=turn.turn_id, citation_index=0,
+        principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+    assert opened.content.strip() == passage
+    assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
+
+
+def test_search_drops_removed_page_even_with_open_context(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from uuid import UUID
+
+    from application_state.content import pages
+    from application_state.content.deletion import document_deletion
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    scope = dict(managed_world_id=world.world_id,
+                 principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+
+    def refresh():
+        assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+        return prepare_native_source_context(**scope)
+
+    def search(context):
+        result = reader.capture_native_sources(**scope, prepared=context, user_text="Indigo")
+        assert not result.bodies
+        return [excerpt.text for _, excerpt in result.published_recaps]
+
+    original = refresh()
+    assert search(original) == ["Indigo arrived."]
+    hidden = pages.update_page(page.document_id, world_id=world.world_id,
+                               expected_revision=page.revision, status="discarded")
+    assert search(original) == []
+    assert search(refresh()) == []
+    pages.update_page(page.document_id, world_id=world.world_id,
+                      expected_revision=hidden.page.object_revision, status="active")
+    restored = refresh()
+    assert search(restored) == ["Indigo arrived."]
+
+    target = dict(page=True, world_id=world.world_id, document_id=UUID(page.document_id), authorize=lambda: None)
+    preview = document_deletion(**target)
+    assert document_deletion(**target, confirmation=preview["confirmation"])["deleted"]
+    assert search(restored) == []
+    assert search(refresh()) == []
