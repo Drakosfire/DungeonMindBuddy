@@ -30,10 +30,13 @@ function Pinned({world,pin,commands,turnPending,...action}:Props){
   },[world,pin.pc_id,pin.revision,pin.operation_id,pin.native_world_id]);
   const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
   const key=action.casting?.key;
-  if(!data)return <header><p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>{commands}</header>;
   return <div className="pc combat-player">
-    <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}><CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
-      <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
+    <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}>
+      {data?<CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
+        <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/>:
+        <CharacterSheet opening={action.actor.name} unavailable={data===null} commands={commands}/>}
+    </ItemHost.Provider>
+  </div>;
 }
 
 type SpellProps=ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading?:SavedReading["reading"]};
