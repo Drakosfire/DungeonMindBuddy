@@ -654,12 +654,12 @@ def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, applicat
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
     from application_state.agent_conversation.jev_retrieval_contract import DIRECT_PAGE_PASSAGE_KIND
 
-    def offers():
+    def navigation():
         adapter = SimpleNamespace(fence=None, native_source_authority=context.authority,
             native_corpus_context=context, request=SimpleNamespace(message="Find Indigo"))
-        return NativeBodyNavigation(adapter).offered()
+        return NativeBodyNavigation(adapter)
 
-    choices = offers()
+    choices = navigation().offered()
     assert len([row for row in choices if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 2
     assert all("full document" not in row.label.lower() for row in choices)
 
@@ -671,6 +671,16 @@ def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, applicat
         assert len(keys) == 2 and all(batch.group_kind(key) is None for key in keys)
         assert batch.read_worldbuilding_group(keys) is None
         key, = [key for key, item in context.direct_source_index.items() if item.origin.object_id == page.document_id]
+        from application_state.agent_conversation.native_corpus import native_direct_source_handle
+        legacy = native_direct_source_handle(context.authority, *key)
+        marked = native_direct_source_handle(context.authority, *key, passage_only=True)
+        selected = SimpleNamespace(selected_handles=(legacy,))
+        eligible = {row.handle for row in choices}
+        assert marked in eligible and legacy not in eligible
+        assert not navigation().legacy_passage_sources(selected, eligible=set())
+        recovered = navigation().legacy_passage_sources(selected, eligible=eligible)
+        assert recovered[legacy][:2] == (key[:2], key[2])
+
         def lookup(text):
             return batch.read(source_artifact_id=key[0], source_revision_id=key[1],
                               content_sha256=key[2], user_text=text)
@@ -679,4 +689,5 @@ def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, applicat
         assert excerpt.text == "Indigo arrived." and budget.covers_pin(catalog.span_pin)
         pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
         assert lookup("Indigo") is None
-        assert len([row for row in offers() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1
+        assert not navigation().legacy_passage_sources(selected, eligible=eligible)
+        assert len([row for row in navigation().offered() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1

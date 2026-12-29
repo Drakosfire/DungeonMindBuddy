@@ -332,6 +332,7 @@ class NativeBodyNavigation:
         self._source_choice_context = None
         self._source_display = None
         self._direct_sources = None
+        self._page_handles = set()
         self._recap_handles = set()
         self._captured_recap_passages = {}
 
@@ -371,8 +372,8 @@ class NativeBodyNavigation:
             self._source_choice_context = context
         return self._direct_sources
 
-    def legacy_recap_sources(self, selection, *, eligible=None):
-        """Recover an older selected recap handle without offering it on a new ballot."""
+    def legacy_passage_sources(self, selection, *, eligible=None):
+        """Recover an older selected passage handle without offering it on a new ballot."""
         from application_state.agent_conversation.native_corpus import (
             native_direct_source_handle,
         )
@@ -384,7 +385,7 @@ class NativeBodyNavigation:
         if not missing:
             return {}
         recovered = {}
-        for marked in self._recap_handles:
+        for marked in self._recap_handles | self._page_handles:
             if eligible is not None and marked not in eligible:
                 continue
             pair, digest, _ = choices[marked]
@@ -1037,7 +1038,7 @@ class NativeBodyNavigation:
                 if is_direct:
                     choices = self._source_choices()
                     if handle not in choices or admitted_selection is not None:
-                        choices = choices | self.legacy_recap_sources(admitted_selection)
+                        choices = choices | self.legacy_passage_sources(admitted_selection)
                     group = []
                     for selected_handle in handles[index:]:
                         if not selected_handle.startswith('native-direct-source:'):

@@ -189,8 +189,8 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     offered = {row.handle for row in nav.offered()}
     assert marked in offered and legacy not in offered
     selection_event = SimpleNamespace(selected_handles=(legacy,))
-    assert not nav.legacy_recap_sources(selection_event, eligible=set())
-    recovered = nav.legacy_recap_sources(selection_event, eligible=offered)
+    assert not nav.legacy_passage_sources(selection_event, eligible=set())
+    recovered = nav.legacy_passage_sources(selection_event, eligible=offered)
     assert recovered[legacy] == nav._source_choices()[marked]
     assert legacy not in nav._source_choices()
     assert not requested

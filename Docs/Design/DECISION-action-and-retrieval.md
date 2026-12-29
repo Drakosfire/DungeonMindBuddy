@@ -298,7 +298,7 @@ An absent range, stale selection or missing attempt budget returns no passage.
 Grouped World note reads cannot open registered pages. Preserve ordinary search
 words such as “session” and “recap” on pages without a session number. Charge
 selected bytes against the same attempt allowance as Graph support.
-Legacy recap aliases remain specific to recaps.
+Recover an old handle only against the corresponding still-eligible passage offer. Never add the old handle to a fresh ballot.
 
 Release together with Core terminal-range coverage and the separate keyword
 search conversion. Direct selection alone does not cover broad discovery.
