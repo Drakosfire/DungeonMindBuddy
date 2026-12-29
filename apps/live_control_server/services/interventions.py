@@ -83,4 +83,4 @@ def charge(t, fact, trace):
 
     if fact["remaining"] is None:
         debit(cost["capacity"] - before, "opening")
-    debit(cost["units"], row["name"])
+    debit(cost["units"], "adjust " + row["name"])
