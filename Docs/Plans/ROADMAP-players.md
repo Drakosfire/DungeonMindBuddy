@@ -1,5 +1,7 @@
 # Players in Buddy
 
+[Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · Resolve grants from the exact pinned revision. Keep printed capacity and class ranks separate from remaining dice and the interrupted turn. A changed or ambiguous sheet needs fresh evidence. Do not accept a whole reading implicitly.
+
 [Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [Combat owns turn allowances](../Roadmaps/ROADMAP-combat.md#turn-allowances). The pinned sheet supplies class ranks and occurrences. Editing a slot count or restoring a shared pool does not consume an Action. A GM allowance correction never changes shared inventory or slots.
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
