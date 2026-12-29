@@ -192,7 +192,7 @@ function FallbackTurn(){
 function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const id=useId();
   const [open,setOpen]=useState(false);
-  const [readingGear,keepGear]=useState(false);
+  const [readingGear,keepGear]=useState<boolean>();
   const [filter,showFilter]=useState(false);
   const filterButton=useRef<HTMLButtonElement>(null);
   const combat=useContext(EncounterInventory);
@@ -261,7 +261,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       if(result.economy&&panel.current)host?.publish?.(result.economy);
       // If the GM is already looking at the printed list, do not insert a
       // whole expanded group before it. Keep the World disclosure in place.
-      if(pinnedGear&&panel.current?.open)keepGear(true);
+      if(pinnedGear&&readingGear===undefined)keepGear(!!panel.current?.open);
       show({...result,items});select(result.campaign);
     }catch(err){
       warn(err instanceof TypeError
@@ -377,7 +377,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       {editing==="new"&&editor}
       {!view.items.length&&<p>No items recorded in this scope.</p>}
     </>}
-    {groups.map(({title,items,reserved})=>(reserved||items.length>0)&&<details key={title} open={!reserved} className="inv-group">
+    {groups.map(({title,items,reserved})=>(reserved||items.length>0)&&<details key={title} open={!reserved||readingGear===false} className="inv-group">
       <summary>{title} <small>· {reserved&&!view?
         <span role="status">{error?"Unavailable":retrying?"Reconnecting to World inventory…":"Checking inventory…"}</span>:items.length}</small></summary>
       {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
