@@ -1,5 +1,26 @@
 # Combat Tracker
 
+## Back, Next turn and retcons
+
+**Goal** · Move over recorded turns with Back and Next turn. Unlock the
+selected prior turn from the turn bar to correct it. Return to locked
+navigation on departure. Keep the ordinary forward path unchanged.
+
+1. Locate the recorded occurrence, including repeated actors, using the
+   existing mechanical stream. Preserve later starts, decisions and
+   expenditures. Charge a correction against the selected allowance.
+2. Show one lock by the actor in standard Combat. Keep existing GM
+   corrections and the ordinary attack, item and spell interfaces.
+   Distinguish a missing recording from a spent allowance.
+3. Prove reorder, replay, retries, reload, current resources, checkpoint
+   and round boundaries. Verify Caelynn in Old Bath House without an
+   actual production spend. Record the release and remaining limits here.
+
+A retcon applies its consequences to the current ledger. Navigation never
+rewinds the World, pays twice or replays damage. No new turn grants.
+Build on [mechanical time](../Design/DESIGN-mechanical-fictional-time.md)
+and [turn allowances](#turn-allowances).
+
 [Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 proof and H5 scope](#turn-allowances). The active sheet shares allowances across attacks, spells and item uses. Other sheet abilities and off-turn interruptions can be recorded by the GM.
 
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
