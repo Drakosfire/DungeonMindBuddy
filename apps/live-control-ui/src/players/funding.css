@@ -1,0 +1,8 @@
+.pc .funded{padding:4px 0;font:400 14px/1.4 var(--ui-font-body)}
+.pc .funded b{color:#742c24}
+.pc .funded small{display:block;color:#60421f;font-size:13px}
+.pc .funded .sheet-strike{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:2px 0;gap:3px 6px}
+.pc .funded label{display:inline-flex;align-items:center;gap:4px}
+.pc .funded input[type=number]{width:3.6rem;padding:3px 5px;min-height:28px}
+.pc .funded button::first-letter{text-transform:uppercase}
+.pc .funded [role=alert]{color:#8a1610}
