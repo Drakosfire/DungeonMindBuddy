@@ -25,8 +25,11 @@ class Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
-class NativeGraphExplorerGraphRequest(Closed):
+class NativeGraphExplorerWorldRequest(Closed):
     managed_world_id: ManagedWorldId
+
+
+class NativeGraphExplorerGraphRequest(NativeGraphExplorerWorldRequest):
     compact: bool = False
 
 

@@ -463,6 +463,7 @@ def hosted(monkeypatch, request):
             **{("POST", f"{EXPLORER}/{operation}"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/{operation}")]
                for operation in OPERATIONS},
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
+            ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/recap-page"): access.resolve_hosted_explorer_world,
@@ -1169,6 +1170,24 @@ def test_native_document_read_requires_the_hosted_world_owner(hosted, monkeypatc
     response = hosted.client.request("POST", path, json=request)
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert calls == [("managed", "saved", "managed")]
+
+
+def test_graph_add_context_uses_hosted_owner_scope(hosted, monkeypatch):
+    calls = []
+
+    def create_context(body, principal):
+        calls.append((body.managed_world_id, principal.managed_world_id, principal.subject))
+        return {"revision_id": "fixture-head"}
+
+    monkeypatch.setattr(explorer_service, "create_context", create_context)
+    payload = {"managed_world_id": "managed"}
+    allowed = hosted.client.post("create-context", json=payload)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json() == {"revision_id": "fixture-head"}
+    assert allowed.headers["cache-control"] == "no-store"
+    assert hosted.client.post("create-context", json={**payload, "managed_world_id": "foreign"}).status_code == 403
+    assert hosted.client.post("create-context", json=payload, origin="https://foreign.example.test").status_code == 403
+    assert calls == [("managed", "managed", HOSTED_OWNER)]
 
 
 def test_unresolved_document_mentions_require_current_world_owner(hosted, monkeypatch):
