@@ -170,16 +170,58 @@ it.each(hostedRoutes)("uses only secure same-origin cookies for hosted %s, never
   expect(JSON.parse(String(init?.body))).toEqual(body);
 });
 
-it("forwards the Graph timing sentinel only to the exact hosted projection route", async () => {
+it.each(routes)("scopes the Graph timing sentinel on hosted %s", async (name, path, body) => {
   const api = await setup();
   hostedOrigin();
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
-  const [, path, body] = routes[0];
   const post = { method: "POST", body: JSON.stringify(body) };
   await api.authenticatedApiFetch(path, { ...post, headers: { "X-Buddy-Graph-Timing": "1" } });
   await api.authenticatedApiFetch(path, { ...post, headers: { "X-Buddy-Graph-Timing": "other" } });
-  await api.authenticatedApiFetch("/api/live/world-containers", { headers: { "X-Buddy-Graph-Timing": "1" } });
-  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Buddy-Graph-Timing"))).toEqual(["1", null, null]);
+  const accepted = name === "graph" || name === "prepare" || name === "confirm";
+  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Buddy-Graph-Timing")))
+    .toEqual([accepted ? "1" : null, null]);
+});
+
+
+it("dispatches opted-in managed Save with a single JSON content type", async () => {
+  await setup();
+  vi.stubGlobal("window", {
+    location: new URL("https://buddy.example/graph?graphTiming=deferred"), dispatchEvent: vi.fn(),
+  });
+  const operationId = "4a4a77ef-4182-4050-86cf-e9c7e06935f8";
+  const binding = { managed_world_id: "managed-a", native_world_id: "native-a", binding_version: 1 };
+  const fetch = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({
+      ...binding, schema: "dmb_native_graph_create_context_v1", revision_id: "revision-a",
+      capabilities: { create: true, connect: true, rename: false, delete: false, object_kinds: ["person"] },
+    }))
+    .mockResolvedValueOnce(Response.json({
+      ...binding, schema: "dmb_native_graph_explorer_v1", status: "prepared",
+      parent_revision_id: "revision-a", operation_id: operationId, review: { summary: "Create a fixture person." },
+    }))
+    .mockResolvedValueOnce(Response.json({
+      ...binding, schema: "dmb_native_graph_change_v1", status: "committed", operation_id: operationId,
+      change: { kind: "create_object", created_node_id: "entity-a", expected_revision_id: "revision-a",
+        committed_revision_id: "revision-b", verified_revision_id: "revision-b" },
+    }));
+  const { createManagedNativeGraphApi } = await import("../nativeGraphDemo/managedNativeGraphApi");
+  const { api } = createManagedNativeGraphApi("managed-a");
+  const base = await api.readCreateContext!();
+  const operation = {
+    operation_id: operationId, expected_revision_id: base.revision_id,
+    kind: "create_object" as const, object_kind: "person" as const, name: "Fixture Person",
+  };
+
+  await expect(api.prepare(operation)).resolves.toMatchObject({ status: "prepared" });
+  await expect(api.confirmChange!(operation)).resolves.toMatchObject({ status: "verified_change" });
+  expect(fetch.mock.calls.map(([path, init]) => {
+    const headers = new Headers(init?.headers);
+    return [path, headers.get("Content-Type"), headers.get("X-Buddy-Graph-Timing")];
+  })).toEqual([
+    ["/api/live/native-graph-explorer/create-context", "application/json", null],
+    ["/api/live/native-graph-explorer/prepare", "application/json", "1"],
+    ["/api/live/native-graph-explorer/confirm", "application/json", "1"],
+  ]);
 });
 
 it("scopes the hosted Graph validator and fences confirmation consumption after account change", async () => {

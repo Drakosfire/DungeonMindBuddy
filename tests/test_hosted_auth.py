@@ -82,6 +82,35 @@ def test_inventory_duration_only_on_successful_inventory_reads():
     assert "server-timing" not in client.get("/other").headers
 
 
+@pytest.mark.parametrize("operation", ["prepare", "confirm"])
+def test_graph_save_duration_only_on_opted_in_successful_save_posts(operation):
+    import re
+    from apps.live_control_server.main import HostedRequestTiming
+
+    app = FastAPI()
+    app.add_middleware(HostedRequestTiming)
+    path = f"/api/live/native-graph-explorer/{operation}"
+
+    @app.post(path)
+    @app.get(path)
+    @app.post("/api/live/native-graph-explorer/operations/read")
+    async def save(deny: bool = False):
+        if deny:
+            raise HTTPException(403)
+        return {"status": "fixture"}
+
+    client = _AsyncASGITestClient(app)
+    timing = {"X-Buddy-Graph-Timing": "1"}
+    response = client.post(path, headers=timing)
+    assert response.json() == {"status": "fixture"}
+    assert re.fullmatch(r"buddy;dur=[0-9]+[.][0-9]", response.headers["server-timing"])
+    assert "server-timing" not in client.post(path).headers
+    assert "server-timing" not in client.post(path, headers={"X-Buddy-Graph-Timing": "0"}).headers
+    assert "server-timing" not in client.post(path + "?deny=true", headers=timing).headers
+    assert "server-timing" not in client.get(path, headers=timing).headers
+    assert "server-timing" not in client.post("/api/live/native-graph-explorer/operations/read", headers=timing).headers
+
+
 def _app(
     *,
     principal: DmsPrincipal | None,
