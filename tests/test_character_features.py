@@ -53,3 +53,14 @@ def test_broken_boundaries_never_authorize():
     missing = layout([block[0], "* Jump •", block[-1]])
     assert not list(resolve(occurrences(missing), {"scout": 5},
                             {"jump": dict(profiles["jump"], reference="")}))
+
+
+def test_short_additional_pages_preserve_complete_blocks_and_read_continuations():
+    for count in [9, 20, 32, 52]:
+        page = [""] * count + ["ADDITIONAL FEATURES & TRAITS"]
+        assert list(resolve(occurrences(layout(block) + ["\n".join(page)]),
+                            {"scout": 5}, profiles)) == ["jump"]
+        if count > 9:
+            page[9] = "Only when mounted."
+            assert not list(resolve(occurrences(layout(block) + ["\n".join(page)]),
+                                    {"scout": 5}, profiles))
