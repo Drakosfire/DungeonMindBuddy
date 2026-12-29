@@ -100,13 +100,13 @@ def test_reference_revalidates_its_own_revision_and_current_facts(converted, mon
     revision = advance("current")
     _forbid_export(monkeypatch, lane)
     reads = []
-    entity = record_graph_discovery.read_record_entity_if_active
+    entity = record_graph_discovery.read_record_entity_claims_if_active
 
     def capture(database, **options):
-        reads.append((options["revision_id"], options["entity_id"]))
+        reads.extend((options["revision_id"], key) for key in options["entity_ids"])
         return entity(database, **options)
 
-    monkeypatch.setattr(record_graph_discovery, "read_record_entity_if_active", capture)
+    monkeypatch.setattr(record_graph_discovery, "read_record_entity_claims_if_active", capture)
     _, query = _query(lane, revision, authored_references=_references(lane, original), authored_only=authored_only)
     assert reads[0] == (original, lane.ids["B"])
     assert (revision, lane.ids["B"]) in reads
