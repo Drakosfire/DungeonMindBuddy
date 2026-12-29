@@ -125,6 +125,19 @@ the maintained entry points and guides, use the opt-in
 [documentation checker](../../scripts/check_docs_links.py) described in the
 [documentation map](../README.md#find-what-you-need).
 
+## Graph Save timing
+
+Open the Graph URL in a fresh browser document with `graphTiming=deferred`.
+In the Network panel, compare the prepare and confirm requests. Each HTTP 200
+response has a `Server-Timing` entry named `buddy` for the elapsed server time
+through response headers, including authorization. A follow-up Graph read has
+the existing projection timings. The browser's request durations also include
+transport and response transfer. Keep saved object timing separate: start at the
+Save click and stop on the first visible frame containing the new object. Record
+Saving feedback if it appeared and whether Graph needed a follow-up read.
+Use disposable copies of the same starting Graph for before-and-after writes.
+Record timings and outcomes without request bodies, names, World IDs, or receipts.
+
 ## Hosted CI rollback
 
 The bounded hosted pause removed automatic pull-request triggers from the

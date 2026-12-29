@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import httpx
 from anyio import CapacityLimiter, to_thread
 from fastapi import FastAPI, HTTPException, Request
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from fastapi.responses import (
     FileResponse,
@@ -268,6 +269,7 @@ PDF_STATBLOCK_REVIEWS_PATH = f"{BUILD_PDF_SOURCES_PATH}/statblock-reviews"
 PDF_STATBLOCK_REVIEW_PATH = f"{PDF_STATBLOCK_REVIEWS_PATH}/{{review_id}}"
 
 _PLAN_INVENTORY_PATH = "/api/live/workspace-documents/world-plans/page"
+_GRAPH_SAVE_TIMING_PATHS = (f"{EXPLORER_PREFIX}/prepare", f"{EXPLORER_PREFIX}/confirm")
 HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/worlds/{world_id}/guest-releases"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/status"): resolve_hosted_guest_release_world,
@@ -787,11 +789,16 @@ class HostedRequestTiming:
                 headers_at = monotonic()
                 if timing is not None:
                     timing.mark("response_start", at=headers_at)
-                if status == 200 and scope["method"] == "GET" and scope["path"] in (
-                    BUILD_PAGE_INVENTORY_PATH, _PLAN_INVENTORY_PATH,
-                ):
-                    duration = f"buddy;dur={(headers_at - started) * 1000:.1f}"
-                    message["headers"] = [*message.get("headers", ()), (b"server-timing", duration.encode("ascii"))]
+                if status == 200:
+                    method, path = scope["method"], scope["path"]
+                    inventory = method == "GET" and path in (BUILD_PAGE_INVENTORY_PATH, _PLAN_INVENTORY_PATH)
+                    graph_save = (
+                        method == "POST" and path in _GRAPH_SAVE_TIMING_PATHS
+                        and Headers(scope=scope).get("x-buddy-graph-timing") == "1"
+                    )
+                    if inventory or graph_save:
+                        duration = f"buddy;dur={(headers_at - started) * 1000:.1f}"
+                        message["headers"] = [*message.get("headers", ()), (b"server-timing", duration.encode("ascii"))]
                 if read is not None and status == 200:
                     message["headers"] = [*message.get("headers", ()),
                                           (read.receipt_header, read.trace_id.encode("ascii"))]
