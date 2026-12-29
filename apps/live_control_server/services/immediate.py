@@ -400,6 +400,31 @@ class Direction:
             )
 
 
+def confirm_pins(conn, scope, saved, x):
+    """Recheck both owners inside the same serialization boundary as sheet append."""
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+        ("players:" + scope.world_id,),
+    )
+    seen = set()
+    for actor in (x.direction.owner, x.actor):
+        row = member(saved.draft, actor)
+        p = row.player_sheet
+        if p is None:
+            ensure(actor == x.direction.owner)
+            continue
+        ensure(p.native_world_id == scope.native_world_id and p.pc_id not in seen)
+        seen.add(p.pc_id)
+        current = conn.execute(
+            "SELECT revision,operation_id FROM public.player_sheet_revision WHERE world_id=%s AND native_world_id=%s AND pc_id=%s ORDER BY revision DESC LIMIT 1",
+            (*scope.params(), p.pc_id),
+        ).fetchone()
+        ensure(
+            current == (p.revision, p.operation_id),
+            "Participant sheet changed. Reopen the encounter.",
+        )
+
+
 def prepare(scope, version, saved, x):
     owner = member(saved.draft, x.direction.owner)
     recipient = member(saved.draft, x.actor)
@@ -419,10 +444,19 @@ def inspect(scope, version, saved, actor):
         return []
     row = member(saved.draft, actor)
     data = owner_data(scope, version, saved, row)
+    from . import combat_items as items
+
     offers = []
+    actors = {a.id: a for a in saved.draft.entities}
     for grant in data[0]:
         o = Direction(saved, row, data, grant, "inspect")
         choices = []
+        try:
+            items.actor(row)
+            if saved.draft.effects and saved.draft.effects.pending:
+                items.check_effects(saved.draft.effects, actors, row, row, "melee")
+        except Conflict as e:
+            o.view["hold"] = str(e)
         for a in saved.draft.entities:
             if (
                 a.id == actor
@@ -437,7 +471,13 @@ def inspect(scope, version, saved, actor):
             reaction = economy.Turn(
                 saved, a.id, {}, [], "inspect-response", trigger="offer"
             )
-            choices.append(dict(actor=a.id, hold=reaction.reason("respond")))
+            hold = reaction.reason("respond")
+            try:
+                items.actor(a)
+                items.check_effects(saved.draft.effects, actors, row, a, "melee")
+            except Conflict as e:
+                hold = str(e)
+            choices.append(dict(actor=a.id, hold=hold))
         offers.append(dict(**o.view, choices=choices))
     return offers
 
@@ -522,4 +562,5 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
     offer.commit(draft, result, x.actor)
     with checked_unit_of_work() as conn:
         ensure(_standard(conn, scope.world_id, encounter_id) == saved)
+        confirm_pins(conn, scope, saved, x)
         return cast_commit.save(conn, saved, draft, authorize)
