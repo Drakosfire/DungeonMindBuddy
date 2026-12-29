@@ -75,3 +75,50 @@ def test_retcon():
     saved.draft.effects.retcon = "first"
     draft = a.settle(saved, x, stats, [])
     assert not draft.effects.active and draft.expenditures
+
+
+def test_incoming_item_and_spell_use_saved_bonus():
+    from apps.live_control_server.services import (
+        combat_items as items,
+        combat_cast as spells,
+    )
+    from tests.test_live_attack import fixture as blast
+
+    saved, x, stats = fixture()
+    saved.draft.active_turn_entity_id = "b"
+    saved.draft.entities[1].ac = 19
+    x = x.model_copy(update={"actor": "b"})
+    saved = saved.model_copy(update=dict(draft=a.settle(saved, x, stats, [])))
+    saved.draft.active_turn_entity_id = "a"
+    _, sheet, bow, gear = setup()
+    prompt = items.resolve(saved, sheet, bow, gear, [])
+    bow.answers.append(items.Answer(request=prompt["request"], value=[15]))
+    draft, *_ = items.resolve(saved, sheet, bow, gear, [])
+    assert draft.entities[1].hp == 12
+    record, attack, pair, sheet = blast()
+    record.draft.entities[1].ac = 19
+    record.draft.effects = saved.draft.effects
+    attack.selected = True
+    attack.targets = ["b", "b"]
+    attack.rulings = {"b": spells.Ruling(scope="character")}
+    decision = spells.evaluate(record, attack, spells.bind(pair, sheet, attack))[
+        "decision"
+    ]
+    assert decision["dc"] == 24
+
+
+def test_retcon_same_round_keeps_only_armor():
+    saved, x, stats = fixture(replay_fixture)
+    state = saved.draft.effects
+    state.history.ticks = state.history.ticks[:4]
+    state.processed = state.cursor + 1
+    state.retcon = "first"
+    draft = a.settle(saved, x, stats, [])
+    assert [e.name for e in draft.effects.active] == ["AC +5"]
+
+
+def test_no_class_only_binding():
+    from apps.live_control_server.services import immediate
+
+    source = next(iter(a.profiles().values()))["source"]
+    assert not immediate.match(source, ["", "Evasive Footwork"], dict(fighter=6))

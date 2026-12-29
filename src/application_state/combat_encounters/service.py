@@ -250,7 +250,7 @@ def save_encounter(
                 (request.draft.effects and request.draft.effects.retcon)):
             from .effects import preserve_starts
             preserve_starts(before.draft, request.draft)
-        if request.draft.effects:
+        if getattr(request.draft, "effects", None):
             old = before.draft.effects
             prior = {e.id: e for e in old.active if e.activation} if old else {}
             for e in request.draft.effects.active:
