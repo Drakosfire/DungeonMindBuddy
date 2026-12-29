@@ -141,7 +141,7 @@ export function Inventory(props:Props){
   // turn. Render only this pin’s printed facts and no revision-bound readers.
   if(props.turnPending)return <>
     {props.toolbar&&createPortal(<>
-      <PendingTurn saving/>
+      {host?.casting?.allowances?<PendingTurn saving/>:<span className="sr-only" role="status">Waiting for the turn to save…</span>}
       <button type="button" disabled>↓ Inventory</button>
       {!unplaced&&<button type="button" disabled aria-label="Refresh inventory" className="pc-inventory-refresh">↻</button>}
     </>,props.toolbar)}
