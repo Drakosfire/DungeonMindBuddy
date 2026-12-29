@@ -385,7 +385,7 @@ def cast_spell(encounter_id: UUID, body: Inspect | Decision | immediate.Inspect 
             require_combat_encounter_access(request, world_id)
             check(request, scope, version)
         if isinstance(body,(immediate.Inspect,immediate.Decline)):
-            return immediate.handle(scope,version,encounter_id,body,recheck)
+            return immediate.handle(scope,version,encounter_id,body,recheck,principal)
         if isinstance(body, combat_items.Use):
             return combat_items.handle(scope,version,principal,encounter_id,body,recheck)
         if isinstance(body, LightQuery):

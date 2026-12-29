@@ -34,6 +34,7 @@ class Inspect(Closed):
     revision: int = Field(gt=0, strict=True)
     actor: str
     directions: Literal[True]
+    recipient: str | None = None
 
 
 class Decline(Closed):
@@ -441,7 +442,7 @@ def inspect(scope, version, saved, actor):
     return offers
 
 
-def handle(scope, version, encounter_id, x, authorize):
+def handle(scope, version, encounter_id, x, authorize, principal=None):
     from .combat_cast import _standard
     from .combat_items import actor
 
@@ -459,6 +460,33 @@ def handle(scope, version, encounter_id, x, authorize):
     ensure(saved.revision == x.revision)
     if isinstance(x, Inspect):
         grants = inspect(scope, version, saved, x.actor)
+        if x.recipient:
+            ensure(
+                any(
+                    c["actor"] == x.recipient and not c["hold"]
+                    for g in grants
+                    for c in g["choices"]
+                )
+            )
+            sheet = pinned(scope, member(saved.draft, x.recipient))
+            request = combat_inventory.Request(
+                expected_revision=saved.revision,
+                pc_id=sheet.pc_id,
+                revision=sheet.revision,
+                operation_id=sheet.operation_id,
+            )
+            view = combat_inventory.read(scope, version, principal, saved, request)
+            _, rider = evidence(scope, sheet)
+            if rider and not any(
+                e.actor == x.recipient
+                and not e.voided
+                and e.turn == economy.turns(saved, x.actor)["turn"]
+                and e.operation == "turn contribution"
+                for e in saved.draft.expenditures
+            ):
+                view["rider"] = rider["name"]
+            authorize()
+            return dict(status="loadout", view=view)
         authorize()
         return dict(status="directions", grants=grants)
     offer = prepare(scope, version, saved, x)
@@ -487,7 +515,9 @@ def handle(scope, version, encounter_id, x, authorize):
     draft = cast_commit.change(
         saved,
         x,
-        dict(events=[], cast=str(x.cast), artifact=PIN, receipt=digest(result)),
+        dict(
+            events=[], ended=[], cast=str(x.cast), artifact=PIN, receipt=digest(result)
+        ),
     )
     offer.commit(draft, result, x.actor)
     with checked_unit_of_work() as conn:
