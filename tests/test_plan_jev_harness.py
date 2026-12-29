@@ -4614,11 +4614,15 @@ def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request
                and row["durable_turn_id"] == row["data"]["turn"]
                and row["conversation_id"] == row["data"]["conversation"]
                for row in rows if row["kind"] in {"opening", "writer", "ballot", "review"})
-    assert kinds.count("writer") == len(wires) == 1 + read
-    assert kinds.count("review") == kinds.count("review_response")
-    writers = [row["data"] for row in rows if row["kind"] == "writer"]
-    assert [item["body"].encode() for item in writers] == wires
-    for wire in wires:
+    assert kinds.count("writer") == 1 + read
+    assert kinds.count("review") == kinds.count("review_response") == int(read)
+    calls = [row for row in rows if row["kind"] in {"writer", "review"}]
+    assert [row["data"]["body"].encode() for row in calls] == wires
+    for row, wire in zip(calls, wires, strict=True):
+        if row["kind"] == "review":
+            assert json.loads(wire)["text"]["format"]["name"] == "world_evidence_review"
+            assert "Keep the response concise." not in json.loads(wire)["instructions"]
+            continue
         assert json.loads(wire)["instructions"].startswith(profile.get("writer_voice", VOICE.text) + "\n\n")
         assert b"world_experiment_v1" not in wire
 
@@ -4847,7 +4851,7 @@ def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
     second.undo()
     assert service.open_conversation_draft(**scope)["markdown"] == added
     first.undo()
-    assert service.open_conversation_draft(**scope)["markdown"] == (source or bool(native_pages))
+    assert service.open_conversation_draft(**scope)["markdown"] == source
 
 
 @pytest.mark.parametrize("choice", ["find", "list"])
