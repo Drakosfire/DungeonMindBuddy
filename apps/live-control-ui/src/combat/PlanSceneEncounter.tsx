@@ -2,7 +2,7 @@ import {refreshCardEncounter} from './CardCombatLink';
 import {useGuidedTour,type TourDispatchScope} from '../guidedTour/GuidedTour';
 import {TourEncounterProvider} from '../guidedTour/EncounterScope';
 import {planPin} from '../guidedTour/ownerPins';
-import {EncounterTourObservation} from '../guidedTour/OwnerObservations';
+import {EncounterTourObservation} from './EncounterTourObservation';
 import {CombatMechanicsInspection} from './CombatMechanicsInspection';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {getWorldOwnedPlanCommittedRevision} from '../api/liveApi';
