@@ -2326,3 +2326,14 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
     assert {k for k in menu(old) if menu(old)[k] != menu(current)[k]} == {"read_source", "read_saved_lineup"}
     assert "past encounter" in menu(current)["read_source"]
     assert "current saved lineup only" in menu(current)["read_saved_lineup"]
+
+    from application_state.agent_conversation import hybrid_action as flash
+    from tests.test_typed_remember import stream
+
+    vote = flash.decode(stream(dict(action="read_saved_lineup")))
+    for recorded, swapped in ((old, current), (current, old)):
+        vote.validate_menu(recorded, captured=flash.body(recorded))
+        with pytest.raises(ValueError, match="Changed Flash request"):
+            vote.validate_menu(recorded, captured=flash.body(swapped))
+    with pytest.raises(ValueError):
+        vote.validate_menu(absent, captured=flash.body(absent))
