@@ -71,7 +71,7 @@ def flow(request, monkeypatch):
             space_id=source.request.space_id, publication_id=source.request.admission_id
         )
 
-    def read(source, database, pin):
+    def read(source, database, pin=None):
         assert source.authorize(None, source.request)
         seen.append("read")
         return case.receipt
@@ -98,6 +98,7 @@ def flow(request, monkeypatch):
     monkeypatch.setattr(store, "checkpoint", lambda: seen.append("checkpoint"))
     monkeypatch.setattr(RecordSourceCommand, "prepare", pin)
     monkeypatch.setattr(RecordSourceCommand, "read", read)
+    monkeypatch.setattr(RecordSourceCommand, "read_from_request", read)
     monkeypatch.setattr(RecordSourceCommand, "dispatch", publish)
     case.real_review = service._review
     monkeypatch.setattr(service, "_review", review)
@@ -1046,7 +1047,7 @@ def withdraw(reviewed, monkeypatch):
             if reviewed.published is not None:
                 return SimpleNamespace(committed=reviewed.published, withdrawal_epoch=5)
 
-        monkeypatch.setattr(RecordSourceCommand, "read", lambda *a: None)
+        monkeypatch.setattr(RecordSourceCommand, "read_from_request", lambda *a: None)
         monkeypatch.setattr(reviewed.authority, "read_withdrawn_change", history)
         for name in ("read_prepared_change", "commit_and_verify"):
             monkeypatch.setattr(

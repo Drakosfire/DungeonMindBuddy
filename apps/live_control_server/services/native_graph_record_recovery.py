@@ -167,7 +167,7 @@ def _review_from_source(
     ):
         raise ValueError("Graph record review unavailable")
     try:
-        receipt = command.read(database, command.prepare(database))
+        receipt = command.read_from_request(database)
     finally:
         graph._assert_binding(bound, principal, authorize_after_read=True)
     if receipt is None:
