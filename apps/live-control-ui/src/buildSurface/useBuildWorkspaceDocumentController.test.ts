@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {createElement} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,type NavigationScope} from '../guidedTour/Navigation';
 import * as worldSelection from '../selectedWorld/SelectedWorldContext';
@@ -81,6 +82,10 @@ function mockSnapshot(
     file_exists: snapshotOverrides.file_exists ?? false,
     loaded_revision: record.revision,
   };
+}
+
+function markdownDigest(markdown: string): string {
+  return createHash("sha256").update(markdown, "utf8").digest("hex");
 }
 
 async function waitForWorldDocumentUrl(worldId: string, documentId: string) {
@@ -838,7 +843,9 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(result.current.activeRecord).toBeNull();
   });
 
-  it("opens the saved Markdown import while native source admission is still pending", async () => {
+  it.each([true, false])("opens imported Markdown while admission is pending (valid receipt %s)", async validReceipt => {
+    const markdown = "# Hesta’s apothecary\r\n\r\n| a | b |\r\n";
+    const digest = markdownDigest(markdown);
     vi.mocked(liveApi.admitNativeWorldSource).mockReturnValueOnce(new Promise(() => {}));
     const imported = buildRecord(DOC_B, {
       title: "Hesta's Apothecary",
@@ -869,22 +876,16 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: validReceipt ? digest : "0".repeat(64),
       writer_ok: true,
       diagnostics: [],
     });
-    vi.mocked(liveApi.getCommittedPageSnapshot).mockImplementation(async (id) =>
-      mockSnapshot(id, {
-        title: "Hesta's Apothecary",
-        campaign_id: "longmont-c2",
-        world_id: "eldyrwild",
-        content_status: "committed",
-        revision: 2,
-      }, {
-        markdown: "# Hesta\n\n| a | b |\n",
-        file_exists: false,
-      }),
-    );
+    const snapshot = {
+      ...mockSnapshot(DOC_B, { ...imported, content_status: "committed", revision: 2 }, { markdown }),
+      content_sha256: digest,
+    };
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(snapshot);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
 
     const { result } = renderHook(() => useBuildWorkspaceDocumentController());
     await waitFor(() => expect(result.current.listStatus).toBe("ready"));
@@ -893,7 +894,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       result.current.importSourceDocument({
         title: "Hesta's Apothecary",
         destination: { kind: "campaign", campaignId: "longmont-c2" },
-        markdown: "# Hesta\n\n| a | b |\n",
+        markdown,
       });
     });
 
@@ -917,8 +918,11 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(liveApi.admitNativeWorldSource).toHaveBeenCalledWith(
       DOC_B,
       2,
-      "a".repeat(64),
+      digest,
     );
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledTimes(validReceipt ? 0 : 1);
+    expect(liveApi.getWorkspaceDocumentSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+    expect(result.current.initialEditorSnapshot).toBe(snapshot);
     expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
@@ -974,7 +978,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Retry\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1024,36 +1028,21 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
 
+    const saved = mockSnapshot(DOC_B, {
+      ...imported, content_status: "committed", revision: 2,
+    }, { markdown: "# Imported\n" });
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(saved);
     let activationAttempts = 0;
-    vi.mocked(liveApi.getCommittedPageSnapshot).mockImplementation(async (id) => {
-      if (id === DOC_B) {
-        activationAttempts += 1;
-        if (activationAttempts === 2) {
-          throw new Error("activation failed");
-        }
-        return mockSnapshot(
-          DOC_B,
-          {
-            title: "Imported Source",
-            campaign_id: "longmont-c2",
-            content_status: "committed",
-            revision: 2,
-          },
-          {
-            markdown: "# Imported\n",
-            file_exists: false,
-          },
-        );
-      }
-      return mockSnapshot(id, {
-        content_status: id === DOC_A ? "committed" : "draft",
-        campaign_id: id === DOC_A ? "longmont-c1" : "longmont-c2",
-      });
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockImplementation(async id => {
+      if (id === DOC_A) return mockSnapshot(DOC_A, { content_status: "committed" });
+      activationAttempts += 1;
+      if (activationAttempts === 1) throw new Error("activation failed");
+      return saved;
     });
     window.history.pushState({}, "", `/build?documentId=${DOC_A}`);
 
@@ -1076,6 +1065,8 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(liveApi.prepareTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
     expect(liveApi.commitTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
 
+    expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
+    vi.mocked(liveApi.admitNativeWorldSource).mockReturnValueOnce(new Promise(() => {}));
     await act(async () => {
       result.current.retryCreatedDocument();
     });
@@ -1087,6 +1078,8 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(liveApi.commitTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
     expect(result.current.activationError).toBeNull();
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+    expect(result.current.initialEditorSnapshot).toBe(saved);
   });
 
   it("does not POST a second create when import is already in flight", async () => {
@@ -1124,7 +1117,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# First\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1210,7 +1203,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1292,7 +1285,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1400,6 +1393,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         id,
         {
           campaign_id: "longmont-c2",
+          world_id: "eldyrwild",
           content_status: "committed",
           revision: 2,
         },
@@ -1408,6 +1402,11 @@ describe("useBuildWorkspaceDocumentController", () => {
           file_exists: false,
         },
       ),
+    );
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockImplementation(async id =>
+      mockSnapshot(id, id === DOC_A ? { content_status: "committed" } : {
+        ...imported, content_status: "committed", revision: 2,
+      }, { markdown: "# Imported\n" }),
     );
     window.history.pushState({}, "", `/build?documentId=${DOC_A}`);
 
@@ -1427,6 +1426,8 @@ describe("useBuildWorkspaceDocumentController", () => {
     });
     expect(liveApi.commitTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
     expect(liveApi.prepareTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+    expect(liveApi.admitNativeWorldSource).toHaveBeenCalledExactlyOnceWith(DOC_B, 2, "a".repeat(64));
 
     await act(async () => {
       result.current.retryImportSource({ markdown: "# Imported\n" });
@@ -1441,7 +1442,7 @@ describe("useBuildWorkspaceDocumentController", () => {
 
   it("restores pending import from sessionStorage when URL still shows previous document", async () => {
     const blankSource = buildRecord(DOC_B, {
-      title: "Blank Source",
+      title: "Imported Source",
       campaign_id: "longmont-c2",
       world_id: "eldyrwild",
       content_status: "draft",
@@ -1454,6 +1455,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       mockSnapshot(id, {
         campaign_id: id === DOC_B ? "longmont-c2" : "longmont-c1",
         world_id: "eldyrwild",
+        title: id === DOC_B ? blankSource.title : "Previous Source",
         content_status: id === DOC_B ? "draft" : "committed",
         revision: id === DOC_B ? 1 : 2,
       }),
@@ -1480,10 +1482,16 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...blankSource, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
+    const snapshot = mockSnapshot(DOC_B, {
+      ...blankSource, content_status: "committed", revision: 2,
+    }, { markdown: "# Imported\n" });
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockImplementation(async id =>
+      id === DOC_B ? snapshot : mockSnapshot(id, { content_status: "committed" }),
+    );
     window.history.pushState({}, "", `/build?documentId=${DOC_A}`);
 
     const { result, unmount } = renderHook(() => useBuildWorkspaceDocumentController());
@@ -1508,6 +1516,8 @@ describe("useBuildWorkspaceDocumentController", () => {
       expect(reloaded.current.activeRecord?.document_id).toBe(DOC_B);
     });
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+    expect(reloaded.current.initialEditorSnapshot).toBe(snapshot);
   });
 
   it("does not reuse active empty draft when campaign mismatches import form", async () => {
@@ -1553,7 +1563,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1679,7 +1689,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 3,
       committed_revision: 3,
       committed_record: { ...retitled, content_status: "committed", revision: 3 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Imported\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1802,7 +1812,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Orchard\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1876,7 +1886,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       registry_revision: 2,
       committed_revision: 2,
       committed_record: { ...imported, content_status: "committed", revision: 2 },
-      normalized_content_sha256: "sha",
+      normalized_content_sha256: markdownDigest("# Alternate Import\n"),
       writer_ok: true,
       diagnostics: [],
     });
@@ -1910,11 +1920,11 @@ describe("useBuildWorkspaceDocumentController", () => {
       campaign_id: GLASS_ORCHARD_WORLD.world_id,
       world_id: GLASS_ORCHARD_WORLD.world_id,
     }));
-    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledWith(DOC_B);
+    expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
     expect(liveApi.admitNativeWorldSource).toHaveBeenCalledWith(
       DOC_B,
       2,
-      "a".repeat(64),
+      markdownDigest("# Alternate Import\n"),
     );
     expect(liveApi.createWorldContainer).not.toHaveBeenCalled();
     expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);

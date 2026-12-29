@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { baseCandidateDefinition } from "../test/statblockEditorFixtures";
 import {BuildEmptyLanding} from "./BuildSurfaceShell";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
@@ -133,6 +134,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/liveApi")>();
   return {
     ...actual,
+    admitNativeWorldSource: vi.fn(),
     createWorkspaceDocument: vi.fn(),
     listWorkspacePageInventory: vi.fn(),
     listWorldContainers: vi.fn(),
@@ -439,6 +441,54 @@ describe("BuildSurfacePage", () => {
     expect(importer).not.toBeInTheDocument();
     expect(newPage).toHaveFocus();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+  });
+
+  it("opens the pasted Page with one editor read while native admission is pending", async () => {
+    const user = userEvent.setup();
+    const markdown = "# Orchard field notes\n\nThe bridge is open.\n";
+    const digest = createHash("sha256").update(markdown).digest("hex");
+    const saved = buildLongmontSnapshot(DOC_B, "Orchard field notes", markdown);
+    const record = { ...saved.record, campaign_id: "eldyrwild" };
+    const snapshot = { ...saved, record, content_sha256: digest, committed_content_sha256: digest };
+
+    window.history.replaceState({}, "", "/build?world=eldyrwild");
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [{ schema_version: "dmb_world_container_record_v1", world_id: "eldyrwild",
+        name: "Eldyrwild", source_root_relpath: "", created_at: "" }],
+    });
+    vi.mocked(liveApi.createWorkspaceDocument).mockResolvedValue({
+      ...record, content_status: "draft", revision: 1,
+    });
+    const locator = record.target_relpath;
+    vi.mocked(liveApi.prepareTiptapMarkdownWrite).mockResolvedValue({
+      schema_version: "dmb_tiptap_markdown_write_prepare_v1", document_id: DOC_B, title: record.title,
+      target_relpath: locator, target_display_path: locator, registry_revision: 1,
+      file_exists: false, writer_ok: true, writer_confirm_token: "import-token", warnings: [], diagnostics: [],
+    });
+    vi.mocked(liveApi.commitTiptapMarkdownWrite).mockResolvedValue({
+      schema_version: "dmb_tiptap_markdown_write_commit_v1", document_id: DOC_B, title: record.title,
+      target_relpath: locator, target_display_path: locator, registry_revision: 2, committed_revision: 2,
+      committed_record: record, normalized_content_sha256: digest, writer_ok: true, diagnostics: [],
+    });
+    vi.mocked(liveApi.admitNativeWorldSource).mockReturnValueOnce(new Promise(() => {}));
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
+
+    renderBuildPage({ managedWorld: true });
+    await user.click(await screen.findByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Import a document" }));
+    const importer = within(await screen.findByRole("dialog", { name: "Import source" }));
+    fireEvent.change(importer.getByRole("textbox", { name: "Markdown" }), { target: { value: markdown } });
+    const submit = importer.getByRole("button", { name: "Import source", exact: true });
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    expect(await screen.findByText("The bridge is open.")).toBeVisible();
+    expect(screen.getByTestId("build-markdown-editor").querySelector('[contenteditable="true"]')).not.toBeNull();
+    expect(liveApi.getWorkspaceDocumentSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+    expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
+    expect(liveApi.admitNativeWorldSource).toHaveBeenCalledExactlyOnceWith(DOC_B, 2, digest);
+    expect(liveApi.commitTiptapMarkdownWrite).toHaveBeenCalledTimes(1);
   });
 
   it("E2: New page opens the editor immediately and only Save creates a source", async () => {

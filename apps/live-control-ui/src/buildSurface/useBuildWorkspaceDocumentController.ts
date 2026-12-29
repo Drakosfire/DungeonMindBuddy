@@ -5,6 +5,7 @@ import {useTourNavigationRegistry} from '../guidedTour/Navigation';
 import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
 import { readStoredBuildStarter, readBuildDraft, belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { presentationSha256 } from "../tiptap/pageComposer/presentationHash";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -20,6 +21,7 @@ import {
   updateWorkspaceDocumentMetadata,
 } from "../api/liveApi";
 import type {
+  TiptapMarkdownWriteCommitResponse,
   WorldContainerRecord,
   WorkspaceDocumentRecord,
   WorkspaceDocumentSnapshot,
@@ -188,7 +190,7 @@ function isPendingImportableDraft(
 
 function recordMatchesImportScope(
   record: WorkspaceDocumentRecord,
-  campaignId: string,
+  campaignId: string | null,
   worldId: string | null,
 ): boolean {
   return !record.require_processing_intent && record.campaign_id === campaignId && (record.world_id ?? null) === worldId;
@@ -204,21 +206,18 @@ function isSnapshotImportCommitted(
   );
 }
 
-function nativeWorldSourceAdmissionPin(
+interface CommittedSourceImport {
+  record: WorkspaceDocumentRecord;
+  bodySha256: string;
+}
+
+function importedSourceFromSnapshot(
   snapshot: WorkspaceDocumentSnapshot,
-  expectedRevision: number,
+  documentId: string,
   expectedMarkdown?: string,
-): { revision: number; bodySha256: string } {
-  if (
-    snapshot.record.kind !== "worldbuilding_source" ||
-    snapshot.record.content_status !== "committed"
-  ) {
-    throw new Error("Imported source is not committed and ready for native admission");
-  }
-  if (
-    snapshot.record.revision !== expectedRevision ||
-    snapshot.loaded_revision !== expectedRevision
-  ) {
+): CommittedSourceImport {
+  const record = validateBuildSourceRecord(snapshot.record, documentId, null);
+  if (record.content_status !== "committed" || snapshot.loaded_revision !== record.revision) {
     throw new Error("Imported source changed; refresh or reselect it before native admission");
   }
   if (expectedMarkdown !== undefined && snapshot.markdown !== expectedMarkdown) {
@@ -227,11 +226,27 @@ function nativeWorldSourceAdmissionPin(
   if (!/^[0-9a-f]{64}$/.test(snapshot.content_sha256)) {
     throw new Error("Imported source snapshot did not provide a valid content digest");
   }
-  return { revision: snapshot.loaded_revision, bodySha256: snapshot.content_sha256 };
+  return { record, bodySha256: snapshot.content_sha256 };
 }
 
-function isSnapshotActivationReady(snapshot: WorkspaceDocumentSnapshot): boolean {
-  return snapshot.record.content_status === "committed";
+function importedSourceFromReceipt(
+  receipt: TiptapMarkdownWriteCommitResponse,
+  draft: WorkspaceDocumentRecord,
+  markdown: string,
+): CommittedSourceImport {
+  const record = validateBuildSourceRecord(receipt.committed_record, draft.document_id, draft.world_id ?? null);
+  if (
+    !receipt.writer_ok || receipt.document_id !== draft.document_id ||
+    !recordMatchesImportScope(record, draft.campaign_id, draft.world_id ?? null) ||
+    record.content_status !== "committed" ||
+    record.revision !== draft.revision + 1 ||
+    receipt.registry_revision !== record.revision ||
+    receipt.committed_revision !== record.revision ||
+    receipt.normalized_content_sha256 !== presentationSha256(markdown)
+  ) {
+    throw new Error("Source import receipt does not match the saved Markdown");
+  }
+  return { record, bodySha256: receipt.normalized_content_sha256 };
 }
 
 async function applyImportTitleIfNeeded(
@@ -426,13 +441,14 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       search: string,
       urlCommit: DocumentUrlCommit,
       {
-        purpose = "default", isCurrent = () => true, expectedSnapshot, bindDraft, entrySnapshot,
+        purpose = "default", isCurrent = () => true, expectedSnapshot, bindDraft, entrySnapshot, openEditor = false,
       }: {
         purpose?: "default" | "create_activate" | "resume";
         isCurrent?: () => boolean;
         expectedSnapshot?: { worldId: string; revision: number; digest: string };
         bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void;
         entrySnapshot?: WorkspaceDocumentSnapshot;
+        openEditor?: boolean;
       } = {},
     ): Promise<boolean> => {
       if(!isCurrent())return false;
@@ -468,7 +484,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       try {
-        const useEditorSnapshot = !!bindDraft || (!expected && purpose !== "create_activate");
+        const useEditorSnapshot = openEditor || !!bindDraft || (!expected && purpose !== "create_activate");
         const admittedPage = entrySnapshot?.record.document_id === requestedId
           && entrySnapshot.record.world_id === selectedWorldId ? entrySnapshot : undefined;
         const snapshot = useEditorSnapshot
@@ -643,7 +659,12 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   );
 
   const activateCreatedRecord = useCallback(
-    async (record: WorkspaceDocumentRecord, bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void): Promise<boolean> => {
+    async (record: WorkspaceDocumentRecord, {
+      bindDraft, openEditor = false,
+    }: {
+      bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void;
+      openEditor?: boolean;
+    } = {}): Promise<boolean> => {
       if (typeof window === "undefined") return false;
       const search = buildDocumentSelectionSearch(
         window.location.search,
@@ -679,19 +700,12 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           createState.phase === "activating" ||
           createState.phase === "activated");
 
-      if (!canUseCreateControllerActivate) {
-        const applied = await loadBuildDocument(search, { mode: "push", search }, { purpose: "create_activate", bindDraft });
-        if (applied) {
-          setActivationError(null);
-          persistPendingImportDocumentId(null);
-          importCommittedRef.current = false;
-        }
-        return applied;
-      }
-
-      const { applied } = await createControllerRef.current.activate(async () =>
-        loadBuildDocument(search, { mode: "push", search }, { purpose: "create_activate", bindDraft }),
-      );
+      const activate = () => loadBuildDocument(search, { mode: "push", search }, {
+        purpose: "create_activate", bindDraft, openEditor,
+      });
+      const applied = canUseCreateControllerActivate
+        ? (await createControllerRef.current.activate(activate)).applied
+        : await activate();
       if (applied) {
         setActivationError(null);
         persistPendingImportDocumentId(null);
@@ -702,8 +716,19 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     [loadBuildDocument, persistPendingImportDocumentId, selectedWorldId],
   );
 
+  const activateImportedSource = useCallback(async ({ record, bodySha256 }: CommittedSourceImport) => {
+    importCommittedRef.current = true;
+    // The source endpoint independently checks this saved revision and digest.
+    void admitNativeWorldSource(record.document_id, record.revision, bodySha256).catch(() => undefined);
+    try {
+      await activateCreatedRecord(record, { openEditor: true });
+    } catch {
+      setActivationError("Source imported; could not open it yet");
+    }
+  }, [activateCreatedRecord]);
+
   const commitSourceImport = useCallback(
-    async (record: WorkspaceDocumentRecord, markdown: string): Promise<WorkspaceDocumentRecord> => {
+    async (record: WorkspaceDocumentRecord, markdown: string): Promise<CommittedSourceImport> => {
       try {
         const prepared = await prepareTiptapMarkdownWrite({
           document_id: record.document_id,
@@ -721,15 +746,16 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           expected_revision: record.revision,
           write_mode: "source_import",
         });
-        importCommittedRef.current = true;
+        const imported = importedSourceFromReceipt(committed, record, markdown);
         persistPendingImportDocumentId(record.document_id);
-        return committed.committed_record;
+        return imported;
       } catch (error) {
         const snapshot = await getCommittedPageSnapshot(record.document_id);
-        if (isSnapshotImportCommitted(snapshot, markdown)) {
-          importCommittedRef.current = true;
+        if (isSnapshotImportCommitted(snapshot, markdown)
+          && recordMatchesImportScope(snapshot.record, record.campaign_id, record.world_id ?? null)) {
+          const imported = importedSourceFromSnapshot(snapshot, record.document_id, markdown);
           persistPendingImportDocumentId(record.document_id);
-          return snapshot.record;
+          return imported;
         }
         if (
           snapshot.record.content_status === "committed" &&
@@ -741,44 +767,6 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
     },
     [persistPendingImportDocumentId],
-  );
-
-  const resolveImportRecordForRetry = useCallback(
-    async (expectedMarkdown: string): Promise<WorkspaceDocumentRecord> => {
-      const pendingId = pendingImportDocumentIdRef.current;
-      if (pendingId) {
-        const snapshot = await getCommittedPageSnapshot(pendingId);
-        if (isSnapshotImportCommitted(snapshot, expectedMarkdown)) {
-          importCommittedRef.current = true;
-          return snapshot.record;
-        }
-        if (
-          snapshot.record.content_status === "committed" &&
-                snapshot.markdown !== expectedMarkdown
-        ) {
-          throw new Error("Imported content does not match pasted Markdown");
-        }
-        return snapshot.record;
-      }
-
-      const retained = createControllerRef.current.getState().record;
-      if (retained == null) {
-        throw new Error("No created source is available to import into");
-      }
-      const snapshot = await getCommittedPageSnapshot(retained.document_id);
-      if (isSnapshotImportCommitted(snapshot, expectedMarkdown)) {
-        importCommittedRef.current = true;
-        return snapshot.record;
-      }
-      if (
-        snapshot.record.content_status === "committed" &&
-            snapshot.markdown !== expectedMarkdown
-      ) {
-        throw new Error("Imported content does not match pasted Markdown");
-      }
-      return snapshot.record;
-    },
-    [],
   );
 
   const creatableCampaignIds = useMemo(
@@ -881,7 +869,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         };
         try {
           if (!allocation) transfer();
-          await activateCreatedRecord(created.record, allocation ? transfer : undefined);
+          await activateCreatedRecord(created.record, { bindDraft: allocation ? transfer : undefined });
         } catch (error) {
           const message =
             error instanceof WorkspaceDocumentCreationError
@@ -943,7 +931,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         const worldId = scope.worldId;
 
         let record: WorkspaceDocumentRecord;
-        let skipCommit = false;
+        let recovered: CommittedSourceImport | undefined;
         const pendingId = pendingImportDocumentIdRef.current;
         if (pendingId) {
           // Only the persisted pending-import lifecycle may reuse an identity.
@@ -957,8 +945,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
           if (isSnapshotImportCommitted(snapshot, markdown)) {
             record = pendingRecord;
-            importCommittedRef.current = true;
-            skipCommit = true;
+            recovered = importedSourceFromSnapshot(snapshot, pendingId, markdown);
           } else if (isPendingImportableDraft(pendingRecord, campaign, worldId)) {
             record = await applyImportTitleIfNeeded(pendingRecord, title);
             persistPendingImportDocumentId(record.document_id);
@@ -984,42 +971,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           persistPendingImportDocumentId(record.document_id);
         }
 
-        let committedRecord = record;
-        if (!skipCommit && !importCommittedRef.current) {
-          committedRecord = await commitSourceImport(record, markdown);
-        } else if (importCommittedRef.current && !skipCommit) {
-          const snapshot = await getCommittedPageSnapshot(record.document_id);
-          committedRecord = snapshot.record;
-        }
-
-        if (
-          committedRecord.kind === "worldbuilding_source" &&
-          committedRecord.content_status === "committed"
-        ) {
-          // Open the saved document while its exact source admission runs.
-          // The toolbar can check or retry admission independently.
-          const imported = committedRecord;
-          void getCommittedPageSnapshot(imported.document_id).then(snapshot => {
-            const pin = nativeWorldSourceAdmissionPin(snapshot, imported.revision, markdown);
-            return admitNativeWorldSource(imported.document_id, pin.revision, pin.bodySha256);
-          }).catch(() => undefined);
-        }
-
-        try {
-          await activateCreatedRecord(committedRecord);
-        } catch (error) {
-          const message =
-            error instanceof WorkspaceDocumentCreationError
-              ? error.message
-              : error instanceof Error
-                ? error.message
-                : "Failed to open imported source";
-          setActivationError(
-            importCommittedRef.current
-              ? "Source imported; could not open it yet"
-              : message,
-          );
-        }
+        await activateImportedSource(recovered ?? await commitSourceImport(record, markdown));
       } catch (error) {
         const message =
           error instanceof WorkspaceDocumentCreationError
@@ -1047,7 +999,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
     },
     [
-      activateCreatedRecord,
+      activateImportedSource,
       commitSourceImport,
       persistPendingImportDocumentId,
       refreshLoadedDocuments,
@@ -1065,39 +1017,22 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       setImportError(null);
       setActivationError(null);
       try {
-        const record = await resolveImportRecordForRetry(markdown);
-        if (importCommittedRef.current) {
-          const snapshot = await getCommittedPageSnapshot(record.document_id);
-          const pin = nativeWorldSourceAdmissionPin(snapshot, record.revision, markdown);
-          await admitNativeWorldSource(record.document_id, pin.revision, pin.bodySha256).catch(() => undefined);
-          await activateCreatedRecord(record);
-          return;
-        }
-        const committedRecord = await commitSourceImport(record, markdown);
-        const snapshot = await getCommittedPageSnapshot(committedRecord.document_id);
-        const pin = nativeWorldSourceAdmissionPin(
-          snapshot,
-          committedRecord.revision,
-          markdown,
-        );
-        await admitNativeWorldSource(
-          committedRecord.document_id,
-          pin.revision,
-          pin.bodySha256,
-        ).catch(() => undefined);
-        try {
-          await activateCreatedRecord(committedRecord);
-        } catch (error) {
-          setActivationError("Source imported; could not open it yet");
-          void error;
-        }
+        const documentId = pendingImportDocumentIdRef.current
+          ?? createControllerRef.current.getState().record?.document_id;
+        if (!documentId) throw new Error("No created source is available to import into");
+        const snapshot = await getCommittedPageSnapshot(documentId);
+        const record = validateBuildSourceRecord(snapshot.record, documentId, null);
+        const imported = record.content_status === "committed"
+          ? importedSourceFromSnapshot(snapshot, documentId, markdown)
+          : await commitSourceImport(record, markdown);
+        await activateImportedSource(imported);
       } catch (error) {
         setImportError(error instanceof Error ? error.message : "Failed to import source");
       } finally {
         setCreating(false);
       }
     },
-    [activateCreatedRecord, commitSourceImport, resolveImportRecordForRetry],
+    [activateImportedSource, commitSourceImport],
   );
 
   const retryCreatedDocument = useCallback(async () => {
@@ -1107,25 +1042,10 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       const pendingId = pendingImportDocumentIdRef.current;
       if (pendingId) {
         const snapshot = await getCommittedPageSnapshot(pendingId);
-        if (isSnapshotActivationReady(snapshot)) {
-          importCommittedRef.current = true;
-          if (snapshot.record.kind === "worldbuilding_source") {
-            const pin = nativeWorldSourceAdmissionPin(
-              snapshot,
-              snapshot.record.revision,
-            );
-            await admitNativeWorldSource(
-              snapshot.record.document_id,
-              pin.revision,
-              pin.bodySha256,
-            ).catch(() => undefined);
-          }
+        if (snapshot.record.content_status === "committed") {
+          await activateImportedSource(importedSourceFromSnapshot(snapshot, pendingId));
+          return;
         }
-      }
-      if (importCommittedRef.current && pendingId) {
-        const snapshot = await getCommittedPageSnapshot(pendingId);
-        await activateCreatedRecord(snapshot.record);
-        return;
       }
       const record = createControllerRef.current.getState().record;
       if (record == null) {
@@ -1146,7 +1066,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     } finally {
       setCreating(false);
     }
-  }, [activateCreatedRecord, pendingImportDocumentId]);
+  }, [activateCreatedRecord, activateImportedSource]);
 
   const suggestedCreateCampaignId = useMemo(
     () =>
