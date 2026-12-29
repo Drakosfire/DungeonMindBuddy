@@ -373,5 +373,6 @@ def use(scope, version, saved, x, authorize, principal):
         turn = action_economy.Turn(saved, x.actor, vars(sheet.sheet), rows, x.cast)
         draft = settle(saved, row, x, turn, state)
         if isinstance(draft, dict):
+            authorize()
             return draft
         return cast_commit.save(conn, saved, draft, authorize)

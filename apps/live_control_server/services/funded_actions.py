@@ -46,7 +46,7 @@ def select(stats, pair, job, predicates, spec, selected):
     found = {}
     for key, rule in selected.items():
         slots = {j.lower(): k for j, k in rule["slots"].items()}
-        if job not in slots:
+        if job not in slots or stats.get("level") != predicates[key]["level"]:
             continue
         try:
             if read("BACKGROUND") != rule["background"]:
@@ -301,6 +301,7 @@ def resolve(saved, row, x, turn, query, route):
             dc=route.get("dc"),
         )
         if "granted" in subs or "save" in ports:
+            require(who != row.id)
             standard_actions.check_sight(draft, {"visible": True}, [who])
         if "attack" in ports or "save" in ports:
             require(who != row.id and f.distance is not None)

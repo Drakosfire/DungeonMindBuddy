@@ -222,6 +222,18 @@ def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
 
     with pytest.raises(Conflict, match="Accept"):
         handle()
+    from apps.live_control_server.services.player_inventory import stock
+
+    with monkeypatch.context() as m:
+        m.setattr(f, "bind", lambda *_: state)
+        m.setattr(stock.db, "history", lambda *args, **kwargs: [])
+        m.setattr(f, "settle", lambda *_: dict(status="ask"))
+
+        def revoke():
+            raise Conflict("revoked")
+
+        with pytest.raises(Conflict, match="revoked"):
+            i.handle(scope, 1, s.encounter_id, x, revoke, NS(subject="owner"))
     sheet.revision += 1
     with pytest.raises(Conflict):
         handle()
@@ -242,6 +254,8 @@ def test_linked_costs_and_resume():
         facts = dict(target="b", distance=30, visible=True)
         with pytest.raises(Conflict):
             apply(saved, stats, state, pool=pool, facts=dict(facts, visible=False))
+        with pytest.raises(Conflict):
+            apply(saved, stats, state, pool=pool, facts=dict(facts, target="a"))
         after = apply(saved, stats, state, pool=pool, facts=facts)
         (e,) = after.draft.effects.active
         assert e.rounds_left == 600 and e.concentration and e.target_ids == ["b"]

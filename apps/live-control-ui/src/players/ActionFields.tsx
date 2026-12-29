@@ -40,7 +40,7 @@ export function ActionFields({form:k,menu,actor,draft,opportunity,skills,submit,
   const active=draft.effects?.active??[];
   const linked=(id:string,kind:string)=>active.some(e=>e.standard?.kind===kind&&e.target_ids.includes(id));
   const roll=attack||["recall","conceal","discover","first_aid","escape"].includes(k)||test||stance==="hesitant";
-  const bonus=draft.effects?.active.find(e=>e.capability?.kind==="skill"&&e.target_ids.includes(actor.id)&&e.capability.detail===(finding?"Perception":skill.replace(/^\w+ \((.*)\)$/,"$1")));
+  const bonus=draft.effects?.active.find(e=>e.capability?.kind==="skill"&&e.target_ids.includes(actor.id)&&e.capability.detail?.toLowerCase()===(finding?"Perception":skill.replace(/^\w+ \((.*)\)$/,"$1")).toLowerCase());
   const known=skills?.[finding?"Perception":skill.replace(/^\w+ \((.*)\)$/,"$1")];
   const m=menu.movement;
   const ready=Object.entries(menu.forms).filter(([id,f])=>id==="travel"||menu.roots.includes(f.root)&&!["cast","reserve"].includes(id));
