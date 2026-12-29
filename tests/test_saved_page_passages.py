@@ -1158,3 +1158,142 @@ def test_search_drops_removed_page_even_with_open_context(tmp_path, monkeypatch,
     assert document_deletion(**target, confirmation=preview["confirmation"])["deleted"]
     assert search(restored) == []
     assert search(refresh()) == []
+
+
+def test_recap_refresh_preserves_original_after_extension_loss(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn,
+):
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.integrations.dungeonmind import native_recap_source_admission as geometry
+    from apps.live_control_server.services import saved_recap_passages as publisher
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _direct_recap_refs
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    markdown = "# Arrivals\n" + "x" * 1800 + "\n\n# Crossing\nIris boarded. " + "River water rose. " * 170
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=markdown)
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    work, = pending_document_search_work(world_id=world.world_id)
+
+    def authorize(selected):
+        assert selected == world.world_id
+
+    def publish():
+        return publisher.publish_pending_recap(tmp_path, work, authorize_world=authorize)
+
+    with monkeypatch.context() as old:
+        old.setattr(geometry, "_sentence_groups", lambda body, span, allowance: (span,))
+        old.setattr(publisher, "complete_document_search_work", lambda _: False)
+        assert not publish()
+
+    def read():
+        principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+        context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+        item, = context.admitted_source_metadata
+        refs, _, _ = _direct_recap_refs(context, item)
+        return {ref: open_admitted_native_span(context.access, hit.pin).text for ref in refs
+                for hit in search_admitted_native_spans(context.access, [ref], ("iris",)).matches}
+
+    before = read()
+    assert len(before) == 1
+    with monkeypatch.context() as lost:
+        def interrupt(*args, **kwargs):
+            raise RuntimeError("lost readback")
+
+        lost.setattr(publisher, "open_record_source_catalog_if_active", interrupt)
+        with pytest.raises(RuntimeError, match="lost readback"):
+            publish()
+    assert pending_document_search_work(world_id=world.world_id) == [work]
+    after = read()
+    assert before.items() < after.items()
+    assert min(map(len, after.values())) < len(next(iter(before.values())))
+
+    open_catalog = publisher.open_record_source_catalog_if_active
+    with monkeypatch.context() as conflict:
+        from types import SimpleNamespace
+
+        def conflicting_catalog(*args, **kwargs):
+            access = open_catalog(*args, **kwargs)
+
+            def wrong_planning(ref):
+                from dataclasses import replace
+
+                evidence = access.parsed.get_evidence(ref)
+                tag, = evidence.domain_metadata
+                changed = replace(tag, payload={**tag.payload, "planned": True})
+                return replace(evidence, domain_metadata=(changed,))
+
+            return SimpleNamespace(parsed=SimpleNamespace(get_evidence=wrong_planning))
+
+        conflict.setattr(publisher, "open_record_source_catalog_if_active", conflicting_catalog)
+        with pytest.raises(ValueError, match="authority differs"):
+            publish()
+    assert pending_document_search_work(world_id=world.world_id) == [work]
+    revoked = False
+
+    def check_access(selected):
+        authorize(selected)
+        if revoked:
+            raise PermissionError("access revoked")
+
+    with monkeypatch.context() as withdrawal:
+        def revoke(*args, **kwargs):
+            nonlocal revoked
+            result = open_catalog(*args, **kwargs)
+            revoked = True
+            return result
+
+        withdrawal.setattr(publisher, "open_record_source_catalog_if_active", revoke)
+        with pytest.raises(PermissionError, match="access revoked"):
+            publisher.publish_pending_recap(tmp_path, work, authorize_world=check_access)
+    assert pending_document_search_work(world_id=world.world_id) == [work]
+    assert publish()
+    assert read() == after
+    assert not pending_document_search_work(world_id=world.world_id)
+
+
+@pytest.mark.parametrize("legacy", ["incomplete", "no_extent", "changed_extent"])
+def test_incompatible_recap_does_not_extend(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, legacy,
+):
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.integrations.dungeonmind import native_recap_source_admission as geometry
+    from apps.live_control_server.services import saved_recap_passages as publisher
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "---\ntitle: Arrival\n---\n\n# Arrival\nIris boarded.\n\nWe saw a beacon."
+    ))
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    work, = pending_document_search_work(world_id=world.world_id)
+    original = geometry._recap_source_spans
+
+    def previous(*args):
+        whole, *parts = original(*args)
+        coverage, extent = whole.domain_metadata
+        if legacy == "incomplete":
+            coverage.payload["complete"] = False
+        elif legacy == "no_extent":
+            whole.domain_metadata.pop()
+        else:
+            extent.payload["substantive_start_byte"] = 1
+        return [whole, *parts]
+
+    def publish():
+        return publisher.publish_pending_recap(tmp_path, work, authorize_world=lambda _: None)
+
+    monkeypatch.setattr(publisher, "_register_intervals", lambda *a, **kw: pytest.fail("unexpected extension"))
+    with monkeypatch.context() as old:
+        old.setattr(geometry, "_recap_source_spans", previous)
+        old.setattr(publisher, "_recap_source_spans", previous)
+        old.setattr(publisher, "complete_document_search_work", lambda _: False)
+        assert not publish()
+    if legacy == "incomplete":
+        assert not publish()
+    else:
+        with pytest.raises(ValueError, match="extent changed"):
+            publish()
+    assert pending_document_search_work(world_id=world.world_id) == [work]

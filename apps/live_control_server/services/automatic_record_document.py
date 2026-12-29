@@ -1,6 +1,6 @@
 """Record-backed support and durable publication for saved document workers."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
@@ -74,7 +74,8 @@ def _selection(admission, head):
     )
 
 
-def _resolve(repo, pin, spans, *, allowed):
+def _resolve(repo, pin, spans, *, allowed, role="support"):
+    """Standard document consumers require support. Recap extensions explicitly request context."""
     from .automatic_markdown_evidence import AutomaticSupportRoleConflict
 
     pairs = tuple((s.start_byte, s.end_byte) for s in spans)
@@ -90,7 +91,7 @@ def _resolve(repo, pin, spans, *, allowed):
     missing = []
     for span, pair in zip(spans, pairs, strict=True):
         ref = indexed.get(pair)
-        if span.evidence_role != "support" or (ref and ref.evidence_role != "support"):
+        if span.evidence_role != role or (ref and ref.evidence_role != role):
             raise AutomaticSupportRoleConflict("Exact passage has another evidence role")
         if ref is None:
             missing.append(span)
@@ -109,13 +110,22 @@ def register(repo, admission, spans, binding, head):
 
 def register_intervals(repo, admission, spans, head, *, allowed, refresh):
     """Reuse authorized intervals without requiring an active Graph for source-only saves."""
+    pin, used = _register_intervals(repo, _selection(admission, head), spans, allowed=allowed,
+                                    refresh=refresh, role="support")
+    return {
+        "space_id": pin.space_id, "revision_id": pin.revision_id, "source_epoch": pin.source_epoch,
+        "document_selection": asdict(pin),
+    }, frozenset(used.values())
+
+
+def _register_intervals(repo, pin, spans, *, allowed, refresh, role):
     from .automatic_markdown_commit import AutomaticPublicationPinChanged
 
-    pin = _selection(admission, head)
-    used, missing = _resolve(repo, pin, spans, allowed=allowed)
+    used, missing = _resolve(repo, pin, spans, allowed=allowed, role=role)
     if missing:
-        packet = [admission.admission_id, [span.model_dump(mode="json") for span in missing]]
-        operation = "automatic-markdown-support:" + sha256(transport.canonical(packet)).hexdigest()
+        packet = [pin.admission_id, [span.model_dump(mode="json") for span in missing]]
+        prefix = "automatic-markdown-support:" if role == "support" else "recap-context:"
+        operation = prefix + sha256(transport.canonical(packet)).hexdigest()
         request = NativeSourceEvidenceExtensionV1(
             space_id=pin.space_id, extension_id=operation, original_admission_id=pin.admission_id,
             source_artifact_id=pin.source_artifact_id, source_revision_id=pin.source_revision_id,
@@ -137,17 +147,16 @@ def register_intervals(repo, admission, spans, head, *, allowed, refresh):
                 or head.revision_id != receipt.publication_receipt.published_revision_id
                 or head.source_epoch != receipt.source_authority_epoch):
             raise AutomaticPublicationPinChanged("Document changed during passage registration")
-        pin = _selection(admission, head)
+        if head.space_id != pin.space_id:
+            raise AutomaticPublicationPinChanged("World changed during passage registration")
+        pin = replace(pin, revision_id=head.revision_id, source_epoch=head.source_epoch)
         expected = used | {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
-        used, missing = _resolve(repo, pin, spans, allowed=allowed)
+        used, missing = _resolve(repo, pin, spans, allowed=allowed, role=role)
         if missing or used != expected:
             raise ValueError("Document support readback differs")
     if len(used) != len(spans) or len(set(used.values())) != len(spans):
         raise ValueError("Ambiguous document support")
-    return {
-        "space_id": pin.space_id, "revision_id": pin.revision_id, "source_epoch": pin.source_epoch,
-        "document_selection": asdict(pin),
-    }, frozenset(used.values())
+    return pin, used
 
 
 def _source(context, binding, ids):
