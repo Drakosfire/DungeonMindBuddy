@@ -16,14 +16,18 @@ export type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"act
   effects:{kind:"nonprovoking"|"armor";until:"turn_end"|"next_start"}[];
 };
 export type Activate={actor:string;cast:string;activate:string;face?:number};
-export type Projection={status:"directions";grants:Grant[];abilities?:Ability[]}|{status:"loadout";view:Loadout};
+export type TurnOptions={menu?:import("./StandardActions").Menu;economy?:import("./AllowanceBar").Allowances};
+export type Projection=({status:"directions";grants:Grant[];abilities?:Ability[]}&TurnOptions)|{status:"loadout";view:Loadout};
 export type Decline={actor:string;cast:string;direction:Direction;decline:true};
-type Props={actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
+type Props={onTurn?:(options:TurnOptions)=>void;actor:CombatEntity;draft:CombatEncounterDraft;casting?:Casting};
 type Context=Props&{casting:Casting;read:NonNullable<Casting["directions"]>};
 
-export function ImmediateActions({actor,draft,casting}:Props){
-  if(!casting?.directions||actor.defeated||actor.waiting_to_enter||typeof actor.hp!=="number"||actor.hp<=0)return null;
-  return <Offers key={JSON.stringify([casting.key,actor.id])} actor={actor} draft={draft} casting={casting} read={casting.directions}/>;
+export function canInspect(actor:CombatEntity){
+  return !actor.defeated&&!actor.waiting_to_enter&&typeof actor.hp==="number"&&actor.hp>0;
+}
+export function ImmediateActions({actor,draft,casting,onTurn}:Props){
+  if(!casting?.directions||!canInspect(actor))return null;
+  return <Offers key={JSON.stringify([casting.key,actor.id])} actor={actor} draft={draft} casting={casting} read={casting.directions} onTurn={onTurn}/>;
 }
 
 function Offers(props:Context){
@@ -35,10 +39,15 @@ function Offers(props:Context){
   useEffect(()=>{
     let current=true;
     fail(false);
-    void read(actor.id).then(reply=>{
+    void Promise.resolve().then(async()=>{
+      if(!current)return;
+      const reply=await read(actor.id);
       if(reply.status!=="directions")throw Error();
-      if(current){show(reply.grants);update(reply.abilities??[])}
-    }).catch(()=>{if(current)fail(true)});
+      if(current){
+        show(reply.grants);update(reply.abilities??[]);
+        props.onTurn?.({menu:reply.menu,economy:reply.economy});
+      }
+    }).catch(()=>{if(current){fail(true);props.onTurn?.({})}});
     return ()=>{current=false};
     // The component key scopes each read to the saved revision and participant.
   },[retry]);

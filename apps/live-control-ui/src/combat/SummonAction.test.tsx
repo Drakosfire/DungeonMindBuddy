@@ -228,3 +228,47 @@ it('distinguishes the caster’s whole cast from their own target pill',()=>{
   expect(screen.getByLabelText('End Sleep for all targets from '+actor.name)).toBeTruthy();
   expect(screen.getByLabelText('End Sleep for '+actor.name)).toBeTruthy();
 });
+
+it("shows a pending turn's sheet without querying old offers and loads spell actions on focus",async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading();
+  const read=vi.spyOn(api,'companion').mockResolvedValue(offer);
+  vi.stubGlobal("IntersectionObserver",class {observe(){} disconnect(){}});
+  try{
+    const sheet=(turnPending:boolean)=><CombatPlayerSheet world="test" pin={actor.player_sheet!}
+      actor={actor} draft={draft} close={()=>{}} turnPending={turnPending} commit={()=>true}/>;
+    const page=render(sheet(true));
+    await screen.findByText('Waiting for the turn to save…');
+    expect(api.readCharacter).not.toHaveBeenCalled();
+    page.rerender(sheet(false));
+    const spell=await screen.findByRole('button',{name:'Summon Fey'});
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.focus(spell);
+    await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+    fireEvent.click(spell);
+    expect(await screen.findByRole('button',{name:'Cast Summon Fey'})).toBeVisible();
+  }finally{vi.unstubAllGlobals()}
+});
+
+it("jumps to the pending reading when Magic arrives before the spell list",async()=>{
+  const {StandardActions}=await import("../players/StandardActions");
+  const {CharacterReader}=await import("../players/CharacterReader");
+  mockReading();
+  const read=vi.mocked(api.readCharacter);
+  const resolved=read.getMockImplementation()!;
+  let release!:()=>void;
+  read.mockImplementationOnce((...args)=>new Promise<void>(resolve=>release=resolve).then(()=>resolved(...args)));
+  const menu={status:"standard" as const,roots:["Magic"],forms:{cast:{label:"Magic",root:"Magic",operation:null,skills:[],hold:null}},
+    grants:[],movement:{speed:30,extra:0,used:0}};
+  render(<div className="combat-player">
+    <StandardActions actor={actor} draft={draft} casting={{key:"a",send:vi.fn()}} prepared={menu}/>
+    <CharacterReader record={record} world="test" catalog={{native_world_id:"w"} as api.Catalog}
+      combatSpells={()=> <div>Saved spells</div>}/>
+  </div>);
+  fireEvent.click(screen.getByText(/Standard actions/));
+  fireEvent.click(await screen.findByRole("button",{name:"Magic"}));
+  expect(screen.getByText("Loading spells and features…")).toHaveFocus();
+  release();
+  await screen.findByText("Saved spells");
+  expect(screen.queryByRole("alert")).toBeNull();
+});

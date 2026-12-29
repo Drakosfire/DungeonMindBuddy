@@ -1,5 +1,5 @@
 import {StandardActions} from "./StandardActions";
-import {ImmediateActions,ClassAbilities,type Ability} from "./Immediate";
+import {ImmediateActions,canInspect,ClassAbilities,type Ability,type TurnOptions} from "./Immediate";
 import {AllowanceBar,type Allowances} from "./AllowanceBar";
 import {combatSheetRead} from "./combatSheetRead";
 import {ItemAction,ItemHost,ItemTurnStatus,attackDefinition,type ItemTurn} from "./ItemAction";
@@ -148,7 +148,7 @@ export function Inventory(props:Props){
     <div className="pc-lines">{record.sheet.inventory||"No sheet items recorded"}</div>
     <div>Sheet gold · {record.sheet.gold??"—"} gp</div>
   </details></>;
-  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run]);
+  const key=JSON.stringify([world,catalog.native_world_id,catalog.binding_version,record.pc_id,record.revision,record.operation_id,saved?.encounter_id,saved?.revision,saved?.placement,combat?.run,host?.actor.id,host?.casting?.key]);
   return <BoundInventory key={key} {...props}/>;
 }
 
@@ -186,6 +186,13 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   // A mount, Strict Mode replay and the inventory shortcut share one read.
   const reading=useRef(false);
   const host=useContext(ItemHost);
+  // One response per mounted actor and saved revision. No shared balance cache.
+  const [options,receive]=useState<TurnOptions>();
+  const waiting=!!host?.casting?.directions&&canInspect(host.actor)&&!options;
+  const economy=view?.economy??options?.economy;
+  useEffect(()=>{
+    if(options?.economy&&!view?.economy)host?.publish?.(options.economy);
+  },[options]);
   const preload=!!showAttacks||!!host?.casting;
   useEffect(()=>{if(preload)void load();},[preload]);
   async function load(campaign?:string,time="",write?:object){
@@ -273,11 +280,11 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
   const retry=!view&&!!error;
   const disabled=busy||!!editing;
   return <>
-    {host?.casting?.standard&&<StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills}/>}
+    {host?.casting?.standard&&<StandardActions actor={host.actor} draft={host.draft} casting={host.casting} skills={record.sheet.skills} prepared={options?.menu} waiting={waiting}/>}
     {showAttacks&&<Attacks raw={record.sheet.attacks} view={view} busy={busy} failed={!!error&&!view}/>}
-    {host?<ImmediateActions {...host}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
+    {host?<ImmediateActions {...host} onTurn={receive}/>:<ClassAbilities abilities={view?.abilities??[]}/>}
     {toolbar&&createPortal(<>
-      {saved&&host?.casting&&(view?.economy?<AllowanceBar key={host.casting.key} value={view.economy} casting={host.casting} actor={host.actor.id}/>:
+      {saved&&host?.casting&&(economy?<AllowanceBar key={host.casting.key} value={economy} casting={host.casting} actor={host.actor.id}/>:
         (view||retry)&&host.casting.allowances?<FallbackTurn key={host.casting.key}/>:view?.item_turn?<ItemTurnStatus turn={view.item_turn}/>:null)}
       <button type="button" aria-controls={id} onClick={()=>{showFilter(false);jumpTo(panel.current);}}>↓ Inventory</button>
       {(open||preload&&retry)&&<>

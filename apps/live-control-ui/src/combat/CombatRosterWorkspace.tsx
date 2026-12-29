@@ -1,3 +1,4 @@
+import {ArmorValue} from "./DerivedArmor";
 import {ImmediateActions} from "../players/Immediate";
 import {TrackerTargets,TargetRow,type Targeting} from './TrackerTargets';
 import {Lines} from './SummonAction';
@@ -20,8 +21,9 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
   playerWorld?: string;
+  turnPending?: boolean;
   commit?: Commit;
   casting?:import('./AttackCast').Casting;
   spend?: import('./stagedSave').Spend;
@@ -32,7 +34,14 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
   renderRow: (entity: CombatEntity, projection: CombatProjectionControl) => ReactNode;
   corpusScope?: {worldId: string; encounterId: string};
 }) {
-  const [selection, setSelection] = useState<{id: string; trigger: HTMLButtonElement} | null>(null);
+  const turn = JSON.stringify(draft.active_turn_entity_id ? [draft.active_turn_entity_id, draft.round] : null);
+  const [selection, setSelection] = useState<{turn:string; id:string; trigger?:HTMLButtonElement} | null>(null);
+  // Replace a manual inspection only on a new turn. Sync before mounting any
+  // sheet readers so a stale actor never receives the incoming turn's draft.
+  if (selection && selection.turn !== turn) {
+    const id = draft.active_turn_entity_id;
+    setSelection(id ? {turn, id} : null);
+  }
   const [modal, setModal] = useState(false);
   const host=useRef<HTMLDivElement>(null);
   const [targeting,setTargeting]=useState<Targeting|null>(null);
@@ -55,7 +64,8 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
   const currentCorpus = corpus?.key === sourceKey ? corpus : null;
   const pin = playerWorld && selected?.player_sheet;
   const card=selected?.companion_card;
-  const hasSource = Boolean(card || snapshot || sourceId || pin);
+  const summary = selected && !selection?.trigger && !card && !snapshot && !sourceId && !pin;
+  const hasSource = Boolean(card || snapshot || sourceId || pin || summary);
   useEffect(() => {
     if (!worldId || !encounterId || !actorId || !sourceId || !digest || !sourceKey) return;
     const controller = new AbortController();
@@ -75,7 +85,8 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
       return;
     }
     if (hasSource && modal && dialog.current && !dialog.current.open) dialog.current.showModal();
-    if (hasSource && !modal && panel.current) {
+    // Back and Next turn keep keyboard focus when the sheet follows them.
+    if (hasSource && !modal && panel.current && selection?.trigger) {
       panel.current.focus({preventScroll: true});
       panel.current.scrollIntoView?.({block: 'nearest'});
     }
@@ -116,18 +127,25 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
     </button>
   </>;
   const readingKey = JSON.stringify([selected?.id, snapshot?.resource.definition_digest]);
+  useLayoutEffect(() => {
+    if (!snapshot) {
+      const reader = modal ? dialog.current : panel.current;
+      if (reader) reader.scrollTop = 0;
+    }
+  }, [actorId, !!snapshot, modal]);
   const sheet = hasSource && selected && <>
     {!pin && snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
       {controls}
     </CombatSheetNavigation>}
     {!pin && <header>
-      <div><strong>{selected.name}</strong><p>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
+      <div><strong>{selected.name}</strong><p>{summary ? <>AC <ArmorValue entity={selected}/> · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
       {!snapshot && controls}
     </header>}
-    {!pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
-    {pin && playerWorld ? <CombatPlayerSheet commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {!turnPending && !pin && currentCorpus?.markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
+    {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
+      : summary ? null
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>
       : currentCorpus?.markdown !== undefined ? <div className="combat-corpus-paper"><MarkdownDocumentReader markdown={currentCorpus.markdown}/></div>
       : <p role="status">Opening the original corpus sheet…</p>}
@@ -155,7 +173,7 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
             if (selection?.id !== entity.id) setCorpus(null);
-            setSelection({id: entity.id, trigger});
+            setSelection({id: entity.id, trigger, turn});
           },
         })}/>
     </div>

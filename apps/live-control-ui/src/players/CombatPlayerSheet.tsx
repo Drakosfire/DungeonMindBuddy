@@ -14,11 +14,11 @@ import "./players.css";
 
 import type {Allowances} from "./AllowanceBar";
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
-type Props={commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
+type Props={turnPending?:boolean;commands?:React.ReactNode;casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
   return <Pinned key={JSON.stringify([props.world,props.pin,props.actor.id])} {...props}/>;
 }
-function Pinned({world,pin,commands,...action}:Props){
+function Pinned({world,pin,commands,turnPending,...action}:Props){
   const [data,set]=useState<{catalog:Catalog;record:Snapshot}|null>();
   useEffect(()=>{
     let stale=false;
@@ -32,17 +32,36 @@ function Pinned({world,pin,commands,...action}:Props){
   const key=action.casting?.key;
   if(!data)return <header><p role="status">{data===null?"Pinned sheet unavailable. Reopen to retry.":"Opening player sheet…"}</p>{commands}</header>;
   return <div className="pc combat-player">
-    <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}><CharacterSheet commands={commands} world={world} {...data} combatSpells={reading=>
+    <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}><CharacterSheet turnPending={turnPending} commands={commands} world={world} {...data} combatSpells={reading=>
       <CombatSpells turn={turn?.key===key?turn?.value:undefined} {...action} world={world} {...data} reading={reading}/>}/></ItemHost.Provider></div>;
 }
 
-function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]}){
-  const {world,catalog,record,reading}=props;
+type SpellProps=ActionProps&{turn?:Allowances;casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot;reading:SavedReading["reading"]};
+function CombatSpells(props:SpellProps){
+  const target=useRef<HTMLDivElement>(null);
+  const [visible,show]=useState(typeof IntersectionObserver==="undefined");
+  useEffect(()=>{
+    if(visible||!target.current)return;
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting))show(true);
+    });
+    observer.observe(target.current);
+    return ()=>observer.disconnect();
+  },[visible]);
+  // Keep the spell list and the Magic jump available immediately. Add controls
+  // in place, preserving any spell the reader has already opened.
+  return <div ref={target} onFocusCapture={()=>show(true)} onPointerDown={()=>show(true)}>
+    <SpellOffers {...props} visible={visible}/>
+  </div>;
+}
+function SpellOffers(props:SpellProps&{visible:boolean}){
+  const {world,catalog,record,reading,visible}=props;
   const [result,offer]=useState<Capability>();
   const [card,update]=useState<SaveCard|null>(null);
   const supported=!!props.spend;
   const [failed,fail]=useState(false);
   useEffect(()=>{
+    if(!visible)return;
     const controller=new AbortController();
     const {signal}=controller;
     if(supported)void stagedOffer(world,catalog,record,signal).then(value=>{
@@ -52,7 +71,7 @@ function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend
       if(!signal.aborted)offer(data);
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
-  },[world,catalog,record,supported]);
+  },[world,catalog,record,supported,visible]);
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
@@ -64,11 +83,11 @@ function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend
   ask.current=request;
   useEffect(()=>{
     let current=true;
-    if(version&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
+    if(visible&&version&&ask.current)void ask.current(props.actor.id,version).then(rows=>{
       if(current)setOffers({key,rows});
     }).catch(()=>{if(current)setOffers({key,rows:null})});
     return ()=>{current=false};
-  },[key,version,props.actor.id]);
+  },[key,version,props.actor.id,visible]);
   const rows=offers?.key===key?offers.rows:undefined;
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
@@ -93,6 +112,7 @@ function CombatSpells(props:ActionProps&{turn?:Allowances;casting?:Casting;spend
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
         return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
       }}/>
+    {visible&&version&&request&&!rows&&!failed&&rows!==null&&<small role="status">Checking spells…</small>}
     {failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
       !version?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;
