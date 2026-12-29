@@ -167,7 +167,7 @@ def project_for_storage(query):
     """The isolated storage job has no installed execution worker."""
     q=query["economy"]
     choices={}
-    balances={}
+    balances={"slot":{"left":1}}
     for k,label,op in [("action","Action","Attack"),("bonus","Bonus Action","bonus"),("response","Reaction","respond")]:
         left=int(not any(r["pool"]==k for r in q["receipts"]))
         balances[k]=dict(label=label,left=left)

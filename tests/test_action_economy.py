@@ -35,7 +35,9 @@ def test_attack_continuation():
         assert ask["status"] == "ask"
         x.answers.append(c.Answer(request=ask["request"], value=[1]))
         draft, *_ = c.resolve(saved, sheet, x, items, [])
-        saved=saved.model_copy(update={"draft":draft,"revision":saved.revision+1})
+        saved = saved.model_copy(
+            update={"draft": draft, "revision": saved.revision + 1}
+        )
 
     miss(x)
 
@@ -51,11 +53,11 @@ def test_attack_continuation():
     with pytest.raises(e.Conflict, match="Loading"):
         miss(second)
     items.append(dict(items[0], key="other"))
-    second = second.model_copy(update={"item":"other"})
+    second = second.model_copy(update={"item": "other"})
     miss(second)
     assert quote().reason("Attack")
     assert [(r.sequence, r.units) for r in saved.draft.expenditures] == [(1, 1), (2, 0)]
-    saved=saved.model_copy(update={"draft":cast_commit.undo(saved,second.cast)})
+    saved = saved.model_copy(update={"draft": cast_commit.undo(saved, second.cast)})
     assert quote().summary()["attacks"] == 1
     assert quote().reason("Magic")
 
@@ -127,3 +129,62 @@ def test_response_survives_interruption_and_replay():
     assert quote().reason("Attack")
     decide(False, "action")
     assert not quote().reason("Attack")
+
+
+def test_cannot_rewrite_or_invent_saved_start():
+    from application_state.combat_encounters.effects import (
+        EncounterEffects,
+        TurnAnchor,
+        preserve_starts,
+    )
+
+    saved, *_ = setup()
+    before = saved.draft
+    before.effects = EncounterEffects(
+        cursor=1,
+        processed=1,
+        active=[],
+        pending=[],
+        review_summons=[],
+        recent=[],
+        history=dict(
+            stream="log",
+            version=1,
+            ticks=[dict(id="one", actor="a", number=1, kind="turn.start")],
+            decisions=[],
+            intervals=[],
+        ),
+    )
+    after = before.model_copy(deep=True)
+    after.effects.history.stream = "replacement"
+    with pytest.raises(e.Conflict):
+        preserve_starts(before, after)
+    after.effects.history = None
+    with pytest.raises(e.Conflict):
+        preserve_starts(before, after)
+    after.effects.anchors = [TurnAnchor(actor="a", stream="log", id="one")]
+    preserve_starts(before, after)
+    edited = after.model_copy(deep=True)
+    edited.effects.anchors = []
+    with pytest.raises(e.Conflict):
+        preserve_starts(after, edited)
+
+
+@pytest.mark.parametrize("phase", ["repeat", "final"])
+def test_staged_hold(phase):
+    from types import SimpleNamespace as N
+
+    saved, *_ = setup()
+    saved.draft.effects = N(
+        history=None,
+        anchors=[],
+        cursor=1,
+        processed=1,
+        active=[N(target_ids=["a"], roll_grant=None, stages=N(phase=phase))],
+    )
+    t = e.Turn(saved, "a", {}, [], uuid4())
+    assert t.summary()["paid"] == "Incapacitated"
+    with pytest.raises(e.Conflict):
+        t.commit(saved.draft, "Magic")
+    saved.draft.effects.active.clear()
+    assert not e.Turn(saved, "a", {}, [], uuid4()).reason("Magic")

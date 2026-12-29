@@ -23,8 +23,8 @@ PIN = "d9917ff49b2eec8b4bbe53d53c0f4bd0effa2737499c1d4636db94da36b9a05b"
 
 
 class Inspect(Closed):
-    revision: int=Field(strict=True,gt=0)
-    actor: str=Field(min_length=1,max_length=128)
+    revision: int = Field(strict=True, gt=0)
+    actor: str = Field(min_length=1, max_length=128)
     allowances: Literal[True]
 
 
@@ -175,7 +175,13 @@ class Turn:
         effects = draft.effects
         self.replay = bool(effects and effects.cursor < effects.processed)
         if effects and any(
-            e.roll_grant and e.roll_grant.retry and actor in e.target_ids
+            actor in e.target_ids
+            and (
+                e.roll_grant
+                and e.roll_grant.retry
+                or e.stages
+                and e.stages.phase in ("repeat", "final")
+            )
             for e in effects.active
         ):
             self.features.append("incapacitated")
@@ -342,6 +348,13 @@ def draft_activation(conn, saved, draft):
     if not actions:
         return
     if len(actions) != 1 or old.active_turn_entity_id != draft.active_turn_entity_id:
+        raise Conflict("Save the current turn before casting.")
+    from application_state.combat_encounters.effects import preserve_starts
+
+    preserve_starts(old, draft)
+    if (old.effects.processed if old.effects else 0) != (
+        draft.effects.processed if draft.effects else 0
+    ):
         raise Conflict("Save the current turn before casting.")
     actor, operation = actions[0]
     row = next((a for a in old.entities if a.id == actor), None)

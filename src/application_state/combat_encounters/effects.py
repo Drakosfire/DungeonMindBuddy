@@ -465,3 +465,29 @@ class EncounterEffects(_State):
             elif (index >= len(parent.instructions) or row.actor_id not in parent.target_ids
                   or row.damage is not None):
                 raise ValueError("Invalid recurring occurrence")
+
+
+def preserve_starts(before, after):
+    """A GM may move the cursor. Recorded starts survive replay and checkpoints."""
+    from application_state.errors import ApplicationStateConflictError
+    old,new=before.effects,after.effects
+    def starts(state):
+        if not state or not state.history:
+            return []
+        return [TurnAnchor(actor=t.actor,stream=state.history.stream,id=t.id)
+                for t in state.history.ticks if t.kind=="turn.start"]
+
+    prior,current=starts(old),starts(new)
+    anchors=old.anchors if old else []
+    retained=new.anchors if new else []
+    advance=(new.processed if new else 0)-(old.processed if old else 0)
+    if old and old.history and new and not new.history:
+        by_actor={}
+        for a in [*anchors,*prior]:
+            by_actor.pop(a.actor,None)
+            by_actor[a.actor]=a
+        if retained==[a for a in by_actor.values() if any(e.id==a.actor for e in after.entities)] and advance==0:
+            return
+    elif anchors==retained and current[:len(prior)]==prior and len(current)-len(prior)<=advance:
+        return
+    raise ApplicationStateConflictError("Turn history changed. Reload before advancing or correcting an allowance.")

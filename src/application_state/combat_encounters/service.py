@@ -246,6 +246,9 @@ def save_encounter(
         verify_current_slots(conn, world_id=canonical_world_id, snapshots=new_snapshots)
         if authorize is not None:
             authorize()
+        if not manual and before.draft.expenditures:
+            from .effects import preserve_starts
+            preserve_starts(before.draft, request.draft)
         if not manual and request.draft.expenditures != before.draft.expenditures:
             raise ApplicationStateValidationError("Action receipts belong to the encounter server")
         if not manual and request.draft.last_cast != before.draft.last_cast:
