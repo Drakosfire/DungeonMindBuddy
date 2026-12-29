@@ -209,3 +209,26 @@ def test_from_verified_pdf_to_sheet_and_turn(monkeypatch):
     assert a.printed(scope, sheet) == []
     sheet.digest = "0" * 64
     assert a.printed(scope, sheet) == []
+
+
+def test_paid_feature_and_resource_are_independent(monkeypatch):
+    from apps.live_control_server.services import immediate
+    from tests.test_character_features import layout, block, profiles, fingerprint
+    from hashlib import sha256
+    from types import SimpleNamespace as NS
+
+    key = next(k for k, spec in a.profiles().items() if spec.get("payment"))
+    witness = {"class":"scout", "level":2, "page":1, "columns":[[0,40]],
+               "passages":[[2, fingerprint("verified pool")]]}
+    binding = dict(profiles["jump"], requires=witness)
+    spec = dict(a.profiles()[key], source=binding)
+    monkeypatch.setattr(a, "profiles", lambda: {key:spec})
+    for paid, present in [(True,True),(False,True),(True,False)]:
+        pages = layout(block if present else [])
+        pages[0] = "verified pool" if paid else "unknown"
+        source = "\f".join(pages).encode()
+        monkeypatch.setattr(immediate.player_sheets, "source", lambda *args: source)
+        monkeypatch.setattr(immediate.subprocess, "run", lambda *args, **kwargs: NS(stdout=source))
+        result = immediate.verified(("w","n"), "pc", 2, uuid4(), sha256(source).hexdigest(),
+                                    (("scout",2),), ("test",))
+        assert result[3] == ([key] if paid and present else [])
