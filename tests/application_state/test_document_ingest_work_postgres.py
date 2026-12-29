@@ -894,3 +894,65 @@ def test_search_checkpoint_cannot_follow_rebinding_or_purge(application_state_ds
         _insert(conn, world, rebound.native_world_id, target_kind="world")
     assert not pending()
     assert not complete(rebound)
+
+
+@pytest.mark.parametrize("previous", ["20261228_0303", "20261228_0304"])
+def test_search_upgrade_queues_saved_recaps_and_pages_without_graph(
+    application_state_dsn, application_state_database, monkeypatch, previous,
+):
+    from alembic import command
+    from application_state import cli
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work, pending_document_search_work,
+    )
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(cli.alembic_config(), previous)
+        with monkeypatch.context() as old:
+            old.setattr(cli, "_alembic_head", lambda: previous)
+            world, page = _page(enrolled=True)
+            saved, revision = _save(world, page, "The party crossed the winter bridge.")
+            recap = pages.update_page(
+                str(saved.page.work_object_id), world_id=world, expected_revision=saved.page.object_revision,
+                recap_campaign_id="winter-campaign", recap_session=8,
+            )
+            plain = pages.create_page(world_id=world, title="Clues", require_processing_intent=True)
+            _, note = _save(world, plain, "Tracks under the bridge.")
+            removed = pages.create_page(world_id=world, title="Retired")
+            removed, _ = _save(world, removed, "An older account.")
+            removed = pages.update_page(
+                str(removed.page.work_object_id), world_id=world, expected_revision=removed.page.object_revision,
+                recap_campaign_id="winter-campaign", recap_session=7,
+            )
+            pages.update_page(str(removed.page.work_object_id), world_id=world,
+                              expected_revision=removed.page.object_revision, status="discarded")
+            for item in pending_document_support_work():
+                assert complete_document_support_work(item, lambda *_: None)
+            assert not pending_document_support_work()
+            prior = pending_document_work()
+            if previous == "20261228_0304":
+                original = pending_document_search_work(world_id=world)
+                assert len(original) == 2
+                for task in original:
+                    assert complete_document_search_work(task)
+                assert not pending_document_search_work()
+
+        upgrade_to_head(dsn=dsn)
+        tasks = {item.source_id: item for item in pending_document_search_work(world_id=world)}
+        if previous == "20261228_0304":
+            assert list(tasks.values()) == [task for task in original if task.recap_session == 8]
+        else:
+            assert set(tasks) == {recap.page.work_object_id, plain.page.work_object_id}
+            assert tasks[plain.page.work_object_id].content_sha256 == note.content_sha256
+        actual = tasks[recap.page.work_object_id]
+        assert (actual.recap_campaign_id, actual.recap_session) == ("winter-campaign", 8)
+        assert actual.content_sha256 == revision.content_sha256
+        assert complete_document_search_work(actual)
+        upgrade_to_head(dsn=dsn)
+        assert pending_document_search_work() == (
+            [tasks[plain.page.work_object_id]] if previous == "20261228_0303" else []
+        )
+        assert pending_document_work() == prior
+        assert not pending_document_support_work()
