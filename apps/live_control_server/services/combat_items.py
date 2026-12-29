@@ -173,7 +173,7 @@ def resolve(saved, sheet, x, items, rows):
     if x.opening is not None and not x.record_ammo:
         original=stock_items.get(x.ammunition if rule.get("ammo") else x.item)
         check(original and original["quantity"] is None,"Stock changed. Reopen inventory.")
-    if not any(r.actor==x.actor for r in draft.expenditures):
+    if not any(r.actor==x.actor for r in draft.expenditures) and not (draft.effects and draft.effects.retcon):
         legacy=stock.ITEM_COSTS[rule["kind"]]
         check(stock.available(rows,saved.encounter_id,draft.round,legacy),
           f"{source.name} spent their {legacy} in round {draft.round}. Check the action bar.")
@@ -186,7 +186,7 @@ def resolve(saved, sheet, x, items, rows):
         raise Conflict(reason)
     spend=account.choices[operation][0]["receipts"][0]
     activation=account.balances[spend["pool"]]["label"]
-    turn=(draft.effects.processed if draft.effects else 0)+1
+    turn=(draft.effects.cursor if draft.effects else 0)+1
     a = actor(source)
     a["can_act"] = True
     actors = {x.target: actor(dest, not attack), x.actor: a}

@@ -36,7 +36,7 @@ def build_schema():
             if key == 'Lifetime':
                 optional.add('stop_after')
             if key == 'EncounterEffects':
-                optional.update(('history','anchors'))
+                optional.update(('history','anchors','retcon'))
             if key == 'OngoingEffect':
                 optional.update({'end_queued_for', 'round_queued'})
             node['required'] = [name for name in node['properties'] if name not in optional]
