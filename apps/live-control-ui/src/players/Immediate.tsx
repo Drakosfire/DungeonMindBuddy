@@ -11,7 +11,8 @@ type Grant={
   choices:{actor:string;hold:string|null}[];
 };
 type Loadout=View&{rider?:string};
-type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"action">&{
+export type Ability=Pick<Grant,"grant"|"name"|"hold"|"resource"|"remaining"|"action">&{
+  manual?:string[];reference?:string;
   effects:{kind:"nonprovoking"|"armor";until:"turn_end"|"next_start"}[];
 };
 export type Activate={actor:string;cast:string;activate:string;face?:number};
@@ -43,7 +44,7 @@ function Offers(props:Context){
   },[retry]);
   if(failed)return <small>Couldn’t check maneuvers. <button type="button" onClick={()=>again(retry+1)}>Retry</button></small>;
   return <>
-    {abilities.map(g=><Activation key={g.grant} {...props} grant={g}/>)}
+    <ClassAbilities abilities={abilities} context={props}/>
     {grants.map(g=>{
       const hold=g.hold||(!g.choices.length?"No other eligible player sheet":null);
       return <div className="sheet-strike immediate-row" key={g.grant}>
@@ -129,14 +130,48 @@ function Choose({actor,draft,casting,read,grant:g,origin,close}:Context&{grant:G
   </dialog>,document.body);
 }
 
-function Activation({actor,casting,grant:g}:Context&{grant:Ability}){
+export function ClassAbilities({abilities,context}:{abilities:Ability[];context?:Context}){
+  if(!abilities.length)return null;
+  return <details className="sheet-attacks" open><summary>Class abilities</summary>
+    {abilities.map(g=><Activation key={g.grant} context={context} grant={g}/>)}
+  </details>;
+}
+
+function Consequences({grant:g}:{grant:Ability}){
+  return <>{g.effects.map(e=><div key={e.kind}>
+    {e.kind==="armor"?"Add the roll to AC":"Movement won’t provoke opportunity attacks"}
+    {e.until==="turn_end"?" this turn.":" until your next turn starts."}
+  </div>)}{g.reference&&<small>{g.reference}</small>}</>;
+}
+
+function Activation({context,grant:g}:{context?:Context;grant:Ability}){
+  const pending=useRef<Activate|null>(null);
+  const lock=useRef(false);
+  const [sending,wait]=useState(false),[error,warn]=useState("");
+  async function direct(){
+    if(!context||lock.current||g.hold||g.resource)return;
+    lock.current=true;wait(true);warn("");
+    pending.current??={actor:context.actor.id,activate:g.grant,cast:crypto.randomUUID()};
+    try{
+      const reply=await context.casting.send(pending.current);
+      if(reply.status!=="saved")throw Error("Reopen the sheet to check this turn.");
+    }catch(e){
+      lock.current=false;wait(false);warn(e instanceof Error?e.message:"Check the saved turn.");
+    }
+  }
   const [origin,open]=useState<HTMLButtonElement>();
   const die=g.resource;
   const cost=[g.action,die&&"1d"+die.sides,g.remaining!==null&&g.remaining+" left"].filter(Boolean).join(" · ");
   return <div className="sheet-strike immediate-row">
-    <div><b>{g.name}</b><span>{g.hold??cost}</span></div>
-    {!g.hold&&<button type="button" className="item-verb" aria-label={"Use "+g.name} onClick={e=>open(e.currentTarget)}>Use</button>}
-    {origin&&<ActivateDialog {...{actor,casting,g,origin,cost}} close={()=>open(undefined)}/>}
+    <div><details><summary><b>{g.name}</b></summary>{!origin&&<Consequences grant={g}/>}</details>
+      <span>{g.hold??cost}</span>
+      {!!g.manual?.length&&<span>Manual · {g.manual.join(" / ")}</span>}
+      {error&&<small role="alert">{error}</small>}
+    </div>
+    {context&&!g.hold&&<button type="button" className="item-verb" disabled={sending}
+      aria-label={(error?"Retry ":"Use ")+g.name}
+      onClick={e=>die?open(e.currentTarget):void direct()}>{error?"Retry":sending?"Saving…":"Use"}</button>}
+    {origin&&context&&<ActivateDialog {...context} {...{g,origin,cost}} close={()=>open(undefined)}/>}
   </div>;
 }
 
@@ -166,10 +201,7 @@ function ActivateDialog({actor,casting,g,origin,cost,close}:{
     onCancel={e=>{e.preventDefault();e.stopPropagation();if(!sending)close()}}>
     <header><div><strong>{g.name}</strong><div>{cost}</div></div>
       <button type="button" aria-label="Close ability" disabled={sending} onClick={close}>×</button></header>
-    {g.effects.map(e=><div key={e.kind}>
-      {e.kind==="armor"?"Add the roll to AC":"Movement won’t provoke opportunity attacks"}
-      {e.until==="turn_end"?" this turn.":" until your next turn starts."}
-    </div>)}
+    <Consequences grant={g}/>
     {die&&<fieldset disabled={sending||!!error}>
       <label>d{die.sides} result <input autoFocus type="number" min={1} max={die.sides} onChange={e=>roll(e.target.valueAsNumber)}/></label>
     </fieldset>}
