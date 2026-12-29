@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Standard actions from Gold
 
+**Combat responsiveness** · The active sheet follows the draft immediately.
+On entering a pinned player turn, the normal guarded save starts on the next
+task. Acknowledge the turn before loading revision-bound choices. The
+sheet can display printed statistics while the write is pending.
+Retain the normal 650 ms coalescing for other roster edits.
+See [turn and sheet timing](#turn-and-sheet-timing) for evidence and limits.
+
 **[Deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040)** · [Activation checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52585156040/job/162714017954) passed for `908de7c31bbd`.
 Signed-in inspection of Old Bath House showed all twelve choices on
 Bonogo’s sheet and the Cunning Action turn restriction. Baergrom retained
@@ -2585,3 +2592,47 @@ turn starts. Preserve the original AC, both attacks and other reactions.
 4. Freeze consumers. Test Cunning Action and both Patient Defense options,
    Tactical Shift and a different synthetic budget. Record holds and
    measured transfer in the single catalog and research notes.
+
+### Turn and sheet timing
+
+Old Bath House before the change, serving `607d756e69ba`, revision 313.
+Two signed-in switches from the document button. Approximate elapsed time
+includes browser automation. These are individual observations.
+
+| Sheet | Printed controls | Allowances | Maneuver response start | Inventory response start |
+| --- | ---: | ---: | ---: | ---: |
+| Bonogo | 0.29 s | 2.69 s | 1.25 s | 2.27 s |
+| Ephanna | 0.38 s | 3.92 s | 1.34 s | 3.45 s |
+
+A separate menu expansion took 668 ms to start responding. In a separate
+read-only process the saved draft was about 264 KB serialized. Loading
+the encounter took 28–35 ms, verifying features from cold source data
+166–253 ms and assembling a menu from a quoted turn under 3 ms for three
+pinned sheets. These omit HTTP, authorization and competing work. Do not
+add the durations or attribute the delay to the Rust worker.
+
+1. Entry reads the picker and verified saved encounter. Sight checks all
+   pinned light sources on a roster or placement change. It does not rescan
+   for every turn. Derived armor reads only for active grants.
+2. Turn changes used to wait for the same debounce as typing. An immediate
+   save on every actor change split rapid roster edits and defeat corrections.
+   Restrict prompt saving to turns needing a pinned player sheet. Keep
+   recovery, serial writes, matching revision checks and newer local edits.
+3. The exact sheet pin is read while saving. After acknowledgement, the
+   maneuver response carries the menu and balances for that revision.
+   Discard them on a change of actor or revision. If verification fails the
+   standalone menu remains available. Inventory keeps independent World,
+   placement, stock and authorization checks. Only verified weapons appear
+   as executable. No old inventory or cross-user balance cache.
+4. Combat opens the source PDF for an unread sheet on demand. Spell text
+   stays available while pool, companion and spell offer reads wait until
+   the list is visible or receives keyboard or pointer input. Casting and
+   actual payments still check current eligibility and save atomically.
+
+To verify, hold the inventory response in the Inventory test and open
+Standard actions. Expect balances and Dash with one maneuver read. Change
+revision and reject that read to exercise the standalone fallback.
+The roster module test holds the save acknowledgement and checks that
+controls wait for revision two. For production, compare signed-in switches
+on a saved encounter using the same actor order and the server's
+`buddy_request` response starts. Never time a spend on a live party.
