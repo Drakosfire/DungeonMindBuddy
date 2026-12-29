@@ -126,7 +126,7 @@ def _review(database, source, pin, payload, principal, bound, context):
     return packet, receipt
 
 
-def link_available(request, parent, principal, bound, database):
+def link_available(request, parent, principal, bound, database, *, context):
     """Verify current admission at the exact revision produced by the source."""
     inspect = (
         admission.inspect_record_connected
@@ -140,6 +140,7 @@ def link_available(request, parent, principal, bound, database):
             principal=principal,
             bound=bound,
             database=database,
+            context=context,
         )
     except graph.NativeGraphExplorerError as exc:
         if exc.code in ("stale_revision", "unknown_endpoint"):
@@ -253,7 +254,7 @@ def prepare_record_change(request, principal, *, store, database, bound, record,
     # Existence in the prepared plan alone cannot prove current visibility.
     if isinstance(
         context, (admission.RecordLinkContext, admission.RecordConnectedContext)
-    ) and not link_available(request, parent, principal, bound, database):
+    ) and not link_available(request, parent, principal, bound, database, context=context):
         return _stale(store, operation)
     store.mark_prepared(
         operation,

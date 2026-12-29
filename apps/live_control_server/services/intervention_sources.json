@@ -1,0 +1,37 @@
+{
+  "ability_phb24_precision_attack": {
+    "source": {
+      "class": "fighter",
+      "columns": [
+        [
+          71,
+          145
+        ],
+        [
+          145,
+          222
+        ]
+      ],
+      "page": 2,
+      "passages": [
+        [
+          3,
+          "29caff430d9fe6a960280eb64d8b47eab2576148a3d317e096c8e7109bb541a6"
+        ],
+        [
+          8,
+          "91928a320d7585fdcb2c324f9dfd6da17d935943648b064e09b8e0bb7b26b749"
+        ],
+        [
+          24,
+          "7bd7eeb0315c19c70b0ceea4b254c792244d75950e62411830070ce2be853576"
+        ]
+      ],
+      "level": 6
+    },
+    "pool": "dice",
+    "feature": "maneuver",
+    "resource": "superiority",
+    "digest": "e2d0e6150799aff11734f1242c40544359ea71e58338bcbe1fa736811954a3ff"
+  }
+}

@@ -6,7 +6,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import sha256
-from itertools import batched, chain
+from itertools import batched
 from threading import Lock
 import logging
 import os
@@ -24,6 +24,7 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
+    rank_native_span_matches,
     search_admitted_native_spans,
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
@@ -543,7 +544,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 scoped_access = replace(access, source_view=source_view)
                 if named_recaps:
                     published_recaps, incomplete = _capture_named_recap_passages(
-                        prepared, scoped_access, named_recaps, reserve_transfer=reserve_transfer,
+                        prepared, scoped_access, named_recaps, user_text, source_scope_text=selection_text,
+                        reserve_transfer=reserve_transfer,
                     )
                     published_recaps_incomplete |= incomplete
                 if published_sources:
@@ -1315,7 +1317,7 @@ def _published_term_matches(access, candidates, tokens):
             raise ValueError("Core term search crossed a source snapshot")
         matches.extend(result.matches)
         complete &= result.complete
-    # Restore Core's stable term order across batches, retaining candidate order on ties.
+    # Preserve the default Core search order across batches for scoped navigation.
     matches.sort(key=lambda match: -len(match.matched_terms))
     return tuple(matches), complete
 
@@ -1326,7 +1328,6 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from collections import Counter
     from itertools import zip_longest
-    from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS,
@@ -1336,6 +1337,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         as_of_passage_handles, chronological_passage_handles, opening_named_passages, rare_named_section_handles,
     )
 
+    if not user_text:
+        return (), True
     query = terms(user_text)
     tokens = tuple(term for term in query if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
     incomplete = len(tokens) != len(query)
@@ -1361,6 +1364,9 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                  for match in matches}
     scope_text = source_scope_text or user_text
     priority, explicit_route = chronological_passage_handles(scope_text, hits, addresses, displays)
+    if not priority and not explicit_route and recap_session_cutoff is None:
+        # Rank across all authorized batches before transfer constraints.
+        matches = rank_native_span_matches(matches)
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
     eligible = tuple(match for match in matches if budget.allows_pin(match.pin)) if budget else matches
     over_limit = len(eligible) > MAX_NATIVE_SPAN_SEARCH_MATCHES
@@ -1375,10 +1381,6 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
             priority = rare_named_section_handles(user_text, hits)
             if not explicit_route and recap_session_cutoff is None:
                 priority |= opening_named_passages(scope_text, eligible, hits, addresses, displays)
-                # Count a literal once per source revision so finer publication
-                # does not make that source's terms seem more common.
-                weights = {term: 1 / count for term, count in _source_match_counts(hits, addresses).items()}
-                eligible = sorted(eligible, key=lambda match: -fsum(weights[term] for term in match.matched_terms))
         prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
                        if priority else eligible)
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
@@ -1475,21 +1477,20 @@ def _search_window_section_tails(access, tokens, offered_tails, *, scope_text, h
             result.complete and len(requested) == len(offered_tails))
 
 
-def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
-    from itertools import islice, zip_longest
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
-
-    groups = [sorted(ref for ref in source.evidence_ref_ids
-                     if not _recap_context_types(scoped_access, ref) & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE})
-              for source in sources.values()]
-    by_ref = {ref: source for source, refs in zip(sources.values(), groups, strict=True) for ref in refs}
-    interleaved = zip_longest(*groups)
-    order = tuple(islice((ref for row in interleaved for ref in row if ref is not None),
-                         MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS))
-    passages, complete = _open_recap_passages(
-        prepared, scoped_access, by_ref, order, reserve_transfer=reserve_transfer,
+def _capture_named_recap_passages(prepared, scoped_access, sources, user_text, *,
+                                  source_scope_text=None, reserve_transfer=None):
+    # Explicit names establish scope only. Legacy supports have no publication
+    # coverage proof, even when every matching passage was available.
+    excluded = {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE, ADJACENT_RECAP_PASSAGE}
+    candidates = {
+        pair: (source, tuple(sorted(ref for ref in source.evidence_ref_ids
+                                    if not _recap_context_types(scoped_access, ref) & excluded)), False)
+        for pair, source in sources.items()
+    }
+    return _search_published_recaps(
+        prepared, scoped_access, candidates, user_text, source_scope_text=source_scope_text,
+        reserve_transfer=reserve_transfer,
     )
-    return passages, not complete or len(order) != len(by_ref) or not passages
 
 
 def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
@@ -1607,9 +1608,13 @@ def _recap_passage_planning(access, pin):
 
 def _direct_recap_refs(fresh, source):
     published, legacy, adjacent = [], [], []
+    has_extent = False
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
-        if kinds & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE}:
+        if SUBSTANTIVE_EXTENT in kinds:
+            has_extent = True
+            continue
+        if SECTION_TAIL_RECAP_PASSAGE in kinds:
             continue
         if ADJACENT_RECAP_PASSAGE in kinds:
             adjacent.append(ref)
@@ -1617,7 +1622,14 @@ def _direct_recap_refs(fresh, source):
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
-    return published, legacy, adjacent
+    # No support can be charged safely without a declared substantive extent.
+    return published, legacy if has_extent else [], adjacent
+
+
+def _direct_term_matches(access, references, token_batches):
+    for refs in batched(references, MAX_NATIVE_SPAN_SEARCH_CANDIDATES):
+        for tokens in token_batches:
+            yield from search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches
 
 
 def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
@@ -1632,19 +1644,15 @@ def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token
                     and budget.allows_adjacent_prefix(source_key, start, end)):
                 candidates[ref] = start, end
                 break
-    refs = tuple(candidates)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
-    if not refs:
-        return None
     best = None
-    for tokens in token_batches:
-        for match in search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches:
-            pin = match.pin
-            if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
-                    or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
-                raise ValueError('Adjacent recap nomination differs from its published geometry')
-            rank = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
-            if match.matched_terms and (best is None or rank < best[0]):
-                best = rank, pin
+    for match in _direct_term_matches(access, candidates, token_batches):
+        pin = match.pin
+        if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
+                or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
+            raise ValueError('Adjacent recap nomination differs from its published geometry')
+        rank = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
+        if match.matched_terms and (best is None or rank < best[0]):
+            best = rank, pin
     return None if best is None else best[1]
 
 
@@ -1734,8 +1742,10 @@ def _prefetch_direct_recap_matches(fresh, query, recaps, *, trace=None):
     by_terms = {}
     for index, key, _source, published, _adjacent in recaps:
         term_batches = _direct_recap_term_batches(fresh, key, query)
-        if term_batches:
-            by_terms.setdefault(term_batches, []).append((index, published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]))
+        # A partial prefetch would mask later matches. Larger sources
+        # use the same paged nomination as an individual read.
+        if term_batches and len(published) <= MAX_NATIVE_SPAN_SEARCH_CANDIDATES:
+            by_terms.setdefault(term_batches, []).append((index, published))
     prefetched = {}
     for term_batches, slots in by_terms.items():
         wave, size = [], 0
@@ -1758,10 +1768,7 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
     if not term_batches:
         return None
     if prefetched_matches is None:
-        candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
-        prefetched_matches = chain.from_iterable(search_admitted_native_spans(
-            fresh.access, candidates, token_batch, max_matches=len(candidates),
-        ).matches for token_batch in term_batches)
+        prefetched_matches = _direct_term_matches(fresh.access, published, term_batches)
     pins = {}
     matched_terms = {}
     for match in prefetched_matches:
@@ -1852,50 +1859,28 @@ def _captured_direct_recap_passage(fresh, pin, captured_passages):
 
 def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
                         pending_section_handles=frozenset()):
-    from collections import Counter
-    import re
     from application_state.agent_conversation.corpus_source_search import terms
-    from application_state.agent_conversation.native_reads import score_source_match
 
     query = set(terms(user_text))
     if not query:
         return None
     published, legacy, adjacent = _direct_recap_refs(fresh, source)
-    if published:
-        budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
-        nomination = _nominate_direct_recap(fresh, source, query, published, budget=budget,
-            captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
-        if nomination is None:
-            return None
-        passage = nomination.reusable_passage()
-        if passage is None:
-            passage, = _open_direct_recap_nominations(fresh.access, (nomination,),
-                reserve_transfer=reserve_transfer, budget=budget)
-        if passage is None:
-            return None
-        return _registered_recap_passage(fresh, source, passage)
-
-    batch = open_admitted_native_evidence_spans(
-        fresh.access, tuple(legacy[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
-        reserve_transfer=reserve_transfer,
-    )
-    hits = []
-    frequency = Counter()
-    eligible_count = 0
-    for passage in batch.passages:
-        if passage is None:
-            continue
-        eligible_count += 1
-        words = Counter(re.findall(r'\w+', passage.text.casefold()))
-        matches = sorted(query & words.keys())
-        if matches:
-            hits.append((passage, words, matches))
-            frequency.update(matches)
-    if not hits:
+    # Older recaps may only have support refs. Search those through Core
+    # before transferring prose. A miss on published ranges remains a miss.
+    candidates = published or legacy
+    if not candidates:
         return None
-    passage, _, _ = max(hits, key=lambda hit: (
-        score_source_match(hit[1], hit[2], frequency, eligible_count), -hit[0].pin.start_byte,
-    ))
+    budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
+    nomination = _nominate_direct_recap(fresh, source, query, candidates, budget=budget,
+        captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
+    if nomination is None:
+        return None
+    passage = nomination.reusable_passage()
+    if passage is None:
+        passage, = _open_direct_recap_nominations(fresh.access, (nomination,),
+            reserve_transfer=reserve_transfer, budget=budget)
+    if passage is None:
+        return None
     return _registered_recap_passage(fresh, source, passage)
 
 

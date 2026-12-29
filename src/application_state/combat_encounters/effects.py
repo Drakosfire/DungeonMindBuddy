@@ -393,7 +393,14 @@ class MechanicalHistory(_State):
                 raise ValueError("Missing mechanical decision")
 
 
+class TurnAnchor(_State):
+    actor: Identity
+    stream: Identity
+    id: Identity
+
+
 class EncounterEffects(_State):
+    anchors: list[TurnAnchor] = Field(default_factory=list, max_length=100, exclude_if=lambda v: not v)
     history: MechanicalHistory | None = Field(default=None, exclude_if=lambda value: value is None)
     active: list[OngoingEffect] = Field(max_length=100)
     pending: list[EffectPrompt] = Field(max_length=500)
@@ -402,6 +409,37 @@ class EncounterEffects(_State):
     # Back moves the cursor without rewinding the processed boundary.
     cursor: Counter
     processed: Counter
+
+    # An explicit GM unlock names one recorded occurrence, never just an actor.
+    retcon: Identity | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @property
+    def replay_locked(self):
+        return self.cursor < self.processed and not self.retcon
+
+    def turn_positions(self):
+        """The first recorded departure can predate our first recorded start."""
+        positions = []
+        if self.history:
+            for i, tick in enumerate(self.history.ticks):
+                if tick.kind == "turn.start" or (not positions and tick.kind == "turn.end"):
+                    positions.append(i)
+        return positions
+
+    def selected_position(self):
+        if self.cursor >= self.processed:
+            return None
+        positions = self.turn_positions()
+        index = len(positions) - 1 - (self.processed - self.cursor)
+        return positions[index] if index >= 0 else None
+
+    def check_retcon(self, actor, number):
+        if self.retcon is None:
+            return
+        pos = self.selected_position()
+        tick = self.history.ticks[pos] if pos is not None else None
+        if not tick or (tick.id, tick.actor, tick.number) != (self.retcon, actor, number):
+            raise ValueError("Unlock the recorded actor and turn only")
 
     def check_roster(self, actors: set[str]) -> None:
         def actor_refs(ids):
@@ -458,3 +496,46 @@ class EncounterEffects(_State):
             elif (index >= len(parent.instructions) or row.actor_id not in parent.target_ids
                   or row.damage is not None):
                 raise ValueError("Invalid recurring occurrence")
+
+
+def preserve_starts(before, after):
+    """A GM may move the cursor. Recorded starts survive replay and checkpoints."""
+    from application_state.errors import ApplicationStateConflictError
+    old,new=before.effects,after.effects
+    def starts(state):
+        if not state or not state.history:
+            return []
+        return [TurnAnchor(actor=t.actor,stream=state.history.stream,id=t.id)
+                for t in state.history.ticks if t.kind=="turn.start"]
+
+    if new and new.retcon:
+        new.check_retcon(after.active_turn_entity_id, after.round)
+        # Unlocking never writes a new past, even before the first spend.
+        if (not old or not old.history or old.history.stream != new.history.stream
+                or old.processed != new.processed
+                or [old.history.ticks[i] for i in old.turn_positions()]
+                != [new.history.ticks[i] for i in new.turn_positions()]):
+            raise ApplicationStateConflictError("Save the recorded turns before unlocking.")
+    prior,current=starts(old),starts(new)
+    anchors=old.anchors if old else []
+    retained=new.anchors if new else []
+    advance=(new.processed if new else 0)-(old.processed if old else 0)
+    if anchors == retained and current[:len(prior)] == prior and len(current)-len(prior) <= advance:
+        return
+    # Export/restart can share an autosave batch with turns on either side.
+    # Only a compacted suffix of newly observed starts may change the anchors.
+    if new and (not old or not old.history or not new.history or new.history.stream != old.history.stream):
+        by_actor = {}
+        actors = {e.id for e in after.entities}
+        for a in [*anchors, *prior]:
+            by_actor.pop(a.actor, None)
+            if a.actor in actors:
+                by_actor[a.actor] = a
+        suffix = [a for a in retained if by_actor.get(a.actor) != a]
+        changed = {a.actor for a in suffix}
+        kept = [a for a in by_actor.values() if a.actor not in changed]
+        if (retained == kept + suffix and len(suffix) == len(changed)
+                and changed <= actors
+                and len(suffix)+len(current) <= advance):
+            return
+    raise ApplicationStateConflictError("Turn history changed. Reload before advancing or correcting an allowance.")

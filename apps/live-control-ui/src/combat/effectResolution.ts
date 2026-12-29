@@ -265,6 +265,17 @@ export function settleExpired<D extends AnyCombatDraft>(draft: D): D {
 export function checkpoint<D extends AnyCombatDraft>(draft:D):D {
   if (!draft.effects?.history) return draft;
   const state={...draft.effects};
+  if (state.cursor<state.processed) throw Error('Return to the latest turn before restarting history.');
+  // Preserve the last start per current participant, in chronological order.
+  const history=draft.effects.history;
+  const anchors = new Map((state.anchors??[]).map(a=>[a.actor,a]));
+  for(const {kind,actor,id} of history.ticks)if(kind==='turn.start'&&actor){
+    anchors.delete(actor);
+    anchors.set(actor,{actor,id,stream:history.stream});
+  }
+  const kept=[...anchors.values()].filter(a=>draft.entities.some(e=>e.id===a.actor));
+  if(kept.length)state.anchors=kept;
+  else delete state.anchors;
   delete state.history;
   return withEffects(draft,state);
 }

@@ -48,7 +48,7 @@ from graph_memory.ingestion.native_recap_source import (
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
-from .document_passages import passage_ranges
+from .document_passages import MAX_PARAGRAPH_GROUP_BYTES, passage_ranges
 
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
@@ -98,10 +98,33 @@ def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=
             section_tails.append(_recap_passage_span(body, penultimate[0], end, planned, kind=SECTION_TAIL_RECAP_PASSAGE))
 
 
+_SENTENCE_END = re.compile(r"[.!?][”’)\]'\"]*(?=\s|$)")
+
+
 def _first_sentence_end(raw):
     text = raw.decode()
-    boundary = re.search(r"[.!?][”’)\]'\"]*(?=\s|$)", text)
+    boundary = _SENTENCE_END.search(text)
     return len(text[:boundary.end()].encode()) if boundary is not None else None
+
+
+def _sentence_groups(body, span, allowance):
+    """Keep room for another hit when one long passage dominates its source."""
+    start, end = span.start_byte, span.end_byte
+    if end - start <= max(allowance // 2, MAX_PARAGRAPH_GROUP_BYTES):
+        yield span
+        return
+    text = body[start:end].decode()
+    planned = span.domain_metadata[0].payload["planned"]
+    previous = offset = start
+    index = 0
+    for match in _SENTENCE_END.finditer(text):
+        offset += len(text[index:match.end()].encode())
+        index = match.end()
+        if previous > start and offset - start > MAX_PARAGRAPH_GROUP_BYTES:
+            yield _recap_passage_span(body, start, previous, planned)
+            start = previous
+        previous = offset
+    yield _recap_passage_span(body, start, end, planned)
 
 
 def _recap_adjacent_spans(body, passages):
@@ -179,6 +202,12 @@ def _recap_source_spans(markdown, body, body_sha256):
     ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
     primary = candidates[:MAX_NATIVE_TEXT_SPANS - 1]
+    if complete:
+        allowance = recap_coverage_limit(len(body) - body_start)
+        refined = [part for span in primary for part in _sentence_groups(body, span, allowance)]
+        # Refinement must never evict a later passage from the publication.
+        if len(refined) < MAX_NATIVE_TEXT_SPANS:
+            primary = refined
     return [
         NativeTextEvidenceSpanRequestV1(
             client_ref=WHOLE_RECAP_SPAN_REF,

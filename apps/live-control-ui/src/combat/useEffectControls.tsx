@@ -19,6 +19,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const [exported,setExported]=useState<D|null>(null);
   function track(before:D,after:D) {
     const a=before.effects,b=after.effects;
+    if (a?.retcon!==b?.retcon) { undo.current=null; return; }
     if (a!==b && (a?.cursor!==b?.cursor || a?.processed!==b?.processed) &&
         !a?.pending.length && !b?.pending.length && (a?.recent.length??0)===(b?.recent.length??0) &&
         JSON.stringify(a?.active??[])===JSON.stringify(b?.active??[])) {
@@ -136,7 +137,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
           setTimeout(()=>URL.revokeObjectURL(a.href),60000);
           setExported(draft);
         }}>Export history</button>
-        {exported===draft&&<button type="button" disabled={disabled} onClick={()=>{
+        {exported===draft&&<button type="button" disabled={disabled||state.cursor<state.processed}
+          title={state.cursor<state.processed?'Return to the latest turn before restarting history':undefined} onClick={()=>{
           if(write(draft,checkpoint(draft))){setExported(null);warn('');}
         }}>I saved the file · Restart history</button>}
       </details>}

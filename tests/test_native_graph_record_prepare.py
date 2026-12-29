@@ -266,8 +266,6 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
 
     def read(db, *, space_id, expected_revision_id, authorize):
         assert authorize(None, case.space, expected_revision_id)
-        if (connect or connected) and flow.receipt:
-            flow.head.revision_id = flow.child.revision_id
         assert expected_revision_id in (None, flow.head.revision_id)
         return flow.head
 
@@ -296,6 +294,8 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
         flow.receipt, flow.parts = source_companion(
             request=source.request, publication=publication, epoch=4
         )
+        if connect or connected:
+            flow.head.revision_id = flow.child.revision_id
 
     def lookup(
         db,
@@ -452,6 +452,7 @@ def _reviewed_creation(flow, monkeypatch, *, connected=False):
         assert prepared == review
         if connected:
             gate = writer.link_admission
+            assert gate.visibility_witness_predicate == "dnd5e:name"
             assert gate.request.revision_id == review.expected_parent_revision_id
             assert gate.intent.existing_id == "entity:A"
             assert gate.intent.new_object_end == flow.request.new_object_end
@@ -823,6 +824,7 @@ def link(flow, monkeypatch):
     )
 
     initial = service.admission._read_head
+    dispatch = RecordSourceCommand.dispatch
 
     def read(db, *, space_id, expected_revision_id, authorize):
         if expected_revision_id == "rev:1":
@@ -832,14 +834,19 @@ def link(flow, monkeypatch):
                 expected_revision_id=expected_revision_id,
                 authorize=authorize,
             )
-        assert expected_revision_id in (None, "rev:source")
+        assert expected_revision_id is None
         assert authorize(None, space_id, expected_revision_id)
-        if expected_revision_id is not None:
-            assert flow.receipt and "review" in flow.seen
-            flow.head.revision_id = expected_revision_id
         return flow.head
 
+    def publish(source, db, pin):
+        try:
+            return dispatch(source, db, pin)
+        finally:
+            if flow.receipt is not None:
+                flow.head.revision_id = flow.receipt.publication_receipt.published_revision_id
+
     monkeypatch.setattr(service.admission, "_read_head", read)
+    monkeypatch.setattr(RecordSourceCommand, "dispatch", publish)
 
     def select(db, *, request, entity_ids, authorize, **kwargs):
         assert entity_ids == ids and authorize(None, entity_ids, request)
@@ -981,7 +988,7 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
     assert link.saved()["prepared"] is None
 
 
-@pytest.mark.parametrize("change", ["hidden", "duplicate", "denied"])
+@pytest.mark.parametrize("change", ["hidden", "duplicate", "denied", "advanced", "new_epoch"])
 def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, change):
     review = service._review
 
@@ -992,6 +999,17 @@ def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, chan
             link.endpoints.entity_ids = frozenset({"entity:A"})
         elif change == "duplicate":
             link.endpoints.links = (link.edge,)
+        elif change == "new_epoch":
+            link.endpoints.head = SimpleNamespace(**(vars(link.head) | {"source_epoch": 5}))
+        elif change == "advanced":
+            def stale(*args, **kwargs):
+                raise service.KnowledgeStaleParentRevisionError(
+                    space_id=link.head.space_id,
+                    expected_parent_revision_id="rev:source",
+                    actual_head_revision_id="rev:other",
+                )
+
+            monkeypatch.setattr(service.admission, "_read_endpoints", stale)
         else:
 
             def deny(*args, **kwargs):
@@ -1005,10 +1023,12 @@ def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, chan
         with pytest.raises(graph.NativeGraphExplorerError) as exc:
             link.run(link.link)
         assert exc.value.code == "access_denied"
+    elif change == "new_epoch":
+        assert link.run(link.link)["status"] == "prepared"
     else:
         assert link.run(link.link)["code"] == "stale_revision"
         assert link.saved()["status"] == "rejected"
-    assert link.saved()["prepared"] is None
+    assert (link.saved()["prepared"] is not None) == (change == "new_epoch")
     assert link.seen.count("publish") == 1
 
 
@@ -1160,6 +1180,7 @@ def reviewed_link(link, monkeypatch):
         assert prepared == plan and link.saved()["status"] == "unknown"
         link.seen.append("commit")
         gate = writer.link_admission
+        assert gate.visibility_witness_predicate == "dnd5e:name"
         assert gate.request.revision_id == plan.expected_parent_revision_id
         assert gate.authorize(None, link.endpoints.entity_ids, gate.request)
         assert not gate.authorize(None, frozenset({"other"}), gate.request)
@@ -1949,17 +1970,20 @@ def test_managed_change_response_as_of_verification(request, fixture, monkeypatc
         }
         for path in ("operations/read", "confirm"):
             assert client.post(prefix + path, json=body).json() == result
-        from fastapi import HTTPException
+        from apps.live_control_server.services import native_graph_record_commit as commit
 
-        checks = []
+        read = commit._visible
 
-        def deny_after_read(actor, world):
-            checks.append(world)
-            if len(checks) == 2:
-                raise HTTPException(status_code=403, detail="lost access")
+        def deny(*args):
+            raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
 
         with monkeypatch.context() as guard:
-            guard.setattr(routes, "require_explorer_access", deny_after_read)
+            def revoke_after_read(*args, **kwargs):
+                visible = read(*args, **kwargs)
+                guard.setattr(graph, "_require_access", deny)
+                return visible
+
+            guard.setattr(commit, "_visible", revoke_after_read)
             denied = client.post(prefix + "operations/read", json=body)
             assert denied.status_code == 403 and "change" not in denied.json()
         case.visible = False

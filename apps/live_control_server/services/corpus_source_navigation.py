@@ -350,12 +350,37 @@ class NativeBodyNavigation:
             for item, label in zip(items, labels):
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
-                handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
+                recap = is_recap_artifact(item.source_artifact)
+                handle = native_direct_source_handle(
+                    context.authority, *pair, item.source_revision.content_sha256, passage_only=recap,
+                )
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
-                if is_recap_artifact(item.source_artifact):
+                if recap:
                     self._recap_handles.add(handle)
             self._source_choice_context = context
         return self._direct_sources
+
+    def legacy_recap_sources(self, selection, *, eligible=None):
+        """Recover an older selected recap handle without offering it on a new ballot."""
+        from application_state.agent_conversation.native_corpus import (
+            native_direct_source_handle,
+        )
+
+        choices = self._source_choices()
+        if selection is None:
+            return {}
+        missing = {h for h in selection.selected_handles if h.startswith("native-direct-source:")} - choices.keys()
+        if not missing:
+            return {}
+        recovered = {}
+        for marked in self._recap_handles:
+            if eligible is not None and marked not in eligible:
+                continue
+            pair, digest, _ = choices[marked]
+            legacy = native_direct_source_handle(self.adapter.native_corpus_context.authority, *pair, digest)
+            if legacy in missing:
+                recovered[legacy] = choices[marked]
+        return recovered
 
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
@@ -384,10 +409,9 @@ class NativeBodyNavigation:
     @staticmethod
     def _handle(auth):
         from application_state.agent_conversation.native_corpus import (
-            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1, native_direct_source_handle)
+            native_body_handle, native_full_document_handle, NativeDirectSourceAuthorizedV1)
         if isinstance(auth, NativeDirectSourceAuthorizedV1):
-            return native_direct_source_handle(auth.authority, auth.source_artifact_id,
-                auth.source_revision_id, auth.content_sha256)
+            return auth.selected_handle()
         return (native_full_document_handle(auth.catalog_sha256) if auth.retrieval_kind == "full_document"
             else native_body_handle(auth.catalog_sha256, auth.section_id))
 
@@ -675,7 +699,14 @@ class NativeBodyNavigation:
             return (source.artifact.source_artifact_id, revision.source_revision_id,
                     revision.content_sha256)
 
+        from application_state.agent_conversation.native_corpus import (
+            NativeDirectSourceAuthorizedV1,
+        )
+
         attempted = {self._handle(auth) for auth in auths}
+        # A historical grant already spent the choice for this revision.
+        spent = {(a.source_artifact_id, a.source_revision_id, a.content_sha256)
+                 for a in auths if isinstance(a, NativeDirectSourceAuthorizedV1)}
         acquired = view.acquired
         opened_pairs = {source_identity(catalog)[:2]
                         for read, catalog in acquired if read.excerpt.selector_policy == 'native_full_document_v1'}
@@ -683,7 +714,7 @@ class NativeBodyNavigation:
         direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
         direct_positions = {}
         for handle, (pair, digest, display) in direct.items():
-            if handle not in attempted and pair not in opened_pairs:
+            if handle not in attempted and pair not in opened_pairs and (*pair, digest) not in spent:
                 direct_positions[(*pair, digest)] = len(rows)
                 rows.append(self._direct_source_offer(handle, display))
         from application_state.agent_conversation.native_corpus import uses_passage_selection
@@ -991,10 +1022,14 @@ class NativeBodyNavigation:
                 is_direct = handle.startswith('native-direct-source:')
                 if is_direct:
                     choices = self._source_choices()
+                    if handle not in choices or admitted_selection is not None:
+                        choices = choices | self.legacy_recap_sources(admitted_selection)
                     group = []
                     for selected_handle in handles[index:]:
                         if not selected_handle.startswith('native-direct-source:'):
                             break
+                        if selected_handle not in choices:
+                            raise ValueError("Selected direct source is no longer available")
                         pair, digest, display = choices[selected_handle]
                         group.append((selected_handle, dict(event_id=uuid4(),
                             source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest,

@@ -22,13 +22,13 @@ def build_schema():
             if key == 'PoolReceipt':
                 optional.add('spent_turn')
             if key == 'CastReceipt':
-                optional.update({'payment', 'consequences', 'impacts'})
+                optional.update({'payment', 'consequences', 'impacts', 'item_pc'})
             if key == 'CombatEntity':
                 optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'CombatEncounterDraft':
-                optional.update({'pools', 'last_cast'})
+                optional.update({'pools', 'last_cast','expenditures'})
             if key == 'OngoingEffect':
                 optional.update({'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
             if key == 'RollGrant':
@@ -36,7 +36,7 @@ def build_schema():
             if key == 'Lifetime':
                 optional.add('stop_after')
             if key == 'EncounterEffects':
-                optional.add('history')
+                optional.update(('history','anchors','retcon'))
             if key == 'OngoingEffect':
                 optional.update({'end_queued_for', 'round_queued'})
             node['required'] = [name for name in node['properties'] if name not in optional]

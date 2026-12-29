@@ -29,6 +29,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
+    NativeGraphExplorerWorldRequest,
 )
 from apps.live_control_server.models.native_graph_inspection import CatalogRequest, GraphRead, InspectionPin, InspectionScope, NativeCompleteObjectRead, NativeRecapPageRequest, NativeRelatedRecapsRequest
 from apps.live_control_server.models.native_source_inspection import (
@@ -74,6 +75,7 @@ _REQUESTS = {
 
     INSPECTION_READ_PATH: TypeAdapter(GraphRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
+    f"{EXPLORER_PREFIX}/create-context": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),
     f"{EXPLORER_PREFIX}/confirm": TypeAdapter(NativeGraphExplorerOperationRequest),
@@ -859,6 +861,7 @@ async def _owned_build_page(
     subject: str, document_id: str | None, *,
     allow_plan_snapshot: bool = False, plan_write_world: str | None = None, plan_only: bool = False,
 ) -> str:
+    from application_state.content.pages import workspace_document_header
     from apps.live_control_server import config
     from apps.live_control_server.services.workspace_document_registry import (
         WorldOwnedPlanRecordV2, WorkspaceDocumentRegistryError, get_workspace_document,
@@ -870,22 +873,30 @@ async def _owned_build_page(
     except ValueError:
         raise _denied() from None
     try:
-        record = await run_in_threadpool(get_workspace_document, config.repo_root(), document_id)
-    except WorkspaceDocumentRegistryError as exc:
+        if allow_plan_snapshot:
+            # The editor handler verifies and reads the content after admission.
+            header = await run_in_threadpool(workspace_document_header, document_id)
+            world_id = header.world_id
+            is_plan = header.kind == "plan" and header.campaign_id is None
+            is_page = header.kind == "worldbuilding_source"
+        else:
+            record = await run_in_threadpool(get_workspace_document, config.repo_root(), document_id)
+            world_id = record.world_id
+            is_plan = isinstance(record, WorldOwnedPlanRecordV2)
+            is_page = record.kind == "worldbuilding_source"
+    except (ApplicationStateError, WorkspaceDocumentRegistryError) as exc:
         if exc.status_code == 404:
             raise _denied() from None
         raise _unavailable() from None
-    if plan_only or plan_write_world is not None:
-        if not isinstance(record, WorldOwnedPlanRecordV2) or (
-            plan_write_world is not None and record.world_id != plan_write_world
-        ):
-            raise _denied()
-    elif not record.world_id or not (
-        record.kind == "worldbuilding_source" or (allow_plan_snapshot and isinstance(record, WorldOwnedPlanRecordV2))
-    ):
+    if not world_id:
         raise _denied()
-    await run_in_threadpool(_require_world_owner if plan_only else _owned_world, subject, record.world_id)
-    return record.world_id
+    if plan_only or plan_write_world is not None:
+        if not is_plan or (plan_write_world is not None and world_id != plan_write_world):
+            raise _denied()
+    elif not (is_page or (allow_plan_snapshot and is_plan)):
+        raise _denied()
+    await run_in_threadpool(_require_world_owner if plan_only else _owned_world, subject, world_id)
+    return world_id
 
 
 async def resolve_hosted_statblock_inventory(request: Request) -> str:

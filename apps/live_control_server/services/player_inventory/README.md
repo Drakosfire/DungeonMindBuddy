@@ -213,11 +213,20 @@ the deployed mechanics separately. No campaign light ruling was written.
    glow alone supplies neither attack permission nor a Sight ruling.
 3. Open a saved, placed encounter on the reviewed sheet revision. On the
    owner's turn, expand the item. **Attack**, **Throw** and **Administer**
-   target a tracker row. **Drink** targets the owner. Enter observed range,
-   available hands where needed and the requested die faces. A miss spends
+   target a tracker row. **Drink** targets the owner. Administer requires
+   distance. Choosing a weapon assumes a usable grip and ordinary range.
+   For an omitted distance the adapter uses the Gold reach or normal range
+   boundary for the worker only. It records no World position. Explicit
+   hands and distances still constrain execution. Use **Attack options**
+   for range, modifiers or a larger uncounted thrown stack. Throwing an
+   uncounted sheet occurrence starts that row at one unless overridden.
+   Melee never initializes that count. Enter the die faces. A miss spends
    a bolt. A thrown dagger spends one dagger. Drinking spends one dose.
    Confirm zero HP is the only cause of unconsciousness before waking
-   a living target. Resolve other conditions and conflicting effects manually.
+   a living target. A weapon user can keep the plain concentration toggle on.
+   A pending decision takes priority. Open Effects for the named check.
+   If the target is concentrating or a linked effect has other mechanics,
+   adjudicate the item at the table. Keep valid effects in place.
 4. Reopen the encounter to check the saved HP and stock. **Undo item**
    reverses the latest unchanged result. A newer inventory entry blocks
    refund. Retry the original operation after a lost response. The server
@@ -263,10 +272,11 @@ setting by analogy.
   debit even at session start. Exclude an unordered same-session custody
   change until placement establishes the sequence. A prior campaign
   requires explicit continuation. Never debit a later or disputed stack.
-- The current host allows one item Action and one item Bonus Action per
-  owner per round within an encounter. This does not coordinate every
-  action cost with spells, Extra Attack or mastery. Fuel, directional
-  lighting in the UI and unsupported interactions still need a GM.
+- [Turn allowances](../../../../Docs/Roadmaps/ROADMAP-combat.md#turn-allowances)
+  now govern attacks, item recovery and supported casts together. Stock
+  events are still authoritative for quantity and legacy round spending.
+  Keep the two records atomic. Mastery, fuel and directional lighting
+  still need GM input.
 
 ### Production check · 2026-12-28
 
@@ -287,3 +297,26 @@ daggers and the crossbow. The same mushrooms showed 5 ft of light and
 the tongue sensation. No action was granted from a printed name.
 The encounter stayed at revision 290. Test writes, rollback and undo
 were verified separately on disposable records.
+
+### Missing ammunition at attack time
+
+A printed attack establishes its ammunition requirement independently of
+supply. When the sheet and known stock records have no corresponding stack,
+the saved encounter can offer an explicit GM count. Use only the server's
+offer, a positive count and a current stock pin. An existing, exhausted,
+held or previously tracked stack must be reconciled in Players instead.
+Session-start views withhold new observations.
+
+Prompts and cancellation do not create items. On settlement record a GM
+observation in this encounter, then debit it under the same transaction.
+A miss also pays. Undo refunds the debit and retains the GM's count.
+Another encounter with unclear order in the same session cannot spend that
+stack. Refresh or correct it in Players with the appropriate campaign.
+
+For a single inventory read, reuse the same projection facts for eligibility
+and custody at the same cutoff. A prior campaign and a session-start boundary
+still require separate evidence. After authorization, immutable PDF counts
+can be reused for the exact World pair, PC, sheet revision, operation and
+digest. The process retains only recognized names and numeric counts from
+successful layout reads. Payment history, ownership and turn eligibility
+are always checked again.

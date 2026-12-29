@@ -61,6 +61,68 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("uses compact Add context without fetching a canvas and refuses cold Connect", async () => {
+    const operationId = "4a4a77ef-4182-4050-86cf-e9c7e06935f8";
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({
+        schema: "dmb_native_graph_create_context_v1",
+        managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
+        revision_id: nativeGraph.revision_id, capabilities: nativeGraph.capabilities,
+      }))
+      .mockResolvedValueOnce(response(envelope({
+        graph: undefined, status: "prepared", operation_id: operationId,
+        parent_revision_id: nativeGraph.revision_id, review: { summary: "Create Mira." },
+      })));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    const context = await api.readCreateContext!();
+    const operation = { operation_id: operationId, expected_revision_id: context.revision_id };
+
+    await expect(api.prepare({
+      ...operation, kind: "connect", source_id: "entity:lina", target_id: "entity:place", predicate: "visits",
+    })).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    await expect(api.prepare({
+      ...operation, kind: "create_object", object_kind: "person", name: "Mira",
+    })).resolves.toMatchObject({ status: "prepared", operation_id: operationId });
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      "/api/live/native-graph-explorer/create-context", "/api/live/native-graph-explorer/prepare",
+    ]);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({
+      managed_world_id: "managed-a", native_world_id: nativeGraph.world_id,
+      binding_version: 1, expected_revision_id: nativeGraph.revision_id,
+    });
+  });
+
+  it("rejects Add context from another managed World", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response({
+      schema: "dmb_native_graph_create_context_v1",
+      managed_world_id: "managed-b", native_world_id: nativeGraph.world_id, binding_version: 1,
+      revision_id: nativeGraph.revision_id, capabilities: nativeGraph.capabilities,
+    }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    await expect(api.readCreateContext!()).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+  });
+
+  it("keeps the newer display projection when the earlier canvas response is delayed", async () => {
+    let releaseOld!: (value: Response) => void;
+    const olderResponse = new Promise<Response>(resolve => { releaseOld = resolve; });
+    const newerValidator = "d".repeat(64);
+    const newer = response(graphEnvelope("revision-2"));
+    newer.headers.set("X-Buddy-Graph-Projection", newerValidator);
+    const older = response(envelope());
+    older.headers.set("X-Buddy-Graph-Projection", "a".repeat(64));
+    const fetcher = vi.fn().mockReturnValueOnce(olderResponse).mockResolvedValueOnce(newer)
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { "X-Buddy-Graph-Projection": newerValidator } }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse: {} });
+
+    const initial = api.readGraph();
+    const current = await api.readGraph();
+    expect(current.revision_id).toBe("revision-2");
+    releaseOld(older);
+    expect(await initial).toBe(current);
+    expect(await api.readGraph()).toBe(current);
+    expect(new Headers(fetcher.mock.calls[2][1].headers).get("X-Buddy-Graph-Projection")).toBe(newerValidator);
+  });
+
   it("does not serialize cold, revalidated or new revision snapshots", async () => {
     const validator = "c".repeat(64);
     const headers = { "X-Buddy-Graph-Projection": validator };

@@ -242,7 +242,10 @@ describe("CombatRosterModule", () => {
     localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
     vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
-    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    vi.spyOn(combatApi,'turnAllowances').mockResolvedValue({active:true,replay:false,hold:null,paid:null,magic:null,
+      attacks:1,locked:[],rulings:[],balances:[{key:"action",left:1,label:"Action"}]});
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,
+      draft:{...draft,expenditures:["action","slot"].map(pool=>({event:"draft-"+revision,actor:pc.id,units:1,voided:false,pool}))}}));
     vi.spyOn(playersApi,'roster').mockResolvedValue({native_world_id:'w',sheets:[sheet]} as playersApi.Catalog);
     vi.spyOn(playersApi,'companion').mockResolvedValue(null);
     vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
@@ -1485,6 +1488,44 @@ describe("CombatRosterModule", () => {
     expect(result).toMatchObject({active_turn_entity_id:entity.id,round_start_entity_id:entity.id,round:1});
   });
 
+  it('unlocks only the selected Old Bath House turn and relocks on departure',async()=>{
+    const saved=record();
+    const cast=['Caelynn','Baergrom','Stafl','Hybrid'];
+    Object.assign(saved.draft,{title:'Old Bath House',round:8,active_turn_entity_id:cast[0],
+      round_start_entity_id:cast[0],entities:[...cast].reverse().map((id,i)=>({...entity,id,name:id,order:i+1})),
+      effects:{cursor:10,processed:13,active:[],pending:[],recent:[],review_summons:[],
+        history:{version:1,stream:'bath',intervals:[],decisions:[],ticks:cast.map((actor,i)=>({
+          actor,id:'tick-'+i,kind:'turn.start',number:8}))}}});
+    localStorage.setItem(combatSelectionKey(saved.world_id),saved.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([saved]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(saved);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(
+      async(_world,_id,revision,draft)=>({...saved,revision:revision+1,draft}));
+    mount(undefined,true);
+    const click=(name:string|RegExp)=>userEvent.click(screen.getByRole('button',{name}));
+    const unlock=/Unlock this turn/;
+    expect(await screen.findByRole('button',{name:unlock})).toHaveAttribute('aria-pressed','false');
+    const round=()=>screen.getByText('Round').parentElement;
+    expect(round()).toHaveTextContent('Caelynn → Baergrom');
+    await click(unlock);
+    expect(screen.getByRole('button',{name:'Lock this turn'})).toHaveAttribute('aria-pressed','true');
+    expect(screen.queryByText('Undo effect')).toBeNull();
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1),{timeout:2000});
+    expect(save.mock.calls[0][3].effects?.retcon).toBe('tick-0');
+    await click('Next turn');
+    expect(round()).toHaveTextContent('Baergrom → Stafl');
+    expect(screen.getByRole('button',{name:unlock})).toBeEnabled();
+    await click('Back');
+    expect(round()).toHaveTextContent('Caelynn → Baergrom');
+    expect(screen.getByRole('button',{name:'Back'})).toBeDisabled();
+    await click(unlock);
+    await click('Lock this turn');
+    for (let i=1;i<=3;i++) await click('Next turn');
+    expect(round()).toHaveTextContent('Hybrid');
+    expect(screen.queryByRole('button',{name:unlock})).toBeNull();
+    await waitFor(()=>expect(save.mock.calls.at(-1)?.[3].effects).toEqual({...saved.draft.effects,cursor:13}),{timeout:2000});
+  });
+
   it('keeps the round boundary on its pinned actor when initiative order changes',async()=>{
     const guard={...entity,id:'guard',name:'Watch guard',order:2,init:25};
     const initial=record({draft:{...record().draft,round:4,entities:[entity,guard]}});
@@ -2089,6 +2130,7 @@ describe("CombatRosterModule", () => {
     click('Close effects');
     expect(next).toBeEnabled();
     expect(next).toHaveAttribute('data-turn-due','1');
+    expect(screen.getByRole('button',{name:'Back'})).toBeDisabled();
     expect(row).toHaveClass('combat-roster-active-row');
     click('Defeated: Geomantic Drake');
     expect(screen.getByText('Resolve before advancing')).toBeVisible();
@@ -2099,6 +2141,7 @@ describe("CombatRosterModule", () => {
     click('Failure');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(next).not.toHaveAttribute('data-turn-due');
+    expect(screen.getByRole('button',{name:'Back'})).toBeEnabled();
     expect(row).not.toHaveClass('combat-roster-active-row');
     expect(screen.queryByText('1 due')).toBeNull();
     fireEvent.click(next);

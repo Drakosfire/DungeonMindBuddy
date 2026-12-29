@@ -633,7 +633,7 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
         actor = dict(id="x", name="Caster", order=1, team="pc", source="manual",
                      player_sheet=dict(native_world_id="native", pc_id="pc", revision=1,
                                        operation_id=str(operation), initiative_bonus=None))
-        result = save(encounter, dict(encounter["draft"], entities=[actor]))
+        result = save(encounter, dict(encounter["draft"], entities=[actor], active_turn_entity_id="x"))
         assert result.status_code == 200, result.text
         return result.json()
 
@@ -650,8 +650,20 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     prompt = dict(id="p", effect_id="c", actor_id="x", instruction_index=0, damage=None,
                   dc=15, amount="", instruction="Will")
     effects = dict(active=[root, child], pending=[prompt], recent=[], review_summons=[], cursor=0, processed=0)
+    import os
+    if not os.getenv("BUDDY_ATTACK_WORKER"):
+        from apps.live_control_server.services import attack_worker
+        def quote(query):
+            q=query["economy"]
+            return dict(status="quoted",balances={},choices={"paid":[{"receipts":[
+                dict(pool=k,actor="x",units=1,window=q["windows"]["own"],event=q["event"])
+                for k in ("action","slot")]}]})
+        monkeypatch.setattr(attack_worker, "ask",quote)
     saved = save(first, dict(first["draft"], pools=[receipt], effects=effects))
     assert saved.status_code == 200, saved.text
+    current=saved.json()
+    assert [r["pool"] for r in current["draft"]["expenditures"]]==["action","slot"]
+    assert save(current,dict(current["draft"],expenditures=[])).status_code==422
     assert save(other, dict(other["draft"], pools=[receipt], effects=effects)).status_code == 409
     restored = dict(receipt, operation="rest", sequence=2, starting=1, remaining=2)
     assert save(other, dict(other["draft"], pools=[restored])).status_code == 200

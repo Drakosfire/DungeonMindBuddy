@@ -12,7 +12,7 @@ import type { NewLocalGraphObject, NewLocalGraphRelationship } from "./localWorl
 import { SurfaceContextAction, SurfaceContextPopover } from "../../surfaceInteraction/contextHost";
 import { DEFAULT_GRAPH_TYPE_STYLES, graphTypeColor, type GraphTypeStyleRegistry } from "./graphTypeStyles";
 import { focusedGraphLayout } from "./focusedGraphLayout";
-import { edgeCaption, intersectsCaption, overlaps, predicatePhrase, type CaptionBounds } from "./edgeCaption";
+import { createCaptionObstacles, edgeCaption, predicatePhrase } from "./edgeCaption";
 import "./worldGraphCanvas.css";
 
 const RELATIONSHIP_ZOOM = 0.9;
@@ -510,7 +510,13 @@ export function WorldGraphCanvas({
   useLayoutEffect(() => { if (fallback) fallbackRef.current = fallback; }, [fallback]);
   const fallbackPositions = fallback?.positions;
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
-  const retainedSelectionId = layoutControls && !clearingSelection ? selectedIds.at(-1) : undefined;
+  const selectionId = layoutControls && !clearingSelection ? selectedIds.at(-1) : undefined;
+  const selection = selectionId ? index.objects.get(selectionId) : undefined;
+  // A visible object in the full overview needs no membership exception.
+  const selectionAlreadyVisible = fullCorpus && !useCompactLayout && !projectionOptions?.focusObjectId
+    && selection && !hiddenKinds.has(selection.kind)
+    && (showUnconnected || Boolean(index.relationshipCounts.get(selection.id)));
+  const retainedSelectionId = selectionAlreadyVisible ? undefined : selectionId;
   const previewObjectId = cameraFocusRequest?.selectNode === false ? cameraFocusRequest.nodeId ?? undefined : undefined;
   const projection = useMemo(() => projectLocalWorldGraph(record, {
     ...projectionOptions, fallbackPositions, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
@@ -1368,7 +1374,6 @@ export function WorldGraphCanvas({
   const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= RELATIONSHIP_ZOOM ? "all" : camera.zoom >= .45 ? "selected" : "none";
   const edgeLabelScale = focusedLayoutId ? Math.min(2.5, Math.max(1, 1 / camera.zoom)) : 1;
   const edgeLayer = useMemo(() => {
-    const occupied: CaptionBounds[] = [];
     const captions = new Map<string, ReturnType<typeof edgeCaption>>();
     const selected = (edge: ProjectedGraphEdge) => selectedIds.includes(edge.fromObjectId) || selectedIds.includes(edge.toObjectId);
     const captionEdges = edgeLabelDetail === "none" ? [] : renderedEdges.filter(({ edge }) =>
@@ -1379,15 +1384,13 @@ export function WorldGraphCanvas({
     const nodeBounds = captionEdges.length && nodeShape !== "circle" ? [...positions.values()].map(point => ({
       left: point.x, top: point.y, right: point.x + dimensions.width, bottom: point.y + dimensions.height,
     })) : [];
+    const obstacles = createCaptionObstacles(nodeCircles, nodeBounds, captionEdges.length);
     // Selected connections take precedence; obscured captions remain in the full accessible record.
     captionEdges.sort((a, b) => Number(selected(b.edge)) - Number(selected(a.edge)));
     for (const { edge, geometry } of captionEdges) {
-      const caption = edgeCaption(geometry.path, edge.kind, edgeLabelScale, candidate =>
-        occupied.some(box => overlaps(box, candidate.bounds)) || (nodeShape === "circle"
-          ? nodeCircles.some(intersectsCaption(candidate))
-          : nodeBounds.some(box => overlaps(box, candidate.bounds))));
+      const caption = edgeCaption(geometry.path, edge.kind, edgeLabelScale, obstacles.blocks);
       if (!caption) continue;
-      occupied.push(caption.bounds);
+      obstacles.addCaption(caption.bounds);
       captions.set(edge.id, caption);
     }
     return renderedEdges.map(({ edge, geometry }) => {

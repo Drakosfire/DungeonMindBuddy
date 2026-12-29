@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { watchGraphReceipts } from "./graphReceipt";
 import { WarmWorldGraph, type GraphClient } from "./appEntryShared";
 import { createManagedNativeGraphApi, type GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
+import { isGraphAccessDenied } from "./nativeGraphDemo/nativeGraphDemoApi";
 
 export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectionReuse, children }: {
   worldId: string | null;
@@ -73,9 +74,17 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectio
         release();
       }
     }
-    const { confirmChange, readChange } = owned.api;
+    const { confirmChange, readChange, readCreateContext } = owned.api;
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
+      readCreateContext: readCreateContext && (async signal => {
+        try {
+          return await readCreateContext(signal);
+        } catch (error) {
+          if (isGraphAccessDenied(error)) forgetGraph();
+          throw error;
+        }
+      }),
       confirmChange: confirmChange && (input => change(() => confirmChange(input))),
       readChange: readChange && ((...args) => change(() => readChange(...args))),
       async prepare(input) {

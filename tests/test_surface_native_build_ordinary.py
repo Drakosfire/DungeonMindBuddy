@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.page_fixtures import create_page_fixture, save_page
-from tests.test_native_plan_assertions import lane as lane, publish, admit_unrelated
+from tests.test_native_plan_assertions import publish, admit_unrelated, install_passage_reader
 from tests.test_build_jev_estimated_continuations import counter
 from application_state.agent_conversation import AgentConversationService, types as t
 from application_state.agent_conversation.native_plan_assertions import POLICY as NATIVE_ANSWER_POLICY
@@ -20,6 +20,17 @@ from apps.live_control_server.services.workspace_document_registry import get_wo
 
 
 STORED_STATBLOCK_EVIDENCE_ID = "ev:" + "a" * 64
+
+
+@pytest.fixture
+def lane(application_state_dsn, tmp_path, monkeypatch):
+    from tests.test_source_statements import make_lane
+
+    # Seed support directly. A snapshot writer would let live search advance
+    # a test World that has no record storage for the matching passages.
+    fixture = make_lane(tmp_path, monkeypatch, narrow=True, historical_page_writer=False)
+    install_passage_reader(monkeypatch, type(fixture.repo.open_native_source_view(fixture.world.world_id)), [])
+    return fixture
 
 
 def test_source_projection_requires_exact_live_detached_checkpoint():
@@ -1550,6 +1561,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         monkeypatch.setattr(native, "prepare_query", prepare_after_ballot)
     binding = SimpleNamespace(managed_world_id=world, native_world_id=world, binding_version=1, provisioning_id=None)
     if not real_world_binding:
+        # Import before replacing the resolver so later Worlds cannot inherit
+        # this case's binding through the publication module's imported alias.
+        from apps.live_control_server.services import document_search_publication
+        monkeypatch.setattr(document_search_publication, 'resolve_managed_source_identity', lambda _: binding)
         monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: binding)
         monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: binding)
     if authored_source=='source_only' and not source_only_graph_available:

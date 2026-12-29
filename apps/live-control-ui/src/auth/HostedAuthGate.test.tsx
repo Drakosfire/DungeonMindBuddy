@@ -152,6 +152,44 @@ describe("HostedAuthGate", () => {
     expect(screen.queryByText("Authenticated screen")).not.toBeInTheDocument();
   });
 
+  it.each(["initially signed out", "authenticated then expired"])("stops idle checks once %s and resumes on focus", async scenario => {
+    vi.useFakeTimers();
+    const authenticated = response(200, { status: "authenticated", subject: "owner-a" });
+    const signedOut = response(401, { status: "signed_out" });
+    const expires = scenario === "authenticated then expired";
+    let session = expires ? authenticated : signedOut;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => session);
+    vi.stubGlobal("fetch", fetchMock);
+    const { unmount } = render(<HostedAuthGate enabled><div>Protected Buddy screen</div></HostedAuthGate>);
+
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      if (expires) {
+        expect(screen.getByText("Protected Buddy screen")).toBeVisible();
+        session = signedOut;
+        await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      }
+      const checksAtSignOut = expires ? 2 : 1;
+      expect(screen.getByRole("heading", { name: "Sign in to DungeonMind" })).toBeVisible();
+      expect(screen.queryByText("Protected Buddy screen")).not.toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(checksAtSignOut);
+      await act(async () => vi.advanceTimersByTimeAsync(180_000));
+      expect(fetchMock).toHaveBeenCalledTimes(checksAtSignOut);
+
+      session = authenticated;
+      await act(async () => { fireEvent(window, new Event("focus")); });
+      expect(screen.getByText("Protected Buddy screen")).toBeVisible();
+      expect(fetchMock).toHaveBeenCalledTimes(checksAtSignOut + 1);
+      session = signedOut;
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.getByRole("heading", { name: "Sign in to DungeonMind" })).toBeVisible();
+      expect(fetchMock).toHaveBeenCalledTimes(checksAtSignOut + 2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("moves the periodic deadline after a completed focus check", async () => {
     vi.useFakeTimers();
     const authenticated = response(200, { status: "authenticated", subject: "owner-a" });

@@ -5,6 +5,20 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state import player_inventory as db
 
 
+ITEM_COSTS = {"attack": "Action", "restore": "Bonus Action"}
+
+
+def item_turn(rows, encounter, turn):
+    """Use the same character history and refund rules as settlement."""
+    return {
+        "round": turn,
+        **{
+            kind: dict(cost=cost, spent=not available(rows, encounter, turn, cost))
+            for kind, cost in ITEM_COSTS.items()
+        },
+    }
+
+
 def current(rows):
     return rows[-1]["version"] if rows else 0
 
@@ -56,6 +70,28 @@ def subtract(items, rows, through, continued=False):
             if item["quantity"] == 0:
                 item.update(state="consumed", light=None)
     return items
+
+
+def record_count(conn, scope, version, saved, pin, debit, graph, rows):
+    """Record the GM's count and the first debit in the same transaction."""
+    from .projection import Observation
+
+    observation = Observation(
+        session=saved.placement.session, state="carried", quantity=debit["quantity"],
+        note="Counted before attacking in Combat.",
+        binding=dict(definition=debit["definition"], ready=True),
+    )
+    payload = dict(
+        key=debit["key"], name=debit["name"], basis=debit["basis"],
+        counted_in=str(saved.encounter_id), observation=observation.model_dump(mode="json"),
+    )
+    expected = current(rows)
+    db.append(
+        scope, version, pin.pc_id, saved.placement.campaign, revision=pin.revision,
+        graph=graph, expected=expected, operation=uuid4(), payload=payload, conn=conn,
+    )
+    debit["reviews"] = [dict(payload, version=expected + 1)]
+    return [*rows, *debit["reviews"]]
 
 
 def pay(

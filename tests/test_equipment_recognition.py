@@ -58,7 +58,8 @@ def resolve(case, *faces):
     not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker"
 )
 @pytest.mark.parametrize("ref", WEAPONS, ids=lambda r: r["name"])
-def test_transfer(ref):
+@pytest.mark.parametrize("ordinary", [True, False])
+def test_transfer(ref, ordinary):
     assert len({w["name"] for w in WEAPONS}) == 38
     name = ref["name"]
     base, kind = ref["damage"].split()
@@ -79,7 +80,10 @@ def test_transfer(ref):
     case = (
         saved,
         sheet,
-        x.model_copy(update=dict(mode=mode, feet=10 if ranged else 5)),
+        c.Use.model_validate(dict(
+            x.model_dump(exclude={"hands", "feet"} if ordinary else set()),
+            mode=mode, **({} if ordinary else {"feet": 10 if ranged else 5}),
+        )),
         items,
     )
     rec.recognize(items, sheet, [])
@@ -200,3 +204,103 @@ def test_only_compatible_ammo_and_aliases_cannot_refill():
     assert "recognition" not in items[2] and items[2]["hold"]
     (weapon,) = items[3]["recognition"]["for_weapons"]
     assert rec.options()[weapon]["name"] == "Sling"
+
+
+def test_no_opening_offer_over_existing_or_previously_tracked_ammo():
+    for row in [
+        dict(name="Crossbow Bolts (0)"),
+        dict(name="Bolt", stale=True),
+        dict(name="Bolts", observation=dict(state="stored")),
+    ]:
+        _, sheet, _, items = printed("Crossbow, Light")
+        rec.recognize(items, sheet, [])
+        rec.offer_missing_ammo(items, [row])
+        assert "can_count_ammo" not in items[0]["recognition"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+def test_second_profile_counts_missing_ammunition_at_use():
+    case = printed("Crossbow, Light", "Crossbow, Light · +4 · 1d8+1 Piercing")
+    saved, sheet, x, items = case
+    sheet.sheet.abilities["dex"] = 12
+    rec.recognize(items, sheet, [])
+    x = x.model_copy(update=dict(record_ammo=True, opening=7))
+    case = saved, sheet, x, items
+    with pytest.raises(Conflict, match="existing ammunition"):
+        resolve(case)
+    rec.offer_missing_ammo(items, [])
+    with pytest.raises(Conflict, match="existing ammunition"):
+        resolve((saved, sheet, x.model_copy(update=dict(opening=None)), items))
+    draft, paid, n, _ = resolve(case, [16], [4])
+    assert paid["key"] == "gm:" + str(x.cast)
+    assert paid["quantity"] - n == 6 and draft.entities[1].hp == 7
+    items[0]["recognition"].pop("can_count_ammo")
+    decision = dict(observation=dict(binding=dict(definition=paid["definition"])))
+    rec.offer_missing_ammo(items, [decision])
+    assert "can_count_ammo" not in items[0]["recognition"]
+
+
+@pytest.mark.parametrize("prior", [True, False])
+def test_new_printed_stack_cannot_replenish_gm_count(prior):
+    _, sheet, _, items = printed("Crossbow, Light\nCrossbow Bolts (20)")
+    weapon = rec.catalog()[0]["light crossbow"]
+    record = dict(key="gm:example", counted_in="test", sheet_revision=0,
+                  observation=dict(binding=dict(definition="ammo/" + weapon)))
+    rec.recognize(items, sheet, [] if prior else [record], prior=[record] if prior else [])
+    assert "recognition" not in items[1] and "earlier sheet" in items[1]["hold"]
+
+
+def test_reuse_successful_printed_counts_only_for_same_pinned_source(monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    calls = []
+    def read(scope, pc, revision):
+        calls.append(scope.world_id)
+        return b"pdf" if len(calls) > 1 else None
+
+    table = b"NAME               QTY   WEIGHT\nCrossbow Bolts     12    1 lb."
+    scope = rec.player_sheets.Scope(world_id="one", native_world_id="n")
+    sheet = SimpleNamespace(pc_id="pc", revision=1, operation_id=uuid4(),
+                            digest=sha256(b"pdf").hexdigest())
+    monkeypatch.setattr(rec.player_sheets, "source", read)
+    monkeypatch.setattr(rec.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=table))
+    assert rec.source_counts(scope, sheet) == {}
+    rec.source_counts(scope, sheet).clear()
+    assert rec.source_counts(scope, sheet) == {"crossbow bolts": 12}
+    sheet.operation_id = uuid4()
+    rec.source_counts(scope, sheet)
+    rec.source_counts(scope.model_copy(update={"world_id": "two"}), sheet)
+    assert calls == ["one", "one", "one", "two"]
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+@pytest.mark.parametrize("mode", ["melee", "thrown"])
+def test_selected_copy_only(mode):
+    saved, sheet, x, items = printed("Dagger\nDagger", "Dagger · +5 · 1d4+2 Piercing")
+    rec.recognize(items, sheet, [])
+    op = c.Use.model_validate(dict(
+        x.model_dump(exclude={"hands", "feet", "ammunition"}),
+        mode=mode, item=items[1]["key"], opening=1 if mode == "thrown" else None,
+    ))
+    draft, paid, units, _ = resolve((saved, sheet, op, items), [1])
+    assert draft.entities[1].hp == 12
+    assert paid["key"] == items[1]["key"] and units == int(mode == "thrown")
+    assert items[0]["quantity"] is None
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="needs item worker")
+def test_table_range_and_critical():
+    saved, sheet, x, items = printed("Crossbow, Light\nCrossbow Bolts (20)")
+    rec.recognize(items, sheet, [])
+    op = c.Use.model_validate(x.model_dump(exclude={"hands", "feet"}))
+    assert "feet" not in op.model_dump() and "hands" not in op.model_dump()
+    long = op.model_copy(update={"feet": 120})
+    assert c.resolve(saved, sheet, long, items, [])["decision"]["pools"][0]["dice"] == 2
+    for change in ({"feet": 321}, {"hands": 1}, {"mode": "melee"}):
+        with pytest.raises(Conflict):
+            c.resolve(saved, sheet, op.model_copy(update=change), items, [])
+    draft, _, units, _ = resolve((saved, sheet, op, items), [20], [8, 8])
+    assert units == 1 and draft.last_cast.damage == 18
+    assert draft.last_cast.item_pc == sheet.pc_id

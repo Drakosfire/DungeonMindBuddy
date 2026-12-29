@@ -1,5 +1,189 @@
 # Combat Tracker
 
+## Precision Attack on a miss
+
+On Baergrom’s saved, placed turn open **Attacks → Greataxe → Attack**.
+Choose a target and enter the d20. Only a miss that one die can change
+shows **Accept miss** and **Use Precision Attack** in that same dialog.
+
+- Accept the miss to settle the attack without a die. To intervene,
+  enter the d8. If the shared balance is unknown, enter the number of
+  dice before use as well. The next use reads the balance directly.
+- With +7 against AC 17, a 7 misses by three. A 5 raises 14 to 19.
+  Roll the usual d12. An 8 deals 12 before mitigation. A 1 on the d8
+  leaves the miss intact and still costs one die.
+- The choice never starts another attack. A natural 1, a hit, a miss
+  beyond reach or no dice left skips it. A directed attack stays on
+  its existing path. A second ordinary attack has its own decision.
+- Closing before settlement pays nothing. Retry keeps the request and
+  original rolls. Undo reverses the current attack, damage, stock and
+  shared die entry together. Unlock a prior turn before making a correction.
+  Navigation does not reset the encounter balance.
+
+[Gold and results](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/interventions)
+→ [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/95)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/10007)
+→ [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10012).
+Guided Strike exercised the same frozen worker offline for self only.
+Spell attacks, allied interventions and competing offers remain held.
+
+### Verification
+
+The independently reviewed serving head fc91c85fd20b passed 272 focused
+server cases, 171 UI cases, type checking and eight isolated database
+checks using the main branch's disposable database tooling. All seven
+checks passed on main PR #10007. Review tightened the reserved worker
+inputs, grant profile pin and CI test inventory. The isolated browser
+rehearsal used the real item dialog and worker with synthetic combatants.
+It displayed the shortfall, converted the miss and finished at 12 damage
+with two of three dice left.
+
+Recheck with BUDDY_ATTACK_WORKER set to the attacks executable. Run
+tests/test_interventions.py, tests/test_immediate_attacks.py and the
+recognized attack parameterizations in the disposable application
+database. Run Inventory.test.tsx for both choices and interrupted saves.
+
+[Deployed 45d1cb464e79](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52454756040).
+Readiness returned 200. Unsigned identity and Players requests returned
+401. In a signed-in session Old Bath House rev 297 showed Caelynn on a
+locked prior turn. Baergrom’s sheet showed Fighter 6, the greataxe and
+Commander’s Strike with off-turn actions unavailable. Precision Attack
+appears only after an eligible miss. No live action was submitted.
+
+The deployed service verified both printed features on the existing
+revision 2 sheet. Used the actual recognized greataxe in an in-memory
+encounter against a synthetic AC 17 target. With 7 on the d20, passing
+left the dice unopened. Spending from three with a 1 left two dice and
+zero damage. A 5 followed by 8 on the d12 left two dice and 12 damage.
+Commander’s Strike reported those same balances and one remaining
+attack in every case. No production encounter or inventory writes.
+
+## Immediate attacks on another turn
+
+[Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · **Delivery goal** · On Baergrom’s turn, choose Commander’s Strike on his sheet
+and offer Bonogo a strike. If Bonogo accepts, use his weapon, target and
+rolls in the existing attack panel. Return to Baergrom with his remaining
+attacks visible. Initiative never moves.
+
+**At the table** · Open the leader’s sheet on a saved, placed turn.
+Choose Attacks → Commander’s Strike → Direct. Enter the remaining dice
+before the first use in this encounter. Choose Bonogo and how he sees
+or hears the direction. Choose one of his weapons and a target. Add
+Sneak Attack if eligible. Supply a nearby ally if relying on one, even
+if advantage might be cancelled. Enter the requested rolls.
+
+- Closing before settlement spends nothing. Decline spends Baergrom’s
+  attack and one die. Acceptance also spends Bonogo’s Reaction, including
+  on a miss. A hit adds the maneuver die. The other attack remains
+  available if Baergrom started with both attacks.
+- The exact registered Commander Thalia sheet offers the same action with
+  a Bonus Action and advantage. No superiority die or signal prompt.
+  Both activation and the damage contribution come from the
+  [installed programs](https://github.com/Drakosfire/RulesEngine/blob/main/contracts/action-factory.md#installed-immediate-attack-sessions).
+- A recipient’s next recorded turn resets their Reaction. Optional
+  damage belongs to the interrupted turn. Back and Next turn navigate
+  history. Unlock a prior turn to correct it. Receipts remain spent as
+  recorded. Undo the latest action together, including stock and damage.
+
+**Delivery** · [Evidence and packaging](https://github.com/Drakosfire/RulesIngestion/pull/349)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/94)
+→ [settlement](https://github.com/Drakosfire/DungeonMindBuddy/pull/9986)
+and [pin checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/9987)
+→ [sheets and dialog](https://github.com/Drakosfire/DungeonMindBuddy/pull/9990)
+→ [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/9992).
+The final reviewed port 156800e15714 passed 266 focused backend cases,
+seven isolated database cases, 169 UI cases and type checking. Both
+dialog variants were rehearsed locally, including narrow targeting at
+360 px. Reproduce the binding, settlement and transfer controls from
+[the H5 notes](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5-results-and-reproducibility).
+An empty PR number selected the current branch and merged #9986 early.
+Its checks subsequently passed. Review found missing pin rechecks and
+late eligibility failures. #9987 fixed both before release. Review of
+the final UI and serving port found no remaining blockers.
+
+**Limits** · Standard Combat only. Live recipients need a unique pinned
+player sheet and a supported weapon. No unarmed strikes, nested
+interrupts, automatic rests or extra custom weapon dice in this flow.
+Exact printed passages and class levels or a registered source digest
+are required. Changed layouts may withhold a valid ability. Never infer
+proximity, willingness, current dice or an entire accepted reading.
+
+**Production** · [Deployment 52445725097](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52445725097)
+activated 4ec95f3b949e. Readiness returned 200. Signed-out identity and
+Players returned 401. Signed in, Old Bath House showed Commander’s Strike
+under Baergrom’s Attacks with “Available on their turn” and Bonogo’s
+Dagger at +7, 1d4+4 Piercing. The saved position remained round 8 on
+Caelynn (10 of 13), revision 297 with no new expenditure.
+
+The deployed worker separately replayed in memory using the two pinned
+v2 sheets, a fresh turn, a test target at AC 13 and example balances.
+The full maneuver and Rogue contribution matched the printed sources.
+Bonogo dealt 25 including Sneak Attack with Baergrom and 7 with the
+packaged Thalia grant. Both retained the leader as active. Thalia’s
+transfer used the verified program and a synthetic leader. No officer
+was added or live attack committed. Settlement and rollback were tested
+only in disposable PostgreSQL.
+
+## Back, Next turn and retcons
+
+**Goal** · Move over recorded turns with Back and Next turn. Unlock the
+selected prior turn from the turn bar to correct it. Return to locked
+navigation on departure. Keep the ordinary forward path unchanged.
+
+1. Locate the recorded occurrence, including repeated actors, using the
+   existing mechanical stream. Preserve later starts, decisions and
+   expenditures. Charge a correction against the selected allowance.
+2. Show one lock by the actor in standard Combat. Keep existing GM
+   corrections and the ordinary attack, item and spell interfaces.
+   Distinguish a missing recording from a spent allowance.
+3. Prove reorder, replay, retries, reload, current resources, checkpoint
+   and round boundaries. Verify Caelynn in Old Bath House without an
+   actual production spend. Record the release and remaining limits here.
+
+A retcon applies its consequences to the current ledger. Navigation never
+rewinds the World, pays twice or replays damage. No new turn grants.
+Build on [mechanical time](../Design/DESIGN-mechanical-fictional-time.md)
+and [turn allowances](#turn-allowances).
+
+**Deployed** · [Turn spending](https://github.com/Drakosfire/DungeonMindBuddy/pull/9975)
+and [controls](https://github.com/Drakosfire/DungeonMindBuddy/pull/9977)
+shipped in [the serving patch](https://github.com/Drakosfire/DungeonMindBuddy/pull/9980).
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52438699550)
+activated 8a5410dcc56e. Readiness returned 200 and signed-out Players
+returned 401. The first signed-in Combat load reported “Failed to fetch”.
+Reload succeeded. The cause is unknown. Old Bath House opened on round 8,
+Caelynn → Baergrom, with Back, Next turn and the unlock control available.
+Her sheet showed Action spent, Bonus held and Reaction held. Attacks
+remained disabled with an unlock instruction. No live turn was unlocked
+or spent. Revision 297 and the saved position (10 of 13) stayed unchanged.
+
+**At the table** · Use **Back** to visit a recorded turn. The lock beside
+the actor opens that turn for corrections. Use the same sheet to act.
+If an allowance was charged in error, click **Action spent**, enter the
+reason and choose **Restore**. This changes only the allowance. A correction
+uses current HP, ammunition, slots and effects. It does not reconstruct
+a historical snapshot. Lock again or move either way to finish. **Next
+turn** follows recorded turns, then resumes normal play.
+
+**What we learned** · A round and an actor name cannot distinguish two
+starts for the same actor. The recorded occurrence identifies the turn
+even after an initiative reorder. An unlock belongs to that occurrence
+and persists through reload until relocked or navigated away. A missing
+recording cannot be unlocked. Older saves can show an existing spend
+without enough evidence to assign it to one of several starts. Use a
+GM ruling if needed. Resolve pending checks before going back.
+
+**Isolated proof** · Rehearsed the Old Bath House sequence in PostgreSQL
+with the attack worker. From Caelynn, three turns behind, an unlocked
+crossbow miss left 19 of 20 bolts. Retrying the same request left 19.
+After moving forward three turns and back, the four turns were intact
+and reopening Caelynn still showed her Action spent. See
+[allowance tests](../../tests/test_action_economy.py),
+[turn traversal](../../apps/live-control-ui/src/combat/ongoingEffects.test.ts)
+and [roster controls](../../apps/live-control-ui/src/surface/modules/CombatRosterModule.test.tsx).
+
+[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 proof and H5 scope](#turn-allowances). The active sheet shares allowances across attacks, spells and item uses. Other sheet abilities and off-turn interruptions can be recorded by the GM.
+
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). The shared sheet offers Attack, Throw, Drink and Administer on the owner's turn. Inventory and encounter changes commit together. [Verification and limits](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
 ## Automatic equipment recognition
@@ -12,11 +196,52 @@ Undo. Use the [Players projection](../Plans/ROADMAP-players.md#automatic-equipme
 and existing H4 worker. Prove base attacks across all 38 weapons, separate
 printed evidence from synthetic coverage and preserve the mastery holds.
 
+**Dropped sheet reads** · During live verification both equipment and saved
+actions failed to fetch. A manual retry restored both. The first successful
+Combat inventory read took 36.5 seconds server-side. The original cause of
+the disconnect is unconfirmed. Space automatic reconnects over 11 seconds
+only for dropped Players and Combat sheet reads while still viewing the same sheet
+with unchanged access. Keep HTTP errors and manual recovery visible.
+Never replay a save, cast, attack or reading preview.
+On a cold read, request the saved event and location alongside custody
+evidence. Reuse the admitted records only if both endpoints are covered.
+Recalculate placement, continuity and spending for each sheet. Compare the
+[cold read cost](../Plans/ROADMAP-players.md#inventory-at-an-encounter).
+
 **Delivered** · [Serving changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/9909)
 use the existing [Players reader](../Plans/ROADMAP-players.md#automatic-equipment-recognition).
 On the owner's turn, open Inventory → Sheet gear → weapon → Attack.
-Choose a target directly, supply distance and hands and roll. If the stack
-is unique, the wizard selects it. Enter the count once when absent.
+The same action also appears under Attacks. The modal sits above the
+sheet with attack, damage and weapon properties visible through the rolls.
+Pick a target from Enemies, Allies or Neutral. Attacks open enemies first
+and aid opens allies first. Keep initiative order in the main tracker.
+Choose the target, select **Enter roll** and enter the dice rolled at the
+table. Selecting a weapon assumes it can be wielded at normal range.
+Open **Attack options** for a measured distance, advantage or defenses.
+Long range can change the dice requested. A melee attack never spends
+the weapon. Throw spends one from the selected row. For an uncounted
+weapon that row represents one copy unless the GM sets a stack size.
+If ammunition is unique, the wizard selects it. Enter an unknown
+ammunition count once before spending.
+
+**Verification** · Replayed the explicit and ordinary paths across all
+38 weapon fixtures. A natural 20 and two eights dealt 18 damage for one
+bolt. At 120 feet the Light Crossbow requested two d20s. At 321 it
+refused the shot. Checked the rendered dialog on 320 and 440 px sheets.
+The narrow melee view shows targets and one action with options closed.
+The critical prompt retains the target and focuses the first die.
+
+**Equipment timing** · [Turn allowances](#turn-allowances) supersede the
+round-only equipment display. A miss and a melee attack without a stock
+change still use the attack. Undo restores its payment.
+
+**Ammunition** ·
+A second verified profile printed +4 and 1d8+1 Piercing with no matching
+bolts. The weapon was recognized but no existing stack could pay.
+When no conflicting stock exists, the GM can provide a count in the
+attack itself. A completed attack records the count and spends one.
+A session-start view cannot place a new count. Check ambiguous and
+exhausted stock in Players. Undo keeps the count and refunds the shot.
 At 310 and 440 px the ammunition and action fit inside the card. Setup
 changes after an error cannot retry a previous target or stack.
 
@@ -44,7 +269,7 @@ The encounter stayed saved at revision 290. We made no live attack,
 turn change, item link or inventory write.
 
 
-**Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
+**Surface roadmap · December 29, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 
 ## Encounter placement in fictional time
 
@@ -76,7 +301,9 @@ Preserve the GM-only projection boundary and historical evidence.
 
 ## H5 resume
 
-See the [standing goal and latest verification](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells).
+[Turn navigation and retcons](#back-next-turn-and-retcons) shipped.
+[Immediate attacks](#immediate-attacks-on-another-turn) shipped on the same turn history.
+The [standing spell goal](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells) retains spell coverage and verification.
 
 ### Historical H5.1–H5.3 handoff
 
@@ -191,10 +418,11 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 
 | Priority | Gap | Exit test |
 | --- | --- | --- |
+| Follow-up · Combat loading | One signed-in encounter load failed and recovered on reload. Cause unknown. | Reproduce from a cold open and distinguish encounter loading from subsequent sheet reads before changing retry behavior. |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
-| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) has 77 complete offline spells, two partial and 260 held. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) owns current offline counts for all 339 spells. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
 | Deferred · RB9 | Hex | Wait for the shared execution path. Verify cost, chosen target and concentration before enabling it. |
 | Deferred · RB10 | Contextual triggers | Use recorded fictional ticks and subscriptions. Resolve a qualifying event once per affected actor. |
 | Deferred · RB11 | Duration across encounters | Establish elapsed World time, publication dependencies and recovery before carrying active grants between encounters. |
@@ -396,7 +624,7 @@ through Gold alone with a Bonus Action and Advantage. The recipient
 owns the optional Reaction and strike. Keep the interrupted turn for
 once-per-turn contributions. All 339 spell decisions are unchanged.
 The two nonspell roots settled 28 cases and refused 47. Host facts
-and supported weapon profiles remain required. H5 stays separate.
+and supported weapon profiles remain required. [H5 now consumes both grants](#immediate-attacks-on-another-turn).
 [Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/direction/README.md)
 
 **[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Magic Circle and Private Sanctum qualified. Forcecage
@@ -2017,3 +2245,113 @@ Release a compatible reader before writing. Verify both tiers signed in
 with disposable data. Preserve manual rulings, Sleep and cantrips.
 Higher slots, multiclass pools, reactions and spatial eligibility stay
 outside the qualified cohort. No inference or changes to the H4 evaluator.
+
+## Turn allowances
+
+[Goal and gate](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [H4 controls](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/economy/README.md) · [Settlement #9963](https://github.com/Drakosfire/DungeonMindBuddy/pull/9963) · [Sheet #9967](https://github.com/Drakosfire/DungeonMindBuddy/pull/9967) · [Serving #9968](https://github.com/Drakosfire/DungeonMindBuddy/pull/9968)
+
+Open a pinned character sheet in standard Combat. Read **Action**, **Bonus**
+and **Reaction** in the sheet toolbar. Use Attacks, Inventory or Spells as
+usual. A spent Action blocks an ordinary cast or a new Attack before targeting.
+Another strike inside the same Attack can remain available. Loading can
+exclude the previous weapon. A healing potion can still use the Bonus Action.
+Keep slot management accessible while casting is held.
+
+For an ability resolved at the table, select its allowance, give a reason
+and choose **Record use**. Select a spent allowance and **Restore** to correct
+it. This records the GM decision. It changes only that allowance. To reverse
+an actual payment and its consequences together use the immediate Undo on
+the unchanged saved revision. After another edit, allowance corrections
+leave HP, ammunition and spell slots alone.
+
+### What the controls establish
+
+- Gold supplies the activation terms. The same RulesEngine executable also
+  accepted a synthetic three-point budget, costs of one through three,
+  a restricted extra point, a round response and measured movement. That
+  fixture does not establish another game's full rules. No new catalog
+  entries became executable merely from learning their casting times.
+- The actor taking the turn and the actor paying can differ. Ordinary
+  Reaction refreshes at the owner's next start. A slot limit uses the
+  selected turn. Earlier turns block new spending until the GM unlocks
+  the recorded turn.
+  Returning to the present reuses the original window. Export and restart
+  retain the latest start per actor. Rewriting a recorded start without
+  progress is rejected. A previous item spend can be recovered from the
+  current round on first use. Older casts lacking a receipt cannot be
+  reconstructed with certainty. Use a recorded ruling for those.
+- Inventory carries the same quote as the sheet. An unplaced encounter
+  requests balances independently. Commit checks the saved actor and
+  revision again. A miss spends the Attack. A continuing strike counts
+  against the same parent. A count adjustment spends no Action.
+- Live automatic continuation currently requires a verified printed rank
+  shared by the installed weapon and economy programs (Fighter tiers).
+  The economy proof also covers other class tiers, Commander's Strike,
+  the officer order, Haste, Slow, Action Surge, Reactive and replacement
+  costs. Those controls do not infer live feature grants, rest history or
+  interrupts from a character name, notes or a condition label. Use the GM
+  controls for such table decisions. No movement or spatial inference.
+  The earlier companion ability spends its activation only. Existing
+  companion creation does not establish a slot payment.
+
+### Reproduce
+
+Use the pinned worker in Dockerfile.production or build RulesEngine
+`a2aa806` with `cargo build --locked --features controls --bin attacks`.
+Export BUDDY_ATTACK_WORKER pointing to that binary. Run the paired H4
+controls linked above for the original Gold snapshot and synthetic budget.
+The item release preserved all 40 outcomes. The fighter and officer
+replays preserved 28 settlements and 47 refusals.
+
+From Buddy with the project environment and repository root and src
+on PYTHONPATH, run these focused checks.
+
+    python -m pytest -q tests/test_action_economy.py tests/test_item_actions.py tests/test_paid_attack.py tests/test_live_attack.py tests/test_combat_recovery_schema.py tests/test_combat_inventory.py --deselect tests/test_combat_inventory.py::test_scoped_read_rechecks_the_played_encounter tests/test_equipment_recognition.py
+    python -m scripts.dev_app_database test tests/application_state/test_player_inventory_postgres.py::test_recognized_attack tests/application_state/test_player_inventory_postgres.py::test_item_transaction tests/test_combat_inventory.py::test_scoped_read_rechecks_the_played_encounter tests/test_live_combat_encounters.py::test_shared_pool_atomic_save_and_stale_spend
+
+Start the disposable App database first for the second command. The default
+isolated test environment uses worker doubles. A second run forwarded
+only the pinned worker path in the disposable harness. The serving checkout
+used the main branch's three development database and test harness scripts
+in a detached test copy. No harness changes shipped.
+
+From apps/live-control-ui run `npm run typecheck` and the following.
+
+    npm run test -- src/players/Inventory.test.tsx src/surface/modules/CombatRosterModule.test.tsx src/combat/validateCombatRecovery.test.ts src/combat/combatApi.test.ts src/combat/SummonAction.test.tsx src/combat/AttackCast.test.tsx src/combat/ongoingEffects.test.ts
+
+247 backend checks, five database cases and 282 UI cases passed on the
+serving patch. The existing serving test inventory still lists three
+unclassified tests unrelated to this change. Main classification passed.
+Independent reviews cleared 77d189f, 9a01dd6 and 3a5d60e. Review caught
+rewritable starts, staged incapacitation, stale responses, unavailable
+slot management and incorrect continuation labels. Local browser checks
+at 302 and 440 px kept all three states on one line with spent actions
+crossed out in the sheet and a focused inline ruling field.
+
+Local debug worker, one Fighter and 100 repeated quotes after warm-up.
+Turn construction and summary took 0.25 ms median with no receipts and
+1.06 ms median with 100 older receipts (1.24 ms p95). First lookup took
+38 ms. These figures exclude network, World reads, rendering and payment.
+
+### Live verification
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52432945904)
+activated 900231758642. Health and the guest manifest passed. Anonymous
+Players access returned 401. After a signed-in reload, Old Bath House
+revision 297 opened on Caelynn in round 8, behind the last processed turn.
+The toolbar showed **Action spent**, **Bonus held** and **Reaction held**.
+The crossbow and both daggers were disabled before targeting, along with
+GM corrections. No turn, ruling or payment was submitted in production.
+
+That release required returning to the latest turn to act. The
+[retcon controls](#back-next-turn-and-retcons) now allow the GM to
+unlock a recorded prior turn without refreshing its allowances.
+
+### H4/H5 · Intervene before a weapon attack settles
+
+Goal — Let Baergrom spend one shared Superiority Die after a miss and before consequences. Preserve one attack identity, its original d20, action and ammunition. Require consent even when the die could guarantee a hit.
+
+1. RulesIngestion connects reviewed timing, owner, payment and contribution in Gold. Hold incomplete relationships.
+2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
+3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
+4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.

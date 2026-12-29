@@ -264,6 +264,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     "/api/live/native-source-inspection/published-recap/objects",
     "/api/live/native-source-inspection/published-recap",
     "/api/live/native-graph-explorer/graph",
+    "/api/live/native-graph-explorer/create-context",
     "/api/live/native-graph-explorer/mentions/search",
     "/api/live/native-graph-explorer/prepare",
     "/api/live/native-graph-explorer/confirm",
@@ -377,6 +378,7 @@ export function usesLoopbackLiveApi(): boolean {
 
 const HOSTED_EXPLORER_PATHS = new Set([
   "/api/live/native-graph-explorer/graph",
+  "/api/live/native-graph-explorer/create-context",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-explorer/prepare",
   "/api/live/native-graph-explorer/confirm",
@@ -1708,7 +1710,8 @@ function canRetryLocalSessionRequest(path: string, init?: RequestInit): boolean 
   if (method !== "POST" || typeof init?.body !== "string") return false;
   const pathname = path.split("?", 1)[0];
   const body = requestBodyRecord(init.body);
-  if (pathname === "/api/live/native-graph-explorer/graph") {
+  if (pathname === "/api/live/native-graph-explorer/graph"
+    || pathname === "/api/live/native-graph-explorer/create-context") {
     return typeof body?.managed_world_id === "string" && Boolean(body.managed_world_id.trim());
   }
   if (pathname === "/api/live/native-graph-explorer/operations/read") {
@@ -1900,7 +1903,8 @@ function isShareableRead(path: string, init?: RequestInit): boolean {
     || /^\/api\/live\/rules\/(?:catalog|books|query|passages\/[a-f0-9]{64})$/.test(pathname);
   if (method !== "POST" || typeof init?.body !== "string") return false;
   const payload = requestBodyRecord(init.body);
-  if (pathname === "/api/live/native-graph-explorer/graph") {
+  if (pathname === "/api/live/native-graph-explorer/graph"
+    || pathname === "/api/live/native-graph-explorer/create-context") {
     return typeof payload?.managed_world_id === "string" && Boolean(payload.managed_world_id.trim());
   }
   if (pathname === "/api/live/native-graph-explorer/operations/read") {

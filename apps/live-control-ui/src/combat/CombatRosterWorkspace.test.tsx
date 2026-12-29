@@ -244,7 +244,7 @@ it('opens the shared features and saves a reviewed inventory light from the pinn
   expect(screen.queryByText('Accept reading')).toBeNull();
   expect(reading).toHaveBeenCalledTimes(1);
   expect(reading.mock.calls[0][3]).toBe(false);
-  expect(inventory).not.toHaveBeenCalled();
+  expect(inventory).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Inventory'));
   fireEvent.click(await screen.findByText('Glowing mushrooms'));
   expect(inventory.mock.calls[0][0]).toBe('w');

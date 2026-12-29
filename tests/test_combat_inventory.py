@@ -8,6 +8,7 @@ import pytest
 
 from application_state.combat_encounters.placement import Position
 from apps.live_control_server.services import combat_inventory as port
+from apps.live_control_server.services.player_inventory.display import _select as _record_select
 from tests.test_combat_placement import BASE, WHEN, graph
 from tests.test_player_inventory import assertion, linked
 from tests.test_live_combat_encounters import client  # noqa: F401
@@ -184,6 +185,7 @@ def hosted_inventory(bath, monkeypatch):
 
     monkeypatch.setattr(graph_api, "read_record_head_if_active", current)
     monkeypatch.setattr(port.service, "admitted", listing)
+    monkeypatch.setattr(display, "_select", lambda *_: port.service.admitted(scope, 3, state.owner))
     state.read = lambda: port.sheet_facts(scope, 3, state.owner)
     return state
 
@@ -328,3 +330,128 @@ def test_start_inventory_deducts_spent_stock(bath):
         stock_event=dict(origin=1,units=1))
     item=next(i for i in port.items_at(rows,"pc",start,([debit],[review]),sheet) if i["key"]==original["key"])
     assert item["quantity"]==0 and item["state"]=="consumed"
+
+
+def test_scan_once_per_distinct_campaign_and_cutoff(bath):
+    p, rows, sheet = bath
+
+    class Measured(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    observed = Measured(rows)
+    result, valid = port._placed(observed, "pc", p, ([], []), sheet, None)
+    assert valid and any(i["name"] == "glowing mushrooms" for i in result)
+    # One changes scan plus one each for current and continued campaign.
+    assert observed.reads == 3
+
+
+def test_record_sheet_selection_matches_complete_inventory(
+    bath, hosted_inventory, monkeypatch
+):
+    from dataclasses import replace
+
+    from fastapi import HTTPException
+
+    from apps.live_control_server.services.player_inventory import display
+
+    p, rows, sheet = bath
+    rows.extend(
+        [
+            assertion("transfer", "rival", "holds", "i", 32, "second"),
+            assertion("rival", "rival", "name", "Other", 32, "second"),
+            assertion("scoped", "elsewhere", "name", "Unrelated", 4, "third"),
+            assertion("conflict", "i", "classification", "location", 33, "second"),
+        ]
+    )
+    state = hosted_inventory
+    state.head.space_id = state.scope.native_world_id
+    api = display.graph.native
+    monkeypatch.setattr(
+        api,
+        "resolve_dungeonbuddy_descriptors",
+        lambda **kw: (
+            Row(admission_policy_id=display.DUNGEONBUDDY_POLICY_ID),
+            "profile",
+        ),
+    )
+    monkeypatch.setattr(api, "assertion_contract", lambda a: a)
+    base = display._base(state.scope, 3, state.owner)
+    event = port.combat_placement.resolve(
+        Position(**WHEN), {**BASE, **port.combat_placement.catalog(rows)}
+    )
+    subjects = frozenset({p.location, event.event})
+    selected_head = Row(**vars(state.head))
+
+    def select(db, *, query, request, authorize, **kwargs):
+        assert (
+            request.space_id == state.scope.native_world_id
+            and request.revision_id == "r1"
+        )
+        assert query.subjects == subjects and authorize(None, query, request)
+        assert not authorize(None, replace(query, subjects=frozenset()), request)
+        roots = [
+            a
+            for a in rows
+            if a.predicate in query.predicates
+            or (a.predicate == query.term_predicate and a.value.term in query.terms)
+        ]
+        endpoints = set(subjects)
+        for a in roots:
+            endpoints.add(a.subject_entity_id)
+            if a.value.kind == "entity_ref":
+                endpoints.add(a.value.entity_id)
+        selected = [
+            a
+            for a in rows
+            if a in roots
+            or (a.subject_entity_id in endpoints and a.predicate in query.details)
+        ]
+        assert len(selected) < len(rows)
+        assert query.scope_axis == "dungeonbuddy.scope:campaign"
+        predicates = query.predicates | query.details | {query.term_predicate}
+        scopes = {
+            port.campaign_of(a)
+            for a in rows
+            if a.predicate in predicates and port.active(a) and port.campaign_of(a)
+        }
+        return Row(head=selected_head, assertions=selected, scopes=scopes)
+
+    monkeypatch.setattr(display, "read_visible_record_facts", select)
+    revision, chosen, scopes = _record_select(base, subjects)
+    assert scopes == ("first", "second", "third")
+    port.verify(p, state.scope, 3, revision, chosen)
+    for at in (p, p.model_copy(update={"relation": "start"})):
+        assert port.items_at(chosen, "pc", at, ([], []), sheet) == port.items_at(
+            rows, "pc", at, ([], []), sheet
+        )
+    for campaign in ("", "first", "second"):
+        assert port.project(chosen, "pc", campaign, None, sheet, []) == port.project(
+            rows, "pc", campaign, None, sheet, []
+        )
+    port.verify(event, state.scope, 3, revision, chosen)
+    witness = next(a for a in rows if a.assertion_id == event.witness)
+    rows.append(witness.model_copy(update={"assertion_id": "duplicate"}))
+    for ambiguous in (rows, _record_select(base, subjects)[1]):
+        with pytest.raises(HTTPException) as failure:
+            port.verify(event, state.scope, 3, revision, ambiguous)
+        assert failure.value.status_code == 409
+    selected_head.source_epoch += 1
+    with pytest.raises(HTTPException) as failure:
+        _record_select(base, subjects)
+    assert failure.value.status_code == 409
+
+
+def test_placement_requires_its_own_endpoint_details(hosted_inventory):
+    s = hosted_inventory
+    s.read()
+    for choice in (s.placement, s.placement, None):
+        port.sheet_facts(s.scope, 3, s.owner, choice)
+    assert s.calls == 2
+    port.sheet_facts(
+        s.scope, 3, s.owner, s.placement.model_copy(update={"event": "another"})
+    )
+    assert s.calls == 3

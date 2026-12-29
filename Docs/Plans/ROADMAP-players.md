@@ -1,5 +1,17 @@
 # Players in Buddy
 
+**Precision Attack** · [Combat settlement](../Roadmaps/ROADMAP-combat.md#precision-attack-on-a-miss).
+Players supplies the revision, class rank and immutable printed feature.
+The Fighter 6 profile checks the maneuver and die evidence on page 2
+and reuses the same verified extraction as Commander’s Strike. A class,
+actor name or partial text alone cannot grant it. New layouts or ranks
+need separately verified evidence. The current opening balance belongs
+to this encounter. The sheet and its reading remain unchanged.
+
+[Immediate attacks](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md#h5--immediate-attacks) · [Shipped in standard Combat](../Roadmaps/ROADMAP-combat.md#immediate-attacks-on-another-turn). Resolve grants from the exact pinned revision. Keep printed capacity and class ranks separate from remaining dice and the interrupted turn. A changed or ambiguous sheet needs fresh evidence. Do not accept a whole reading implicitly.
+
+[Shared action economy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#shared-action-economy) · [Combat owns turn allowances](../Roadmaps/ROADMAP-combat.md#turn-allowances). The pinned sheet supplies class ranks and occurrences. Editing a slot count or restoring a shared pool does not consume an Action. A GM allowance correction never changes shared inventory or slots.
+
 **H4 and H5 · [Item capabilities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md#h4-and-h5--item-capabilities)** · Shipped via [#9901](https://github.com/Drakosfire/DungeonMindBuddy/pull/9901). Players links a specific item to a reviewed rule with time, count, readiness and provenance. Keep separate stacks distinct. [Review instructions and evidence](../../apps/live_control_server/services/player_inventory/README.md#using-items-in-combat).
 
 ## Automatic equipment recognition
@@ -120,11 +132,34 @@ Check the current record head, source epoch, schema, domain, profile, owner,
 binding and document support before and after reuse. Project campaign,
 encounter placement, sheet revision and GM decisions anew. No cached
 response, stale fallback or reuse for writes, Sight or placement.
-A new worker or changed World still needs a full admitted graph read.
+On cold hosted record reads, select all custody and reviewed identity links,
+PC and campaign declarations and the direct facts of their endpoints. Add
+the saved encounter's event and location to that selection for Combat.
+[Core #538](https://github.com/Drakosfire/DungeonMind/pull/538) checks
+visibility and evidence before expanding links and preserves the campaign
+selector even for campaigns without items. Keep the full listing for
+unregistered storage and edits. No change to saved inventories.
 See the concurrency, revocation and continuity controls in
 `tests/test_combat_inventory.py`.
 
-**Open performance issue.** On the verified release, inventory reads took 19–32 seconds after a graceful drain. Measure the admitted graph read under concurrent load before claiming latency parity. Preserve revision, principal, evidence, visibility and campaign checks.
+**Baseline before scoped reads.** An earlier release took 19–32 seconds after a
+graceful drain. In a signed-in Players check after [the weapon sheet
+release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52405718759),
+opening Inventory took 11.2 seconds on the first sheet, 0.49 seconds on
+refresh and 1.51 seconds on a second sheet. Server logs showed one successful
+inventory request per action, taking 10.96, 0.25 and 1.26 seconds respectively.
+These are individual observations. Combat timing and concurrent load remain
+unmeasured.
+
+Players and placed Combat sheets with Attacks start the same loading
+sequence on open. Show printed attacks and gear immediately. Attacks and
+Inventory share one scoped lookup. Only its verified response enables
+stock, actions or edits. Reconnect dropped reads on the same schedule,
+never replaying a write. Players uses the selected campaign and Combat
+uses the encounter position and spending. Keep the encounter roster independent of
+World inventory access. Time the cold admitted graph read separately from
+sheet projection under load, preserving revision, principal, evidence,
+visibility and campaign checks.
 
 **Delivery goal.** Open a PC in Players and see the items the selected
 World supports, what was last recorded, when and why. Preserve uncertainty.
@@ -486,3 +521,12 @@ sheet occurrence remains bound to its version. World custody and an
 unconfirmed custom light remain independent. Unknown facts never pay.
 The installed projection is the H4 items transfer bundle from RulesIngestion
 72bc160. Test with tests/test_inventory_binding.py and Inventory.test.tsx.
+
+### H4/H5 · Intervene before a weapon attack settles
+
+Goal — Let Baergrom spend one shared Superiority Die after a miss and before consequences. Preserve one attack identity, its original d20, action and ammunition. Require consent even when the die could guarantee a hit.
+
+1. RulesIngestion connects reviewed timing, owner, payment and contribution in Gold. Hold incomplete relationships.
+2. RulesEngine offers only reachable changes, accepts or declines and settles once. Protect natural outcomes and unchanged item replays.
+3. Combat uses the printed Players feature in the current attack dialog. Cover shared dice, retries, Undo and unlocked turns. Verify production without party writes.
+4. Freeze compiler, evaluator and probes. Add Guided Strike for the attacker through Gold alone. Record results in the existing catalog and research notes. Defer allied reactions and competing interventions.
