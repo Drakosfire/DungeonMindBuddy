@@ -174,6 +174,24 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
                         lambda *_: pytest.fail('recap opened a whole body'))
     selection = dict(source_artifact_id=receipt.source_artifact_id,
                      source_revision_id=receipt.source_revision_id, content_sha256=sha256(raw).hexdigest())
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.corpus_source_navigation import (
+        NativeBodyNavigation,
+    )
+
+    nav = NativeBodyNavigation(SimpleNamespace(
+        fence=None, native_corpus_context=context, native_source_authority=context.authority,
+        request=SimpleNamespace(message="Who repaired the bridge?"),
+    ))
+    legacy = native_direct_source_handle(context.authority, **selection)
+    marked = native_direct_source_handle(context.authority, passage_only=True, **selection)
+    offered = {row.handle for row in nav.offered()}
+    assert marked in offered and legacy not in offered
+    recovered = nav._acknowledged_sources(SimpleNamespace(selected_handles=(legacy,)))
+    assert recovered[legacy] == recovered[marked]
+    assert legacy not in nav._source_choices()
+    assert not requested
     result = core.read_direct_native_source(context, authority=context.authority,
         user_text='Who repaired the bridge?' if match else 'Where is the observatory?', **selection)
     if not match:
@@ -886,7 +904,6 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
-    pytest.param('direct-published-bound', False, id='direct-published-bound'),
     pytest.param('direct-published-hint', False, id='direct-published-hint'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
@@ -911,27 +928,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    bounded = route == "direct-published-bound"
-    if bounded:
-        from apps.live_control_server.services.corpus_source_navigation import (
-            NativeBodyNavigation,
-        )
-
-        original_choices = NativeBodyNavigation._source_choices
-
-        def passage_choices(self):
-            choices = original_choices(self)
-            authority = self.adapter.native_corpus_context.authority
-            for handle in tuple(self._recap_handles):
-                pair, digest, _ = choices[handle]
-                marked = native_direct_source_handle(authority, *pair, digest, passage_only=True)
-                choices[marked] = choices.pop(handle)
-                self._recap_handles.remove(handle)
-                self._recap_handles.add(marked)
-            return choices
-
-        monkeypatch.setattr(NativeBodyNavigation, "_source_choices", passage_choices)
-        route = "direct-published"
+    bounded = route == "direct-published"
     authored_full = route == 'broad-with-attachment'
 
     def send(client, _world, body, _decisions):
