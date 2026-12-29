@@ -521,3 +521,15 @@ def test_dodge_requires_remaining_speed():
     )
     d.effects.active.append(reduced)
     assert not actions.dodging(d, d.entities[0])
+
+
+@worker
+def test_check_sight_only_for_designated_visible_targets():
+    from apps.live_control_server.services import save_cast
+
+    spells = {s["name"]: s["save"] for s in save_cast.catalog() if "save" in s}
+    d = act(setup()[0], "conceal", unseen=True, cover="total", roll=die(15)).draft
+    with pytest.raises(Conflict, match="hidden target"):
+        actions.check_sight(d, spells["Chain Lightning"], ["a", "b"])
+    actions.check_sight(d, spells["Chain Lightning"], ["b", "a"])
+    actions.check_sight(d, spells["Meteor Swarm"], ["a", "b"])

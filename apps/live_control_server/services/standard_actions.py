@@ -590,3 +590,14 @@ def finish_cast(draft, actor, spec, result):
         result["ended"].extend(
             e.id for e in terms(draft, actor, "hidden") if e.id not in result["ended"]
         )
+
+
+def check_sight(draft, save, targets):
+    direct = save.get("visible") or save.get("direct", {}).get("visible")
+    first = save.get("selection", {}).get("first_visible_required")
+    # Point visibility is observed separately from creatures in an area.
+    required = targets if direct else targets[:1] if first else []
+    require(
+        not any(terms(draft, k, "hidden") for k in required),
+        "Reveal the hidden target before casting a spell that requires sight.",
+    )
