@@ -154,7 +154,10 @@ export type VerifiedGraphChange = {
   ));
 };
 
+export type NativeGraphCreateContext = Pick<NativeGraph, "world_id" | "revision_id" | "capabilities">;
+
 export interface NativeGraphDemoApi {
+  readCreateContext?(signal?: AbortSignal): Promise<NativeGraphCreateContext>;
   confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
   readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
@@ -240,17 +243,8 @@ function isNativeGraphEdge(value: unknown): value is NativeGraphEdge {
     && typeof value.predicate === "string";
 }
 
-function isNativeGraphMetadata(
-  value: Record<string, unknown>,
-): value is Omit<NativeGraph, "nodes" | "edges"> & Record<string, unknown> {
-  if (typeof value.world_id !== "string" || !value.world_id
-    || typeof value.revision_id !== "string" || !value.revision_id
-    || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
-    || !Array.isArray(value.limitations) || !value.limitations.every((item) => typeof item === "string")
-    || !record(value.capabilities)
-    || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
-  const capabilities = value.capabilities;
-  if (typeof capabilities.create !== "boolean" || typeof capabilities.connect !== "boolean"
+export function isNativeGraphCapabilities(capabilities: unknown): capabilities is NativeGraphCapabilities {
+  if (!record(capabilities) || typeof capabilities.create !== "boolean" || typeof capabilities.connect !== "boolean"
     || typeof capabilities.rename !== "boolean" || typeof capabilities.delete !== "boolean"
     || !Array.isArray(capabilities.object_kinds)
     || !capabilities.object_kinds.every((kind) => NATIVE_OBJECT_KINDS.includes(kind as NativeObjectKind))) return false;
@@ -259,6 +253,18 @@ function isNativeGraphMetadata(
     || !capabilities.allowed_predicates.every((predicate) => typeof predicate === "string" && Boolean(predicate.trim()))
     || new Set(capabilities.allowed_predicates).size !== capabilities.allowed_predicates.length
     || typeof capabilities.allows_custom_predicates !== "boolean")) return false;
+  return true;
+}
+
+function isNativeGraphMetadata(
+  value: Record<string, unknown>,
+): value is Omit<NativeGraph, "nodes" | "edges"> & Record<string, unknown> {
+  if (typeof value.world_id !== "string" || !value.world_id
+    || typeof value.revision_id !== "string" || !value.revision_id
+    || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
+    || !Array.isArray(value.limitations) || !value.limitations.every((item) => typeof item === "string")
+    || !isNativeGraphCapabilities(value.capabilities)
+    || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
   if (value.completeness !== undefined) {
     if (!record(value.completeness)) return false;
     const completeness = value.completeness;

@@ -57,6 +57,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
+    NativeGraphExplorerWorldRequest,
     canonical_operation_id,
     saved_create_model,
 )
@@ -793,6 +794,47 @@ def _revalidate_compact_graph(bound, principal, conditional):
     if not conditional.matched:
         conditional.admitted_support = support
     return conditional.matched
+
+
+def create_context(
+    request: NativeGraphExplorerWorldRequest, principal: NativeGraphPrincipal,
+) -> dict[str, Any]:
+    """Return the verified head and profile needed for standalone Add."""
+    from . import native_graph_record_admission as admission
+
+    _require_gm(principal)
+    if principal.auth_method == "hosted_guest":
+        raise NativeGraphExplorerError(
+            "create_context_forbidden", "Add requires World owner access.", 403,
+        )
+    bound, _ = _authorized_binding(request.managed_world_id, principal)
+    try:
+        repo = native.read_repository()
+        head = (
+            admission._active_head(repo.record_database, bound, principal)
+            if native.allows_direct_record_metadata(repo) else None
+        )
+        if head is None or head.graph_schema not in (
+            NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        ):
+            raise NativeGraphExplorerError(
+                "create_context_unavailable", "Add is available when the Graph finishes opening.", 409,
+            )
+        domain, profile = native.resolve_dungeonbuddy_descriptors(
+            domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
+        )
+        if domain.admission_policy_id != admission.DUNGEONBUDDY_POLICY_ID:
+            raise NativeGraphExplorerError("create_context_unavailable", "This World cannot open Add.", 409)
+        return {
+            "schema": "dmb_native_graph_create_context_v1",
+            "managed_world_id": bound["managed_world_id"],
+            "native_world_id": bound["native_world_id"],
+            "binding_version": bound["binding_version"],
+            "revision_id": head.revision_id,
+            "capabilities": _profile_capabilities(profile),
+        }
+    finally:
+        _assert_binding(bound, principal, authorize_after_read=True)
 
 
 def graph(

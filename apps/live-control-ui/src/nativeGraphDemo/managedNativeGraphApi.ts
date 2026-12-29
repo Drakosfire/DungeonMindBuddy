@@ -4,6 +4,7 @@ import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTimin
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
 import {
   createNativeGraphDemoApi,
+  isNativeGraphCapabilities,
   NativeGraphDemoApiError,
   parseGraphConfirmation,
   parseGraphOperation,
@@ -21,6 +22,7 @@ import {
 
 const BASE = "/api/live/native-graph-explorer";
 const GRAPH_PATH = `${BASE}/graph`;
+const CREATE_CONTEXT_PATH = BASE + "/create-context";
 const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
 const MENTION_SEARCH_PATH = `${BASE}/mentions/search`;
 const PREPARE_PATH = `${BASE}/prepare`;
@@ -386,6 +388,7 @@ export function createManagedNativeGraphApi(
     if (path === "/api/prepare" && method === "POST") {
       const body = requestRecord(init);
       if (!body || !binding || (body.kind !== "create_object" && body.kind !== "connect" && body.kind !== "create_and_connect")
+        || (!lastSnapshot && body.kind !== "create_object")
         || !nonEmptyString(body.operation_id) || !nonEmptyString(body.expected_revision_id)) {
         return invalidResponse("The managed World must be read before a write can be prepared.");
       }
@@ -548,6 +551,31 @@ export function createManagedNativeGraphApi(
 
   const baseApi = createNativeGraphDemoApi({ transport });
   const api: NativeGraphDemoApi = {
+    async readCreateContext(signal) {
+      const { response, body } = await send(CREATE_CONTEXT_PATH, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ managed_world_id: managedWorldId }),
+        signal,
+      }, generation);
+      if (!response.ok) return throwManagedResponseError(response, body);
+      if (!isRecord(body) || body.schema !== "dmb_native_graph_create_context_v1"
+        || body.managed_world_id !== managedWorldId || !nonEmptyString(body.native_world_id)
+        || !Number.isSafeInteger(body.binding_version) || (body.binding_version as number) < 1
+        || !nonEmptyString(body.revision_id) || !isNativeGraphCapabilities(body.capabilities)) {
+        throw invalidManagedGraph("Add could not verify the selected World.");
+      }
+      const receivedBinding = {
+        managedWorldId,
+        nativeWorldId: body.native_world_id,
+        bindingVersion: body.binding_version as number,
+      };
+      if (binding && !sameBinding(binding, receivedBinding)) {
+        throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
+      }
+      binding = receivedBinding;
+      return { world_id: body.native_world_id, revision_id: body.revision_id, capabilities: body.capabilities };
+    },
     confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
     readChange: (input, checkDraft = false) => requestChange(OPERATIONS_READ_PATH, input,
       (value, id) => parseGraphOperation(value, id, checkDraft), checkDraft),

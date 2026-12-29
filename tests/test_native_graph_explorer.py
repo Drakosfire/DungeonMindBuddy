@@ -456,6 +456,24 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
         return NativeGraphExplorerStore(subject, world_id, max_operations=1)
 
     monkeypatch.setattr(service, "NativeGraphExplorerStore", scoped_store)
+    route = "/api/live/native-graph-explorer/"
+
+    with monkeypatch.context() as cold:
+        full_graph_read = Mock(side_effect=AssertionError("Add context must not load the Graph"))
+        cold.setattr(service, "_graph_envelope", full_graph_read)
+        cold.setattr(service.native, "read_context", full_graph_read)
+        context = explorer.client.post(route + "create-context", json={"managed_world_id": world})
+        assert context.status_code == 200, context.text
+        context = context.json()
+        assert context["schema"] == "dmb_native_graph_create_context_v1"
+        assert context["managed_world_id"] == world
+        assert context["native_world_id"] == space
+        assert context["binding_version"] == binding.binding_version
+        assert context["revision_id"] == parent
+        assert context["capabilities"]["create"] and "person" in context["capabilities"]["object_kinds"]
+        assert "graph" not in context
+        full_graph_read.assert_not_called()
+
     execute = psycopg.Cursor.execute
     app_reads = []
     catalog_connections = []
@@ -488,15 +506,14 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     monkeypatch.setattr(psycopg.Cursor, "execute", capture)
     body = {
         "managed_world_id": world,
-        "native_world_id": space,
-        "binding_version": binding.binding_version,
-        "expected_revision_id": parent,
+        "native_world_id": context["native_world_id"],
+        "binding_version": context["binding_version"],
+        "expected_revision_id": context["revision_id"],
         "operation_id": str(uuid4()),
         "kind": "create_object",
         "name": "Fixture Witness",
         "object_kind": "person",
     }
-    route = "/api/live/native-graph-explorer/"
     review = explorer.client.post(route + "prepare", json=body)
     assert review.status_code == 200 and review.json()["status"] == "prepared", review.text
     review_reads = app_reads.copy()
@@ -510,6 +527,20 @@ def test_hosted_create_shares_owner_and_binding_reads_across_record_guards(
     def set_owner(subject):
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("UPDATE workspace.managed_world SET owner_subject=%s WHERE world_id=%s", (subject, world))
+
+    active_head = admission._active_head
+
+    def revoke_after_head(*args, **kwargs):
+        result = active_head(*args, **kwargs)
+        set_owner("subject:replacement")
+        return result
+
+    with monkeypatch.context() as add_context_revocation:
+        add_context_revocation.setattr(admission, "_active_head", revoke_after_head)
+        denied = explorer.client.post(route + "create-context", json={"managed_world_id": world})
+        assert denied.status_code == 403, denied.text
+        assert "revision_id" not in denied.json()
+    set_owner(owner)
 
     prepare = service.prepare
 
