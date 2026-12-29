@@ -990,3 +990,21 @@ it("keeps inspected Combat gear in printed order and in focus when World items a
     expect(read).toHaveBeenCalledTimes(1);
   }finally{read.mockRestore()}
 });
+
+it("retains an expanded World group on refresh after a normal Combat open",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"fight",world_id:"test",revision:9,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const result={...view,session:3,encounter_id:"fight",revision:9,can_review:false};
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValueOnce(result)
+    .mockResolvedValueOnce({...result,items:[{...item,name:"Ruby"}]});
+  try{
+    render(<EncounterInventory.Provider value={{saved}}><Inventory {...props} showAttacks/></EncounterInventory.Provider>);
+    await screen.findByText("Gem");
+    open();
+    expect(screen.getByText("Gem")).toBeVisible();
+    const world=screen.getByText("World items");
+    fireEvent.click(screen.getByRole("button",{name:"Refresh inventory"}));
+    expect(await screen.findByText("Ruby")).toBeVisible();
+    expect(screen.getByText("World items")).toBe(world);
+  }finally{read.mockRestore()}
+});
