@@ -285,11 +285,17 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
             if isinstance(query, assertions.NativePlanQueryV2) else None), body_supports
 
 
-def model_input_frame(receipt,execution):
+def model_input_frame(receipt, execution):
+    return provider_evidence_frame(model_frame(receipt, execution), execution)
+
+
+def provider_evidence_frame(host, execution):
+    """Present evidence identically for direct and prepared requests."""
     from .native_evidence_view import semantic_frame
     from .native_execution import NativeBuildActionV1
-    return semantic_frame(model_frame(receipt,execution),
-        project_managed_images=isinstance(execution.policy.action, NativeBuildActionV1))
+    return semantic_frame(host,
+        project_managed_images=isinstance(execution.policy.action, NativeBuildActionV1),
+        world_passages=_discussion_passages(execution))
 
 
 @dataclass(frozen=True)
@@ -835,10 +841,12 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     expected = host
     if is_semantic_frame(frame):
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
-        expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images)
+        world_passages = _discussion_passages(prefix)
+        expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images,
+                                           world_passages=world_passages)
         if any(row.get("current_build_page") for row in host["native_body_evidence"]["excerpts"]) and expected != frame:
             raise ValueError("Comparison evidence differs from the pinned page presentation")
-        if project_build_images and retained_build_proof and expected != frame:
+        if (project_build_images or world_passages) and retained_build_proof and expected != frame:
             expected = expected_semantic_frame(host, frame)
     schema_frame = output_frame(host,expected)
     from .native_plan_work_view import is_semantic_frame as semantic_work, semantic_frame as plan_work_view
