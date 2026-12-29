@@ -1,5 +1,33 @@
 # Players in Buddy
 
+### H4 and H5 · Standard actions from Gold
+
+**Goal** · Give a level 1 Fighter and Wizard the same twelve standard
+action roots. Discover choices from verified actor facts. Resolve a turn
+through the shared action program, ledger and fictional time. An entitlement
+to attempt Magic does not grant a spell. The GM supplies spatial facts and
+fictional outcomes. No model or map inference.
+
+1. Project the standard actions from cited Gold relationships. Check equal
+   roots, different equipment and spells, and refusal on missing evidence.
+2. Share movement, Dash, Disengage and Dodge. Verify speed changes, visibility,
+   expiry and opportunity attacks across the interrupted turn.
+3. Resolve ability checks, Help, Hide, Search, Study and Influence. Test
+   proficiency, advantage, consumption, detection and GM decisions.
+4. Cover weapon and unarmed choices including Grapple and Shove, object
+   interactions, Utilize and Ready. Preserve Magic and the original attack
+   and spell resolvers. Verify held spells, concentration and payment once.
+5. Freeze consumers. Compare ordinary and granted actions on the pinned
+   Rogue 5 / Fighter 1 sheet. Reuse the same consequences for Cunning Action,
+   Patient Defense and Evasive Footwork. Verify ordinary versus Bonus Action
+   costs, save, reload, refusal, retry, Undo and expiry in isolation.
+
+Start with the prior character projection receipts and the economy replay.
+Separate compiled options, verified behavior and live availability in the
+[single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+Record failures and rerun instructions. Release reviewed changes in dependency
+order and inspect the signed-in surface without spending real party resources.
+
 ### H4 and H5 · Character capability projection
 
 **Reading the sheet** · Expand **Class abilities** for supported options,
