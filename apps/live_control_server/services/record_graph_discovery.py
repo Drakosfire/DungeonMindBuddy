@@ -4,7 +4,10 @@ from dataclasses import dataclass
 
 from dungeonmind.domain.errors import DungeonMindError
 from dungeonmind.infrastructure.postgres.record_assertion import open_record_assertions_if_active
-from dungeonmind.infrastructure.postgres.record_entity import read_record_entity_if_active
+from dungeonmind.infrastructure.postgres.record_entity import (
+    read_record_entity_claims_if_active,
+    read_record_entity_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_head import RecordHead, read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.record_search import read_record_search_if_active
 from dungeonmind.infrastructure.postgres.record_source_catalog import open_record_source_catalog_if_active
@@ -89,8 +92,11 @@ class RecordDiscovery:
         return access
 
     def search_entities(self, query, *, limit=20):
+        from .plan_source_turn import _selective_plan_fact_cache
+
         result = read_record_search_if_active(
-            self.records.repo.record_database, query=query, limit=limit, **self._options(query, limit)
+            self.records.repo.record_database, query=query, limit=limit,
+            fact_cache=_selective_plan_fact_cache(), **self._options(query, limit)
         )
         if result is None or (result.identity.space_id, result.identity.revision_id) != (
             self.head.space_id, self.head.revision_id
@@ -112,7 +118,22 @@ class RecordDiscovery:
         return row
 
     def get_entity_claims(self, keys):
-        return tuple(self.entity(key) for key in keys)
+        from .plan_source_turn import _selective_plan_fact_cache
+
+        keys = tuple(keys)
+        rows = read_record_entity_claims_if_active(
+            self.records.repo.record_database, entity_ids=keys,
+            fact_cache=_selective_plan_fact_cache(), **self._options(keys)
+        )
+        if rows is None or len(rows) != len(keys):
+            raise ValueError("Graph discovery lost its entity claims")
+        for key, row in zip(keys, rows, strict=True):
+            identity = row.identity
+            if (identity.space_id, identity.revision_id, identity.entity_id) != (
+                self.head.space_id, self.head.revision_id, key
+            ):
+                raise ValueError("Graph discovery received different entity claims")
+        return rows
 
     def get_assertions_evidence(self, ids):
         keys = tuple(ids)

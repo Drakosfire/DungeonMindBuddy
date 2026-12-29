@@ -804,7 +804,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     # Cache only the wire digest of an immutable record already admitted by
     # Core. Every query still runs scoped discovery, eligibility, and labels.
     if records is not None:
-        assertion_digest = _wire_assertion_digest
+        assertion_digest = _selective_offer_digest((space, revision_id))
     elif selective is not None:
         assertion_digest = _selective_offer_digest(access.parsed.identity)
     elif source_context is not None:
