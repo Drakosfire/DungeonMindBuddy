@@ -939,6 +939,13 @@ class NativeRecapTransferBudget:
         with self._lock:
             return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
 
+    def can_reuse_pin(self, pin):
+        """Nomination only. Core must still authorize and verify the selected bytes."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(start <= pin.start_byte < pin.end_byte <= end
+                       for start, end, _, _ in self._captured_ranges.get(key, ()))
+
     def covers_pin(self, pin):
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
@@ -1438,7 +1445,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         # Rank across all authorized batches before transfer constraints.
         matches = rank_native_span_matches(matches)
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
-    eligible = tuple(match for match in matches if budget.allows_pin(match.pin)) if budget else matches
+    eligible = tuple(match for match in matches if budget.allows_pin(match.pin)
+                     or budget.can_reuse_pin(match.pin)) if budget else matches
     over_limit = len(eligible) > MAX_NATIVE_SPAN_SEARCH_MATCHES
     if priority and over_limit and not explicit_route:
         # Inferred chronology breaks ties when the passage limit forces a choice.
@@ -1565,13 +1573,15 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, user_text, *
 
 def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
                          section_tail_fallback=None, continuation_fallback=None):
-    batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
+    reuse = getattr(reserve_transfer, "reuse_transfer", None)
+    options = {"reuse_transfer": reuse} if reuse is not None else {}
+    batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer, **options)
     opened = batch.passages
     if continuation_fallback:
         donor, coverage = continuation_fallback
         if opened[-1] is None or not any(ref in coverage and passage is not None
                                         for ref, passage in zip(order, opened, strict=True)):
-            retry = open_admitted_native_evidence_spans(scoped_access, (donor,), reserve_transfer=reserve_transfer)
+            retry = open_admitted_native_evidence_spans(scoped_access, (donor,), reserve_transfer=reserve_transfer, **options)
             if retry.passages[0] is not None:
                 opened = (*opened[:-1], retry.passages[0])
     if section_tail_fallback and any(passage is None for passage in opened):
@@ -1581,7 +1591,7 @@ def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_tran
         by_id = dict(zip(order, opened, strict=True))
         retry = tuple(ref for ref in original_order if ref in replacements and by_id[replacements[ref]] is None)
         if retry:
-            recovered = open_admitted_native_evidence_spans(scoped_access, retry, reserve_transfer=reserve_transfer)
+            recovered = open_admitted_native_evidence_spans(scoped_access, retry, reserve_transfer=reserve_transfer, **options)
             by_id.update(zip(retry, recovered.passages, strict=True))
             available = {ref: tail for ref, tail in replacements.items() if by_id[tail] is not None}
             effective_order = dict.fromkeys(available.get(ref, ref) for ref in original_order)

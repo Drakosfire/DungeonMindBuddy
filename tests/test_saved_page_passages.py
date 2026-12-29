@@ -707,16 +707,27 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
     monkeypatch.setattr(reader, "open_admitted_native_text_batch", forbidden)
     monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
 
-
-    def lookup(query, *, catalog_enabled=True):
+    def lookup(query, *, catalog_enabled=True, graph_first=False):
         assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
         context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
         assert context.record_catalog
         if not catalog_enabled:
             from dataclasses import replace
             context = replace(context, record_catalog=False)
+        budget = reader.NativeRecapTransferBudget(lambda: context.access)
+        if graph_first:
+            from contextlib import nullcontext
+            from apps.live_control_server.integrations.dungeonmind.native_source_coverage import current_page_passages
+            from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
+
+            (_, refs, _), = current_page_passages(context)[0].values()
+            ref = refs[-1]
+            prior = _bounded_assertion_passages(context.access, (ref,), nullcontext, reserve_transfer=budget)
+            assert prior[ref].text == "Indigo arrived."
+            assert not budget.allows_pin(prior[ref].pin)
+            monkeypatch.setattr(budget, "_reserve", forbidden)
         result = reader.capture_native_sources(managed_world_id=world.world_id, principal=principal,
-                                               prepared=context, user_text=query)
+                                               prepared=context, user_text=query, reserve_transfer=budget)
         assert not result.bodies
         if not catalog_enabled:
             assert result.published_recaps_incomplete
@@ -726,6 +737,7 @@ def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, a
         return [excerpt.text for _, excerpt in result.published_recaps]
 
     assert lookup("Indigo") == ["Indigo arrived."]
+    assert lookup("Indigo", graph_first=True) == ["Indigo arrived."]
     assert lookup("Absent") == []
     assert lookup("Indigo", catalog_enabled=False) == []
 
