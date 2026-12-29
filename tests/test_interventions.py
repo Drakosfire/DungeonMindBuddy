@@ -142,3 +142,43 @@ def test_edited_source_cannot_grant_all_fighters(tmp_path, monkeypatch):
     i.profiles.cache_clear()
     with pytest.raises(Conflict, match="profile"):
         i.profiles()
+
+
+@worker
+def test_previous_turn_exhaustion_is_shared_and_skips_intervention():
+    from application_state.combat_encounters.types import Expenditure
+    from apps.live_control_server.services import activations
+
+    saved, sheet, x, items = setup()
+    sheet.sheet.classes = "Fighter 6"
+    sheet.sheet.abilities["str"] = 18
+    saved.draft.expenditures.append(
+        Expenditure(
+            actor="a",
+            event="earlier",
+            pool="dice",
+            units=4,
+            operation="opening",
+            window=str(saved.encounter_id),
+            own="prior",
+            turn="prior",
+        )
+    )
+    (ability,) = activations.profiles()
+    _, offer = activations.quote(saved, "a", ability, vars(sheet.sheet), [], "check")
+    assert offer["hold"] == "No dice left."
+    key = next(
+        k
+        for k, g in immediate.release()["grants"].items()
+        if g["operation"] == "replace"
+    )
+    command = immediate.Direction(
+        saved, saved.draft.entities[0], ([key], vars(sheet.sheet), []), key, uuid4()
+    )
+    assert command.view["hold"] == "No dice left."
+    (adjustment,) = i.profiles()
+    attack = c.resolve(saved, sheet, x, items, [], adjustment=adjustment)
+    x.answers.append(c.Answer(request=attack["request"], value=[4]))
+    draft, *_ = c.resolve(saved, sheet, x, items, [], adjustment=adjustment)
+    assert draft.entities[1].hp == 12
+    assert sum(r.units for r in draft.expenditures if r.pool == "dice") == 4

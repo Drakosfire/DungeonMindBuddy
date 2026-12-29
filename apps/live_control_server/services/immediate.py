@@ -228,14 +228,13 @@ class Direction:
             signal=self.program["recipient"].get("any_signal"),
             action=self.program["cost"].get("action"),
             advantage=self.program.get("advantage", False),
-            hold=t.reason(self.op),
+            hold="No dice left." if self.left == 0 and not t.replay else t.reason(self.op),
             attacks=t.summary()["attacks"],
         )
 
     def select(self, saved, recipient, choice):
         from .combat_items import actor, check_effects
 
-        t = self.account
         ensure(not self.view["hold"], self.view["hold"])
         ensure(
             recipient.id != self.owner.id
