@@ -102,30 +102,40 @@ function jumpTo(node:HTMLDetailsElement|null){
 }
 
 function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;failed?:boolean}){
-  // Only elide the identical printed line. Preserve every unrelated attack,
-  // even if it has the same label, and keep distinct item occurrences.
-  const lines=(raw||"").split(/\r?\n/).filter(Boolean);
+  // The sheet owns row order. Recognition may attach controls to one exact
+  // printed occurrence only. Never equate a name with a mechanical binding.
+  const lines=(raw||"").split(/\r?\n/).filter(line=>line.trim());
   const host=useContext(ItemHost);
   const weapons=view?.items.filter(i=>attackDefinition(i,view))??[];
-  const actions=weapons.map(item=>{
+  const remaining=weapons.slice();
+  const rows=lines.map((line,index)=>{
+    const match=remaining.findIndex(item=>item.recognition?.attack&&
+      line.trim()===item.name+" · "+item.recognition.attack);
+    const item=match>=0?remaining.splice(match,1)[0]:undefined;
+    const [name,...facts]=line.split(" · ");
+    return <div className="sheet-strike printed-strike" key={index}>
+      <div><b>{name}</b>{facts.length>0&&<span>{facts.join(" · ")}</span>}</div>
+      {item&&<div className="strike-options"><ItemAction key={item.key} compact item={item} view={view!}/></div>}
+    </div>;
+  });
+  const extra=remaining.map(item=>{
     const rule=attackDefinition(item,view!)!;
-    const profile=item.recognition?.attack;
-    if(profile){
-      const index=lines.findIndex(line=>line.trim()===item.name+" · "+profile);
-      if(index>=0)lines.splice(index,1);
-    }
     return <div className="sheet-strike" key={item.key}>
-      <div><b>{item.name}</b><span>{profile??[rule.name,rule.damage].filter(Boolean).join(" · ")}</span></div>
+      <div><b>{item.name}</b><span>{item.recognition?.attack??[rule.name,rule.damage].filter(Boolean).join(" · ")}</span></div>
       <div className="strike-options"><ItemAction compact item={item} view={view!}/></div>
     </div>;
   });
   const cost=host?.casting&&view?.item_turn?.attack;
-  return <details open className="sheet-attacks"><summary>Attacks{cost&&weapons.length>0&&
-    <small className="weapon-cost">{view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost}</small>}</summary>
-    {actions}
-    {lines.length>0?<div className="pc-lines">{lines.join("\n")}</div>:!actions.length&&<small>No attacks recorded</small>}
-    {busy&&<small>Checking equipment…</small>}
-    {failed&&<small>Equipment unavailable. Retry from the sheet toolbar.</small>}
+  const [more,reveal]=useState(false);
+  const label=busy?"Checking equipment…":failed?"Equipment unavailable":cost&&weapons.length?
+    view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
+  return <details open className="sheet-attacks attack-list">
+    <summary>Attacks{label&&<small className="weapon-cost">{label}</small>}</summary>
+    {rows}
+    {rows.length>0&&extra.length>0&&<button type="button" className="other-weapons" aria-expanded={more}
+      onClick={()=>reveal(!more)}>{more?"−":"+"} {extra.length} {extra.length===1?"weapon":"weapons"}</button>}
+    {(!rows.length||more)&&extra}
+    {!rows.length&&!extra.length&&!busy&&<small>No attacks recorded</small>}
   </details>;
 }
 

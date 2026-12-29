@@ -86,3 +86,21 @@ dialog.item-wizard .adjust-options button{min-height:30px;padding:4px 8px;font-s
   font:bold 17px Georgia,serif;color:#812f27;line-height:20px
 }
 .combat-player .pending-section::before{content:"▸";display:inline-block;width:1em}
+
+/* The shape of a printed row cannot depend on a later World response. */
+.pc .attack-list{position:relative}
+.pc .attack-list .printed-strike{
+  display:grid;grid-template-columns:minmax(0,1fr) min(60%,12.5rem);
+  min-height:36px;overflow-wrap:anywhere
+}
+.pc .printed-strike .strike-options{justify-content:flex-end}
+.pc .printed-strike .strike-options button.item-verb{padding-inline:3px}
+.pc .attack-list[open]>summary{padding-right:5.6rem;min-height:22px}
+.pc .attack-list .other-weapons{
+  position:absolute;top:3px;right:0;padding:3px 4px;min-height:28px;
+  font:600 13px var(--ui-font-body);border:0;background:none;color:#742c24;
+  text-decoration:underline;text-underline-offset:3px
+}
+@container (max-width:390px){
+  .pc .printed-strike .strike-options button.item-verb{font-size:12px;padding-inline:2px}
+}

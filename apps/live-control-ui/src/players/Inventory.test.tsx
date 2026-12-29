@@ -909,3 +909,36 @@ it("keeps save feedback outside the layout in prepared encounters without turn b
     expect(page.container.querySelector(".turn-balances")).toBeNull();
   }finally{read.mockRestore()}
 });
+
+it("adds controls to exact printed rows without sorting, conflating duplicates or moving focus",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const actor={id:"a",name:"Scout",team:"pc"};
+  const draft={round:8,active_turn_entity_id:"a",entities:[actor]};
+  const saved={encounter_id:"fight",world_id:"test",revision:290,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const record={...props.record,sheet:{...props.record.sheet,attacks:"Unarmed Strike\nCrossbow, Light · +5 · 1d8+2 Piercing\nCrossbow, Light · +9 · 1d8+6 Piercing"}};
+  const data={...recognized,campaign:"a",session:3,encounter_id:"fight",revision:290,can_review:false,
+    items:[printedWeapon,bolts,{...printedWeapon,key:"sheet:3:9"}]};
+  let finish!:(view:import("./Inventory").View)=>void;
+  const read=vi.spyOn(combat,"readEncounterInventory").mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  try{
+    const page=render(<EncounterInventory.Provider value={{saved}}><ItemHost.Provider
+      value={{draft,actor,casting:{send:vi.fn()}} as unknown as React.ContextType<typeof ItemHost>}>
+      <Inventory {...props} record={record} showAttacks/>
+    </ItemHost.Provider></EncounterInventory.Provider>);
+    const before=Array.from(page.container.querySelectorAll(".printed-strike"));
+    expect(before).toHaveLength(3);
+    expect(before[0]).toHaveTextContent("Unarmed Strike");
+    screen.getByText("Inventory").focus();
+    expect(screen.queryByRole("button",{name:"Attack"})).toBeNull();
+    finish(data as unknown as import("./Inventory").View);
+    const attack=await screen.findByRole("button",{name:"Attack"});
+    expect(screen.getByText("Inventory")).toHaveFocus();
+    expect(before[1]).toContainElement(attack);
+    expect(before[2]).toHaveTextContent("+9 · 1d8+6 Piercing");
+    expect(before[2]).not.toContainElement(attack);
+    fireEvent.click(screen.getByRole("button",{name:"+ 1 weapon"}));
+    expect(screen.getAllByRole("button",{name:"Attack"})).toHaveLength(2);
+    expect(read).toHaveBeenCalledOnce();
+  }finally{read.mockRestore()}
+});

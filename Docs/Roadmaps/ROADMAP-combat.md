@@ -2608,8 +2608,16 @@ The original balance bar displaced the whole sheet by 33 px on arrival.
 Keep a single line in the same place during verification. Reserve the
 inventory shortcut and refresh position, including on error. Expose
 only the new character’s printed facts while saving. Never send requests
-with the previous encounter revision. Next measure attack row replacement
-and the transition from the printed spell list to the accepted reading.
+with the previous encounter revision. In a five-attack fixture with a crossbow, two
+daggers and three printed spells, replacing text with a sorted weapon
+list had moved Inventory another 27 px at desktop and 68 px at narrow
+width. Attach controls in printed order to one exact occurrence at a
+time. The count beside Attacks reveals additional verified weapons,
+including a second copy with an independent stock key. With no printed
+attacks, show verified weapons directly. Do not infer any action from
+the printed name. At both widths, the fixture kept Inventory in place
+through normal, slow, reordered and denied gear reads. Next check
+spells, feature controls and the first paint of each new actor.
 
 ### Turn and sheet timing
 
