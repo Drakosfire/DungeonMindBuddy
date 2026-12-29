@@ -38,6 +38,10 @@ def _lines(pages):
             if ends or "FEATURES & TRAITS" in text:
                 raise ValueError("Malformed continuation")
             break
+        if page > 2:
+            after = next((clean(s) for s in lines[ends[0] + 1:] if s.strip()), "")
+            if after and after != "NAME QTY WEIGHT NAME QTY WEIGHT":
+                raise ValueError("Unverified end of features")
         # Reader order is down each column, including continuations at its top.
         bounds = (0, 68, 145, None) if page == 2 else (0, 64, 140, None)
         for col, (left, right) in enumerate(zip(bounds, bounds[1:]), 1):

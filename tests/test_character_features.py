@@ -64,3 +64,11 @@ def test_short_additional_pages_preserve_complete_blocks_and_read_continuations(
             page[9] = "Only when mounted."
             assert not list(resolve(occurrences(layout(block) + ["\n".join(page)]),
                                     {"scout": 5}, profiles))
+
+
+def test_only_equipment_can_follow_a_supplemental_footer():
+    extra = [""] * 9 + ["ADDITIONAL FEATURES & TRAITS", ""]
+    for line, expected in [("Only when mounted.", []),
+                           ("NAME  QTY WEIGHT   NAME QTY WEIGHT", ["jump"])]:
+        pages = layout(block) + ["\n".join([*extra, line])]
+        assert list(resolve(occurrences(pages), {"scout": 5}, profiles)) == expected
