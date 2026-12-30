@@ -2,6 +2,19 @@
 
 ### H4 and H5 · Automatic capability binding
 
+**Deployed** · [Verification and limits](../Reports/REPORT-automatic-binding.md).
+The signed-in twelve-character encounter showed all six recovered Cast
+controls and all eleven selected mastery labels. Mace and Bless resolved
+and Undo restored the test state. Two warm passes measured 14–18 ms.
+An immediate post-turn refresh could still reveal controls in stages.
+
+**Measured** · All 12 builds replayed on frozen code. Of 64 spell occurrences,
+26 bind through class permission, including all six previous class holds, and
+15 match funded grants. Another 15 remain inspection only, six lack a complete
+Gold program and two are book entries. All 11 chosen weapon masteries resolved
+in isolated strike tests. We carried 913 other verdicts forward. The single
+catalog links these observations without promoting any spell.
+
 **Goal** · Starting from accepted character facts and supported Gold relationships,
 offer and execute existing mechanics through the same verified grant. Preserve
 the source, each independent price, the exact item and the current revision.
