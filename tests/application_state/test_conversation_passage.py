@@ -3472,7 +3472,7 @@ def test_reject_unbound_adventure(chat, monkeypatch, case):
         assert not list(repository.list_world_plan_options(conn, world_id=WORLD))
 
 
-@pytest.mark.parametrize("op", ["insert_card", "rename_card", "replace_card_body", "wrong", "duplicate"])
+@pytest.mark.parametrize("op", ["insert_card", "rename_card", "replace_card_body", "wrong", "duplicate", "named_wrong"])
 def test_edit_just_created_adventure(chat, op):
     from application_state.content import service
 
@@ -3493,9 +3493,13 @@ def test_edit_just_created_adventure(chat, op):
     request = {"insert_card":"Add a Lanterns scene at the end of that Adventure.",
                "rename_card":"Rename Ritual to Lanterns in that Adventure.",
                "replace_card_body":"Replace Ritual in that Adventure with The lanterns glow."}
-    if op in ("wrong", "duplicate"):
+    if op in ("wrong", "duplicate", "named_wrong"):
         chat.edit.update(position="card2", operation="rename_card", replacement="")
-        rejected = chat.post("build", request["rename_card"], previous=saved)
+        instruction = request["rename_card"]
+        if op == "named_wrong":
+            chat.edit.update(target="named")
+            instruction = "Rename Ritual to Lanterns in On Duty."
+        rejected = chat.post("build", instruction, previous=saved)
         assert "saved_document" not in rejected
         assert service.snapshot_plan(key).markdown == before
         return

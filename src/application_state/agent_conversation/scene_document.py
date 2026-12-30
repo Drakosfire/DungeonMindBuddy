@@ -103,7 +103,7 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
         source, layout = target.history(conn)
         if layout is not None:
             raise Conflict("Card edit requires layout-aware placement")
-        if selector == "previous" and isinstance(saved, Created):
+        if selector == "named" or isinstance(saved, Created):
             from apps.live_control_server.services.plan_scene_location import outline
             # Check literal referents only. The typed choice still supplies the target.
             titles = {c.identity: c.title for c in outline(source.markdown) if c.parent}
