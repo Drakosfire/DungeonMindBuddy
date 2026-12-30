@@ -125,6 +125,10 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
                 fields["destination_source"] = "instruction" if edit.get("campaign") or edit.get("session") else "document"
+            if "page_reference" in kwargs["schema"]["properties"]:
+                assert "open_page" in kwargs["schema"]["properties"]["target"]["enum"]
+                assert "document" not in state
+                fields.update(page_reference="", quote="")
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
@@ -2278,6 +2282,8 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
 
 
 @pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "source_race", "adventure", "build_collision",
+                                  "caret_replace", "caret_followup", "caret_missing", "caret_duplicate", "caret_unbound",
+                                  "caret_fabricated", "caret_replace_stale", "caret_replace_dirty",
                                   "caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf",
                                   "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
@@ -2288,6 +2294,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     app, headers, resolver = chat.stream
     monkeypatch.setattr(agent, "_work_resolver", resolver)
     source = "Alpha. Private other paragraph."
+    if mode == "caret_duplicate":
+        source += " Alpha."
     page = create_page_fixture(tmp_path, world_id=WORLD, campaign_id=WORLD, title="Source",
         kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
         require_processing_intent=True, authority_state="draft", visibility_state="internal")
@@ -2318,6 +2326,47 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
 
         chat.edit = dict(target="cursor", title="", operation="insert_at_caret",
                          first_id=None, last_id=None, replacement="Bird")
+        if mode in ("caret_replace", "caret_followup", "caret_missing", "caret_duplicate", "caret_unbound",
+                    "caret_fabricated", "caret_replace_stale", "caret_replace_dirty"):
+            quote = "Absent." if mode == "caret_missing" else "Alpha."
+            payload["message"] = f"Edit this Build page. Replace “{quote}” with “Beta.” Save it."
+            chat.edit.update(target="open_page", operation="replace", page_reference="this Build page",
+                             quote=quote, replacement="Beta.")
+            if mode == "caret_replace":
+                from apps.live_control_server.services import conversation_document, plan_jev_writer
+                provider = plan_jev_writer.PlanWriterProvider
+
+                def respond(request):
+                    wire = json.loads(request.content)
+                    chat.calls.append(("writer",))
+                    assert "Private other paragraph" not in str(wire)
+                    assert payload["message"] in json.loads(wire["input"][0]["content"]).values()
+                    schema = wire["text"]["format"]["schema"]
+                    assert "open_page" in schema["properties"]["target"]["enum"]
+                    output = dict(chat.edit, requires_recap=False, campaign=None, session=None,
+                                  session_literal=None, background_campaigns=[])
+                    assert set(output) == set(schema["required"])
+                    return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1,
+                        status="completed", model=wire["model"], output=[dict(type="message", id="msg_test",
+                        role="assistant", status="completed", content=[dict(type="output_text",
+                        text=json.dumps(output), annotations=[])])], usage=dict(input_tokens=90,
+                        output_tokens=32, total_tokens=122, input_tokens_details=dict(cached_tokens=0),
+                        output_tokens_details=dict(reasoning_tokens=0))))
+
+                monkeypatch.setattr(conversation_document, "resolve_arguments", chat.resolve)
+                monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                    lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
+            if mode == "caret_followup":
+                previous = chat.discuss(None, "Help me think about the warning.")
+                payload["conversation_baseline"].update(expected_active_conversation_id=previous["conversation_id"],
+                    expected_pointer_revision=AgentConversationService().get_world_pointer(WORLD).revision,
+                    observed_reply_id=previous["turn_id"])
+                payload["message"] = "On the page I have open, swap 'Alpha.' for 'Beta.' now."
+                chat.edit.update(page_reference="the page I have open")
+            if mode == "caret_unbound":
+                payload["message"] = "Replace “Alpha.” with “Beta.”"
+            if mode == "caret_fabricated":
+                chat.edit.update(replacement="Gamma.")
         if mode == "caret_named":
             payload["message"] = "On Source insert 'Bird' at my cursor."
         if mode == "caret_competing":
@@ -2405,15 +2454,19 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             row.pop("schema")
             row.update(draft=None, build=_build_placement_reply(row, mode))
             if mode.startswith("caret"):
-                prose = source + (" Unsaved." if mode == "caret_dirty_lf" else "")
+                prose = source + (" Unsaved." if mode in ("caret_dirty_lf", "caret_replace_dirty") else "")
                 if mode in {"caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf"}:
                     draft = prose + ("\n\n" if mode == "caret_extra_lf" else "\n")
                     row["build"]["draft_markdown"] = draft
                     row["build"]["basis"]["draft_sha256"] = sha256(draft.encode()).hexdigest()
                 editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
                     "content": [{"type": "text", "text": prose}]}]})
-                if mode == "caret_live_stale":
+                if mode in ("caret_live_stale", "caret_replace_stale"):
                     save_page(tmp_path, page.document_id, "Newer.")
+                if mode in ("caret_duplicate", "caret_replace_dirty"):
+                    draft = prose
+                    row["build"]["draft_markdown"] = draft
+                    row["build"]["basis"]["draft_sha256"] = sha256(draft.encode()).hexdigest()
                 row["build"]["boundary_editor_json"] = editor
                 row["build"]["basis"].update(selection=None, caret=1 + len(source) if mode == "caret_eof" else 3,
                                             editor_sha256=sha256(editor.encode()).hexdigest())
@@ -2447,16 +2500,19 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         if mode in ("caret_plan", "caret_collision"):
             assert service.snapshot_plan(plan_key).markdown == adventure
             assert "insert_at_caret" in chat.instructions
-        if mode in ("caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
+        if mode in ("caret_replace", "caret_followup", "caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
             assert events[-1] == "result", events
             expected = source + "Bird" if mode == "caret_eof" else "AlBirdpha. Private other paragraph."
+            if mode in ("caret_replace", "caret_followup"):
+                assert chat.calls.count(("writer",)) == 1
+                expected = "Beta. Private other paragraph."
             assert page_text(tmp_path, page.document_id) == expected
             assert outcomes[0]["saved_document"]["document_id"] == page.document_id
             chat.undo(outcomes[0])
         else:
             assert events[-1] == "result" and len(outcomes) == 1
             assert not outcomes[0].get("saved_document")
-        assert page_text(tmp_path, page.document_id) == ("Newer." if mode in ("caret_stale", "caret_live_stale") else source)
+        assert page_text(tmp_path, page.document_id) == ("Newer." if mode in ("caret_stale", "caret_live_stale", "caret_replace_stale") else source)
         return
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))

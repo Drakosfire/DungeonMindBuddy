@@ -1670,6 +1670,15 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_build_replacement_binds_literals_without_model_page_ids(self):
+        from apps.live_control_server.services.conversation_caret import BuildArguments, build_schema
+        from apps.live_control_server.services.conversation_document_edit import _schema
+        schema = build_schema(_schema())
+        self.assertEqual(set(schema["required"]), set(schema["properties"]))
+        self.assertEqual(set(schema["properties"]["target"]["enum"]), {"cursor", "open_page", "unresolved"})
+        self.assertLessEqual({"quote", "page_reference", "replacement"}, set(BuildArguments.model_fields))
+        self.assertFalse({"document_id", "revision", "world_id", "action"} & set(BuildArguments.model_fields))
+
     def test_find_and_list_bind_catalog_arguments_without_another_action(self):
         from application_state.agent_conversation.inventory_answer import InventoryQuery
         self.assertEqual(set(InventoryQuery.model_fields), {"records", "terms"})

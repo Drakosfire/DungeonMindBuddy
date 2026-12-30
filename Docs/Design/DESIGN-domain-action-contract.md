@@ -71,6 +71,19 @@ Before retiring a duplicate decision, prove both positive execution and negative
 
 After Action selects a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
 
+### Explicit replacement on the open Build page
+
+When a fresh edit has no competing saved destination and the original Build
+editor offers an unselected page, expose exact replacement alongside cursor
+insertion and clarification. The writer supplies the GM’s explicit reference
+to the open page, original text and replacement. Keep the document body out
+of that request. Focus alone grants no write. Buddy binds the original Send
+and saved revision, checks the live draft and applies the literal patch only
+to a unique span. Repeat the checks under lock before writing. Preserve the
+normal revision receipt and Undo. Missing, stale or ambiguous matches leave
+the document unchanged. Named pages, prior results and pending questions
+retain their existing target rules.
+
 ### Answering an edit destination question
 
 When Edit needs the destination, retain the original instruction as a typed
