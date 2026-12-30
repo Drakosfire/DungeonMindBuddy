@@ -83,12 +83,14 @@ def sources(stats, pair=None):
         total=total,
         origin=(stats.get("species") or "").strip(),
     )
+    # Check the track even for first-rank species grants. An unsupported
+    # sheet can still open its inventory and ordinary turn controls.
+    result = attack_worker.ask(dict(funding_sources=context))
+    if result.get("status") == "invalid":
+        return {}
+    qualified = result.get("qualified")
+    check(result.get("total") == total and isinstance(qualified, dict))
     if total > 1:
-        result = attack_worker.ask(dict(funding_sources=context))
-        if result.get("status") == "invalid":
-            return {}
-        qualified = result.get("qualified")
-        check(result.get("total") == total and isinstance(qualified, dict))
         grants = {}
         for source, pool in qualified.items():
             grant = release()[0].get(source)
