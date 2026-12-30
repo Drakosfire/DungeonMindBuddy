@@ -441,11 +441,13 @@ _session = ContextVar("_conversation_session", default=None)
 def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None = None):
     """Reuse a session across independent turn writes and hosted catalog reads."""
     from application_state.world_catalog.service import use_world_read_transaction
+    from .native_corpus import source_identity_scope
 
     session = _ConversationSession(get_ident(), source_only, idle)
     token = _session.set(session)
     try:
-        with use_world_read_transaction(lambda: _turn_write(catalog_read=True)) if idle is not None else nullcontext():
+        with source_identity_scope(), (use_world_read_transaction(
+                lambda: _turn_write(catalog_read=True)) if idle is not None else nullcontext()):
             yield
     except BaseException:
         session.idle = None

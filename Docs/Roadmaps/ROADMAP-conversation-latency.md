@@ -2197,3 +2197,19 @@ the completed row from 1395.5 to 1373.5 ms. All five provider inputs,
 saved answers and both citations matched across arms. Record completion
 when the visible row changes because polling can add hundreds of milliseconds.
 Verify live-provider results separately.
+
+### Reuse validated source identity during a turn
+
+The indexed Elderwyld replay parsed artifact and revision JSON 1,746 times
+while recording writer dispatch. Within a turn session, retain the four
+immutable identity fields derived from an exact pair of canonical JSON strings.
+Every interval, current access decision, withdrawal check and catalog digest
+still needs independent verification. Public artifact and revision reads
+continue to return detached Core models. Discard identities on session exit.
+
+A transaction-only experiment added work to uncached reads and lost three of
+four first-text comparisons. The session version leaves uncached field reads
+alone. In ten alternating pairs with scripted providers, median first visible
+text fell from 1361.5 to 1339 ms and visible completion from 1512 to 1471 ms.
+Both improved in nine pairs. The five provider inputs, saved reply and two
+citation passages matched in each pair. Verify hosted behavior separately.
