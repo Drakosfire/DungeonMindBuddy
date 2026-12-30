@@ -10,7 +10,43 @@ First source comparison at main `260528dd7` and running Buddy image `607d756e69`
 
 **01–02 · Raw selection and permission to act.** [conversation_work](../../src/application_state/agent_conversation/surface_action_catalog.py) narrows a split vote on gated actions. [selected_world_action](../../src/application_state/agent_conversation/jev_retrieval_contract.py) checks the offered origin and, when present, the result vote for editor proposals. [The dispatcher](../../apps/live_control_server/services/plan_jev_dispatch.py) explains the narrowing in `_record_action_resolution`. A retained source read confers no edit permission. Keep these checks distinct from a downstream model choosing a different goal.
 
-**Open proof.** B01 is recorded below. Trace the remaining proposal contrasts from both Jev choices through the effective operation, actual reads, observed writes and reopened answer. Distinguish a mistaken raw choice from a permitted fallback and an executor failure. Recheck rows 03–17 against the same products before closing them. Historical scores remain attached to their original revisions.
+### Execution evidence after the writer handoff
+
+[Placement verification #10146](https://github.com/Drakosfire/DungeonMindBuddy/pull/10146) changed tests only. The audited conversation routing and Pi files on main `149d2b999` matched serving `e92f9a4c2`. The final test commit `a95263806` passed 485 focused checks and 18 subtests with seven warnings in a disposable App. These checks use controlled providers. Keep the [row decisions](#which-downstream-decisions-remain-justified) and the following scope limits together.
+
+| Rows | Current evidence |
+|---|---|
+| 01–02 | 230 retrieval contract and eight Action trace checks cover authorization, narrowing and the reason shown for a changed operation. |
+| 03–07 | Twelve selected passage tests cover creation context, stale evidence, campaign binding and plain-page preview, application and Undo. |
+| 08–09 | Six Graph checks cover ambiguous names and recovery of only the original operation. |
+| 10 | 45 roster commit checks cover the saved target and effects. Choosing historical evidence is a separate routing question below. |
+| 11–16 | 60 mounted cases cover placement, drafts, optional lookup, observation and recovery. Two Build assertions expected an obsolete extra ballot. A third simulated writer assumed exactly one excerpt on an empty search. The original correction now verifies one lookup, no match, no citation and no edit. The named correction verifies a cited reply without editing. Both continue on Home. |
+| 17 | 108 opening and 16 tool argument and execution ownership checks cover admission and execution boundaries. |
+
+**Retained Right Action contrasts.** Private index `Domain-routing/da-closure/Elderwyld.html` opens nine pairs from populated Elderwyld copies. Both builds opened offline for every pair. Expand the action list to inspect the offered menu. Each row uses its own historical control. These results cannot be pooled as a current release score.
+
+| Domain | Registration and case | Candidate selection and outcome |
+|---|---|---|
+| Remember | 658 cold Home | Flash selected read_source. A scene note supported the answer about play. No roster was treated as played. |
+| Understand | 597 B07 | Discuss explained the implications without an edit. Both reviewers passed it. |
+| Imagine | 567 case 5 | Discuss added no person or alliance. |
+| Decide | 597 B09 | Discuss recommended timing without an edit. The reviewers split on quality. No credit. |
+| Make | 597 B01, 640 B01, 567 case 3 | Graph Add rejection displaced brainstorming in 597. The later Discuss result in 640 is diagnostic only. Explicit creation in 567 saved one person and one alliance. |
+| Change | 597 B10 | Propose Adventure edit returned a reviewable insertion. No claim of application. |
+| Run | 567 case 4 | Graph Connect added one alliance between existing people and no new person. |
+
+**Historical roster release decision pending.** [#10144](https://github.com/Drakosfire/DungeonMindBuddy/pull/10144) changes two Remember Action descriptions. [662](https://github.com/Drakosfire/DungeonOverMind/pull/662) improved Action selection from 6/7 to 7/7. [663](https://github.com/Drakosfire/DungeonOverMind/pull/663) compared serving `e92f9a4c2` with `3560cd4f4` on three matched positions. Both independent readers scored 2/3 → 3/3. R02 first diverged at Action. Both answers listed the same five names, but only read_source cited historical preparation. Saving took 965 → 4145 ms. L1 and L2 kept read_saved_lineup. All six replies reopened without campaign changes. One candidate source control changed on reload and the writer trace flagged an interrupted stream despite completed delivery.
+
+| Three sends per arm | Serving | Candidate |
+|---|---:|---:|
+| First visible median / p95 ms | 1075 / 1520 | 1367 / 3863 |
+| Saved median / p95 ms | 1087 / 1535 | 1384 / 4145 |
+| Calls | 6 | 9 |
+| Input / output tokens | 5067 / 264 | 28866 / 5228 |
+| Estimated total USD | 0.000154 | 0.001983 |
+
+Private paired traces and grades are in `Domain-routing/da-roster-e2e/grading/focus`. R02 required two additional Jev decisions and a grounded Luna answer. No general latency estimate follows from three observations.
+
 
 ### Execution audit after Core delivery
 
