@@ -361,3 +361,74 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
     for k in ("wizard", "fighter"):
         assert now["progression"]["milestones"][k]["selected"]
         assert then["progression"]["milestones"][k]["pending"]
+
+
+def test_starting_score_revisions(application_state_dsn, monkeypatch):
+    import os
+    import json
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from apps.live_control_server.routes import players
+
+    import shutil
+
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed release")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    scope = Scope(world_id="test", native_world_id="one")
+    owner = SimpleNamespace(subject="example")
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((owner, scope, 1))
+    )
+    monkeypatch.setattr(players, "check", lambda *_: None)
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(
+        players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]}
+    )
+
+    def save(request):
+        return players.save(
+            None, "test", json.dumps(request).encode() + b"\n%PDF-test", True
+        )
+
+    from apps.live_control_server.services.starting_scores import options, construct
+    from application_state.player_sheets import StartingScores
+
+    profile = options()
+
+    def revision(order, expected):
+        assignment = StartingScores(
+            program=profile["program"],
+            method="array",
+            domain="background_acolyte",
+            delta=profile["domains"]["background_acolyte"]["adjustments"][order],
+            base=dict(zip(profile["axes"], [8, 14, 13, 15, 12, 10], strict=True)),
+        )
+        sheet = construct(assignment)
+        del sheet["remaining"]
+        sheet.update(
+            name="Pilot",
+            level=1,
+            classes="Wizard 1",
+            extraction="manual",
+            starting_scores=assignment.model_dump(mode="json"),
+        )
+        return dict(
+            native_world_id="one",
+            binding_version=1,
+            graph_revision="r",
+            pc_id="pilot",
+            operation_id=str(uuid4()),
+            expected=expected,
+            sheet=sheet,
+        )
+
+    first, second = revision(0, 0), revision(1, 1)
+    before = save(first)
+    after = save(second)
+    assert save(first) == before and save(second) == after
+    assert history(scope, "pilot") == [after, before]
+    assert after.sheet.starting_scores != before.sheet.starting_scores
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(second, sheet=first["sheet"]))
