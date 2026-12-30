@@ -2344,3 +2344,50 @@ def test_independent_windows_and_proposals(monkeypatch):
     for malformed in (dict(removed=True), dict(allowance=99, within_limit=True)):
         with pytest.raises(ValueError):
             spell_rosters.compare_change(packet)
+
+
+def test_fixed_companion_pin():
+    artifact = (attack_worker.BUNDLE / "fixed_choices.json").read_bytes()
+    assert sha256(artifact).hexdigest() == "a7d701c81e5c3e069b3bd62e0b5c0bbe39f6f06e885ca2b9503fdb93b718a95a"
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_lists_are_revision_local_and_do_not_fund_a_cast():
+    first = snapshot("Paladin 5 / Cleric 3", 8)
+    second = snapshot("Paladin 5 / Cleric 3", 8)
+    second.sheet.subclasses = {"cleric": "life_domain", "paladin": "devotion_oath"}
+    third = snapshot("Paladin 4 / Cleric 4", 8)
+    third.sheet.subclasses = dict(second.sheet.subclasses)
+    a, b, c = [v["progression"] for v in progression.compare_progression([first, second, third])]
+    assert a["selection"] == b["selection"]
+    assert a["fixed_lists"] == {"paladin": [
+        {"title": "Paladin’s Smite", "spells": ["Divine Smite"]},
+        {"title": "Faithful Steed", "spells": ["Find Steed"]},
+    ]}
+    assert "spell_rosters" not in b
+    assert "fixed_lists" not in second.model_dump()
+    assert b["fixed_lists"]["cleric"] == [
+        {"title": "Life Domain Spells", "spells": ["Aid", "Bless", "Cure Wounds", "Lesser Restoration"]}
+    ]
+    for key in ("cleric", "paladin"):
+        assert any("Aid" in group["spells"] for group in b["fixed_lists"][key])
+    assert not any("Aid" in group["spells"] for group in c["fixed_lists"]["paladin"])
+    assert c["fixed_lists"]["cleric"] == b["fixed_lists"]["cleric"]
+
+
+@pytest.mark.parametrize("fault", ["source", "rank", "owner", "title", "label", "duplicate", "pending", "shape"])
+def test_fixed_grant_mismatches_do_not_project(fault, monkeypatch):
+    item = dict(source="grant", choice="alpha", label="A", title="First", rank=1, owner="druid")
+    raw = {"druid": dict(pending=False, entries=[item])}
+    if fault == "duplicate":
+        raw["druid"]["entries"].append(item)
+    elif fault == "pending":
+        raw["druid"]["pending"] = True
+    elif fault == "shape":
+        item["free"] = True
+    else:
+        item[fault] = dict(source=" ", rank=2, owner="other", title="Later", label=" ")[fault]
+    monkeypatch.setattr(attack_worker, "ask", lambda _: raw)
+    with pytest.raises(progression._Unsupported):
+        progression._fixed_lists((("druid", 1),), 1, snapshot("Druid 1", 1).sheet,
+                                 {"druid": dict(pending=False, entries=[dict(title="First", level=1)])})

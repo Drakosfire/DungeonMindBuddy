@@ -87,8 +87,9 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   const capacity=record&&record.progression?.total===record.sheet.level?record.progression?.capacity:undefined;
   const lists=record&&record.progression?.total===record.sheet.level?record.progression?.spell_rosters:undefined;
+  const additions=record&&record.progression?.total===record.sheet.level?record.progression?.fixed_lists:undefined;
   const recorded=!!Object.keys(record?.sheet.spell_rosters??{}).length;
-  if(!rows.length&&!lines.length&&!capacity&&!recorded)return null;
+  if(!rows.length&&!lines.length&&!capacity&&!additions&&!recorded)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
   // The printed position preserves inspection and keyboard focus only.
   // Every action still comes from the verified span and current offer.
@@ -97,6 +98,15 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
     <details open data-recorded={rows.length||printed.length?"true":undefined}><summary>Spells{balance}</summary>
     {capacity&&<Capacity value={capacity}/>}
+    {Object.entries(additions??{}).map(([owner,groups])=>
+      <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner,"fixed"])}>
+        <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} · Always prepared</summary>
+        <small>Outside your preparation limit. Check casting costs separately.</small>
+        {groups.map((group,index)=><div key={index}>
+          <b>{group.title}</b>
+          {group.spells.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+        </div>)}
+      </details>)}
     {recorded&&!lists&&<small>Spell list comparison unavailable. Review the choices in Players.</small>}
     {recorded&&Object.entries(lists??{}).map(([owner,group])=>
       <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner])}>
