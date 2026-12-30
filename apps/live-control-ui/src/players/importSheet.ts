@@ -7,6 +7,7 @@ export const skills = ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "
 export const senses = ["Perception", "Insight", "Investigation"];
 export type Stats = Record<string, number | null>;
 export interface Sheet {
+  starting_class?:string; subclasses?:Record<string,string>;
   name: string; player: string; level: number | null; classes: string; species: string; background: string;
   ac: number | null; max_hp: number | null; current_hp: number | null; initiative: number | null;
   speed: string; proficiency: number | null; abilities: Stats; saves: Stats; skills: Stats; senses: Stats;

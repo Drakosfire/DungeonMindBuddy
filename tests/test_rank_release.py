@@ -52,12 +52,14 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 
 @pytest.fixture(autouse=True)
 def release():
+    progression._domains.cache_clear()
     progression._milestones.cache_clear()
     progression._bonus.cache_clear()
     progression._windows.cache_clear()
     progression._selection.cache_clear()
     progression._capacity.cache_clear()
     yield
+    progression._domains.cache_clear()
     progression._windows.cache_clear()
     progression._milestones.cache_clear()
     progression._bonus.cache_clear()
@@ -585,3 +587,114 @@ def test_growth_survives_unavailable_spell_data(monkeypatch, missing):
     (view,) = progression.compare_progression([source])
     assert seen == [missing]
     assert view["progression"]["growth"] == dict(pools={"6": 1}, base=8)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_every_offered_branch_survives_shared_table_positions():
+    import json
+
+    port = json.loads((attack_worker.BUNDLE / "progression.json").read_bytes())[
+        "ports"
+    ]["progression"]
+    submitted = 0
+    for key, schedule in port["branches"].items():
+        for n in range(1, 21):
+            ranks = ((key, n),)
+            options = progression._domains(ranks, n)
+            if n < schedule["at"]:
+                assert not options
+                continue
+            (option,) = options[key]
+            sheet = snapshot(f"{key} {n}", n).sheet
+            sheet.subclasses = {key: option}
+            data = progression._observed(ranks, n, sheet)[key]
+            assert (
+                not data["pending"] and data["selected"] == schedule["branches"][option]
+            )
+            expected = [
+                schedule["definitions"][ref]["title"]
+                for cell in schedule["entries"]
+                if cell["rank"] <= n
+                for ref in cell["anchors"]
+            ]
+            assert [item["title"] for item in data["entries"]] == expected
+            submitted += 1
+    assert submitted == 216
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_distinct_sheet_orders_and_choices():
+    records = [snapshot("Wizard 3 / Fighter 3") for _ in range(3)]
+    for idx, r in enumerate(records):
+        r.revision = idx + 1
+        r.sheet.abilities = {"con": 14}
+    records[0].sheet.starting_class = "fighter"
+    records[0].sheet.subclasses = {"fighter": "champion"}
+    records[1].sheet.starting_class = "wizard"
+    records[1].sheet.subclasses = {"wizard": "evoker"}
+    a, b, c = [x["progression"] for x in progression.compare_progression(records)]
+    assert a["growth"]["base"] == 46 and b["growth"]["base"] == 44
+    assert c["growth"]["hold"] == "initial_source"
+    for data, first, other in [(a, "fighter", "wizard"), (b, "wizard", "fighter")]:
+        assert data["milestones"][first]["starting"]
+        assert data["milestones"][first]["selected"]
+        assert data["milestones"][other]["pending"]
+    assert all(
+        "starting" not in row and row["pending"] for row in c["milestones"].values()
+    )
+
+
+def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(monkeypatch):
+    from contextlib import nullcontext
+    import json
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import players
+
+    data = snapshot("Fighter 6").sheet.model_dump(mode="json")
+    assert not {"starting_class", "subclasses"} & data.keys()
+    populated = dict(data, starting_class="fighter", subclasses={"fighter": "champion"})
+    assert Sheet.model_validate(populated).model_dump(mode="json") == populated
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, None, 1)))
+    request = dict(
+        native_world_id="test",
+        binding_version=1,
+        graph_revision="r",
+        operation_id=str(uuid4()),
+        expected=0,
+        sheet=populated,
+    )
+    raw = json.dumps(request).encode() + b"\n%PDF"
+    assert (
+        players.decode_sheet(raw, True)[0].sheet.subclasses == populated["subclasses"]
+    )
+    with pytest.raises(HTTPException) as exc:
+        players.save(None, "test", raw, True)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "fault", ["early", "missing", "wrong", "duplicate", "foreign", "title"]
+)
+def test_invalid_selected_occurrences(monkeypatch, fault):
+    primary = dict(
+        rank=3, index=0, anchor="first", title="Training", owner="pilot", repeat=False
+    )
+    secondary = dict(primary, anchor="second", owner="blue")
+    row = dict(at=3, pending=False, selected="blue", occurrences=[primary, secondary])
+    if fault == "early":
+        row["at"] = 4
+    if fault == "missing":
+        row["occurrences"].pop()
+    if fault == "wrong":
+        row["selected"] = "red"
+    if fault == "duplicate":
+        secondary["anchor"] = "first"
+    if fault == "foreign":
+        secondary["owner"] = "red"
+    if fault == "title":
+        secondary["title"] = " "
+    monkeypatch.setattr(attack_worker, "ask", lambda _: dict(pilot=row))
+    with pytest.raises(progression._Unsupported):
+        progression._schedule(
+            (("pilot", 3),), 3, {"pilot": "blue"}, {"pilot": {"blue": "Blue"}}
+        )

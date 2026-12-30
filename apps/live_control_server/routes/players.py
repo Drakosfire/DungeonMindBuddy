@@ -207,6 +207,9 @@ def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
             body, pdf = decode_sheet(raw, binary)
+            # Reader-first rollout. A prior release cannot read new JSON keys.
+            if body.sheet.starting_class is not None or body.sheet.subclasses:
+                raise ValueError("Class choice editing is not enabled")
             if (body.sheet.level is None) != body.level_free:
                 raise ValueError("Confirm whether this sheet uses a level")
         except (ValidationError, ValueError):

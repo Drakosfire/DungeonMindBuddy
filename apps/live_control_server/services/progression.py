@@ -226,16 +226,51 @@ class _Occurrence(BaseModel, extra="forbid", strict=True):
 class _Schedule(BaseModel, extra="forbid", strict=True):
     at: PositiveInt
     pending: bool
-    selected: None
+    selected: str | None
     occurrences: list[_Occurrence]
 
 
 @lru_cache(maxsize=512)
 def _milestones(ranks, total):
-    # Sheet revisions currently provide class ranks but no structured
-    # subclass selection. Never promote a printed option into a grant.
+    return _schedule(ranks, total, {}, {})
+
+
+@lru_cache(maxsize=512)
+def _domains(ranks, total):
+    # Only public rank coordinates are cached, never a revision's selections.
+    data = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "branch_options": True}}
+    )
+    if not isinstance(data, dict) or not data.keys() <= dict(ranks).keys():
+        raise _Unsupported
+    used = set(dict(ranks))
+    for options in data.values():
+        if not isinstance(options, dict) or not options:
+            raise _Unsupported
+        for option, label in options.items():
+            if (
+                type(option) is not str
+                or not option.strip()
+                or option in used
+                or type(label) is not str
+                or not label.strip()
+            ):
+                raise _Unsupported
+            used.add(option)
+    return data
+
+
+def _schedule(ranks, total, selected, domains):
+    if any(option not in domains.get(k, {}) for k, option in selected.items()):
+        raise _Unsupported
     raw = attack_worker.ask(
-        {"rank_lookup": {"ranks": ranks, "total": total, "branches": []}}
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "branches": sorted(selected.items()),
+            }
+        }
     )
     if not isinstance(raw, dict) or raw.keys() != dict(ranks).keys():
         raise _Unsupported
@@ -245,31 +280,68 @@ def _milestones(ranks, total):
             row = _Schedule.model_validate(raw[key])
         except ValidationError as exc:
             raise _Unsupported from exc
-        if row.pending != (level >= row.at):
+        pick = selected.get(key)
+        due = level >= row.at
+        if (
+            row.selected != pick
+            or row.pending != (due and pick is None)
+            or (pick is not None and not due)
+        ):
             raise _Unsupported
-        seen = set()
+        seen = {}
         previous = (0, 0)
         entries = []
+        found = False
         for item in row.occurrences:
             position = (item.rank, item.index)
+            prior = seen.get(item.anchor)
+            conditional = item.owner != key
             if (
-                item.owner != key
-                or item.rank > level
-                or position <= previous
-                or item.repeat != (item.anchor in seen)
+                item.rank > level
+                or position < previous
                 or not item.title.strip()
+                or (
+                    conditional
+                    and (item.owner != pick or item.rank < row.at or item.repeat)
+                )
+                or (position == previous and not conditional)
+                or item.repeat != (prior is not None)
+                or (
+                    prior
+                    and (prior[0] >= item.rank or prior[1:] != (item.owner, item.title))
+                )
             ):
                 raise _Unsupported
             previous = position
-            seen.add(item.anchor)
+            found |= conditional
+            seen[item.anchor] = (item.rank, item.owner, item.title)
             entries.append(dict(level=item.rank, title=item.title, repeat=item.repeat))
+        if found != (pick is not None):
+            raise _Unsupported
         schedules[key] = dict(level=level, pending=row.pending, entries=entries)
+        if pick is not None:
+            schedules[key]["selected"] = domains[key][pick]
     return schedules
 
 
-def _growth(ranks, total, abilities):
+def _observed(ranks, total, sheet):
+    if sheet.starting_class is not None and sheet.starting_class not in dict(ranks):
+        raise _Unsupported
+    if sheet.subclasses:
+        result = _schedule(ranks, total, sheet.subclasses, _domains(ranks, total))
+    else:
+        result = deepcopy(_milestones(ranks, total))
+    if sheet.starting_class is not None:
+        result[sheet.starting_class]["starting"] = True
+    return result
+
+
+def _growth(ranks, total, abilities, first=None):
     # Lists may be sorted for display. They do not establish starting order.
-    first = ranks[0][0] if len(ranks) == 1 else None
+    if first is not None and first not in dict(ranks):
+        raise _Unsupported
+    if len(ranks) == 1:
+        first = ranks[0][0]
     score = abilities.get("con")
     if type(score) is not int or not 1 <= score <= 30:
         score = None
@@ -335,7 +407,7 @@ def compare_progression(snapshots):
             if entry:
                 view["progression"]["entry"] = entry
             try:
-                view["progression"]["milestones"] = deepcopy(_milestones(keys, level))
+                view["progression"]["milestones"] = _observed(keys, level, record.sheet)
             except _Unsupported:
                 pass
             try:
@@ -353,7 +425,9 @@ def compare_progression(snapshots):
                         visible[key]["change"] = rule.copy()
             except _Unsupported:
                 pass
-            view["progression"]["growth"] = _growth(keys, level, record.sheet.abilities)
+            view["progression"]["growth"] = _growth(
+                keys, level, record.sheet.abilities, record.sheet.starting_class
+            )
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

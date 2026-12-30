@@ -373,3 +373,25 @@ and expects 1d6 and 8 in each case.
    retains its features and HP comparison, an exact retry does not
    create another revision and mismatched retries fail. Verify the
    shared view in both hosts. Preserve balance and acquisition holds.
+
+## Reader rollout
+
+The [existing schedule](https://github.com/Drakosfire/RulesIngestion/pull/464)
+is sufficient for eligibility. [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
+adds the request for labels. The compiled program stays at 31a43165ff56.
+The source order and selected keys are observations of this revision.
+An omitted observation emits no new JSON key, preserving earlier
+request digests. Reject writes of populated keys until the rollback
+image understands them. A reader deployment alone does not enable
+the editor.
+
+Previously, strictly increasing table positions discarded valid
+responses. Every eligible singleton here shares a table position.
+Use owner, local level, index and distinct anchor. A later repeated
+anchor must retain its owner and title. Options from another source
+cannot authorize a feature. Only public schedules and menus are cached.
+Read the selected occurrences separately for each revision.
+
+Run the rank release suite with the installed worker, private revision
+lineage and Players owner tests, both sheet modes and typecheck. Keep
+the saved observation gate until the reader has been verified live.
