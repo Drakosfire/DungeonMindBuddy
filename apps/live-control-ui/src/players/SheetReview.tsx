@@ -7,6 +7,7 @@ import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,ori
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {SkillChoices,untrained} from "./SkillChoices";
 import {ScoreBuilder,manual} from "./ScoreBuilder";
+import {FeatChoices,withoutFeats} from "./FeatChoices";
 import {Changes,labels} from "./SheetView";
 
 export type Mode="add"|"update"|"source"|"correct";
@@ -126,7 +127,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [building,mark]=useState(false),[selecting,markSkills]=useState(false);
-  const choosing=building||selecting;
+  const [electing,markFeats]=useState(false);
+  const choosing=building||selecting||electing;
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
@@ -196,7 +198,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     if(choosing||!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:levelFree?{...manual(untrained(withoutChoices(draft))),level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -212,7 +214,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   function update(next:Sheet){
     const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
       next.species!==draft.species||JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
-    setDraft(changed?untrained(next):next);
+    setDraft(changed?withoutFeats(untrained(next)):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
@@ -244,6 +246,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           This sheet has no level</label>
         {levelFree?<div className="pc-fields">
           <p>Keep the PDF and its reading. History will use revision numbers.</p>
+          {draft.elective_choices&&<p>Feat choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_skills&&<p>Starting skill choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_scores&&<p>Starting scores will become manual values.</p>}
           {(draft.starting_class||draft.subclasses)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
@@ -252,20 +255,25 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
-        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
+        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting||electing}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
           {draft.level===1&&
-            <fieldset className="pc-wide" disabled={selecting}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
+            <fieldset className="pc-wide" disabled={selecting||electing}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={building}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building||selecting}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
+              set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses])}/></fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building||electing}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses])}/></fieldset>}</>}/>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.elective_choices])}/></fieldset>}</>}/>}
+        {!levelFree&&prior?.sheet.elective_choices&&!draft.elective_choices&&<p>Feat choices removed. Choose again or keep only printed values.</p>}
         {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
-        {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutChoices(draft))),level:null}:draft}/>}
+        {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}
       {building&&<p role="status">Apply or discard your starting scores to save.</p>}
+      {electing&&<p role="status">Apply or discard your feats to save.</p>}
       {selecting&&<p role="status">Apply or discard your starting skills to save.</p>}
       <button className="pc-gold" disabled={choosing||!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
         {retry?"Retry save":prior?"Save new version":"Save to roster"}</button>
