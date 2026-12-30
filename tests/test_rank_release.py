@@ -116,9 +116,7 @@ def test_incomplete_never_looks_up(monkeypatch):
     ],
 )
 def test_invalid_is_absent_and_not_cached(monkeypatch, bad):
-    answers = iter(
-        [bad, {"total": 6, "bonus": 3}, {"status": "invalid"}, {"status": "invalid"}]
-    )
+    answers = iter([bad, {"total": 6, "bonus": 3}, *[{"status": "invalid"}] * 3])
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert "progression" not in first
@@ -292,7 +290,11 @@ def test_slot_refusal_retries_without_losing_other_fields(monkeypatch, bad):
     responses = iter(
         [{"total": 6, "bonus": 3}, None, bad, None, ok, {"status": "invalid"}]
     )
-    monkeypatch.setattr(attack_worker, "ask", lambda _: next(responses))
+    monkeypatch.setattr(
+        attack_worker,
+        "ask",
+        lambda payload: None if "growth" in payload["rank_lookup"] else next(responses),
+    )
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert first["progression"] == dict(total=6, bonus=3)
     assert second["progression"]["capacity"] == ok
@@ -563,3 +565,23 @@ def test_bad_growth_is_omitted_and_retried(monkeypatch, bad):
     a, b = progression.compare_progression([source, source])
     assert a["progression"] == dict(total=1, bonus=2)
     assert b["progression"]["growth"] == dict(pools={"8": 1}, base=8)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+@pytest.mark.parametrize("missing", ["pools", "selection", "windows"])
+def test_growth_survives_unavailable_spell_data(monkeypatch, missing):
+    ask = attack_worker.ask
+    seen = []
+
+    def lookup(payload):
+        if missing in payload["rank_lookup"]:
+            seen.append(missing)
+            return {"status": "invalid"}
+        return ask(payload)
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    source = snapshot("Wizard 1", 1)
+    source.sheet.abilities = {"con": 14}
+    (view,) = progression.compare_progression([source])
+    assert seen == [missing]
+    assert view["progression"]["growth"] == dict(pools={"6": 1}, base=8)

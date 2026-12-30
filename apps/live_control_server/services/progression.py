@@ -338,18 +338,21 @@ def compare_progression(snapshots):
                 view["progression"]["milestones"] = deepcopy(_milestones(keys, level))
             except _Unsupported:
                 pass
-            capacity = _capacity(keys, level)
-            if capacity.shared or capacity.independent:
-                view["progression"]["capacity"] = capacity.model_dump()
-                owners = (
-                    set(capacity.shared.owners if capacity.shared else [])
-                    | capacity.independent.keys()
-                )
-                choices = _selection(keys, level, frozenset(owners))
-                visible = deepcopy(choices)
-                view["progression"]["selection"] = visible
-                for key, rule in _windows(keys, level, frozenset(owners)).items():
-                    visible[key]["change"] = rule.copy()
+            try:
+                capacity = _capacity(keys, level)
+                if capacity.shared or capacity.independent:
+                    view["progression"]["capacity"] = capacity.model_dump()
+                    owners = (
+                        set(capacity.shared.owners if capacity.shared else [])
+                        | capacity.independent.keys()
+                    )
+                    choices = _selection(keys, level, frozenset(owners))
+                    visible = deepcopy(choices)
+                    view["progression"]["selection"] = visible
+                    for key, rule in _windows(keys, level, frozenset(owners)).items():
+                        visible[key]["change"] = rule.copy()
+            except _Unsupported:
+                pass
             view["progression"]["growth"] = _growth(keys, level, record.sheet.abilities)
         except _Unsupported:
             continue
