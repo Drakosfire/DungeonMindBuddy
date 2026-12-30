@@ -1,7 +1,7 @@
 """Make request wording v2 for World openings with document creation available."""
 
 DESCRIPTIONS = {
-    "write_document": "Create a playable Adventure with scene cards from a saved outline, or a new Build page, recap, outline, brief or other named document. "
+    "write_document": "Create a new Build page, recap, outline, brief or other named document. "
                       "Write it from scratch, supplied notes or ideas developed together. "
                       "Choose this when asked to create the document or save an existing draft as a new page.",
     "discuss": "Respond in chat. Give ideas, ask questions or write prose when conversation is the "
@@ -54,6 +54,12 @@ def describe_make(action, *, wording=None):
     if "write_document" not in work.options:
         return action
     descriptions = {key: DESCRIPTIONS[key] for key in work.options}
+    if wording == "adventure_v3":
+        descriptions["write_document"] += (
+            " Also create a new playable Adventure with scene cards from a saved Build outline. "
+            "Keep the outline. This does not start play or prepare combat."
+        )
+        wording = "reply_scope_v2"
     if wording == "reply_scope_v2":
         descriptions["discuss"] = REPLY_DISCUSSION
     if wording in ("save_scope_v1", "reply_scope_v2") and "graph_add" in descriptions:

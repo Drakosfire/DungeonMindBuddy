@@ -205,7 +205,7 @@ from .document_edit_question import EditTitleQuestion, EditTitleReply
 
 DOCUMENT = Capability(
     document_journal.WRITE,
-    "Create a new playable Adventure from a saved outline, or save a new standalone Build document or recap now, including saving supplied or earlier writing "
+    "Save a new standalone Build document or recap now, including saving supplied or earlier writing "
     "as a new page. A discussion, chat draft, hypothetical, quotation, preview, correction to an existing "
     "page or request for a Graph object does not request creation.",
     None, "Save one new standalone document in this World.", DocumentQuestion, DocumentReply, document_journal.verified_change,

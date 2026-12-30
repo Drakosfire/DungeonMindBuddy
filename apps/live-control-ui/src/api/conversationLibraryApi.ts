@@ -101,7 +101,7 @@ export function isSavedDocument(value: unknown, turn: Record<string, unknown>): 
     && !('graph_write_receipt' in turn || 'saved_passage' in turn || 'prepared_roster' in turn || 'user_question' in turn)
     && uuid(link.turn_id) && link.turn_id === turn.turn_id && uuid(link.document_id) && uuid(link.work_revision_id)
     && typeof link.title === 'string' && Boolean(link.title.trim()) && isChange(link.change)
-    && (!adventure || (link.change.before !== null && typeof link.plan_scene_id === 'string'
+    && (!adventure || (typeof link.plan_scene_id === 'string'
       && /^scene:[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(link.plan_scene_id)));
 }
 

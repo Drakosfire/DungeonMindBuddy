@@ -38,8 +38,9 @@ class Archive(Closed):
     inverse: Literal[True] = True
 
 
-def document_id(turn):
-    return uuid5(turn, "create:world-plan")
+def document_id(turn, source):
+    # The immutable allocation binds the exact originating revision even after later edits.
+    return uuid5(turn, f"create:world-plan:{source.document_id}:{source.work_revision_id}")
 
 
 def beat_id(turn):
@@ -70,7 +71,7 @@ def create(conn, turn, actor, target, markdown):
             or locate(conn, turn, actor, target.observed, selector=target.selector) != (target.selector, target.source)):
         raise Conflict("Adventure destination or source changed")
     scene = check_cards(turn.turn_id, markdown)
-    ident = document_id(turn.turn_id)
+    ident = document_id(turn.turn_id, target.source)
     now = repository.now_utc()
     repository.insert_work_object(conn, WorkObject(
         kind="plan", work_object_id=ident, world_id=turn.world_id, title=target.title, status="active",
@@ -78,6 +79,9 @@ def create(conn, turn, actor, target, markdown):
         object_revision=1, created_at=now, updated_at=now))
     service.commit_plan_in_connection(conn, str(ident), markdown, expected_revision=1, expected_world_id=turn.world_id)
     saved = PlanVersion.locked(conn, turn.world_id, ident)
+    if sum(t.casefold() == target.title.casefold() for _, t, _ in repository.list_world_plan_options(
+            conn, world_id=turn.world_id)) != 1:
+        raise Conflict("Adventure title now ambiguous")
     if saved.content_sha256 != sha256_utf8(markdown) or saved.title != target.title:
         raise Conflict("Adventure differs from requested cards")
     return Created(turn_id=turn.turn_id, actor_key=actor, conversation_id=turn.conversation_id, before=None,
@@ -86,9 +90,13 @@ def create(conn, turn, actor, target, markdown):
 
 def archive(conn, turn, current):
     obj = repository.lock_work_object(conn, current.document_id)
-    if (current.document_id != document_id(turn) or not obj or obj.current_revision_id != current.work_revision_id
+    if (not obj or obj.current_revision_id != current.work_revision_id
             or obj.kind != "plan" or obj.status != "active" or obj.world_id != current.world_id):
         raise Conflict("Adventure changed")
+    if conn.execute("""SELECT 1 FROM play.run WHERE playable_work_object_id=%s
+            UNION ALL SELECT 1 FROM combat.scene_template WHERE document_id=%s LIMIT 1""",
+            (current.document_id, current.document_id)).fetchone():
+        raise Conflict("Adventure already used in play or encounter preparation")
     version = current.object_revision + 1
     result = repository.update_work_object(conn, obj.model_copy(update={
         "status": "discarded", "object_revision": version, "updated_at": repository.now_utc()}),

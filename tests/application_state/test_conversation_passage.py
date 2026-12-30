@@ -3423,6 +3423,19 @@ def test_create_playable_adventure(chat, selector):
     with checked_unit_of_work() as conn:
         plan = PlanVersion.locked(conn, WORLD, UUID(link["document_id"]))
         cards = outline(plan.history(conn)[0].markdown)
+    from application_state.agent_conversation import adventure_creation
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.agent_conversation.document_journal import read_receipts
+    with checked_unit_of_work() as conn:
+        source = Version.locked(conn, WORLD, UUID(doc))
+        assert adventure_creation.document_id(UUID(saved["turn_id"]), source) == plan.document_id
+        with pytest.raises(ApplicationStateConflictError):
+            with conn.transaction():
+                conn.execute("""UPDATE agent.passage_receipt SET payload=jsonb_set(payload,
+                    '{source,content_sha256}',to_jsonb(%s::text)) WHERE turn_id=%s AND NOT inverse""",
+                    ("0" * 64, saved["turn_id"]))
+                read_receipts(conn, WORLD, UUID(saved["conversation_id"]),
+                              {UUID(saved["turn_id"]): saved["assistant_text"]})
     assert cards[1].identity == link["plan_scene_id"]
     assert [card.title for card in cards[1:]] == ["Opening", "Choice", "Fight", "Ritual"]
     assert chat.post(repeat=True)["saved_document"] == link

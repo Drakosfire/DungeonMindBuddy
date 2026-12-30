@@ -2270,7 +2270,7 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     assert latest.digest not in (old.digest, current.digest)
     assert domain_question(latest) == domain_question(old)
     actions = []
-    for original in (old, current, latest):
+    for original in (old, current, latest, latest.model_copy(update=dict(make_action_wording="adventure_v3"))):
         parent = type(old).model_validate_json(original.model_dump_json(by_alias=True))
         assert parent.digest == original.digest
         q = domain_question(parent)
@@ -2280,7 +2280,12 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
         vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in first.options})
         link = bind_domain_v1(parent, wire, result(answers={"domain": vote}).model_dump_json())
         actions.append(prepare_action_v1(parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4())), link))
-    before, after, reply = actions
+    before, after, reply, adventure = actions
+    if domain == "make":
+        assert "Adventure with scene cards" in adventure.questions[0].option_descriptions["write_document"]
+        assert "Adventure with scene cards" not in reply.questions[0].option_descriptions["write_document"]
+    else:
+        assert adventure == reply
     if domain != "make":
         assert before == after == reply
         return

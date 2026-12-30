@@ -143,7 +143,15 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
             raise Conflict("Document action differs from its receipt")
         if saved.before is None:
             prove_restored(saved, saved.after, [])
-            if saved.after.document_id != factory.document_id(turn):
+            if isinstance(saved, adventure_creation.Created):
+                saved.source.history(conn)
+                original, _ = saved.after.history(conn)
+                if adventure_creation.check_cards(turn, original.markdown) != saved.plan_scene_id:
+                    raise Conflict("Invalid Adventure link")
+                expected = adventure_creation.document_id(turn, saved.source)
+            else:
+                expected = creation.document_id(turn)
+            if saved.after.document_id != expected:
                 raise Conflict("Wrong first-save allocation")
         else:
             _require_edit(saved)
@@ -153,6 +161,10 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
         undo = None
         if key is not None and saved.before is None:
             undo = factory.Archive.model_validate(reversal)
+            if isinstance(saved, adventure_creation.Created):
+                undo.before.history(conn)
+                if undo.before != saved.after:
+                    raise Conflict("Changed Adventure cannot be archived")
             if (key != uuid5(turn, f"undo:{WRITE}") or undo.turn_id != turn
                     or not undo.before.equivalent(saved.after)
                     or undo.discarded_revision != undo.before.object_revision + 1):
@@ -376,6 +388,8 @@ def undo(conn, world, turn, root, principal, key):
     _authorize(principal, world, saved.actor_key)
     if original is None:
         factory = adventure_creation if isinstance(saved, adventure_creation.Created) else creation
+        if factory is adventure_creation and current != saved.after:
+            raise Conflict("Changed Adventure cannot be archived")
         archived = factory.archive(conn, turn, current)
         _store(conn, archived, key)
         return _inverse(archived)
