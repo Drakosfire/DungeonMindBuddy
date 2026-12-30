@@ -1,5 +1,6 @@
 """Bind accepted, revision-pinned sheets to reviewed funding terms."""
 
+from copy import deepcopy
 from functools import cache
 from hashlib import sha256
 import json
@@ -74,8 +75,27 @@ def release():
 
 def sources(stats, pair=None):
     ranks = action_economy.ranks_for(stats)
-    if len(ranks) != 1 or stats.get("level") != sum(ranks.values()):
+    total = stats.get("level")
+    if not ranks or type(total) is not int or total != sum(ranks.values()):
         return {}
+    context = dict(
+        ranks=sorted(ranks.items()),
+        total=total,
+        origin=(stats.get("species") or "").strip(),
+    )
+    if total > 1:
+        result = attack_worker.ask(dict(funding_sources=context))
+        if result.get("status") == "invalid":
+            return {}
+        qualified = result.get("qualified")
+        check(result.get("total") == total and isinstance(qualified, dict))
+        grants = {}
+        for source, pool in qualified.items():
+            grant = release()[0].get(source)
+            check(grant and grant["accounts"] == [pool] and "selection" not in grant)
+            grants[source] = dict(grant, rank_context=context)
+        return grants
+
     eligible = {
         k: v
         for k, v in release()[0].items()
@@ -90,7 +110,7 @@ def sources(stats, pair=None):
 
     if pair:
         eligible.update(actions.select(stats, pair, next(iter(ranks)), *release()))
-    return eligible
+    return {k: dict(v, rank_context=context) for k, v in eligible.items()}
 
 
 def physical(k):
@@ -98,23 +118,66 @@ def physical(k):
     return "slot:" + k.split(":")[1] if ":" in k and k.split(":")[1].isdigit() else k
 
 
-def observed(stock):
-    # A lower capacity on a later sheet cannot erase the earlier receipt.
-    accounts = release()[1]["accounts"]
-    return {
-        k: left if left is not None and left <= accounts[k]["capacity"] else None
-        for k, (_, left) in stock.items()
-    }
+def rank_context(grants):
+    check(grants)
+    context = next(iter(grants.values()))["rank_context"]
+    check(all(grant["rank_context"] == context for grant in grants.values()))
+    return context
+
+
+def quote(grants, stock):
+    # Preserve the stored receipt across revisions. When a previous balance
+    # exceeds the installed initial capacity, ask for current limits before
+    # presenting the observation. Never initialize an unknown balance.
+    spec = release()[1]
+    context = rank_context(grants)
+    balances = {k: left for k, (_, left) in stock.items()}
+    query = dict(sources=sorted(grants), balances=balances, rank_context=context)
+    if any(
+        left is not None and left > spec["accounts"][k]["capacity"]
+        for k, left in balances.items()
+    ):
+        unknown = dict(query, balances=dict.fromkeys(stock))
+        initial = attack_worker.ask(dict(funding=unknown))
+        check("offers" in initial)
+        for k, left in balances.items():
+            limit = initial["quantities"].get(k, spec["accounts"][k])["capacity"]
+            if left is not None and left > limit:
+                balances[k] = None
+    reply = attack_worker.ask(dict(funding=query))
+    check("offers" in reply and "quantities" in reply)
+    return query, reply
+
+
+def term(spec, choice, quantities):
+    # Keep cached release data immutable, including nested benefit lists.
+    rule = spec["choices"][choice]
+    key = rule["pool"]
+    if key not in quantities:
+        return rule
+    amount = quantities[key]["amount"]
+    benefit = spec["quantities"]["bindings"][key]["benefit"]
+    if benefit is None:
+        check(amount is None)
+        return rule
+    check(type(amount) is int and amount > 0)
+    result = deepcopy(rule)
+    if benefit == "rank_add":
+        result["effect"]["add"] = amount
+    else:
+        check(benefit == "bonus_temporary")
+        for effect in result["effect"]["effects"]:
+            if effect["kind"] == "temporary":
+                effect["amount"] = amount
+    return result
 
 
 def project(grants, reading, stock, turn=None):
     spec = release()[1]
-    query = dict(sources=sorted(grants), balances=observed(stock))
-    reply = attack_worker.ask(dict(funding=query))
-    check("offers" in reply)
+    query, reply = quote(grants, stock)
     routes = []
     for key, offer in reply["offers"].items():
-        c = spec["choices"][key]
+        c = term(spec, key, reply["quantities"])
         witnesses = [
             s
             for s in offer["sources"]
@@ -150,7 +213,12 @@ def project(grants, reading, stock, turn=None):
         },
         routes=routes,
         accounts={
-            k: dict(**spec["accounts"][k], left=query["balances"][k]) for k in stock
+            k: dict(
+                spec["accounts"][k],
+                left=query["balances"][k],
+                capacity=reply["quantities"].get(k, spec["accounts"][k])["capacity"],
+            )
+            for k in stock
         },
     )
 
@@ -199,7 +267,8 @@ def settle(saved, row, x, turn, state):
     check(not any(e.cast == x.cast for e in saved.draft.funding_history))
     query = dict(
         sources=sorted(grants),
-        balances=observed(stock),
+        balances={k: a["left"] for k, a in view["accounts"].items()},
+        rank_context=rank_context(grants),
         choice=x.choice,
         occurrence=x.occurrence,
         face=x.face,
