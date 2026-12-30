@@ -825,3 +825,55 @@ The deployed editor recorded 15–20 ms then 16–17 ms, all 24 with
 class progression and zero later changes. These are warm samples.
 The counter cannot explain the earlier first-pass changes.
 Multiclass histories and unrelated feat benefits remain open.
+
+## Live HP gains
+
+[RulesEngine #126](https://github.com/Drakosfire/RulesEngine/pull/126)
+and the [frozen replay](https://github.com/Drakosfire/RulesIngestion/pull/506)
+use the same score assignment and chronological increases. Gains
+use the preceding modifier. A later increase credits the attained
+levels without erasing earlier minimums. The comparison excludes
+other bonuses and never replaces printed maximum or current HP.
+
+The reader (#10296 and #10297) shipped in run 52782561580 at
+6f9ddf033d9a. Keep this rollback floor after saving observations.
+Both save formats on that release refuse new gain histories.
+Existing Fighter Rowan retained 1d10 and 12 fixed base HP. In the
+disposable twelve-character Combat encounter at revision 16, both
+passes showed progression, 15–20 ms and 16–18 ms respectively,
+with zero later changes.
+
+The writer (#10298 and #10299) passed 132 focused backend checks
+on each head, 113 UI checks, typecheck and five isolated database
+tests. The Wizard test saved ten revisions. The ninth combined a
+fixed gain and two ones, reached 20 base HP, and kept 40 printed
+maximum and 9 current HP. The tenth started with Constitution 8
+and reached 10 at level four after three rolls of one. It gave
+12, while reloading the ninth still gave 20. Invalid or incomplete
+observations failed before saving. Reusing a request with a changed
+roll conflicted. Reviewed desktop and 360 px layouts with real
+Fighter decisions.
+
+A comparison can fail independently of earned Hit Dice. Preserve
+the dice pool without silently replacing a missing history with
+a fixed reference. Reapplying feats or discarding a pending check
+keeps recorded rolls. Changing the assignment or class context
+clears the dependent choices in the draft. The comparison requires
+a complete single-class assignment and election sequence. Missing
+observations stay absent until explicitly applied. A fixed gain
+below the supported minimum remains unresolved.
+
+Run 52784087624 activated a598aa89cf9b with public readiness 200.
+Repeat on the disposable Rowan draft from the score check. Choose
+Constitution +2 at level four instead of splitting the increase.
+Apply feats and open HP gains. Leave level two fixed. Enter 1 at
+levels three and four. Apply rolls and fixed gains. The breakdown
+showed 18, 20 and 26 with four points of credit only at level four.
+The printed maximum stayed 12. Close without saving. Rowan remained
+level one.
+
+The automatic binding encounter had an active editor lock on the
+writer run. Leave that view open. The alternate Grant choices
+encounter at revision 15 showed progression for all six characters,
+14–17 ms then 15–17 ms and zero later changes. Both releases used
+#sheet-timing. The second sample covers fewer characters.
