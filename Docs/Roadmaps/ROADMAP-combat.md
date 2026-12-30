@@ -20,6 +20,15 @@ Separate calculations, GM decisions and committed effects. Require every
 branch before certifying a clause. Use the [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
 Keep production and inference outside this proof.
 
+**Verified in isolated Combat** · All 45 shared clauses have
+[replay evidence and limits](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/shared).
+Two runs matched across 212 initial cases, 153 saved decisions, 59 refusals
+and 35 follow-ups. Of the successes, 44 wrote entity fields and 109 recorded
+decisions. Ten recovery probes checked the installed resource ledger.
+The catalog links the shared actor evidence separately from each entry's
+execution status. The eight conditional clauses and complete character
+verification remain open. No production rollout.
+
 ### H4 and H5 · Every legal first-level configuration
 
 **Verified offline** · [Findings and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/population).
