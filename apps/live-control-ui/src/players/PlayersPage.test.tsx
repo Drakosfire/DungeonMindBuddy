@@ -2093,3 +2093,23 @@ it.each(["current","unknown","changed"])("preserves unprepared observations on s
   }
   read.mockRestore();
 });
+
+
+it.each([false,true])("keeps feature observations on their own class and revision (combat=%s)",combat=>{
+  const record={...records[1],sheet:{...records[1].sheet,
+    level:4,classes:"Pilot 3 / Scout 1",feature_choices:{program:"f".repeat(64),picks:{crew:["chart"]}}},
+    progression:{total:4,bonus:2,milestones:{
+      pilot:{level:3,pending:false,entries:[
+        {level:2,title:"Training",repeat:false,choices:["Read charts"]},
+        {level:3,title:"Advanced",repeat:false,improvements:["Read charts"]}]},
+      scout:{level:1,pending:false,entries:[{level:1,title:"Training",repeat:false,choices:null}]}}}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Class progression"));
+  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Training — Read charts");
+  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Advanced — Read charts");
+  expect(screen.getByText("Scout 1").parentElement).toHaveTextContent("Training — choice unrecorded");
+  view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
+  expect(screen.getByText(/Recorded feature choices couldn’t be verified/)).toBeInTheDocument();
+  expect(screen.queryByText(/Read charts/)).toBeNull();
+});

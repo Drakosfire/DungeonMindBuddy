@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, PositiveInt, ValidationError
 
 from application_state.errors import ApplicationStateConflictError
 
-from . import attack_worker
+from . import attack_worker, feature_choices
 from .action_economy import ranks_for
 
 
@@ -335,7 +335,8 @@ def _schedule(ranks, total, selected, domains):
             previous = position
             found |= conditional
             seen[item.anchor] = (item.rank, item.owner, item.title)
-            entries.append(dict(level=item.rank, title=item.title, repeat=item.repeat))
+            entries.append(dict(level=item.rank, title=item.title, repeat=item.repeat,
+                                _owner=item.owner, _anchor=item.anchor))
         if found != (pick is not None):
             raise _Unsupported
         schedules[key] = dict(level=level, pending=row.pending, entries=entries)
@@ -623,7 +624,8 @@ def compare_path(classes, level, path):
 
 
 def validate_choices(sheet):
-    if sheet.starting_class is None and not sheet.subclasses and sheet.class_path is None:
+    if (sheet.starting_class is None and not sheet.subclasses
+            and sheet.class_path is None and sheet.feature_choices is None):
         return
     if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
         raise ValueError("Level order must begin with the starting class.")
@@ -632,7 +634,12 @@ def validate_choices(sheet):
         ranks = tuple((row["key"], row["level"]) for row in rows)
         if sheet.starting_class is not None and len(rows) < 2:
             raise ValueError("Only multiclass sheets need a starting class.")
-        _observed(ranks, sheet.level, sheet, saving=True)
+        milestones = _observed(ranks, sheet.level, sheet, saving=True)
+        if sheet.feature_choices is not None:
+            try:
+                feature_choices.resolve(ranks, sheet.level, sheet.subclasses, milestones, sheet.feature_choices)
+            except feature_choices.Unverified as exc:
+                raise ValueError("Review the feature choices for these classes and levels.") from exc
         if sheet.class_path is not None:
             compare_path(sheet.classes, sheet.level, sheet.class_path)
     except ApplicationStateConflictError as exc:
@@ -853,6 +860,16 @@ def compare_progression(snapshots):
                         )
                     except _Unsupported:
                         continue
+            for current, keys, sheet in additions:
+                try:
+                    feature_choices.annotate(keys, current["total"], sheet, current["milestones"])
+                except feature_choices.Unverified:
+                    continue
         except ApplicationStateConflictError:
             pass
+    for current, _, _ in additions:
+        for scope in current["milestones"].values():
+            for item in scope["entries"]:
+                item.pop("_owner")
+                item.pop("_anchor")
     return result
