@@ -2069,11 +2069,12 @@ class DirectNativeSourceBatch:
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
-        if prepared.record_catalog:
+        database = getattr(prepared.repository, "record_database", None)
+        if prepared.record_catalog and database is not None:
             # Catalog revalidation uses a separate read-only connection. Each
             # grant and release still gets a fresh authorized record snapshot.
             try:
-                scope.enter_context(prepared.repository.record_database.reuse_record_read_connection())
+                scope.enter_context(database.reuse_record_read_connection())
             except PersistenceUnavailableError:
                 # Only setup is optional. Let each check open its own connection
                 # inside the existing ordered read and recovery path.
