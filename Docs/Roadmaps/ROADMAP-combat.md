@@ -138,11 +138,15 @@ printed scores and manual skills separate.
 
 **Class spell lists** · [Spellbook verification](../Reports/REPORT-rank-projection.md#spellbook-gains-and-observations)
 covers ranked gains, recording and changing preparation. Cold
-loading remains open. [Earned alternatives](https://github.com/Drakosfire/RulesIngestion/pull/527)
-are next. Derive choices from the earned features, keep unobserved
-choices open and gate later improvements on the exact prior choice.
-Check Cleric and Druid together, including the shared display name.
-Do not infer the benefits of choosing an option.
+loading remains open.
+
+**Earned feature choices** · [Live revision checks](../Reports/REPORT-rank-projection.md#earned-feature-observations)
+verified the shared reader and Players editor for Cleric and Druid.
+Four groups, eight options and four later dependencies are represented.
+An observation does not award a mechanical benefit. Next verify
+[replaceable Hunter options](https://github.com/Drakosfire/DungeonOverMind/pull/813)
+at class levels three and seven. Separate correction from replacement
+after either kind of rest. Keep a stable identity for unchanged choices.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
