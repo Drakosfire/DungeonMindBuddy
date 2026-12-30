@@ -146,6 +146,8 @@ def options(request: Request, response: Response, world_id: str, body: ClassOpti
             if body.class_path is not None:
                 return compare_path(body.classes, body.level, body.class_path)
             return class_options(body.classes, body.level)
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Couldn’t check level order. Try again.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -180,7 +182,8 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
             raise HTTPException(422, str(exc)) from None
 
 
-class SkillRequest(ClassRanks):
+class SkillRequest(ClassOptionRequest):
+    starting_class: store.Name | None = None
     starting_scores: store.StartingScores | None = None
     elective_choices: store.ElectiveChoices | None = None
     background: store.Text
