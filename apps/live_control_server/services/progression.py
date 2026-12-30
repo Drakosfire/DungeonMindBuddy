@@ -613,7 +613,7 @@ def class_options(classes, level):
                          title=d.title, count=d.count, options=d.options)
                     for key, d in groups
                 ]
-    except feature_choices.Unverified as exc:
+    except (_Unsupported, feature_choices.Unverified) as exc:
         raise ValueError("Couldn’t verify class features. Try again.") from exc
     return rows
 

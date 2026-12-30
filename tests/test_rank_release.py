@@ -2643,3 +2643,21 @@ def test_earned_menus_cover_every_level_with_no_default():
     cleric, druid = progression.class_options("Druid 7 / Cleric 6", 13)
     assert len(cleric["features"]) == 1 and len(druid["features"]) == 2
     assert "features" not in progression.class_options("Fighter 20", 20)[0]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_menu_rechecks_schedule_after_independent_eviction(monkeypatch):
+    assert progression.class_options("Druid 7", 7)[0]["features"]
+    progression._milestones.cache_clear()
+    calls = []
+
+    def broken(query):
+        calls.append(query["rank_lookup"])
+        return {"status": "invalid"}
+
+    with monkeypatch.context() as context:
+        context.setattr(attack_worker, "ask", broken)
+        with pytest.raises(ValueError, match="verify class features"):
+            progression.class_options("Druid 7", 7)
+    assert len(calls) == 1 and calls[0]["branches"] == []
+    assert progression.class_options("Druid 7", 7)[0]["features"]
