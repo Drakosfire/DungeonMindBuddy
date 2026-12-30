@@ -35,6 +35,7 @@ from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES, MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES, NativeTextSpanPin,
 )
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+from dungeonmind.infrastructure.postgres.record_source_release import record_source_release_is_current
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from application_state.agent_conversation.native_statement_input import canonical
 from application_state.agent_conversation.native_corpus import (
@@ -317,8 +318,19 @@ def check_record_source_release(context):
         )
     except PermissionError as exc:
         raise ValueError("Selected source authority is unavailable") from exc
-    if fresh.source_view.epoch != context.authority.acquisition_epoch:
-        raise ValueError("Selected source authority changed during the read")
+    authority = context.authority
+    if fresh.source_view.epoch == authority.acquisition_epoch:
+        return
+    database = getattr(context.repository, "record_database", None)
+    if (
+        fresh.source_view.epoch > authority.acquisition_epoch
+        and database is not None
+        and record_source_release_is_current(
+            database, space_id=authority.native_world_id, acquired_epoch=authority.acquisition_epoch,
+        )
+    ):
+        return
+    raise ValueError("Selected source authority changed during the read")
 
 
 def open_native_corpus_member(prepared, evidence_ref_id):
