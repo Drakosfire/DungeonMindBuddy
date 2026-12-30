@@ -51,7 +51,7 @@ export function ClassPath({sheet,rows,world,catalog,set,mark}:{
     pending.current?.abort();pending.current=null;wait(false);change(undefined);show(undefined);
     fail("");edit(false);mark(false);
   }
-  async function check(path:Path){
+  async function check(path:Path,orderOnly=false){
     if(pending.current)return;
     const controller=new AbortController();
     const {classes,level}=sheet,{native_world_id,binding_version}=catalog;
@@ -59,11 +59,11 @@ export function ClassPath({sheet,rows,world,catalog,set,mark}:{
     try{
       const response=await api(world,"/class-options",{method:"POST",signal:controller.signal,
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({native_world_id,binding_version,classes,level,class_path:path})});
+        body:JSON.stringify({native_world_id,binding_version,classes,level,class_path:orderOnly?{order:path.order,observations:[]}:path})});
       const result:Timeline=await response.json();
       if(controller.signal.aborted)return;
       if(!result.steps||!result.entries)throw Error("Level order unavailable. Try again.");
-      show(result);edit(false);
+      show(result);edit(orderOnly&&path.observations.length>0);
     }catch(e){if(!controller.signal.aborted)fail(message(e));}
     finally{if(!controller.signal.aborted){pending.current=null;wait(false);}}
   }
@@ -95,7 +95,9 @@ export function ClassPath({sheet,rows,world,catalog,set,mark}:{
         Level {order.length+1}
         {remaining.map(({key,n})=><button type="button" key={key} onClick={()=>{
           const path={order:[...order,key],observations};
-          change(path);if(path.order.length===sheet.level)void check(path);
+          // Rebuild the inputs from the order alone. A retained, unverified
+          // observation must never prevent its own correction.
+          change(path);if(path.order.length===sheet.level)void check(path,true);
         }}>{title(key)} · {n} left</button>)}
       </div>}
       {checked&&<><small>Use scores at the time. Leave unknown scores blank.</small>
@@ -111,7 +113,7 @@ export function ClassPath({sheet,rows,world,catalog,set,mark}:{
       <button type="button" onClick={reset}>Cancel order</button>
       {!busy&&!remaining.length&&(checked&&!editing?
         <button type="button" onClick={()=>{set({...sheet,class_path:draft});reset();}}>Use order</button>:
-        <button type="button" onClick={()=>void check(draft)}>{error?"Retry check":"Check scores"}</button>)}
+        <button type="button" onClick={()=>void check(draft,!checked)}>{error?"Retry check":"Check scores"}</button>)}
     </div>
   </div>;
 }
