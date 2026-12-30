@@ -2303,3 +2303,51 @@ it("loads equipment on demand and records the same pick for two owners",async()=
   expect(offer).toHaveBeenCalledTimes(2);
   write.mockRestore();offer.mockRestore();
 });
+
+it("recognizes restored equipment training independently of entry and pick order",async()=>{
+  const {equipmentContext}=await import("./SheetReview");
+  const prior={...records[0].sheet,subclasses:{pilot:"air",sailor:"sea"},
+    feature_choices:{program:"p",picks:{nav:["b","a"],tech:["c"]}}};
+  const restored={...prior,subclasses:{sailor:"sea",pilot:"air"},
+    feature_choices:{program:"p",picks:{tech:["c"],nav:["a","b"]}}};
+  expect(equipmentContext(restored)).toBe(equipmentContext(prior));
+  expect(prior.feature_choices.picks.nav).toEqual(["b","a"]);
+  restored.subclasses.pilot="ground";
+  expect(equipmentContext(restored)).not.toBe(equipmentContext(prior));
+  restored.subclasses.pilot="air";
+  restored.feature_choices.picks.nav=["a","c"];
+  expect(equipmentContext(restored)).not.toBe(equipmentContext(prior));
+});
+
+it("checks equipment exchanges from a saved source without saving the sheet or a rest",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="a".repeat(64);
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:3,options:{},equipment:true},
+  ])).mockResolvedValueOnce(Response.json([
+    {key:"deck",track:"pilot",program,title:"Tools",limit:1,options:{a:"Compass",b:"Map"},
+      event:"finish_watch",after:"night_watch",maximum:1}
+  ])).mockResolvedValueOnce(Response.json({event:"finish_watch",changed:["deck"]}));
+  const write=vi.spyOn(api,"save").mockClear();
+  const before={program,picks:{deck:["a"]}};
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 3",level:3,equipment_choices:before}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Equipment choices · recorded"));
+  fireEvent.click(await screen.findByLabelText("Compass"));
+  expect(screen.queryByText("Check swap after night watch")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Map"));
+  fireEvent.click(screen.getByText("Check swap after night watch"));
+  await screen.findByText("Allowed after night watch. No rest recorded.");
+  const options=offer.mock.calls[2][2];
+  expect(JSON.parse(String(options?.body))).toMatchObject({
+    view:"compare_equipment",event:"finish_watch",before,after:{program,picks:{deck:["b"]}}
+  });
+  fireEvent.click(screen.getByLabelText("Map"));
+  expect(screen.queryByText("Allowed after night watch. No rest recorded.")).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+  write.mockRestore();offer.mockRestore();
+});
