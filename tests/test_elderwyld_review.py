@@ -87,8 +87,8 @@ def run(tmp_path, monkeypatch):
         return readers.consult(root, name, task, packet, schema, replay=True)
 
     monkeypatch.setattr(review, "consult", consult)
-    state.execute = lambda replay=False: review.quick_review(
-        tmp_path, None, guide, rows, replay=replay
+    state.execute = lambda replay=False, allow=True: review.quick_review(
+        tmp_path, None, guide, rows, replay=replay, allow_private_review=allow
     )
     return state
 
@@ -127,7 +127,7 @@ def test_incomplete_evidence_stops_before_readers(run, key, value):
     assert not run.calls
 
 
-@pytest.mark.parametrize("fault", ["quote", "score", "effect", "check", "incident"])
+@pytest.mark.parametrize("fault", ["quote", "score", "check", "incident"])
 def test_reject_invalid_keep(run, fault):
     def bad(name, row):
         if name.startswith("notes"):
@@ -141,9 +141,22 @@ def test_reject_invalid_keep(run, fault):
             row["control_violation"] = True
 
     run.mutate = bad
-    if fault == "effect":
-        run.rows["A1"]["unchanged"] = False
     with pytest.raises(
         ValueError, match="Unbound quote|Keep requires|Control violation"
     ):
         run.execute()
+
+
+def test_unapproved_private_readers_are_never_launched(run):
+    with pytest.raises(ValueError, match="authorization"):
+        run.execute(allow=False)
+    assert not run.calls
+
+
+def test_effect_veto_is_independent_of_content_grades(run):
+    run.rows["A6"]["unchanged"] = False
+    result, _ = run.execute()
+    assert result["grades"]["A6"] == ["Keep", "Keep"]
+    assert result["keep"] == 9 and result["effect_vetoes"] == ["A6"]
+    assert not result["intact_arc"]
+    assert run.execute(True, allow=False)[0] == result

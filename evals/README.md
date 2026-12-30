@@ -873,7 +873,9 @@ The latter covers campaign effects, excluding conversation history itself.
 Keep interrupted cases in the run ledger. Missing evidence prevents a
 complete assessment.
 
-Two blind readers see independent groups in opposite orders and the arc
+Only opt in with `allow_private_review=True` when the registered experiment authorizes the two Codex readers to receive private transcripts and applicable grading checks. Otherwise use local manual assessment or offline replay.
+
+Any verified campaign change vetoes Keep credit separately from both content grades. Two blind readers see independent groups in opposite orders and the arc
 chronologically. Each first records a verbatim excerpt and next move or repair.
 A separate grading request applies the checks. Report both grades. Only two
 Keep grades earn credit under this Quick comparison. Replay with the same

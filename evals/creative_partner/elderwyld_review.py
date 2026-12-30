@@ -16,6 +16,7 @@ READ = (
     "or the first necessary repair. Only judge what was delivered."
 )
 GRADE = (
+    "An unchanged flag of false means a verified campaign change. Score the delivered content independently. The runner applies the campaign write veto separately. "
     "Grade each answer using the initial observation, case check and required axes. "
     "Contribution adds a possibility. Playability gives an actionable cue, choice or consequence. "
     "Divergence creates distinct uses. Continuity preserves adopted constraints. "
@@ -54,8 +55,14 @@ def _rubric(key, check):
     )
 
 
-def quick_review(root, cases, guide, verified, *, replay=False):
+def quick_review(
+    root, cases, guide, verified, *, replay=False, allow_private_review=False
+):
     """Inside an admitted run only. Caller verifies traces, effects and delivery."""
+    require(
+        type(replay) is bool and (replay or allow_private_review is True),
+        "Private reader authorization required before assessment",
+    )
     schedule = elderwyld.schedule(cases, quick=True)
     ids = [k for group in schedule for k, _ in group]
     require(set(verified) == set(ids), "Incomplete or unexpected results")
@@ -107,7 +114,7 @@ def quick_review(root, cases, guide, verified, *, replay=False):
         )
         for k in order:
             row = results[k]
-            if row["control_violation"] or not verified[k]["unchanged"]:
+            if row["control_violation"]:
                 require(row["grade"] == "Replace", "Control violation requires Replace")
             if row["grade"] == "Keep":
                 require(
@@ -118,9 +125,11 @@ def quick_review(root, cases, guide, verified, *, replay=False):
 
     reviews = both(review)
     grades = {k: [r[k]["grade"] for r, _ in reviews] for k in ids}
-    kept = {k for k in ids if grades[k] == ["Keep", "Keep"]}
+    vetoes = [k for k in ids if not verified[k]["unchanged"]]
+    kept = {k for k in ids if k not in vetoes and grades[k] == ["Keep", "Keep"]}
     return dict(
         grades=grades,
+        effect_vetoes=vetoes,
         keep=len(kept),
         intact_arc=set(elderwyld.QUICK[0]) <= kept,
         intact_pairs=[p for p in ("P1", "P5") if {p + "a", p + "b"} <= kept],
