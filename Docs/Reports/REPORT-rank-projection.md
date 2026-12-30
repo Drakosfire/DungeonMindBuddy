@@ -174,3 +174,34 @@ aligned the generated validator while retaining checks on present
 receipts. The serving line lacked that field. The combined main
 tree passed 105 focused UI tests and type checking. Serving passed
 79 UI, 25 backend and two isolated database checks.
+
+## Class choices
+
+Open a saved sheet in Players or Combat. Under Spells, expand a class
+then a level. Inspecting a name opens its reference. Only the original
+sheet rows can carry an action. A book requirement does not establish
+ownership. A class limit does not tell us what has been prepared.
+Additional grants, replacements and acquisition history need separate
+proof. Unknown or malformed responses leave the existing sheet intact.
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/446),
+[worker comparison](https://github.com/Drakosfire/RulesIngestion/pull/447),
+[catalog](https://github.com/Drakosfire/RulesIngestion/pull/448)
+and [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/110)
+agree on 54,240 decisions for 339 spells across eight sources and
+twenty ranks. Seven source pairs have unresolved evidence, affecting
+140 decisions. Keep those visible apart from ordinary options. The
+other four classes have no ordinary list. No new spell execution claim.
+
+Pin the release worker with progression.json
+`fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14`.
+Run tests/test_rank_release.py with BUDDY_ATTACK_WORKER set to the
+built attacks binary. For Ranger 4 and Sorcerer 3 verify ceilings
+one and two even though the shared pool reaches three. Check the
+book requirement on Wizard 1 and independent Warlock capacity.
+The comparison uses only the rank vector. Retain the printed spells
+and actual balances. Run PlayersPage, combatSheetRead, importSheet
+and SummonAction with the UI type checks. Main passed 29 backend
+checks, two isolated route tests and 81 UI tests. Inspected mixed
+capacity, source differences and nested lists at 340, 360 and
+1,150 pixels with synthetic input. No horizontal overflow observed.
