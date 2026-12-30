@@ -418,6 +418,67 @@ function found(key:string) {
   return {status:"found",saved_turn:fixture({...delivery,message:{...message,key}}).saved_turn};
 }
 
+function disconnected() {
+  vi.useFakeTimers({toFake:["Date","performance","setTimeout","clearTimeout"]});
+  const submit = vi.fn().mockRejectedValue(new Error("Stream disconnected"));
+  const owner = createRecoveringConversation("a","w",current,60_000,submit);
+  sessions.add(owner);
+  owner.bind(baseline);
+  const sendKey = owner.accept(message.text,message.origin)!;
+  return {sendKey,owner,submit};
+}
+
+function running(outcomeKey:string) {
+  const outcome = found(outcomeKey);
+  return {...outcome,saved_turn:{...outcome.saved_turn,status:"running",revision:2,assistant_text:null}};
+}
+
+it.each([[1455,1750],[4160,4250]])("recovers the exact pending Send once its reply saves at %i ms",async (commitsAt,observedAt) => {
+  const {sendKey,owner,submit} = disconnected();
+  const started = Date.now();
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async (_world,key) =>
+    Date.now()-started >= commitsAt ? found(key) : running(key));
+  await vi.advanceTimersByTimeAsync(observedAt-1);
+  expect(owner.snapshot()[0]?.saved?.status).toBe("running");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(owner.snapshot()[0]?.saved).toMatchObject({
+    key:sendKey,turn,conversation,status:"completed",answer:"Make the flood a choice.",
+  });
+  expect(submit).toHaveBeenCalledOnce();
+  expect(vi.mocked(getWorldTurnOutcome).mock.calls.every(([scope,lookup,destination]) =>
+    scope === "w" && lookup === sendKey && destination === conversation)).toBe(true);
+  const reads = vi.mocked(getWorldTurnOutcome).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(reads);
+});
+
+it.each(["unseen","foreign"] as const)("keeps normal backoff for a %s outcome",async outcome => {
+  const {owner,submit} = disconnected();
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async (_world,key) => {
+    if (outcome === "unseen") return {status:"unseen"};
+    const response = running(key);
+    return {...response,saved_turn:{...response.saved_turn,conversation_id:turn}};
+  });
+  await vi.advanceTimersByTimeAsync(2249);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(2);
+  expect(submit).toHaveBeenCalledOnce();
+  expect(owner.snapshot()[0]?.saved).toBeUndefined();
+});
+
+it("keeps the regular backoff after the short pending window",async () => {
+  const {submit} = disconnected();
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async (_world,key) => running(key));
+  await vi.advanceTimersByTimeAsync(7249);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(11);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(12);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(13);
+  expect(submit).toHaveBeenCalledOnce();
+});
+
 it.each(["build","plan","play","workspace"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
   lostSend();
   vi.stubGlobal("localStorage",undefined);
