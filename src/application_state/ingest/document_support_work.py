@@ -7,11 +7,12 @@ from uuid import UUID
 
 from psycopg import Connection
 from psycopg.conninfo import make_conninfo
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
 from application_state.cli import assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.unit_of_work import unit_of_work
+from application_state.world_catalog.service import world_read_transaction
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,8 +51,9 @@ def current_document_support_policy(
     """Read the saved digest, audience and recap source revision floor together."""
     if not document_ids:
         return {}
-    with unit_of_work() as conn:
-        rows = conn.execute(
+    # Each projection must see current visibility, even on a reused Send session.
+    with world_read_transaction() as conn, conn.cursor(row_factory=tuple_row) as cur:
+        rows = cur.execute(
             """SELECT page.work_object_id, revision.content_sha256, metadata.visibility_state,
                        metadata.recap_source_revision_floor
                 FROM workspace.world_native_binding AS binding
