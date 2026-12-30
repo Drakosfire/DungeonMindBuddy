@@ -145,7 +145,7 @@ def read(
     else:
         prompt = profiles.REFERENCE + "\n" + json.dumps(profiles.REFERENCE_SCHEMA)
         data = (
-            "Earlier documents\n"
+            "Return one JSON object.\nEarlier documents\n"
             + _section(history)
             + "\nCurrent document\n"
             + _section(current)
