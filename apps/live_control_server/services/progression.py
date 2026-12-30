@@ -596,6 +596,29 @@ def _timeline(ranks, total, path):
 
 
 def class_options(classes, level):
+    """Load the draft menu once, keeping each decision on its own track."""
+    rows = _class_rows(classes, level)
+    ranks = tuple((r["key"], r["level"]) for r in rows)
+    try:
+        schedule = _milestones(ranks, level)
+        decisions = feature_choices.resolve(ranks, level, {}, schedule)
+        for row in rows:
+            groups = sorted(
+                ((key, d) for key, d in decisions.items() if d.track == row["key"]),
+                key=lambda item: (item[1].rank, item[1].title),
+            )
+            if groups:
+                row["features"] = [
+                    dict(program=feature_choices.PROGRAM, key=key, rank=d.rank,
+                         title=d.title, count=d.count, options=d.options)
+                    for key, d in groups
+                ]
+    except (_Unsupported, feature_choices.Unverified) as exc:
+        raise ValueError("Couldn’t verify class features. Try again.") from exc
+    return rows
+
+
+def _class_rows(classes, level):
     ranks = ranks_for({"classes": classes, "level": level})
     if not ranks or level is None:
         raise ValueError(
@@ -630,7 +653,7 @@ def validate_choices(sheet):
     if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
         raise ValueError("Level order must begin with the starting class.")
     try:
-        rows = class_options(sheet.classes, sheet.level)
+        rows = _class_rows(sheet.classes, sheet.level)
         ranks = tuple((row["key"], row["level"]) for row in rows)
         if sheet.starting_class is not None and len(rows) < 2:
             raise ValueError("Only multiclass sheets need a starting class.")

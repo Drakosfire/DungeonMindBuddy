@@ -37,7 +37,52 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
     <button type="button" disabled={page===pdf.numPages} onClick={()=>setPage(page+1)} aria-label="Next page">→</button>
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
-type ClassRow={key:string;level:number;options:Record<string,string>};
+type Feature={program:string;key:string;rank:number;title:string;count:number;options:Record<string,string>};
+type ClassRow={key:string;level:number;options:Record<string,string>;features?:Feature[]};
+
+function FeaturePicks({rows,sheet,set,disabled}:{
+  rows:ClassRow[];sheet:Sheet;set:(sheet:Sheet)=>void;disabled:boolean
+}){
+  const saved=sheet.feature_choices;
+  const entries=rows.flatMap(row=>(row.features??[]).map(group=>({owner:row.key,group})));
+  if(!entries.length&&!saved)return null;
+  const picks=saved?.picks??{};
+  const stale=saved&&Object.entries(picks).some(([id,values])=>!entries.some(({group})=>
+    group.key===id&&saved.program===group.program&&values.length<=group.count&&
+    values.every(value=>Object.hasOwn(group.options,value))));
+  function update(program:string,next:Record<string,string[]>){
+    const copy={...sheet};
+    if(Object.keys(next).length)copy.feature_choices={program,picks:next};
+    else delete copy.feature_choices;
+    set(copy);
+  }
+  if(stale)return <div role="alert">These feature choices don’t match the current rules or levels.
+    Restore the levels or <button type="button" disabled={disabled}
+      onClick={()=>update(saved.program,{})}>Clear feature choices</button>
+  </div>;
+  return <div className="pc-feature-picks">
+    {entries.map(({owner,group})=>{
+      const selected=picks[group.key]??[];
+      return <fieldset key={group.key} disabled={disabled}>
+        <legend>{owner.charAt(0).toUpperCase()+owner.slice(1)} {group.rank} · {group.title}
+          {group.count>1&&" · "+selected.length+" of "+group.count}</legend>
+        <div>{Object.entries(group.options).map(([id,label])=>{
+          const checked=selected.includes(id);
+          return <label key={id}><input type="checkbox" checked={checked}
+            disabled={!checked&&group.count>1&&selected.length>=group.count}
+            onChange={()=>{
+              const next={...picks};
+              const values=checked?selected.filter(v=>v!==id):group.count===1?[id]:[...selected,id];
+              if(values.length)next[group.key]=values.sort();
+              else delete next[group.key];
+              update(group.program,next);
+            }}/> {label}</label>;
+        })}</div>
+      </fieldset>;
+    })}
+    <small>Records choices only. Leave unknown choices blank.</small>
+  </div>;
+}
 
 function withoutChoices(sheet:Sheet){
   const next={...sheet};
@@ -100,9 +145,10 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
         {rows.length>1&&starting_class&&rows.some(r=>r.key===starting_class)&&
           <ClassPath world={world} catalog={catalog} sheet={sheet} rows={rows} set={set} mark={markOrder}/>}
         {rows.map(({key,options})=>Object.entries(options).map(([value,label])=>
-          <label key={value}><input type="checkbox" disabled={ordering} checked={subclasses?.[key]===value}
+          <label key={value} className="pc-subclass-pick"><input type="checkbox" disabled={ordering} checked={subclasses?.[key]===value}
             onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
-        {rows.length===1&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
+        <FeaturePicks rows={rows} sheet={sheet} set={set} disabled={ordering}/>
+        {rows.length===1&&!rows[0].features?.length&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
       </>}
     {recorded&&<button type="button" disabled={ordering} onClick={()=>set(withoutChoices(sheet))}>Clear class choices</button>}
   </details>;
