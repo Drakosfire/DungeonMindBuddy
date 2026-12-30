@@ -10,8 +10,12 @@ export interface SlotCapacity {
   shared:null|{owners:string[];held:true}|{owners:string[];rank:number;counts:(number|null)[]};
   independent:Record<string,[number,number]>;
 }
+export interface SourceChoices {
+  ceiling:number; prepared:number; cantrips:number;
+  options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
+}
 export interface Snapshot {
-  progression?:{total:number; bonus:number; entry?:EntryCheck; capacity?:SlotCapacity};
+  progression?:{total:number; bonus:number; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

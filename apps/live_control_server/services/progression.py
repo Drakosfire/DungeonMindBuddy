@@ -1,5 +1,6 @@
 """Enrich authorized saved revisions for comparison only. Never a grant source."""
 
+from copy import deepcopy
 from functools import lru_cache
 from typing import Literal
 
@@ -125,6 +126,76 @@ def _capacity(ranks, total):
     return row
 
 
+def _selection_block(source):
+    if not isinstance(source, dict) or set(source) != {
+        "ceiling",
+        "cantrips",
+        "prepared",
+        "options",
+    }:
+        raise _Unsupported
+    if any(
+        type(source[f]) is not int or source[f] < int(f != "cantrips")
+        for f in ("ceiling", "cantrips", "prepared")
+    ):
+        raise _Unsupported
+    options = source["options"]
+    if not isinstance(options, dict) or not options:
+        raise _Unsupported
+    seen = set()
+    groups = {}
+    for key, choice in options.items():
+        if (
+            not isinstance(key, str)
+            or not key
+            or not isinstance(choice, list)
+            or len(choice) != 3
+        ):
+            raise _Unsupported
+        label, tier, state = choice
+        if not isinstance(label, str) or not label.strip() or label in seen:
+            raise _Unsupported
+        seen.add(label)
+        if state in ("conflicting_classification", "missing_row"):
+            if tier is not None:
+                raise _Unsupported
+        elif (
+            state not in ("ordinary", "collection", "higher", "cantrip")
+            or type(tier) is not int
+            or tier < 0
+            or (state == "cantrip") != (tier == 0)
+            or (state == "higher") != (tier > source["ceiling"])
+        ):
+            raise _Unsupported
+        groups.setdefault((state, tier), []).append(label)
+    # Send names for inspection only. A class option cannot feed a cast request.
+    return {
+        **source,
+        "options": [
+            {"state": status, "tier": level, "names": sorted(names)}
+            for (status, level), names in sorted(
+                groups.items(), key=lambda i: (i[0][1] is None, i[0][1], i[0][0])
+            )
+        ],
+    }
+
+
+@lru_cache(maxsize=512)
+def _selection(ranks, total):
+    data = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "selection": True}}
+    )
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"sources", "otherwise"}
+        or data["otherwise"] != "outside"
+        or not isinstance(data["sources"], dict)
+        or not data["sources"].keys() <= dict(ranks).keys()
+    ):
+        raise _Unsupported
+    return {k: _selection_block(v) for k, v in data["sources"].items()}
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -147,6 +218,13 @@ def compare_progression(snapshots):
             capacity = _capacity(keys, level)
             if capacity.shared or capacity.independent:
                 view["progression"]["capacity"] = capacity.model_dump()
+                choices = _selection(keys, level)
+                owners = (
+                    set(capacity.shared.owners if capacity.shared else [])
+                    | capacity.independent.keys()
+                )
+                if choices.keys() == owners:
+                    view["progression"]["selection"] = deepcopy(choices)
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

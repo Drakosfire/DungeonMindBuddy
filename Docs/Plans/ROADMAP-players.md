@@ -9,9 +9,10 @@ matched all twelve test classes. The initial sheet took 28 ms and
 eleven switches took 14–18 ms with zero later changes at sampling.
 [Slot capacity](https://github.com/Drakosfire/RulesIngestion/pull/441)
 is [live on both sheets](../Reports/REPORT-rank-projection.md#live-capacity-checks).
-Keep balances distinct. [Compare spell choices](https://github.com/Drakosfire/RulesIngestion/pull/444)
-against each class rank next. Keep grants, known spells and actual
-preparation separate from list membership.
+Keep balances distinct. In Spells, expand a class to inspect its
+[ordinary choices](../Reports/REPORT-rank-projection.md#class-choices).
+The local rank limits these even with higher shared slots. Verify the
+source of each actual selection, grant and book entry separately.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

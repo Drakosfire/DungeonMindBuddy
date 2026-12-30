@@ -1,4 +1,5 @@
-import type {SlotCapacity,Snapshot} from "./api";
+import {useState} from "react";
+import type {SlotCapacity,Snapshot,SourceChoices} from "./api";
 import type {Reading} from './Reading';
 import {SpellRow,type SpellAction} from '../spells/SpellRow';
 import type {Spell} from '../spells/reference';
@@ -31,6 +32,28 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
   });
 }
 
+function ChoiceList({group}:{group:SourceChoices["options"][number]}){
+  const [open,setOpen]=useState(false);
+  const {state,tier,names}=group;
+  if(state==="higher")return null;
+  const issue=state==="missing_row"?"Missing class list entry":
+    state==="conflicting_classification"?"Sources disagree on school":null;
+  const label=issue??(state==="cantrip"?"Cantrips":"Level "+tier);
+  return <details onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
+    <summary>{label} · {names.length}{state==="collection"&&" · Spellbook required"}</summary>
+    {open&&names.map(name=><SpellRow key={name} spell={{name}}/>)}
+  </details>;
+}
+
+function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
+  return <details className="pc-choices">
+    <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} choices · through level {source.ceiling}</summary>
+    <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    <div><small>Class list only. Other grants apply separately.</small></div>
+    {source.options.map(group=><ChoiceList key={group.state+":"+group.tier} group={group}/>)}
+  </details>;
+}
+
 function Capacity({value}:{value:SlotCapacity}){
   const {shared,independent}=value;
   const name=(owner:string)=>owner.charAt(0).toUpperCase()+owner.slice(1);
@@ -59,6 +82,8 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
     <details open data-recorded={rows.length||printed.length?"true":undefined}><summary>Spells{balance}</summary>
     {capacity&&<Capacity value={capacity}/>}
+    {capacity&&record&&Object.entries(record.progression?.selection??{}).map(([owner,source])=>
+      <ClassChoices key={JSON.stringify([record.pc_id,record.revision,owner])} owner={owner} source={source}/> )}
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map((spell,i)=>
       <SpellRow key={combat&&printed[i]===spell.name?key(i,spell.name):spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
