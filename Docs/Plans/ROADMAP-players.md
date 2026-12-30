@@ -1,5 +1,27 @@
 # Players in Buddy
 
+### H4 and H5 · Every legal first-level configuration
+
+**Goal** · Given any legal SRD 5.2.1 first-level selection, construct
+its choices, capabilities and obligations from Gold. Verify what the
+engine and Combat can resolve. Keep missing semantics visible in the
+[single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+
+1. Derive legal domains and dependent constraints. Include all score
+   methods, origin choices, training, class options, spells and equipment.
+2. Compose independent permissions, modifiers, costs and recovery.
+   Preserve the source and recipient of overlapping grants.
+3. Trace each obligation to evidence and check construction, execution
+   and host support separately. Retain explicit blockers.
+4. Exhaust the foundational product and test distinct interaction and
+   boundary cases. Replay the twelve controls and reject illegal variants.
+5. Project supported facts into Buddy through the shared sheet and Combat
+   contracts. Verify against the real worker. No character dispatch.
+
+Count a complete build only when its entire obligation set is verified.
+A valid choice can lack execution support. Keep uncertain law distinct
+from an illegal choice. Publish repeatable evidence and limitations.
+
 ### H4 and H5 · Constructing capabilities
 
 **Delivered** · [Replay, production checks and remaining limits](../Reports/REPORT-capability-construction.md).
