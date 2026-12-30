@@ -353,9 +353,6 @@ def save(request, world_id, raw, binary=False):
             version,
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
-        # Keep the prior release a safe rollback until the reader is live.
-        if body.sheet.feature_choices is not None:
-            raise HTTPException(422, "Recording feature choices isn’t available yet.")
         try:
             spell_rosters.validate(body.sheet)
             elective_choices.validate(body.sheet)
