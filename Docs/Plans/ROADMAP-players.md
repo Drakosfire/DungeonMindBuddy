@@ -20,6 +20,14 @@ Freeze the compiler and engine for transfer. Require negative controls,
 reload, retry and Undo. Link evidence in the single catalog without
 promoting held payloads. Keep production, inference and map reasoning out.
 
+**Verified in isolation** · [Proof and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/conditional)
+cover 8/8 conditional clauses across 12 builds. Both runs matched on
+238 persisted decisions and 129 refusals. All eight Light types transferred
+and 30 others held. The [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+indexes 84 spell headers, 38 weapons and Magic Initiate without changing
+admission. The 45 shared and eight conditional examples cover the original
+53-clause gap. Full character execution and live rollout remain separate.
+
 ### H4 and H5 · Shared first-level obligations
 
 **Goal** · Prove all 45 shared obligations in the [existing inventory](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/clauses.txt).
