@@ -1031,6 +1031,8 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
     for fields in [
         dict(starting_scores=dict(starting_assignment(), program="0" * 64)),
         dict(level=2),
+        dict(level=2, classes="Wizard 1 / Fighter 1"),
+        dict(level=2, classes="Pilot 2"),
         dict(background="Soldier"),
         dict(abilities=dict(data["abilities"], int=20)),
         dict(starting_scores=dict(starting_assignment(), method="roll")),
@@ -1039,6 +1041,8 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
         assert exc.value.status_code == 422
+        if "classes" in fields:
+            assert "Remove the starting assignment" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1051,7 +1055,7 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
                       background="Acolyte", species="Gnome", elective_choices=awards)
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(dict(request, sheet=wizard)).encode() + b"\n%PDF", True)
-        assert exc.value.status_code == 422 and "during the upgrade" in exc.value.detail
+        assert exc.value.status_code == 422
     for answer in [None, {}, dict(scores=data["abilities"]), dict(status="invalid")]:
         monkeypatch.setattr(attack_worker, "ask", lambda _: answer)
         with pytest.raises(HTTPException) as exc:
@@ -1733,3 +1737,76 @@ def test_installed_timeline_respects_prior_allocations():
     assert set(result["eligibility"]) == {"obtained", "complete"}
     query["observations"] = []
     assert ask() == {"status": "invalid"}
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_increases_come_from_the_assignment():
+    from apps.live_control_server.services import elective_choices as service
+    from apps.live_control_server.routes.players import CheckRank
+
+    base = starting_assignment()
+    base["base"].update(strength=12, dexterity=8, wisdom=14)
+    sheet = Sheet(
+        name="Test",
+        extraction="manual",
+        classes="Wizard 8",
+        level=8,
+        species="Gnome",
+        background="Acolyte",
+        starting_scores=base,
+        abilities=dict(str=19),
+    )
+    start = service.begin(sheet, None)
+    assert start["identity"]["advances"]
+    choices = {o["key"]: o for o in start["next"]["allowed"]}
+    assert "feat_grappler" not in choices
+    increase = "feat_ability_score_improvement"
+    assert len(choices[increase]["increases"]) == 21
+    assert choices[increase]["cap"] == 20
+    with pytest.raises(ValueError):
+        service.inspect(sheet, CheckRank(rank=4, scores={"str": 14}))
+    picks = [
+        dict(
+            source="wizard_ability_feat",
+            rank=4,
+            choice=increase,
+            increase={"str": 1, "wis": 1},
+        )
+    ]
+
+    def record(**kw):
+        return Sheet(
+            **{
+                **sheet.model_dump(),
+                "elective_choices": {**start["identity"], "choices": picks, **kw},
+            }
+        )
+
+    eligible = service.inspect(record())
+    assert any(o["label"] == "Grappler" for o in eligible["next"]["allowed"])
+    assert eligible["advancement"]["scores"]["str"] == 13
+    picks.append(
+        dict(
+            source="wizard_ability_feat",
+            rank=8,
+            choice="feat_grappler",
+            increase={"dex": 1},
+        )
+    )
+    result = service.comparison(record())
+    assert result["advancement"]["scores"]["dex"] == 9
+    assert result["advancement"]["modifiers"]["dex"] == -1
+    assert result["advancement"]["changes"][-1]["label"] == "Grappler"
+    assert record().abilities == {"str": 19}
+    with pytest.raises(ValueError):
+        service.validate(record(advances="0" * 64))
+    picks[0]["increase"] = {"dex": 2}
+    with pytest.raises(ValueError):
+        service.validate(record())
+    picks[0]["scores"] = {"str": 14}
+    with pytest.raises(ValueError):
+        service.validate(record())
+    mixed = record(advances=None)
+    mixed.starting_scores = None
+    with pytest.raises(ValueError):
+        service.validate(mixed)

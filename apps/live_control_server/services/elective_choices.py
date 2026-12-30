@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 
 from application_state.errors import ApplicationStateConflictError
-from . import attack_worker, training_grants
+from . import attack_worker, training_grants, score_history
 from .progression import _ATTRIBUTES
 
 _PROGRAM = "e49fcd25b4f98c9573ed1cef3ca575ec9fcd7eee673756396fbd79c07003b472"
@@ -130,6 +130,9 @@ def inspect(sheet, checking=None):
     port = _profile()
     species = sheet.species.strip()
     identity = dict(program=_PROGRAM, owner=owner, domain=domain, species=species)
+    historical = score_history.active(sheet)
+    if historical:
+        identity["advances"] = score_history._PROGRAM
     record = sheet.elective_choices
     if set(sheet.subclasses) - {owner} or (
         record and record.model_dump(exclude={"choices"}) != identity
@@ -158,7 +161,16 @@ def inspect(sheet, checking=None):
         observations=observations,
         chosen=chosen,
     )
-    result = attack_worker.ask({"elective_choices": query})
+    if historical:
+        if checking:
+            raise ValueError(_REVIEW)
+        result, allocations, history = score_history.replay(
+            sheet, query, picks, _PROGRAM
+        )
+    else:
+        if any(p.increase for p in picks):
+            raise ValueError(_REVIEW)
+        result = attack_worker.ask({"elective_choices": query})
     if result == {"status": "invalid"}:
         raise ValueError(_REVIEW)
     try:
@@ -167,6 +179,14 @@ def inspect(sheet, checking=None):
         if str(exc) == _REVIEW:
             raise
         raise ValueError(_UNAVAILABLE) from None
+    if historical:
+        for option in view.get("next", {}).get("allowed", []):
+            option.update(allocations.get(option["key"], {}))
+        labels = {row["rank"]: row["label"] for row in view["feats"]}
+        for event in history["changes"]:
+            if event["label"] is None:
+                event["label"] = labels[event["rank"]]
+        view["advancement"] = history
     return dict(identity=identity, origin=bool(origins), **view)
 
 
@@ -204,7 +224,7 @@ def comparison(sheet):
         ]
         if sorted(selected) != sorted(view["electives"]):
             raise ValueError("Choose training again to match these feats.")
-    return dict(feats=view["feats"])
+    return {k: view[k] for k in ("feats", "advancement") if k in view}
 
 
 def validate(sheet):

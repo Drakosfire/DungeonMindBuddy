@@ -509,3 +509,25 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert all("feats" not in row["progression"] for row in prior)
     assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
     assert latest["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human", "Scholar"]
+
+    # Reconstruct from the original assignment without importing the later observation.
+    from apps.live_control_server.services import score_history
+    selected = [picks[0], dict(source="wizard_ability_feat", rank=4,
+                              choice="feat_ability_score_improvement", increase={"int": 2})]
+    baseline = fifth["sheet"]["starting_scores"]
+    rebuilt = dict(promoted, starting_scores=baseline,
+                   elective_choices=dict(**identity, advances=score_history._PROGRAM, choices=selected))
+    eighth = dict(seventh, operation_id=str(uuid4()), expected=7, sheet=rebuilt)
+    selected[1]["increase"]["int"] = 3
+    with pytest.raises(players.HTTPException) as exc:
+        save(eighth)
+    assert exc.value.status_code == 422
+    selected[1]["increase"]["int"] = 2
+    replay = save(eighth)
+    assert save(eighth) == replay and save(seventh) == earned and save(fifth) == human
+    latest, *prior = players.compare_progression(history(scope, "pilot"))
+    path = latest["progression"]["advancement"]
+    assert path["scores"]["int"] == latest["sheet"]["abilities"]["int"] + 2
+    assert path["changes"][0]["increase"] == {"int": 2}
+    assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
+    assert all("advancement" not in row["progression"] for row in prior)

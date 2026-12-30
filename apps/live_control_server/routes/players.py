@@ -150,6 +150,7 @@ class CheckRank(store.Record):
 
 
 class ElectiveRequest(ClassRanks):
+    starting_scores: store.StartingScores | None = None
     background: store.Text
     species: store.Text
     subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
@@ -172,6 +173,7 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
 
 
 class SkillRequest(ClassRanks):
+    starting_scores: store.StartingScores | None = None
     elective_choices: store.ElectiveChoices | None = None
     background: store.Text
     species: store.Text = ""
@@ -323,9 +325,6 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            awards = body.sheet.elective_choices
-            if awards and (awards.advances or any(a.increase for a in awards.choices)):
-                raise ValueError("Score advancement is unavailable during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
