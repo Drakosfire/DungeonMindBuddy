@@ -1170,6 +1170,7 @@ def test_invalid_starting_skills_cannot_reserve(monkeypatch):
             players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
         assert exc.value.status_code == 422
 
+    refused(starting_skills=dict(skill_assignment(), grants=award_record()))
     for change in [
         dict(abilities={}),
         dict(classes="Wizard 2", level=2),
@@ -1271,3 +1272,66 @@ def test_skill_outage_preserves_limits_and_later_sheets(monkeypatch):
     monkeypatch.setattr(attack_worker, "ask", fail_skills)
     assert progression.compare_progression(iter(records)) == expected
     assert len(calls) == 1
+
+
+def award_record():
+    return dict(
+        program="17186cd32ad4308fcaeaf3a58850e07e6ff63a5f2301e345a0d55c751e73fff1",
+        awards=[
+            dict(
+                source="human_skillful", rank=0, witness="", selected=["skill_history"]
+            )
+        ],
+    )
+
+
+def test_optional_awards_preserve_existing_skill_revisions():
+    from application_state.player_sheets import StartingSkills
+
+    prior = skill_assignment()
+    assert StartingSkills.model_validate(prior).model_dump(mode="json") == prior
+    value = dict(prior, grants=award_record())
+    assert StartingSkills.model_validate(value).model_dump(mode="json") == value
+    assert (
+        sha256((attack_worker.BUNDLE / "training_grants.json").read_bytes()).hexdigest()
+        == value["grants"]["program"]
+    )
+    first = value["grants"]["awards"][0]
+    for fields in [
+        dict(rank=True),
+        dict(source=""),
+        dict(rank=-1),
+        dict(witness=None),
+        dict(selected=[]),
+        dict(extra=True),
+        dict(selected=[True]),
+    ]:
+        with pytest.raises(ValueError):
+            StartingSkills.model_validate(
+                dict(prior, grants=dict(award_record(), awards=[dict(first, **fields)]))
+            )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_skill_upgrade_requires_earlier_training():
+    core = skill_assignment()
+    del core["program"]
+    core["scores"] = starting_assignment()["base"]
+    data = dict(core=core, level=2, lineage="human", electives=[], chosen=[])
+
+    def ask():
+        return attack_worker.ask(dict(training_grants=data))
+
+    choice = ask()["next"]
+    assert choice["id"] == ["human_skillful", 0, ""]
+    data["chosen"].append([choice["id"], ["skill_nature"]])
+    upgrade = ask()["next"]
+    assert upgrade["id"] == ["wizard_scholar", 2, ""]
+    assert (
+        "skill_nature" in upgrade["allowed"]
+        and "skill_insight" not in upgrade["allowed"]
+    )
+    data["chosen"].append([upgrade["id"], ["skill_nature"]])
+    assert ask()["baseline"]["skill_nature"]["scale"] == 2
+    data["level"] = 1
+    assert ask() == {"status": "invalid"}

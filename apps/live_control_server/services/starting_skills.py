@@ -59,6 +59,8 @@ def baseline(sheet):
     picks = sheet.starting_skills
     if not picks:
         return None
+    if picks.grants is not None:
+        raise ValueError(_UNAVAILABLE)
     port, owner, domain = _context(sheet.classes, sheet.level, sheet.background)
     if (picks.program, picks.owner, picks.domain) != (_PROGRAM, owner, domain):
         raise ValueError("Choose starting skills again for this class and background.")
