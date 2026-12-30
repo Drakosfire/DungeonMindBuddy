@@ -595,13 +595,24 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             elif item.source_artifact.source_classification == SOURCE_CLASSIFICATION:
                 other[pair] = item
         ordinary = [other[key] for key in sorted(other.keys() - registered)]
-        supports = admitted_supports(access, ordinary) if ordinary and user_text else {}
-        if registered and user_text and prepared.record_catalog:
-            pages, complete = current_page_passages(prepared, selected_source=selected_page)
-            published_recaps_incomplete |= not complete
-            for pair in registered & pages.keys():
-                item, refs, size = pages[pair]
-                supports[pair] = item, refs, size, True
+        supports = {}
+        if user_text and (ordinary or registered) and prepared.record_catalog:
+            # Borrow the search connection for metadata only. Each lookup still
+            # opens a fresh transaction and the original view outlives this scope.
+            with access.source_view.read_scope() as view:
+                metadata_access = replace(access, source_view=view)
+                if ordinary:
+                    supports = admitted_supports(metadata_access, ordinary)
+                if registered:
+                    pages, complete = current_page_passages(
+                        replace(prepared, access=metadata_access), selected_source=selected_page,
+                    )
+                    published_recaps_incomplete |= not complete
+                    for pair in registered & pages.keys():
+                        item, refs, size = pages[pair]
+                        supports[pair] = item, refs, size, True
+        elif ordinary and user_text:
+            supports = admitted_supports(access, ordinary)
         unavailable += len(pairs.keys() - supports.keys())
         published_recaps_incomplete |= bool(unavailable)
         if supports:
