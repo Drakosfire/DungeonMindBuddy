@@ -757,7 +757,7 @@ def _unsafe_edit(original: str, updated: str) -> bool:
         return True
     body = updated[len(prefix):]
     return create._unsupported(updated) or create._unsupported(body) or bool(
-        create.markdown_lossy_diagnostics(body)
+        create.markdown_lossy_diagnostics(body, allow_editor_tables=True)
     )
 
 

@@ -7,3 +7,5 @@ Make uses write_document with kind adventure and mode adventure_named or adventu
 This creates scene content. It does not start play, provision creatures, commit an encounter or create branching routes. Earlier readers cannot interpret a Plan creation receipt. Keep a compatible reader for recovery after new saves.
 
 Edit uses edit_document for direct saves. After creation, refer to that Adventure and specify a scene title or parent. The first-card link is navigation only. Buddy can insert a scene under the parent, rename a scene, replace its body, or move a just-inserted scene before a sibling. Use the Adventure title to target a different saved Adventure. A request to review a change in the open editor remains a suggestion.
+
+Build outlines may include the same simple, rectangular pipe tables supported by the editor. Aligned columns and incomplete rows still fail the save check.
