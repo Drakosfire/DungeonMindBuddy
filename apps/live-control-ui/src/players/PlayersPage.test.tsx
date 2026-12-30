@@ -1455,3 +1455,73 @@ it.each([false,true])("projects earned choices only at this level (combat=%s)",c
   expect(section.parentElement).toHaveTextContent("Feat comparison unavailable.");
   expect(section.parentElement).not.toHaveTextContent("Music");
 });
+
+it("keeps the starting assignment through a level change and saves an earned split separately",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const entry={program:"c".repeat(64),method:"array" as const,domain:"sage",base:{strength:12},delta:{strength:0}};
+  const prior={...records[0],sheet:{...records[0].sheet,level:1,background:"Sage",species:"Human",classes:"Wizard 1",starting_scores:entry}};
+  const identity={program:"a".repeat(64),advances:"d".repeat(64),owner:"wizard",domain:"sage",species:"Human"};
+  const fixed={source:"Sage",rank:0,label:"Magic Initiate",variant:"Wizard"};
+  const start={identity,origin:true,feats:[fixed],electives:[]};
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
+    if(path!=="/elective-choices")return Response.json([]);
+    const {elective_choices:p}=JSON.parse(String(init?.body));
+    if(!p?.choices.length)return Response.json({...start,advancement:{scores:{str:12,wis:11}},next:{
+      source:"later",label:"Choice",rank:4,missing:[],allowed:[{key:"lift",label:"Lift",variants:[],
+        increases:[{str:1,wis:1},{str:2}],cap:20}]}});
+    return Response.json({...start,advancement:{scores:{str:13,wis:12}}});
+  });
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  (await screen.findByText("Feats & styles")).closest("dialog")!.open=true;
+  fireEvent.change(screen.getByLabelText("Level *"),{target:{value:"4"}});
+  fireEvent.change(screen.getByLabelText("Class & level"),{target:{value:"Wizard 4"}});
+  const summary=screen.getByText("Feats & styles");
+  fireEvent.click(summary);
+  const panel=within(summary.parentElement!);
+  fireEvent.click(panel.getByText("Choose feats"));
+  fireEvent.click(await panel.findByText("Lift"));
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  fireEvent.click(panel.getByText("Back"));
+  fireEvent.click(panel.getByText("Lift"));
+  expect(panel.queryByText("STR +1 · WIS +1")).toBeNull();
+  expect(panel.getByText("STR +2")).toBeEnabled();
+  fireEvent.click(panel.getByRole("button",{name:"STR"}));
+  fireEvent.click(panel.getByText("STR +1 · WIS +1"));
+  fireEvent.click(await panel.findByText("Apply feats"));
+  for(const call of offer.mock.calls.filter(c=>c[1]==="/elective-choices")){
+    const body=JSON.parse(String(call[2]?.body));
+    expect(body.starting_scores).toEqual(entry);
+    expect(body.checking).toBeUndefined();
+  }
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledOnce());
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.abilities).toEqual(prior.sheet.abilities);
+  expect(saved.starting_scores).toEqual(entry);
+  expect(saved.elective_choices).toEqual({...identity,choices:[
+    {source:"later",rank:4,choice:"lift",increase:{str:1,wis:1}}]});
+  write.mockRestore();offer.mockRestore();
+});
+
+it.each([false,true])("shows derived scores alongside the matching printed revision (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const sheet={...records[1].sheet,level:4,elective_choices:{
+    owner:"fighter",program:"a".repeat(64),advances:"c".repeat(64),domain:"soldier",species:"Human",choices:[]}};
+  const record={...records[1],sheet,progression:{total:4,bonus:2,advancement:{
+    scores:{str:13},modifiers:{str:1},changes:[{rank:4,label:"Lift",increase:{str:1},scores:{str:13}}]}}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const section=screen.getByText("Scores from advancement");
+  expect(section.parentElement).toHaveTextContent("Level 4 · Lift");
+  expect(section.parentElement).toHaveTextContent("STR → 13");
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:2}}} {...props}/>);
+  expect(screen.queryByText("Scores from advancement")).toBeNull();
+});

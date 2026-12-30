@@ -36,9 +36,11 @@ export function ScoreBuilder(props:Props){
   const discard=()=>{mark(false);reset(n=>n+1);};
   return <details className="pc-score" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
     <summary>Build starting scores{sheet.starting_scores?" · applied":""}</summary>
+    {sheet.level!==1&&<small>Reconstruct level 1. Printed scores stay as entered.
+      {sheet.elective_choices?" Changing the assignment clears feats and training.":""}</small>}
     {error?<div role="alert">{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
       profile?<AssignmentForm key={JSON.stringify([version,sheet.background,sheet.abilities,sheet.starting_scores])} {...props} left={left} remainder={remainder} profile={profile} discard={discard}/>:<small>Loading choices…</small>}
-    {sheet.starting_scores&&<button type="button" onClick={()=>{discard();set(manual(sheet));}}>Keep values as manual scores</button>}
+    {sheet.starting_scores&&<button type="button" onClick={()=>{discard();set(manual(sheet));}}>{sheet.level===1?"Keep values as manual scores":"Remove starting assignment"}</button>}
   </details>;
 }
 
@@ -70,7 +72,7 @@ function AssignmentForm({world,catalog,sheet,set,mark,profile:p,discard,left,rem
       body:JSON.stringify({native_world_id,binding_version,entry}),signal:c.signal})
       .then(r=>r.json()).then(({remaining,starting_scores,background,abilities})=>{
         if(c.signal.aborted)return;
-        set({...sheet,starting_scores,background,abilities});
+        set({...sheet,starting_scores,background,...(sheet.level===1?{abilities}:{})});
         remainder(remaining);change(false);mark(false);wait(false);
       }).catch(e=>{if(!c.signal.aborted){fail(message(e));wait(false);}});
     return ()=>c.abort();
@@ -99,7 +101,7 @@ function AssignmentForm({world,catalog,sheet,set,mark,profile:p,discard,left,rem
     {dirty?<div className="pc-row"><button type="button" disabled={pending||!delta||!valid}
       onClick={()=>{fail("");wait(true);}}>{pending?"Checking…":"Apply scores"}</button>
       <button type="button" onClick={discard}>Discard</button></div>:
-      prior&&<p role="status">{p.axes.map(a=>short(a)+" "+sheet.abilities[a.slice(0,3)]).join(" · ")}
+      prior&&<p role="status">{sheet.level===1?p.axes.map(a=>short(a)+" "+sheet.abilities[a.slice(0,3)]).join(" · "):"Starting assignment ready for Feats & styles."}
         {method==="budget"&&left!=null&&" · "+left+" points left"}</p>}
   </>;
 }

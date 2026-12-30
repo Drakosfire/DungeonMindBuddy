@@ -1,13 +1,34 @@
 import {useEffect,useRef,useState} from "react";
-import {api,message,type Catalog,type FeatRow} from "./api";
+import {api,message,type Catalog,type Advancement,type FeatRow} from "./api";
 import type {Sheet,Election,PickAward} from "./importSheet";
 import {untrained} from "./SkillChoices";
 
 type Scores=Record<string,number>;
-type Step={source:string;rank:number;label:string;allowed:{key:string;label:string;variants:string[]}[];
+type Option={key:string;label:string;variants:string[];increases?:Scores[];cap?:number};
+type Step={source:string;rank:number;label:string;allowed:Option[];
   missing:{label:string;minimum:number;axes:string[]}[]};
-type View={identity:Omit<Election,"choices">;origin:boolean;feats:FeatRow[];next?:Step;pending_branch?:number;
+type View={advancement?:Advancement;identity:Omit<Election,"choices">;origin:boolean;feats:FeatRow[];next?:Step;pending_branch?:number;
   electives:[string,number,string][]};
+
+function Increases({option,select,back}:{option:Option;select:(s:Scores)=>void;back:()=>void}){
+  const [first,choose]=useState("");
+  const choices=option.increases??[];
+  const split=choices.filter(d=>Object.keys(d).length>1);
+  const axes=Array.from(new Set(split.flatMap(d=>Object.keys(d))));
+  const visible=first?split.filter(d=>Object.hasOwn(d,first)):choices.filter(d=>Object.keys(d).length===1);
+  return <>
+    <div className="pc-row">{visible.map(delta=>{
+      const title=Object.entries(delta).map(([k,v])=>k.toUpperCase()+" +"+v).join(" · ");
+      return <button type="button" key={title} onClick={()=>select(delta)}>{title}</button>;
+    })}</div>
+    {!first&&!!axes.length&&<>
+      <small>Split the increase · choose the first ability</small>
+      <div className="pc-row">{axes.map(k=><button type="button" key={k} onClick={()=>choose(k)}>
+        {k.toUpperCase()}</button>)}</div>
+    </>}
+    <button type="button" onClick={()=>first?choose(""):back()}>Back</button>
+  </>;
+}
 
 export function withoutFeats(sheet:Sheet){
   const next={...sheet};
@@ -19,6 +40,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
   world:string;catalog:Catalog;sheet:Sheet;set:(update:(s:Sheet)=>Sheet)=>void;mark:(dirty:boolean)=>void
 }){
   const [view,show]=useState<View>(),[picks,choose]=useState<PickAward[]>([]);
+  const [allocation,allocate]=useState<{option:Option;variant?:string}>();
   const [facts,edit]=useState<Scores>({}),[checked,confirm]=useState<Scores>({});
   const [busy,wait]=useState(false),[error,fail]=useState("");
   const pending=useRef<AbortController|null>(null);
@@ -28,7 +50,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
   useEffect(()=>()=>pending.current?.abort(),[]);
   function discard(){
     pending.current?.abort();pending.current=null;wait(false);fail("");show(undefined);
-    edit({});confirm({});choose([]);mark(false);
+    allocate(undefined);edit({});confirm({});choose([]);mark(false);
   }
   async function ask(list:PickAward[],scores?:Scores){
     if(pending.current)return;
@@ -38,19 +60,20 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
       const response=await api(world,"/elective-choices",{method:"POST",signal:controller.signal,
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({native_world_id,binding_version,classes,level,species,background,subclasses,
-          elective_choices:view?{...view.identity,choices:list}:undefined,
+          starting_scores:sheet.starting_scores,elective_choices:view?{...view.identity,choices:list}:undefined,
           checking:scores&&Object.keys(scores).length?{rank:step?.rank,scores}:undefined})});
       const result:View=await response.json();
       if(controller.signal.aborted)return;
       if(!result.identity||!result.feats?.length||!Array.isArray(result.electives))throw Error("Feat choices unavailable.");
-      show(result);choose(list);edit(scores??{});confirm(scores??{});
+      allocate(undefined);show(result);choose(list);edit(scores??{});confirm(scores??{});
     }catch(e){if(!controller.signal.aborted){fail(message(e));if(!view)mark(false);}}
     finally{if(!controller.signal.aborted){pending.current=null;wait(false);}}
   }
   const matches=JSON.stringify(checked)===JSON.stringify(facts);
-  function pick(choice:string,variant?:string){
+  function pick(option:Option,variant?:string,increase?:Scores){
     if(!step||!matches)return;
-    void ask([...picks,{source:step.source,rank:step.rank,choice,variant,
+    if(option.increases&&!increase){allocate({option,variant});return;}
+    void ask([...picks,{source:step.source,rank:step.rank,choice:option.key,variant,increase,
       ...(Object.keys(checked).length?{scores:checked}:{})}]);
   }
   const previous=sheet.starting_skills?.grants?.awards.filter(a=>a.witness).map(a=>[a.source,a.rank,a.witness])??[];
@@ -70,11 +93,17 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
         <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>
       </div>)}
       {!view.origin&&<small>No species feat matched “{species}”.</small>}
-      {step?<><p role="status">{step.label} · {step.rank?"Level "+step.rank:"Origin"}</p>
+      {view.advancement&&<div className="pc-row" aria-label="Derived scores">
+        {Object.entries(view.advancement.scores).map(([k,n])=><small key={k}>{k.toUpperCase()} <b>{n}</b></small>)}
+      </div>}
+      {allocation?<><p role="status">{allocation.option.label} · Level {step?.rank} · Max {allocation.option.cap}</p>
+        <Increases option={allocation.option} select={delta=>pick(allocation.option,allocation.variant,delta)}
+          back={()=>{allocate(undefined);fail("");}}/>
+      </>:step?<><p role="status">{step.label} · {step.rank?"Level "+step.rank:"Origin"}</p>
         <div className="pc-row">{step.allowed.map(a=>(a.variants.length?a.variants:[undefined]).map(v=>
-          <button type="button" key={a.key+"-"+v} disabled={!matches} onClick={()=>pick(a.key,v)}>
+          <button type="button" key={a.key+"-"+v} disabled={!matches} onClick={()=>pick(a,v)}>
             {a.label}{v?" · "+v:""}</button>))}</div>
-        {!!axes.length&&<details>
+        {!view.advancement&&!!axes.length&&<details>
           <summary>{step.missing.map(v=>v.label).join(", ")||"Prerequisites"} · Level {step.rank} scores</summary>
           {step.missing.map(v=><small key={v.label}>{v.label} needs {v.axes.join(" or ").toUpperCase()} {v.minimum} or higher.</small>)}
           <div className="pc-score-grid">{axes.map(axis=><label key={axis}>{axis.toUpperCase()} at level {step.rank}
@@ -92,7 +121,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
           set(s=>({...reset?untrained(s):s,elective_choices:{...view.identity,choices:picks}}));discard();
         }}>Apply feats</button>
       </>}
-      {!!picks.length&&<button type="button" onClick={()=>ask(picks.slice(0,-1))}>Back</button>}
+      {!allocation&&!!picks.length&&<button type="button" onClick={()=>ask(picks.slice(0,-1))}>Back</button>}
     </fieldset>}
     {error&&<p role="alert">{error}</p>}
     {busy&&<small role="status">Checking feats…</small>}
