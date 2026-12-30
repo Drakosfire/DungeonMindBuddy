@@ -93,6 +93,9 @@ def read(
     if not correction and through is None:
         from .recognition import recognize
         recognize(items, sheet, reviews, scope=scope, valid=valid)
+        if valid:
+            from .. import equipment_selection
+            equipment_selection.read(scope, principal, sheet, items)
     if correction:
         if (
             not valid

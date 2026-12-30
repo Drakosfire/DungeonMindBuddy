@@ -164,8 +164,8 @@ class ActivatedTerm(_State):
 class StandardTerm(_State):
     """A consequence with a server-proven source and an independent lifetime."""
     kind: Literal["nonprovoking", "extra_movement", "evasion", "assist_attack",
-                  "assist_roll", "hidden", "held", "retry", "grappled", "prone", "stable"]
-    until: Literal["turn_end", "next_start", "removed", "elapsed"]
+                  "assist_roll", "hidden", "held", "retry", "grappled", "prone", "stable", "against", "outgoing", "light"]
+    until: Literal["turn_end", "next_start", "removed", "elapsed", "next_end"]
     value: Counter | Label | None = None
     choice: Identity | None = None
     trigger: Label | None = None
@@ -174,7 +174,7 @@ class StandardTerm(_State):
 
     @model_validator(mode="after")
     def consistent(self):
-        window = {"nonprovoking":"turn_end","extra_movement":"turn_end","evasion":"next_start",
+        window = {"light":"turn_end","against":"next_end","outgoing":"next_start","nonprovoking":"turn_end","extra_movement":"turn_end","evasion":"next_start",
                   "assist_attack":"next_start","assist_roll":"next_start","held":"next_start",
                   "retry":"elapsed"}.get(self.kind,"removed")
         if self.until != window or (self.kind == "held") != bool(self.trigger and self.choice):
@@ -183,7 +183,7 @@ class StandardTerm(_State):
             raise ValueError("Invalid readied action")
         if bool(self.intent) != (self.kind == "retry"):
             raise ValueError("Invalid influence intent")
-        expected = int if self.kind in ("evasion","extra_movement","hidden","retry","grappled") else str if self.kind=="assist_roll" else type(None)
+        expected = int if self.kind in ("evasion","extra_movement","hidden","retry","grappled") else str if self.kind in ("assist_roll","light","against") else type(None)
         if type(self.value) is not expected:
             raise ValueError("Invalid action value")
         return self
@@ -488,6 +488,21 @@ class EncounterEffects(_State):
     @property
     def replay_locked(self):
         return self.cursor < self.processed and not self.retcon
+
+    def latest_actor(self):
+        # Back can select an older actor before the forward ticks autosave.
+        if self.history:
+            for t in reversed(self.history.ticks):
+                if t.kind == "turn.start":
+                    return t.actor
+        return self.anchors[-1].actor if self.anchors else None
+
+    def last_start(self, actor):
+        if self.history:
+            for t in reversed(self.history.ticks):
+                if t.kind == "turn.start" and t.actor == actor:
+                    return "start:" + t.id
+        return next(("start:" + a.id for a in reversed(self.anchors) if a.actor == actor), "initial")
 
     def turn_positions(self):
         """The first recorded departure can predate our first recorded start."""

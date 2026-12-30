@@ -24,7 +24,9 @@ from .player_inventory.projection import (
 from .player_inventory.stock import current, item_turn, subtract
 from .player_inventory.projection import digest
 
-def token(saved,pc,now,prior,graph):
+def token(saved,pc,now,prior,graph,training=None):
+    if training:
+        return digest([token(saved,pc,now,prior,graph),training])
     return digest([str(saved.encounter_id),saved.revision,pc,current(now),current(prior),graph])
 
 class Request(Closed):
@@ -213,6 +215,8 @@ def read(scope, version, principal, saved, body):
         valid, _, _ = facts(rows, body.pc_id, p.campaign, p.session)
     prior = [r for r in earlier if p.prior and r["observation"]["session"] <= p.prior.through]
     recognize(items, sheet, now, scope=scope, valid=valid, prior=prior, through=p.session)
+    from . import equipment_selection as mastery
+    training = mastery.read(scope, principal, sheet, items) if valid else None
     for item in items:
         if item["reviews"] and item["reviews"][-1].get("sheet_revision", sheet.revision) != sheet.revision:
             item.update(available=False, hold="Review this item against the current sheet in Players.")
@@ -223,7 +227,12 @@ def read(scope, version, principal, saved, body):
     from .action_economy import Turn
     actor=next(a for a in saved.draft.entities if matches(getattr(a,"player_sheet",None)))
     turn=Turn(saved,actor.id,vars(sheet.sheet),now,"inspect") if getattr(actor,"id",None) and getattr(saved.draft,"active_turn_entity_id",None) else None
+    if turn and training:
+        for item in items:
+            if mastery.follow(turn,item):
+                item["recognition"]["followup"] = True
     return dict(
+        training=training,
         campaign=p.campaign,
         campaigns=[p.campaign],
         graph_revision=graph,
@@ -231,7 +240,7 @@ def read(scope, version, principal, saved, body):
         items=items,
         item_turn=turn.equipment() if turn else item_turn(now, saved.encounter_id, saved.draft.round),
         economy=turn.summary() if turn else None,
-        stock_pin=token(saved,body.pc_id,*decisions,graph),
+        stock_pin=token(saved,body.pc_id,*decisions,graph,training),
         definitions=service.options(),
         can_review=False,
         session=p.session,

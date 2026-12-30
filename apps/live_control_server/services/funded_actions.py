@@ -322,6 +322,9 @@ def resolve(saved, row, x, turn, query, route):
             )
             if "attack" in ports:
                 require(type(dest.ac) is int and dest.ac > 0 and f.total is None)
+                # This route records the final d20 supplied at the table.
+                for kind, target, source in (("against", who, row.id), ("outgoing", row.id, None)):
+                    ended.extend(e.id for e in standard_actions.terms(draft,target,kind,source=source))
                 actors[who]["ac"] = (
                     roll_cast.project_armor(saved)["projections"]
                     .get(who, {})
