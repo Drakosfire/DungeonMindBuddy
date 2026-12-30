@@ -48,7 +48,10 @@ async def prepare(adapter, turn, context, action, output):
     owner._authorize(adapter, turn.world_id)
     try:
         with checked_unit_of_work() as conn:
-            selector, source, history = creation.resolve_outline(conn, turn, actor, observed)
+            selector, source, history = creation.resolve_outline(
+                conn, turn, actor, observed, previous=not output.outline_title)
+            if selector == "named" and source.title.strip().casefold() == output.title.strip().casefold():
+                raise ApplicationStateConflictError("Destination cannot identify the source")
             if output.outline_title and output.outline_title.strip().casefold() != source.title.strip().casefold():
                 raise ApplicationStateConflictError("The requested outline differs from the saved source")
             if (history and [

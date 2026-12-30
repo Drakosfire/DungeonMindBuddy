@@ -3539,7 +3539,7 @@ def test_outline_table_to_adventure(chat, mode):
     assert chat.source_outline["markdown"].endswith(OLD)
 
 
-@pytest.mark.parametrize("source", [None, "Shift", "On Duty", "Unknown"])
+@pytest.mark.parametrize("source", [None, "Shift", "On Duty", "Unknown", "collision"])
 def test_adventure_after_declined_outline_edit(chat, source):
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Shift", kind="document", session=None, session_literal=None,
@@ -3550,10 +3550,13 @@ def test_adventure_after_declined_outline_edit(chat, source):
     declined = chat.post(message="Add a World connection to that document.", previous=first)
     assert "Which passage" in declined["assistant_text"]
     chat.vote = "write_document"
-    chat.creation.update(mode="from_outline", kind="adventure", title="On Duty", outline_title=source, markdown="")
+    if source == "collision":
+        chat.add("On Duty", "Unrelated document")
+    chat.creation.update(mode="from_outline", kind="adventure", title="On Duty",
+                         outline_title=None if source == "collision" else source, markdown="")
     chat.scenes = dict(scenes=[dict(title="Gate", prose=OLD)])
     reply = chat.post(message="Turn the finished outline into a playable Adventure named On Duty.", previous=declined)
-    if source in ("On Duty", "Unknown"):
+    if source in ("On Duty", "Unknown", "collision"):
         assert "saved_document" not in reply and not hasattr(chat, "source_outline")
     else:
         assert reply["saved_document"]["plan_scene_id"]
