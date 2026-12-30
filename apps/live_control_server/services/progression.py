@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, PositiveInt, ValidationError
 
 from application_state.errors import ApplicationStateConflictError
 
-from . import attack_worker, equipment_training, feature_choices
+from . import attack_worker, equipment_training, feature_choices, ranked_selection
 from .action_economy import ranks_for
 
 
@@ -911,11 +911,21 @@ def compare_progression(snapshots):
                 except feature_choices.Unverified:
                     continue
             # Complete every schedule before a timeout can interrupt optional equipment.
+            menus = []
             for current, keys, sheet, decisions in verified:
                 try:
-                    current["equipment_training"] = equipment_training.project(
+                    view, observation, trained = equipment_training.project(
                         keys, current["total"], sheet, decisions
                     )
+                    current["equipment_training"] = view
+                    menus.append((current, keys, observation, trained))
+                except feature_choices.Unverified:
+                    continue
+            for current, keys, observation, trained in menus:
+                try:
+                    choices = ranked_selection.project(keys, current, observation, trained)
+                    if choices:
+                        current["equipment_choices"] = choices
                 except feature_choices.Unverified:
                     continue
         except ApplicationStateConflictError:

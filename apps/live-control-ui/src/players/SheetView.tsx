@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {LevelOrder} from "./ClassPath";
 import {GainHistory} from "./GainChoices";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {CoreSkills,ClassTraining,EquipmentTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
+import type {CoreSkills,ClassTraining,EquipmentTraining,EquipmentChoice,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities,scoreMethods, type Sheet} from "./importSheet";
 
@@ -154,11 +154,26 @@ function TrainedEquipment({training}:{training:EquipmentTraining}){
   </details>;
 }
 
-function ClassProgression({sources,growth,training}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth;training?:EquipmentTraining}){
+function EquipmentOptions({menu}:{menu:EquipmentChoice}){
+  const {track,title,limit,maximum,after,properties,incomplete}=menu;
+  const count=Object.values(properties).reduce((n,items)=>n+items.length,0);
+  return <details className="pc-entry">
+    <summary>{title} · {track.charAt(0).toUpperCase()+track.slice(1)} · {limit} choices{incomplete&&" · Incomplete"}</summary>
+    <div>Replace up to {maximum} after a {after.replaceAll("_"," ")}.</div>
+    {incomplete&&<small>Training incomplete. Only confirmed options are shown.</small>}
+    <div><b>{count} eligible</b> · Options only</div>
+    {Object.entries(properties).map(([label,items])=><div key={label}>
+      <b>{label}</b> · {items.join(", ")}
+    </div>)}
+  </details>;
+}
+
+function ClassProgression({sources,growth,training,menus}:{menus?:EquipmentChoice[];sources?:Record<string,ClassSchedule>;growth?:ClassGrowth;training?:EquipmentTraining}){
   return <details className="pc-progression">
     <summary>Class progression</summary>
     {growth&&<EarnedDice growth={growth}/>}
     {training&&<TrainedEquipment training={training}/>}
+    {menus?.map(menu=><EquipmentOptions key={menu.track+":"+menu.title} menu={menu}/>)}
     {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
     {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
@@ -292,7 +307,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     </>}
     {p.feature_choices&&!Object.values(progression?.milestones??{}).some(s=>s.entries.some(e=>e.choices?.length))&&
       <small>Recorded feature choices couldn’t be verified for this revision.</small>}
-    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression training={progression.equipment_training} sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
+    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression menus={progression.equipment_choices} training={progression.equipment_training} sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
     {p.elective_choices&&<details><summary>Feats & styles</summary>
       {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
         <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>

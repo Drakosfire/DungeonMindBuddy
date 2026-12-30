@@ -37,16 +37,17 @@ def project(ranks, total, sheet, decisions):
     port = _definition()
     first = ranks[0][0] if len(ranks) == 1 else sheet.starting_class
     picks = sorted((k, d.selected) for k, d in decisions.items() if d.selected)
+    observation = {
+        "first": first,
+        "branches": sorted(sheet.subclasses.items()),
+        "picks": picks,
+    }
     data = attack_worker.ask(
         {
             "rank_lookup": {
                 "ranks": ranks,
                 "total": total,
-                "equipment_training": {
-                    "first": first,
-                    "branches": sorted(sheet.subclasses.items()),
-                    "picks": picks,
-                },
+                "equipment_training": observation,
             }
         }
     )
@@ -97,7 +98,7 @@ def project(ranks, total, sheet, decisions):
         groups[row["kind"], row["category"], tuple(names[s] for s in sources)].append(
             row["label"]
         )
-    return dict(
+    view = dict(
         missing_first=first is None,
         pending=[pending[g] for g in grants.pending],
         groups=[
@@ -107,3 +108,4 @@ def project(ranks, total, sheet, decisions):
             for (kind, category, sources), items in sorted(groups.items())
         ],
     )
+    return view, observation, grants.contributors.keys()
