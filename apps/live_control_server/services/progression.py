@@ -901,11 +901,18 @@ def compare_progression(snapshots):
                         )
                     except _Unsupported:
                         continue
+            verified = []
             for current, keys, sheet in additions:
                 try:
                     decisions = feature_choices.annotate(
                         keys, current["total"], sheet, current["milestones"]
                     )
+                    verified.append((current, keys, sheet, decisions))
+                except feature_choices.Unverified:
+                    continue
+            # Complete every schedule before a timeout can interrupt optional equipment.
+            for current, keys, sheet, decisions in verified:
+                try:
                     current["equipment_training"] = equipment_training.project(
                         keys, current["total"], sheet, decisions
                     )
