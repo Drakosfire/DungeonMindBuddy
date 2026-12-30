@@ -303,3 +303,40 @@ test_rank_release.py with BUDDY_ATTACK_WORKER, the Players owner
 database checks, PlayersPage tests in both modes and typecheck.
 Repeat the isolated twelve-class check and inspect a higher class
 rank without changing the encounter or sheets.
+
+## Live class progression
+
+[Main #10233](https://github.com/Drakosfire/DungeonMindBuddy/pull/10233)
+and [serving #10234](https://github.com/Drakosfire/DungeonMindBuddy/pull/10234)
+shipped as ed590e7101bf over 0ee85338555d in [run 52724267309](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52724267309).
+Both the served revision and readiness check matched. The first
+Combat load succeeded this time.
+
+In the signed-in automatic binding encounter, the twelve class entries
+matched between two Combat passes and the corresponding Players
+sheets. All 24 Combat samples reported 15–19 ms and no later changes
+at observation. The level-six Sorcerer in Players showed the class
+choice milestone at three, the base features through five and a
+missing-choice explanation. No inferred subclass or invented
+sixth-level benefit. No edits or resource use.
+
+## Earned Hit Dice and fixed base HP
+
+[RulesIngestion #459](https://github.com/Drakosfire/RulesIngestion/pull/459)
+and [worker proof #460](https://github.com/Drakosfire/RulesIngestion/pull/460)
+use [RulesEngine #113](https://github.com/Drakosfire/RulesEngine/pull/113).
+The host passes the normalized ranks and current Constitution, with
+a starting source only for single-class snapshots. Display order
+does not establish starting class. A level in each of Fighter and
+Wizard earns one die of each size in either order. At Constitution
+14 the order changes the fixed base between 18 and 16.
+
+Show the comparison inside Class progression in both hosts. Unknown
+order, score or a low ambiguous gain leaves only the earned dice.
+This does not reconstruct historical rolls, add species or subclass
+bonuses, change HP, grant a rest or establish unspent dice. The
+comparison is read per revision. No character score cache. A previous
+worker or missing port may omit it without affecting the sheet.
+Check test_rank_release.py against the installed worker, the Players
+owner route, both sheet modes and typecheck. Compare all twelve
+binding sheets and a higher rank on the deployed revision.
