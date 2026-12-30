@@ -2242,3 +2242,29 @@ identical in-memory responses, median headers to first answer delta fell
 from 119.9 to 15.8 ms. This adds a median 77.2 ms before local readiness.
 Both second-stream medians were under 1 ms. Check the first hosted turn
 after rollout and keep steady-state timing separate.
+
+### Keep a second warmed session for overlapping hosted Sends
+
+In six pairs across two hosted test Worlds on c2618ed0, the faster member
+spent a median 65 ms accepting and claiming the turn. The slower member
+spent 279 ms. The six SQL writes accounted for 35–65 and 243–283 ms
+respectively. The slower World varied. The hosted counters do not identify
+which statement waited.
+
+On disposable PostgreSQL hold the warmed session idle with no competing
+transaction. Alternate a cold connection and a second warmed connection
+for a direct streaming Adventure Send with test providers. In six trials
+per condition on d8970961bf2e the median turn insert fell from 51.2 to
+5.3 ms. All six writes together fell from 60.5 to 11.3 ms. This isolates
+a cold-session cost without claiming it explains the full hosted gap.
+
+Warm and retain up to two reset turn sessions per hosted worker. This
+costs at most one extra idle database connection and a second background
+read-only warmup. History and catalog each retain one independent slot.
+Every lease remains exclusive, with fresh authorization and transaction
+boundaries. Overflow opens a connection without waiting. Close excess or
+failed sessions and drain both retained sessions on shutdown.
+
+Compare paired hosted Sends after rollout. Check first text, saved rows,
+and context after a scene change, including a repeated follow-up where
+the correct answer has changed. Track retrieval and citations separately.
