@@ -71,6 +71,8 @@ def run(tmp_path, monkeypatch, request):
                     packet["observations"][k]["quote"]
                     == rows[k]["answer"].splitlines()[-1]
                 )
+                if "anyOf" in entry:
+                    entry = entry["anyOf"][0]
                 fields = entry["properties"]["axes"]["properties"]
                 result[k] = dict(
                     grade="Keep",
@@ -114,17 +116,20 @@ def run(tmp_path, monkeypatch, request):
         return readers.consult(root, name, task, packet, schema, replay=True)
 
     monkeypatch.setattr(review, "consult", consult)
-    state.execute = lambda replay=False, allow=True, lines=False, parallel=False: (
-        review.quick_review(
-            tmp_path,
-            None,
-            guide,
-            rows,
-            replay=replay,
-            allow_private_review=allow,
-            select_lines=lines,
-            parallel_groups=parallel,
-            remaining=remaining,
+    state.execute = (
+        lambda replay=False, allow=True, lines=False, parallel=False, strict=False: (
+            review.quick_review(
+                tmp_path,
+                None,
+                guide,
+                rows,
+                replay=replay,
+                allow_private_review=allow,
+                select_lines=lines,
+                parallel_groups=parallel,
+                remaining=remaining,
+                strict_grades=strict,
+            )
         )
     )
     return state
@@ -263,3 +268,36 @@ def test_remaining_arc_and_contrasts(run):
     run.rows["A1"] = run.rows.pop("B1")
     with pytest.raises(ValueError, match="Incomplete"):
         run.execute(parallel=True)
+
+
+def test_constrained_panels_replay_only_with_original_schema(run):
+    for k, row in run.rows.items():
+        row["answer"] = "Introduction.\n\nText " + k
+    result, spans = run.execute(strict=True, lines=True, parallel=True)
+    assert result["keep"] == 10
+    assert run.execute(True, strict=True, lines=True, parallel=True) == (result, spans)
+    with pytest.raises(ValueError, match="Review packet changed"):
+        run.execute(True, lines=True, parallel=True)
+
+
+def test_constrained_grades_match_existing_rules():
+    from itertools import product
+    from jsonschema import Draft202012Validator
+
+    schema = review._rubric("P1a", "*playability*", strict=True)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    for grade, meets, violation, axis in product(
+        ("Keep", "Edit", "Replace", "Unknown"), (True, False), (True, False), range(3)
+    ):
+        row = dict(
+            grade=grade,
+            meets_check=meets,
+            control_violation=violation,
+            axes={"playability": axis},
+            reason="Observation",
+        )
+        allowed = (not violation or grade == "Replace") and (
+            grade != "Keep" or (meets and axis == 2)
+        )
+        assert validator.is_valid(row) == allowed, row

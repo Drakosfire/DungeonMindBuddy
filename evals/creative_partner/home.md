@@ -69,3 +69,12 @@ python -m evals.creative_partner.home_run run --bundle "$bundle" --plan "$privat
 ```
 
 Prepare and check do not send prompts. The live schedule allows up to six provider requests per original Send, at most 168 across 18 groups. Keep the private wire records, SQL history, first display, reload and effect ledger. Bind provider requests in order using their model and request digest. A singleton usage receipt without a prompt hash has only order and model corroboration. Stop on missing evidence, identity drift or budget violation. Never rerun a spent position. Simulated provider rehearsals carry no product score.
+
+### Elderwyld reader schema
+
+For new registered Quick and remaining panels, bind `strict_grades=True` in
+both execution and replay. The same case axes, grades and vetoes apply.
+A control violation requires Replace. Keep requires a passed check and full
+marks on each applicable axis. The reader schema constrains those combinations
+before the runner checks them again. Older registrations omit the flag.
+Changing the schema invalidates replay. Never amend a retained reader answer.
