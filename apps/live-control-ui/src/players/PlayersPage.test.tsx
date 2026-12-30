@@ -2100,13 +2100,13 @@ it.each([false,true])("keeps feature observations on their own class and revisio
     level:4,classes:"Pilot 3 / Scout 1",feature_choices:{program:"f".repeat(64),picks:{crew:["chart"]}}},
     progression:{total:4,bonus:2,milestones:{
       pilot:{level:3,pending:false,entries:[
-        {level:2,title:"Training",repeat:false,choices:["Read charts"]},
+        {level:2,title:"Training",repeat:false,choices:["Read charts"],change_after:["watch","night_fall"]},
         {level:3,title:"Advanced",repeat:false,improvements:["Read charts"]}]},
       scout:{level:1,pending:false,entries:[{level:1,title:"Training",repeat:false,choices:null}]}}}};
   const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
   const view=render(<CharacterSheet pending record={record} {...props}/>);
   fireEvent.click(screen.getByText("Class progression"));
-  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Training — Read charts");
+  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Training — Read charts · change after watch or night fall");
   expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Advanced — Read charts");
   expect(screen.getByText("Scout 1").parentElement).toHaveTextContent("Training — choice unrecorded");
   view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
@@ -2167,5 +2167,53 @@ it("keeps stale choices out of a new program until cleared without erasing the s
   fireEvent.click(await screen.findByText("Clear feature choices"));
   expect(screen.getByLabelText("Lookout")).not.toBeChecked();
   expect(screen.getByLabelText("Blue wing")).toBeChecked();
+  offer.mockRestore();
+});
+
+it("keeps event comparisons hypothetical and reveals them only on the selected branch",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="b".repeat(64),previous="a".repeat(64);
+  const common={program,rank:2,count:1,branch:"blue",replace:{finish_watch:"watch",finish_voyage:"voyage"}};
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:5,options:{blue:"Blue wing"},features:[
+      {program,previous,key:"duty",rank:1,title:"Duty",count:1,options:{a:"Lookout",b:"Helm"}},
+      {...common,key:"role",title:"Role",options:{c:"Chart",d:"Steer"}},
+      {...common,key:"post",title:"Post",options:{e:"Sail",f:"Guard"}}]}
+  ])).mockResolvedValueOnce(Response.json({event:"finish_watch",changed:["post","role"]}));
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 5",feature_choices:{program:previous,picks:{duty:["a"]}}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Use current rules in draft"));
+  const box=(name:string)=>screen.getByLabelText(name);
+  expect(box("Lookout")).toBeChecked();
+  expect(screen.queryByLabelText("Chart")).toBeNull();
+  fireEvent.click(box("Blue wing"));
+  expect(box("Chart")).not.toBeChecked();
+  expect(screen.queryByText("Check a swap")).toBeNull();
+  fireEvent.click(box("Chart"));
+  fireEvent.click(box("Guard"));
+  expect(offer).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Check a swap"));
+  fireEvent.click(box("Chart → Steer"));
+  fireEvent.click(box("Guard → Sail"));
+  fireEvent.click(screen.getByText("After watch"));
+  expect(await screen.findByText(/Allowed after watch/)).toBeInTheDocument();
+  expect(JSON.parse(String(offer.mock.calls[1][2]?.body))).toEqual({
+    view:"compare_features",native_world_id:"space",binding_version:1,classes:"Pilot 5",level:5,
+    branches:{pilot:"blue"},event:"finish_watch",before:{program,picks:{duty:["a"],role:["c"],post:["f"]}},
+    after:{program,picks:{duty:["a"],role:["d"],post:["e"]}}
+  });
+  expect(box("Chart")).toBeChecked();
+  expect(box("Guard")).toBeChecked();
+  fireEvent.click(box("Sail"));
+  expect(screen.queryByText(/Allowed after watch/)).toBeNull();
+  fireEvent.click(box("Blue wing"));
+  expect(screen.queryByLabelText("Chart")).toBeNull();
+  expect(screen.getByText("Clear feature choices")).toBeInTheDocument();
+  fireEvent.click(box("Blue wing"));
+  expect(box("Chart")).toBeChecked();
   offer.mockRestore();
 });

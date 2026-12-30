@@ -9168,6 +9168,21 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    feature_checks = []
+    monkeypatch.setattr(players, "compare_features", lambda body: feature_checks.append(body.event) or {})
+    def check_features(version, identity=session, **extra):
+        return hosted.client.request("POST", path + "/class-options", session=identity, origin=FRONTEND_ORIGIN,
+            json={**query,"binding_version":version,"view":"compare_features","event":"finish_watch",
+                  "branches":{"pilot":"blue"},"before":{"program":"a"*64,"picks":{"duty":["lookout"]}},
+                  "after":{"program":"a"*64,"picks":{"duty":["helm"]}}, **extra})
+    assert check_features(1,identity=None).status_code == 401
+    comparison = check_features(1)
+    assert comparison.status_code == expected
+    if expected == 200:
+        assert comparison.headers["cache-control"] == "no-store"
+        assert check_features(2).status_code == 409
+        assert check_features(1, after=None).status_code == 422
+    assert feature_checks == (["finish_watch"] if expected == 200 else [])
     comparisons = []
     monkeypatch.setattr(players.spell_rosters, "compare_change", lambda body: comparisons.append(body.owner) or {})
     sample = dict(rank=3, program="b"*64, cantrips=[], prepared=["x"])

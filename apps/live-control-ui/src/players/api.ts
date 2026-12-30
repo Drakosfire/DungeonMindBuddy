@@ -34,7 +34,7 @@ export type ClassTraining={hold:"initial_source";values?:never}|
 export interface ClassSchedule {
   limits?:Record<string,{column:string;capacity:number}>;
   level:number; pending:boolean; selected?:string; starting?:boolean;
-  entries:{level:number;title:string;repeat:boolean;choices?:string[]|null;improvements?:string[]}[];
+  entries:{level:number;title:string;repeat:boolean;choices?:string[]|null;improvements?:string[];change_after?:string[]}[];
 }
 type Values=Record<string,number>;
 export type EarnedGrowth={pools:Record<string,number>} & (
