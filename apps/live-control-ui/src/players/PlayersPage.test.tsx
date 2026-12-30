@@ -1986,3 +1986,23 @@ it.each(["refresh","advance"])("compares only an explicit %s against the saved c
   expect(read).toHaveBeenCalledTimes(3);
   read.mockRestore();
 });
+
+it.each([false,true])("keeps each always-prepared source independent of action offers (combat=%s)",combat=>{
+  const action=vi.fn();
+  const show=(total:number)=><Spells raw="" combat={combat} action={action} record={{
+    ...records[0],sheet:{...records[0].sheet,level:8},
+    progression:{total,bonus:3,fixed_lists:{
+      cleric:[{title:"Life Domain Spells",spells:["Aid"]}],
+      paladin:[{title:"Oath of Devotion Spells",spells:["Aid"]}]}
+    }
+  }}/>;
+  const view=render(show(8));
+  fireEvent.click(screen.getByText("Cleric · Always prepared"));
+  fireEvent.click(screen.getByText("Paladin · Always prepared"));
+  expect(screen.getAllByRole("button",{name:"Aid"})).toHaveLength(2);
+  expect(screen.getByText("Life Domain Spells")).toBeVisible();
+  expect(screen.getByText("Oath of Devotion Spells")).toBeVisible();
+  expect(action).not.toHaveBeenCalled();
+  view.rerender(show(7));
+  expect(screen.queryByText("Aid")).toBeNull();
+});
