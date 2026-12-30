@@ -954,3 +954,24 @@ it.each([false,true])("keeps the printed and derived proficiency on the exact sh
   view.rerender(show(null));
   expect(line()).toHaveTextContent("Proficiency bonus —");
 });
+
+it.each([false,true])("keeps the multiclass score check with the selected revision (combat=%s)",combat=>{
+  const record={...records[1],sheet:{...records[1].sheet,level:4,classes:"Fighter 4"},
+    progression:{total:4,bonus:2,entry:{minimum:13,checks:{
+      fighter:{mode:"any" as const,fields:["strength","dexterity"],met:true},
+      monk:{mode:"all" as const,fields:["dexterity","wisdom"],met:null},
+      barbarian:{mode:"all" as const,fields:["strength"],met:false},
+      rogue:{mode:"all" as const,fields:["dexterity"],met:true}},
+      candidates:{monk:null,barbarian:false,rogue:true}}}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const summary=screen.getByText("Multiclass requirements");
+  expect(summary.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(screen.getByText("New classes meeting the score check").parentElement)
+    .toHaveTextContent(/· Rogue$/);
+  for(const text of ["Fighter (current)","STR or DEX · Met","DEX and WIS · Missing score","STR · Too low"])
+    expect(screen.getByText(text)).toBeVisible();
+  view.rerender(<CharacterSheet pending record={records[0]} {...props}/>);
+  expect(screen.queryByText("Multiclass requirements")).toBeNull();
+});

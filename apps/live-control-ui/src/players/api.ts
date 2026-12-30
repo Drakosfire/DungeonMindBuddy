@@ -1,8 +1,13 @@
 import {authenticatedApiFetch} from "../api/liveApi";
 import type {Sheet} from "./importSheet";
 
+export interface EntryCheck {
+  minimum:number;
+  checks:Record<string,{mode:"all"|"any";fields:string[];met:boolean|null}>;
+  candidates:Record<string,boolean|null>;
+}
 export interface Snapshot {
-  progression?:{total:number; bonus:number};
+  progression?:{total:number; bonus:number; entry?:EntryCheck};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {
