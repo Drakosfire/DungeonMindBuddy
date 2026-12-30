@@ -214,6 +214,59 @@ def _windows(ranks, total, owners):
     return data
 
 
+class _Occurrence(BaseModel, extra="forbid", strict=True):
+    rank: PositiveInt
+    index: int = Field(ge=0)
+    anchor: str = Field(min_length=1)
+    owner: str
+    title: str = Field(min_length=1)
+    repeat: bool
+
+
+class _Schedule(BaseModel, extra="forbid", strict=True):
+    at: PositiveInt
+    pending: bool
+    selected: None
+    occurrences: list[_Occurrence]
+
+
+@lru_cache(maxsize=512)
+def _milestones(ranks, total):
+    # Sheet revisions currently provide class ranks but no structured
+    # subclass selection. Never promote a printed option into a grant.
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "branches": []}}
+    )
+    if not isinstance(raw, dict) or raw.keys() != dict(ranks).keys():
+        raise _Unsupported
+    schedules = {}
+    for key, level in ranks:
+        try:
+            row = _Schedule.model_validate(raw[key])
+        except ValidationError as exc:
+            raise _Unsupported from exc
+        if row.pending != (level >= row.at):
+            raise _Unsupported
+        seen = set()
+        previous = (0, 0)
+        entries = []
+        for item in row.occurrences:
+            position = (item.rank, item.index)
+            if (
+                item.owner != key
+                or item.rank > level
+                or position <= previous
+                or item.repeat != (item.anchor in seen)
+                or not item.title.strip()
+            ):
+                raise _Unsupported
+            previous = position
+            seen.add(item.anchor)
+            entries.append(dict(level=item.rank, title=item.title, repeat=item.repeat))
+        schedules[key] = dict(level=level, pending=row.pending, entries=entries)
+    return schedules
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -233,6 +286,10 @@ def compare_progression(snapshots):
             entry = _entry(keys, level, record.sheet.abilities)
             if entry:
                 view["progression"]["entry"] = entry
+            try:
+                view["progression"]["milestones"] = deepcopy(_milestones(keys, level))
+            except _Unsupported:
+                pass
             capacity = _capacity(keys, level)
             if capacity.shared or capacity.independent:
                 view["progression"]["capacity"] = capacity.model_dump()

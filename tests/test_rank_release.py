@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166"
+        == "6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4"
     )
 
 
@@ -52,12 +52,14 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 
 @pytest.fixture(autouse=True)
 def release():
+    progression._milestones.cache_clear()
     progression._bonus.cache_clear()
     progression._windows.cache_clear()
     progression._selection.cache_clear()
     progression._capacity.cache_clear()
     yield
     progression._windows.cache_clear()
+    progression._milestones.cache_clear()
     progression._bonus.cache_clear()
     progression._capacity.cache_clear()
     progression._selection.cache_clear()
@@ -80,8 +82,11 @@ def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
     ):
         assert view.pop("progression") == {"total": 6, "bonus": 3}
         assert view == source
-    assert len(seen) == 2
-    assert seen[1]["rank_lookup"]["pools"] is True
+    assert len(seen) == 4
+    assert (
+        seen[1]["rank_lookup"]["branches"] == seen[3]["rank_lookup"]["branches"] == []
+    )
+    assert seen[2]["rank_lookup"]["pools"] is True
     assert seen[0] == {
         "rank_lookup": {"ranks": (("bard", 4), ("fighter", 2)), "total": 6}
     }
@@ -111,7 +116,9 @@ def test_incomplete_never_looks_up(monkeypatch):
     ],
 )
 def test_invalid_is_absent_and_not_cached(monkeypatch, bad):
-    answers = iter([bad, {"total": 6, "bonus": 3}, {"status": "invalid"}])
+    answers = iter(
+        [bad, {"total": 6, "bonus": 3}, {"status": "invalid"}, {"status": "invalid"}]
+    )
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert "progression" not in first
@@ -140,6 +147,8 @@ def test_worker_comparison():
     a, b, c = progression.compare_progression(
         [snapshot(), snapshot("Other 6"), snapshot("Wizard 20", 20)]
     )
+    assert set(a["progression"].pop("milestones")) == {"bard", "fighter"}
+    assert set(c["progression"].pop("milestones")) == {"wizard"}
     assert set(a["progression"].pop("selection")) == {"bard"}
     assert a["progression"].pop("capacity")["shared"]["counts"][:3] == [4, 3, None]
     assert a["progression"] == {"total": 6, "bonus": 3}
@@ -274,7 +283,9 @@ def test_slot_refusal_retries_without_losing_other_fields(monkeypatch, bad):
         "shared": {"rank": 4, "owners": ["bard"], "counts": [4, 3]},
         "independent": {},
     }
-    responses = iter([{"total": 6, "bonus": 3}, bad, ok, {"status": "invalid"}])
+    responses = iter(
+        [{"total": 6, "bonus": 3}, None, bad, None, ok, {"status": "invalid"}]
+    )
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(responses))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert first["progression"] == dict(total=6, bonus=3)
@@ -414,3 +425,80 @@ def test_window_failure_keeps_choices_and_retries(monkeypatch, bad):
     ]
     assert "change" not in a and a["options"] == b["options"]
     assert b["change"] == good["bard"] == c["change"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_milestones_from_worker_never_guess_branch():
+    sources = [
+        snapshot("Fighter 17 / Wizard 2", 19),
+        snapshot("Fighter 17 / Wizard 2", 19),
+    ]
+    first, second = progression.compare_progression(sources)
+    a, b = [r["progression"]["milestones"] for r in (first, second)]
+    assert a["fighter"]["pending"] and not b["wizard"]["pending"]
+    entries = a["fighter"]["entries"]
+    assert [
+        (e["level"], e["repeat"]) for e in entries if e["title"] == "Action Surge"
+    ] == [(2, False), (17, True)]
+    assert "Improved Critical" not in [e["title"] for e in entries]
+    entries.clear()
+    assert b["fighter"]["entries"]
+    assert "progression" not in sources[0].model_dump()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "wrong_source",
+        "future",
+        "selected",
+        "wrong_owner",
+        "unknown",
+        "repeat",
+        "bool",
+        "pending",
+    ],
+)
+def test_milestones_fail_locally_and_retry(monkeypatch, fault):
+    calls = []
+
+    def ask(data):
+        query = data["rank_lookup"]
+        if "branches" not in query:
+            return (
+                {"shared": None, "independent": {}}
+                if "pools" in query
+                else dict(total=6, bonus=3)
+            )
+        calls.append(query)
+        assert query == dict(total=6, ranks=(("fighter", 6),), branches=[])
+        item = dict(
+            rank=1, index=0, anchor="a", owner="fighter", title="Example", repeat=False
+        )
+        row = dict(at=3, selected=None, pending=True, occurrences=[item])
+        if len(calls) == 1:
+            if fault == "wrong_source":
+                return dict(other=row)
+            if fault == "future":
+                item["rank"] = 7
+            if fault == "selected":
+                row["selected"] = "x"
+            if fault == "wrong_owner":
+                item["owner"] = "x"
+            if fault == "unknown":
+                row["extra"] = True
+            if fault == "repeat":
+                item["repeat"] = True
+            if fault == "bool":
+                item["rank"] = True
+            if fault == "pending":
+                row["pending"] = False
+        return dict(fighter=row)
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    first, second, third = progression.compare_progression(
+        [snapshot("Fighter 6") for _ in range(3)]
+    )
+    assert first["progression"] == dict(total=6, bonus=3)
+    assert second["progression"]["milestones"] == third["progression"]["milestones"]
+    assert len(calls) == 2
