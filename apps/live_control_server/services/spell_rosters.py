@@ -166,6 +166,7 @@ def compare_change(request):
                 type(answer[k]) is not int or answer[k] < 0
                 for k in ("removed", "growth", "allowance")
             )
+            or answer["allowance"] > len(before["selected"])
             or answer["removed"] != removed
             or answer["growth"] != growth
             or answer["within_limit"] is not (removed <= answer["allowance"])

@@ -9171,9 +9171,11 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     comparisons = []
     monkeypatch.setattr(players.spell_rosters, "compare_change", lambda body: comparisons.append(body.owner) or {})
     sample = dict(rank=3, program="b"*64, cantrips=[], prepared=["x"])
-    def check_spells(version, event="refresh"):
-        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+    def check_spells(version, event="refresh", identity=session):
+        return hosted.client.request("POST", path + "/class-options", session=identity, origin=FRONTEND_ORIGIN,
             json={**query,"binding_version":version,"view":"compare_spells","owner":"pilot","moment":event,"before":sample,"after":sample})
+    assert check_spells(1, identity=None).status_code == 401
+    assert comparisons == []
     compared = check_spells(1)
     assert compared.status_code == expected
     if expected == 200:

@@ -2337,9 +2337,10 @@ def test_independent_windows_and_proposals(monkeypatch):
     def altered(data):
         answer = call(data)
         if "free_proposal" in data.get("rank_lookup", {}):
-            answer["removed"] = True
+            answer.update(malformed)
         return answer
 
     monkeypatch.setattr(attack_worker, "ask", altered)
-    with pytest.raises(ValueError):
-        spell_rosters.compare_change(packet)
+    for malformed in (dict(removed=True), dict(allowance=99, within_limit=True)):
+        with pytest.raises(ValueError):
+            spell_rosters.compare_change(packet)
