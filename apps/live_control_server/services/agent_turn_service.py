@@ -7785,7 +7785,10 @@ def _select_turn_runtime(
             return injected
     if request.world_question:
         from .play_jev_harness import default_discussion_runtime
-        return default_discussion_runtime()
+        selected = default_discussion_runtime()
+        if idle_jev is not None:
+            selected.hosted_jev_transport = idle_jev.world_transport
+        return selected
 
     # Saved Build and Rules remain usable before source ingestion.
     source_ready = native_surface_sources or policy_bootstrap is not None
