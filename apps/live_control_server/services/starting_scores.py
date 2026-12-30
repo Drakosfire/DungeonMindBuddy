@@ -101,9 +101,18 @@ def validate_starting(sheet):
     if sheet.starting_scores is None:
         return
     result = construct(sheet.starting_scores)
-    if (
-        sheet.level != 1
-        or sheet.background != result["background"]
-        or sheet.abilities != result["abilities"]
+    if sheet.level != 1:
+        # A later printed value may already include temporary or external changes.
+        from .starting_skills import options as ranks
+
+        try:
+            ranks(sheet.classes, sheet.level, sheet.background, ranked=True)
+        except ValueError:
+            raise ValueError(
+                "Score history needs one supported class at the sheet level and a matching background. "
+                "Remove the starting assignment to save printed values."
+            ) from None
+    if sheet.background != result["background"] or (
+        sheet.level == 1 and sheet.abilities != result["abilities"]
     ):
         raise ValueError("Reapply the starting scores or switch to manual entry.")

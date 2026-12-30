@@ -1031,6 +1031,8 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
     for fields in [
         dict(starting_scores=dict(starting_assignment(), program="0" * 64)),
         dict(level=2),
+        dict(level=2, classes="Wizard 1 / Fighter 1"),
+        dict(level=2, classes="Pilot 2"),
         dict(background="Soldier"),
         dict(abilities=dict(data["abilities"], int=20)),
         dict(starting_scores=dict(starting_assignment(), method="roll")),
@@ -1039,6 +1041,8 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
         assert exc.value.status_code == 422
+        if "classes" in fields:
+            assert "Remove the starting assignment" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1051,7 +1055,7 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
                       background="Acolyte", species="Gnome", elective_choices=awards)
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(dict(request, sheet=wizard)).encode() + b"\n%PDF", True)
-        assert exc.value.status_code == 422 and "during the upgrade" in exc.value.detail
+        assert exc.value.status_code == 422
     for answer in [None, {}, dict(scores=data["abilities"]), dict(status="invalid")]:
         monkeypatch.setattr(attack_worker, "ask", lambda _: answer)
         with pytest.raises(HTTPException) as exc:

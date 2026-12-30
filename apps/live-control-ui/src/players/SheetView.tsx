@@ -30,7 +30,7 @@ function flatten(p:Sheet) {
       p.elective_choices.choices.forEach((a,i)=>{
         const name=a.choice.replace(/^(feat|boon)_/,"").replaceAll("_"," ");
         const facts=Object.entries(a.scores??{}).map(([k,n])=>k.toUpperCase()+" "+n);
-        fields.set("Choice "+(i+1)+" · "+(a.rank?"Level "+a.rank:"Origin"),[name,a.variant,...facts].filter(Boolean).join(" · "));
+        fields.set("Choice "+(i+1)+" · "+(a.rank?"Level "+a.rank:"Origin"),[name,a.variant,...facts,...Object.entries(a.increase??{}).map(([k,n])=>k.toUpperCase()+" +"+n)].filter(Boolean).join(" · "));
       });
       continue;
     }
@@ -201,6 +201,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const p=record.sheet;
   const progression=record.progression?.total===p.level?record.progression:undefined;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
+  const earned=p.elective_choices?.advances?progression?.advancement:undefined;
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const combat=!!props.combatSpells;
   const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
@@ -215,11 +216,22 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.level!=null&&<div>
     {!combat&&stats}
     <details open><summary>Ability scores</summary>
-    {p.starting_scores&&<span className="pc-score-source">{scoreMethods[p.starting_scores.method]} · {p.background} increases included</span>}
+    {p.level===1&&p.starting_scores&&<span className="pc-score-source">{scoreMethods[p.starting_scores.method]} · {p.background} increases included</span>}
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
       return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
     })}</div>
+    {earned&&<details><summary>Scores from advancement</summary>
+      <small>Starting scores and earned increases. The sheet above keeps its printed values.</small>
+      {earned.changes.map((change,i)=><div className="pc-line" key={i}>
+        <span>Level {change.rank} · {change.label}</span>
+        <b>{Object.keys(change.increase).map(k=>k.toUpperCase()+" → "+change.scores[k]).join(" · ")}</b>
+      </div>)}
+      <div className="pc-abilities">{abilities.map(name=>{
+        const k=name.slice(0,3).toLowerCase();
+        return <div key={k}><b>{k}</b><strong>{earned.scores[k]}</strong>{signed(earned.modifiers[k])}</div>;
+      })}</div>
+    </details>}
     <div className="pc-line">Proficiency bonus <b title={progression&&`SRD 5.2.1 · Level ${progression.total}`}>
       {!progression||p.proficiency===progression.bonus?signed(p.proficiency):
         <>{p.proficiency!=null&&`Sheet ${signed(p.proficiency)} · `}SRD {signed(progression.bonus)}</>}

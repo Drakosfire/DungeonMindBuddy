@@ -6,7 +6,7 @@ import {ReadingView,type Preview as UploadPreview} from "./Reading";
 import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {SkillChoices,untrained} from "./SkillChoices";
-import {ScoreBuilder,manual} from "./ScoreBuilder";
+import {ScoreBuilder,manual,sameAssignment} from "./ScoreBuilder";
 import {FeatChoices,withoutFeats} from "./FeatChoices";
 import {Changes,labels} from "./SheetView";
 
@@ -108,12 +108,12 @@ function Fields({sheet:p,set,extras=false,choices,building}:{sheet:Sheet;buildin
       <input disabled={building&&(k==="level"||k==="background"||k==="classes"||k==="species")} type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
         min={k==="level"?1:number && !["initiative","proficiency"].includes(k)?0:undefined}
         max={k==="level"?20:undefined} placeholder={k==="player"?"Optional":"Unknown"}
-        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...((k==="level"||k==="background")?manual(p):p),[k]:number?numeric(e.target.value):e.target.value})}/></label>;
+        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...(k==="background"?manual(p):p),[k]:number?numeric(e.target.value):e.target.value})}/></label>;
   })}
   {choices}
   {(["abilities","saves","senses","skills"] as const).map(k=><details key={k}><summary>{labels[k]} values</summary>
     <div className="pc-fields">{Object.entries(p[k]).map(([field,n])=><label key={field}>{field}
-      <input type="number" disabled={building&&k==="abilities"} value={n??""} onChange={e=>set({...(k==="abilities"?manual(p):p),[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
+      <input type="number" disabled={building&&k==="abilities"} value={n??""} onChange={e=>set({...(k==="abilities"&&p.level===1?manual(p):p),[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
   </details>)}
   {(["attacks","spellcasting","inventory"] as const).map(k=><label className="pc-wide" key={k}>{labels[k]}
     <textarea rows={3} maxLength={k==="spellcasting"?16000:8000} value={p[k]} onChange={e=>set({...p,[k]:e.target.value})}/></label>)}</div>;
@@ -214,7 +214,9 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   function update(next:Sheet){
     const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
       next.species!==draft.species||JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
-    setDraft(changed?withoutFeats(untrained(next)):next);
+    const revised=draft&&next.level!==1&&next.elective_choices&&
+      !sameAssignment(next.starting_scores,draft.starting_scores);
+    setDraft(changed||revised?withoutFeats(untrained(next)):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
@@ -257,15 +259,15 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
         </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting||electing}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
-          {draft.level===1&&
+          {!!draft.level&&
             <fieldset className="pc-wide" disabled={selecting||electing}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
           {!!draft.level&&<fieldset className="pc-wide" disabled={building||selecting}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
               set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses])}/></fieldset>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores])}/></fieldset>}
           {!!draft.level&&<fieldset className="pc-wide" disabled={building||electing}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.elective_choices])}/></fieldset>}</>}/>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.elective_choices])}/></fieldset>}</>}/>}
         {!levelFree&&prior?.sheet.elective_choices&&!draft.elective_choices&&<p>Feat choices removed. Choose again or keep only printed values.</p>}
         {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
         {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),level:null}:draft}/>}
