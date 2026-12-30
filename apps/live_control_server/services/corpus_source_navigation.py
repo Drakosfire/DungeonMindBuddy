@@ -370,19 +370,9 @@ class NativeBodyNavigation:
             from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
             from ..integrations.dungeonmind.native_corpus_source import _registry_page
-            from ..integrations.dungeonmind.native_source_coverage import current_page_passages
 
-            items = context.admitted_source_metadata
+            items = context.source_offer_metadata()
             self._page_handles = set()
-            page_pairs = {
-                (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
-                for item in items if _registry_page(item)
-            }
-            if page_pairs:
-                pages = current_page_passages(context, offered_pairs=page_pairs)[0] if context.record_catalog else {}
-                items = tuple(item for item in items if not _registry_page(item) or (
-                    item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
-                ) in pages)
             labels = source_display_metadata(items, context.authority)
             from application_state.agent_conversation.native_play_source_settlement import is_comparison_page
             turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
