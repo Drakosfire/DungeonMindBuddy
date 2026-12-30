@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Constructing capabilities
 
+**Delivered** · [Replay, production checks and remaining limits](../Reports/REPORT-capability-construction.md).
+Ash's two prices share one maintained program. With code frozen, three
+Gold declarations added twelve Magic Initiate selections for four actors
+and Kes's single-payment Dash and temporary HP. Across the twelve sheets
+the new spell grants cover 13 selections of seven spells. No whole-spell
+status changed. Keep progression and untested choices held.
+
 **Goal** · Let the same reviewed action run through independent grants.
 Preserve the source, choices, account owner, recipient, effective level,
 turn cost, lifetime and receipts. Bind facts from accepted revisions.
