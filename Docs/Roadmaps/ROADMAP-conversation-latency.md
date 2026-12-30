@@ -2335,3 +2335,20 @@ Scope reuse to admitted sources and current Page passages during record
 search. Keep transactions separate and verify that discarding a Page between
 searches hides it immediately. Compare first text and saved delivery on the
 same hosted question and follow-up after release.
+
+### Avoid repeated writer schema validation
+
+GenerationEngine #51 remembers the last successfully checked inline schema
+fingerprint per thread. It still validates changes and checks the actual
+dispatch request. The Page question and follow-up spent 86 and 49 ms in
+writer SDK preparation before this change. Using a synthetic World discussion
+schema, a hosted mock reduced median preparation from 51.6 to 21.2 ms across
+eight matched pairs with identical wire bytes. Each request started cold
+for schema reuse and stopped at authorization.
+
+Local paired Adventure tests against disposable PostgreSQL kept all 34
+writer requests identical, including two warmup Sends. Median time from
+the last controller response to writer transport fell from 42.4 to 37.9 ms
+sequentially and from 56.5 to 51.6 ms with overlap. Verify first visible
+text and saved replies after release. Preserve schema mutation rejection,
+citations, dispatch receipts and recovery.
