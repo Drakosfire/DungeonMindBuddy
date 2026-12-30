@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {api,message,type Catalog,type Advancement,type FeatRow} from "./api";
 import type {Sheet,Election,PickAward} from "./importSheet";
+import {EarnedEntries} from "./ClassPath";
 import {untrained} from "./SkillChoices";
 
 type Scores=Record<string,number>;
@@ -83,7 +84,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
   return <details className="pc-score">
     <summary>Feats & styles{view?" · choosing":prior?" · recorded":""}</summary>
     {!view&&!busy&&<>
-      <small>{sheet.class_path?"Checks use the recorded level order. Score increases and training stay on the printed sheet.":
+      <small>{sheet.class_path?"Checks use the recorded order. Build starting scores to include increases and HP gains.":
         "Check earned choices against class levels and background. Printed values stay as entered."}</small>
       {prior?.gains&&<div><small>Clearing feats also clears HP gains.</small></div>}
       <div className="pc-row"><button type="button" onClick={()=>ask([])}>{prior?"Choose again":"Choose feats"}</button>
@@ -99,6 +100,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
       {view.advancement&&<div className="pc-row" aria-label="Derived scores">
         {Object.entries(view.advancement.scores).map(([k,n])=><small key={k}>{k.toUpperCase()} <b>{n}</b></small>)}
       </div>}
+      <EarnedEntries entries={view.advancement?.entries} path={sheet.class_path}/>
       {allocation?<><p role="status">{allocation.option.label} · Level {step?.rank} · Max {allocation.option.cap}</p>
         <Increases option={allocation.option} select={delta=>pick(allocation.option,allocation.variant,delta)}
           back={()=>{allocate(undefined);fail("");}}/>
