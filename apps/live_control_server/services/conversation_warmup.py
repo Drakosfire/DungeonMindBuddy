@@ -18,6 +18,10 @@ _MODULES = (
     "apps.live_control_server.services.plan_jev_harness",
     "apps.live_control_server.services.play_jev_harness",
     "apps.live_control_server.services.conversation_graph_write",
+    # Opening action discovery and first-turn admission otherwise load these during Send.
+    "apps.live_control_server.services.conversation_document_edit",
+    "apps.live_control_server.services.native_authored_references",
+    "application_state.agent_conversation.native_plan_session",
 )
 _lock = Lock()
 _log = logging.getLogger("uvicorn.error")
