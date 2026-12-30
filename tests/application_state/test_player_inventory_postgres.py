@@ -536,6 +536,24 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         return c.handle(scope, 3, principal, saved.encounter_id, op, lambda: None)
 
     if printed == "owners":
+        from apps.live_control_server.services.player_inventory import display
+        monkeypatch.setattr(display, "sheet_facts", lambda *_: ("g", facts, ["a"]))
+
+        def player_weapon():
+            response = c.inventory.service.read(
+                scope, 3, principal, "pc", scope.native_world_id, 3, 1, "a"
+            )
+            return next(i["recognition"] for i in response["items"] if i["key"] == op.item)
+
+        with monkeypatch.context() as outage:
+            def timeout(*_):
+                raise ApplicationStateConflictError("worker unavailable")
+
+            outage.setattr(c.attack_worker, "ask", timeout)
+            assert "mastery" not in player_weapon()
+            with pytest.raises(ApplicationStateConflictError, match="worker unavailable"):
+                run()
+        assert player_weapon()["mastery"] == "Vex"
         offered = view(saved)
         assert offered["training"]
         weapon = next(i for i in offered["items"] if i["key"] == op.item)

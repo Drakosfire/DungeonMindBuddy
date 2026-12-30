@@ -105,7 +105,7 @@ def apply(items, selected):
             found["mastery"] = selected[key]["property"]
 
 
-def read(scope, principal, sheet, items, *, conn=None):
+def read(scope, principal, sheet, items, *, conn=None, display_only=False):
     if (
         not getattr(principal, "subject", None)
         or not isinstance(sheet, player_sheets.Snapshot)
@@ -131,8 +131,18 @@ def read(scope, principal, sheet, items, *, conn=None):
         if conn is not None
         else character_storage.load(pin)
     )
+    try:
+        choices = (
+            _recorded(pair, sheet.sheet) if record is not None
+            else selection(pair, vars(sheet.sheet))
+        )
+    except Conflict:
+        # The roster can still show admitted inventory without optional
+        # properties. Combat quotes and transaction checks require the worker.
+        if display_only and conn is None:
+            return None
+        raise
     if record is not None:
-        choices = _recorded(pair, sheet.sheet)
         if not choices:
             return None
         apply(items, choices)
@@ -143,7 +153,6 @@ def read(scope, principal, sheet, items, *, conn=None):
         ])
     if not pair or pair[1].interpretation.review != "accepted":
         return None
-    choices = selection(pair, vars(sheet.sheet))
     apply(items, choices)
     return digest([sheet.digest, pair[1].interpretation.version, choices])
 
