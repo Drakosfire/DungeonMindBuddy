@@ -2268,3 +2268,22 @@ failed sessions and drain both retained sessions on shutdown.
 Compare paired hosted Sends after rollout. Check first text, saved rows,
 and context after a scene change, including a repeated follow-up where
 the correct answer has changed. Track retrieval and citations separately.
+
+### Reuse both World Jev sockets after concurrent Sends
+
+On serving revision 3d709cff7c16, the slower acceptance and claim in
+each of six pairs fell from a median 279 to 91 ms. In the five pairs
+after the opening, one Jev request per pair took 61–77 ms from dispatch
+to upload while its peer took 1.5–3.2 ms. The transport retained only
+one idle socket when both calls completed.
+
+Keep two idle connections in the hosted World transport with the same
+30-second expiry. Active requests remain independent without a pool
+concurrency limit. Each request still owns its SDK client, authorization,
+context and outcome. Leave the separate opening runner unchanged.
+
+Verify both socket identities across repeated simultaneous requests,
+expiry, cookies, denial, cancellation and shutdown. Check dispatch to
+upload on the same hosted pairs and measure first text and completion
+separately. The library follow-up repeated a prior scene answer on both
+previous revisions, so keep it in the comparison.
