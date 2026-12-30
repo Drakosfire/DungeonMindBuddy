@@ -1456,7 +1456,7 @@ it.each([false,true])("projects earned choices only at this level (combat=%s)",c
   expect(section.parentElement).not.toHaveTextContent("Music");
 });
 
-it("keeps the starting assignment through a level change and saves an earned split separately",async()=>{
+it.each([true,false])("keeps the starting assignment and earned split with optional gains (%s)",async withGains=>{
   const api=await import("./api");
   const {SheetReview}=await import("./SheetReview");
   Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
@@ -1472,7 +1472,9 @@ it("keeps the starting assignment through a level change and saves an earned spl
     if(!p?.choices.length)return Response.json({...start,advancement:{scores:{str:12,wis:11}},next:{
       source:"later",label:"Choice",rank:4,missing:[],allowed:[{key:"lift",label:"Lift",variants:[],
         increases:[{str:1,wis:1},{str:2}],cap:20}]}});
-    return Response.json({...start,advancement:{scores:{str:13,wis:12}}});
+    if(p.gains?.[1]===7)return Response.json({...start});
+    const growth=p.gains?{pools:{"6":4},base:18,history:[[2,4,0,9],[3,1,0,10],[4,4,4,18]]}:undefined;
+    return Response.json({...start,advancement:{scores:{str:13,wis:12},growth}});
   });
   const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
   render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
@@ -1492,6 +1494,25 @@ it("keeps the starting assignment through a level change and saves an earned spl
   fireEvent.click(panel.getByRole("button",{name:"STR"}));
   fireEvent.click(panel.getByText("STR +1 · WIS +1"));
   fireEvent.click(await panel.findByText("Apply feats"));
+  if(withGains){
+    fireEvent.click(screen.getByText("HP gains"));
+    const roll=screen.getByLabelText("Level 3 HP roll");
+    fireEvent.change(roll,{target:{value:"0"}});
+    expect(screen.getByText("Apply rolls and fixed gains")).toBeDisabled();
+    expect(screen.getByText("Save new version")).toBeDisabled();
+    expect(screen.getByLabelText("Level *")).toBeDisabled();
+    fireEvent.click(screen.getByText("Discard gain edits"));
+    expect(screen.getByText("Apply fixed gains")).toBeEnabled();
+    fireEvent.change(roll,{target:{value:"7"}});
+    fireEvent.click(screen.getByText("Apply rolls and fixed gains"));
+    await screen.findByText(/HP history unavailable/);
+    expect(screen.getByText("Save new version")).toBeDisabled();
+    fireEvent.change(roll,{target:{value:"1"}});
+    fireEvent.click(screen.getByText("Apply rolls and fixed gains"));
+    await screen.findByText("Base HP by level · 18");
+    expect(screen.getByText("Save new version")).toBeEnabled();
+    expect(screen.getByText("Level 3 HP gain").parentElement).toHaveTextContent("roll 1");
+  }
   for(const call of offer.mock.calls.filter(c=>c[1]==="/elective-choices")){
     const body=JSON.parse(String(call[2]?.body));
     expect(body.starting_scores).toEqual(entry);
@@ -1507,7 +1528,8 @@ it("keeps the starting assignment through a level change and saves an earned spl
   const saved=JSON.parse(body.split("\n")[0]).sheet;
   expect(saved.abilities).toEqual(prior.sheet.abilities);
   expect(saved.starting_scores).toEqual(entry);
-  expect(saved.elective_choices).toEqual({...identity,choices:[
+  expect(saved.max_hp).toBe(prior.sheet.max_hp);
+  expect(saved.elective_choices).toEqual({...identity,...(withGains?{gains:["fixed",1,"fixed"]}:{}),choices:[
     {source:"later",rank:4,choice:"lift",increase:{str:1,wis:1}}]});
   write.mockRestore();offer.mockRestore();
 });
@@ -1558,5 +1580,65 @@ it("preserves linked choices when the builder returns the same assignment in ano
   fireEvent.click(screen.getByText("Apply scores"));
   await screen.findByText(/Feat choices removed/);
   expect(screen.getByText(/Training choices removed/)).toBeInTheDocument();
+  offer.mockRestore();
+});
+
+it.each([false,true])("compares HP from a complete history only on its own revision (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const sheet={...records[1].sheet,level:4,elective_choices:{
+    owner:"fighter",program:"a".repeat(64),advances:"c".repeat(64),domain:"soldier",species:"Human",choices:[],gains:[1,1,1]}};
+  const growth={pools:{"6":4},base:12,history:[[2,1,0,6],[3,1,0,7],[4,1,4,12]] as [number,number,number,number][]};
+  const record={...records[1],sheet,progression:{total:4,bonus:2,growth:{pools:{"6":4},base:17},
+    advancement:{scores:{con:10},modifiers:{con:0},changes:[],growth}}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const panel=screen.getByText("Base HP by level · 12").parentElement!;
+  expect(panel).toHaveTextContent("Level 4 · roll 1");
+  expect(panel).toHaveTextContent("+4 credit → 12");
+  expect(screen.queryByText("Fixed base HP")).toBeNull();
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,advancement:undefined}}} {...props}/>);
+  expect(screen.getByText(/Hit Dice earned 4d6/)).toBeInTheDocument();
+  expect(screen.queryByText("Fixed base HP")).toBeNull();
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:2}}} {...props}/>);
+  expect(screen.queryByText(/Base HP by level/)).toBeNull();
+  expect(screen.getByText(/Recorded HP gains unavailable/)).toBeInTheDocument();
+});
+
+it("retains saved HP rolls through feat edits and a discarded request until cleared",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="c".repeat(64);
+  const entry={program,method:"array" as const,domain:"sage",base:{strength:12},delta:{strength:0}};
+  const identity={program,advances:program,owner:"wizard",domain:"sage",species:"Human"};
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,background:"Sage",species:"Human",classes:"Wizard 3",
+    starting_scores:entry,elective_choices:{...identity,choices:[],gains:["fixed" as const,3]}}};
+  let release!:(response:Response)=>void;
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
+    if(path!=="/elective-choices")return Response.json([]);
+    if(JSON.parse(String(init?.body)).elective_choices?.gains)return new Promise<Response>(r=>{release=r;});
+    return Response.json({identity,origin:true,feats:[{source:"Sage",rank:0,label:"Initiate"}],electives:[]});
+  });
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Feats & styles · recorded");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  fireEvent.click(within(summary.parentElement!).getByText("Choose again"));
+  fireEvent.click(await screen.findByText("Apply feats"));
+  fireEvent.click(screen.getByText("HP gains · recorded"));
+  const input=screen.getByLabelText("Level 3 HP roll");
+  expect(input).toHaveValue("3");
+  fireEvent.change(input,{target:{value:"4"}});
+  fireEvent.click(screen.getByText("Apply rolls and fixed gains"));
+  expect(screen.getByText("Checking gains…")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Discard gain edits"));
+  release(Response.json({advancement:{growth:{base:50,history:[[],[]]}}}));
+  await waitFor(()=>expect(screen.getByText("Save new version")).toBeEnabled());
+  expect(input).toHaveValue("3");
+  expect(screen.queryByText(/Base HP by level/)).toBeNull();
+  expect(screen.queryByText("Level 3 HP gain")).toBeNull();
+  fireEvent.click(screen.getByText("Clear gains"));
+  expect(screen.getByText("HP gains removed from this revision.")).toBeInTheDocument();
+  expect(screen.getByText("Level 3 HP gain").parentElement).toHaveTextContent("roll 3 → —");
   offer.mockRestore();
 });

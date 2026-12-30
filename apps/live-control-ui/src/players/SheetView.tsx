@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
+import {GainHistory} from "./GainChoices";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
 import type {CoreSkills,ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
@@ -27,6 +28,7 @@ function flatten(p:Sheet) {
     if(k==="extraction") continue;
     if(k==="elective_choices"&&p.elective_choices){
       fields.set("Feat background",p.background);
+      p.elective_choices.gains?.forEach((v,i)=>fields.set("Level "+(i+2)+" HP gain",v==="fixed"?v:"roll "+v));
       p.elective_choices.choices.forEach((a,i)=>{
         const name=a.choice.replace(/^(feat|boon)_/,"").replaceAll("_"," ");
         const facts=Object.entries(a.scores??{}).map(([k,n])=>k.toUpperCase()+" "+n);
@@ -202,6 +204,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const progression=record.progression?.total===p.level?record.progression:undefined;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const earned=p.elective_choices?.advances?progression?.advancement:undefined;
+  const pools=earned?.growth?.pools??progression?.growth?.pools;
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const combat=!!props.combatSpells;
   const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
@@ -240,7 +243,12 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
-    {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
+    {p.elective_choices?.gains&&<>
+      {earned?.growth?<GainHistory growth={earned.growth} gains={p.elective_choices.gains}/>:
+        <small>Recorded HP gains unavailable for comparison.</small>}
+      {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
+    </>}
+    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
     {p.elective_choices&&<details><summary>Feats & styles</summary>
       {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
         <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>
