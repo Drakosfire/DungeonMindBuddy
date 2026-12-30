@@ -229,6 +229,37 @@ def test_world_jev_turn_cancellation_reaches_host_transport(monkeypatch, phase):
     asyncio.run(verify())
 
 
+def test_world_jev_shutdown_drains_connect_and_rejects_new_requests(monkeypatch):
+    async def verify():
+        started = asyncio.Event()
+        calls = []
+
+        async def send(self, request):
+            calls.append(request)
+            started.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+        transport = WorldJevTransport()
+
+        async def turn():
+            return await transport.handle_async_request(httpx2.Request("GET", "https://example.test/"))
+
+        def send_from_turn():
+            return asyncio.run(turn())
+
+        pending = asyncio.create_task(asyncio.to_thread(send_from_turn))
+        await asyncio.wait_for(started.wait(), timeout=3)
+        await transport.shutdown()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(pending, timeout=3)
+        with pytest.raises(httpx2.ConnectError, match="Hosted Jev transport is closed"):
+            await asyncio.to_thread(send_from_turn)
+        assert len(calls) == 1
+
+    asyncio.run(verify())
+
+
 def test_idle_jev_busy_failure_and_shutdown():
     slot = IdleJev()
     entered, release = Event(), Event()

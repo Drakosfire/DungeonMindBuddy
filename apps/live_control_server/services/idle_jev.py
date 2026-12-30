@@ -15,6 +15,8 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
 
     def __init__(self):
         self._loop = asyncio.get_running_loop()
+        self._closed = False
+        self._opening = set()
         self._transport = httpx2.AsyncHTTPTransport(
             retries=0,
             limits=httpx2.Limits(max_connections=None, max_keepalive_connections=1,
@@ -25,6 +27,8 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
         if asyncio.get_running_loop() is self._loop:
             return await operation
         try:
+            if not self._loop.is_running():
+                raise RuntimeError("Hosted Jev event loop is stopped")
             future = asyncio.run_coroutine_threadsafe(operation, self._loop)
         except RuntimeError:
             operation.close()
@@ -37,7 +41,14 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
 
         async def open_response():
             nonlocal response
-            response = await self._transport.handle_async_request(request)
+            if self._closed:
+                raise httpx2.ConnectError("Hosted Jev transport is closed", request=request)
+            task = asyncio.current_task()
+            self._opening.add(task)
+            try:
+                response = await self._transport.handle_async_request(request)
+            finally:
+                self._opening.discard(task)
             if abandoned:
                 await response.aclose()
                 raise asyncio.CancelledError
@@ -62,7 +73,12 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
             raise
 
     async def shutdown(self):
-        # SDK clients borrow this transport. Their aclose must leave the pool open.
+        # SDK clients borrow this transport. Only the host closes the pool.
+        self._closed = True
+        opening = tuple(self._opening)
+        for task in opening:
+            task.cancel()
+        await asyncio.gather(*opening, return_exceptions=True)
         await self._transport.aclose()
 
 
