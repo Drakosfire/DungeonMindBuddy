@@ -1651,3 +1651,86 @@ it("compares individual class entries even when only the reported score changed"
   expect(container).toHaveTextContent("Level 3 class pilot → scout");
   expect(container).not.toHaveTextContent(/undefined|object Object/);
 });
+
+function comparedOrder(met:boolean|null):import("./api").Timeline{
+  return {minimum:11,steps:[[1,"pilot",1,2],[2,"scout",1,2],[3,"pilot",2,2]],
+    entries:[{level:2,met,checks:{
+      pilot:{mode:"any",fields:["strength","dexterity"],met},
+      scout:{mode:"all",fields:["intelligence"],met}
+    }}]};
+}
+
+it.each([true,false])("shares class history and never applies it to an earlier sheet (Combat %s)",combat=>{
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
+  const record={...records[0],sheet:{...records[0].sheet,level:3,classes:"Pilot 2 / Scout 1",class_path:path},
+    progression:{total:3,bonus:2,class_path:comparedOrder(false)}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Level order"));
+  expect(screen.getByText("Pilot 1 → Scout 1 → Pilot 2")).toBeVisible();
+  expect(screen.getByText("Scout · INT ≥ 11 · Unmet")).toBeVisible();
+  expect(screen.getByText("INT 10")).toBeVisible();
+  view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
+  expect(screen.getByText("Entry comparisons unavailable.")).toBeVisible();
+  expect(screen.queryByText(/Unmet/)).toBeNull();
+  view.rerender(<CharacterSheet pending record={records[1]} {...props}/>);
+  expect(screen.queryByText("Level order")).toBeNull();
+});
+
+it("checks just the historical scores, isolates draft edits and clears stale orders",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const query=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}
+  ])).mockResolvedValueOnce(Response.json(comparedOrder(null))).mockRejectedValueOnce(Error("Check interrupted"))
+    .mockResolvedValueOnce(Response.json(comparedOrder(false)));
+  const write=vi.spyOn(api,"save").mockClear().mockRejectedValueOnce(new api.InvalidSheet("Try this again."));
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Scout 1 / Pilot 2",abilities:{int:20}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const click=(name:string)=>fireEvent.click(screen.getByText(name));
+  const summary=await screen.findByText("Class choices");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const select=await screen.findByLabelText("Starting class");
+  expect(screen.queryByText("Record level order")).toBeNull();
+  fireEvent.change(select,{target:{value:"pilot"}});
+  click("Record level order");
+  expect(select).toBeDisabled();
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  click("Pilot · 1 left");
+  click("Back one level");
+  click("Scout · 1 left");
+  click("Pilot · 1 left");
+  expect(await screen.findByText("Scout · INT ≥ 11 · Unknown")).toBeVisible();
+  const score=screen.getByLabelText("Level 2 INT before entry");
+  expect(score).toHaveValue(null);
+  fireEvent.change(score,{target:{value:"10"}});
+  expect(screen.queryByText("Use order")).toBeNull();
+  click("Check scores");
+  fireEvent.click(await screen.findByText("Retry check"));
+  await screen.findByText("Scout · INT ≥ 11 · Unmet");
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
+  expect(JSON.parse(String(query.mock.calls[3][2]?.body))).toEqual({level:3,classes:prior.sheet.classes,
+    native_world_id:"space",binding_version:1,class_path:path});
+  click("Use order");
+  expect(select).toBeEnabled();
+  click("Save new version");
+  await screen.findByText("Try this again.");
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  expect(JSON.parse(body.split("\n")[0]).sheet.class_path).toEqual(path);
+  query.mockImplementationOnce(()=>new Promise(()=>{}));
+  click("Edit level order");
+  click("Cancel order");
+  expect(query.mock.calls[4][2]?.signal?.aborted).toBe(true);
+  expect(screen.getByText("Edit level order")).toBeEnabled();
+  fireEvent.change(select,{target:{value:"scout"}});
+  expect(screen.queryByText("Edit level order")).toBeNull();
+  expect(screen.getByText("Record level order")).toBeEnabled();
+  query.mockRestore();write.mockRestore();
+});

@@ -362,6 +362,29 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
         assert now["progression"]["milestones"][k]["selected"]
         assert then["progression"]["milestones"][k]["pending"]
 
+    path = dict(order=["wizard", "fighter"] * 3)
+    with pytest.raises(players.HTTPException) as mismatch:
+        save(dict(request, expected=2, operation_id=str(uuid4()),
+                  sheet=dict(changed, starting_class="fighter", class_path=path)))
+    assert mismatch.value.status_code == 422
+    assert history(scope, "pilot") == [current, original]
+    previous = [current, original]
+    for version, score in enumerate([None, 12, 13], 3):
+        obs = [] if score is None else [dict(rank=2, scores={"int": score, "dex": 13})]
+        update = dict(request, expected=version-1, operation_id=str(uuid4()),
+                      sheet=dict(changed, class_path=dict(path, observations=obs)))
+        revision = save(update)
+        assert save(update) == revision and revision.revision == version
+        previous.insert(0, revision)
+    snapshots = history(scope, "pilot")
+    assert snapshots == previous
+    views = players.compare_progression(snapshots)
+    assert [v["progression"]["class_path"]["entries"][0]["met"]
+            for v in views[:3]] == [True, False, None]
+    assert all("class_path" not in v["progression"] for v in views[3:])
+    assert all(v["progression"]["growth"]["base"] == 44 for v in views[:4])
+    assert save(request) == original
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os

@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from application_state import player_sheets as store
 from apps.live_control_server.services import starting_scores, starting_skills, training_grants, elective_choices
 from application_state.errors import ApplicationStateConflictError
-from apps.live_control_server.services.progression import class_options, compare_progression, validate_choices
+from apps.live_control_server.services.progression import class_options, compare_path, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
@@ -132,13 +132,19 @@ class ClassRanks(store.Record):
     level: int = Field(ge=1, le=20, strict=True)
 
 
+class ClassOptionRequest(ClassRanks):
+    class_path: store.ClassPath | None = None
+
+
 @router.post("/class-options")
-def options(request: Request, response: Response, world_id: str, body: ClassRanks):
+def options(request: Request, response: Response, world_id: str, body: ClassOptionRequest):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (_, scope, version):
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.class_path is not None:
+                return compare_path(body.classes, body.level, body.class_path)
             return class_options(body.classes, body.level)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
@@ -325,8 +331,6 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            if body.sheet.class_path is not None:
-                raise ValueError("Class history is unavailable during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
