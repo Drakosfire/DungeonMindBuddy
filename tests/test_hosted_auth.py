@@ -1611,6 +1611,8 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
         if fail:
             raise RuntimeError("worker unavailable")
 
+    schemas = Mock()
+    monkeypatch.setattr(conversation_warmup, "warm_writer_events", schemas)
     monkeypatch.setattr(conversation_warmup, "_load", warm)
     admission = Mock(side_effect=RuntimeError("probe unavailable") if fail else None)
     monkeypatch.setattr(service.IdleTurnConnection, "warm_admission", admission)
@@ -1626,6 +1628,7 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
     async def run():
         app = FastAPI()
         async with main.lifespan(app):
+            assert schemas.call_count == int(hosted)
             if hosted:
                 assert await asyncio.to_thread(started.wait, 3)
                 assert len(threads) == 1 and threads[0] != get_ident()
@@ -1693,3 +1696,25 @@ def test_chat_route_with_alternate_resolver_still_requires_grant(method, path):
                 else client.post(path, json={}, headers={"Origin": FRONTEND_ORIGIN}))
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "hosted_world_forbidden"
+
+
+def test_writer_schema_warmup_prepares_each_event_and_contains_failures(monkeypatch, caplog):
+    from typing import get_args
+    from openai.types.responses import ResponseStreamEvent
+    from apps.live_control_server.services import conversation_warmup
+
+    variants = get_args(get_args(ResponseStreamEvent)[0])
+    assert len(variants) > 1
+    visited = []
+    for variant in variants:
+        monkeypatch.setattr(variant, "model_rebuild", lambda v=variant: visited.append(v))
+    conversation_warmup.warm_writer_events()
+    assert visited == list(variants)
+
+    def broken():
+        raise ValueError("never log SDK exception details")
+
+    monkeypatch.setattr(variants[0], "model_rebuild", broken)
+    conversation_warmup.warm_writer_events()
+    assert "buddy_writer_schema_warmup error_type=ValueError" in caplog.text
+    assert "never log SDK exception details" not in caplog.text

@@ -2227,3 +2227,18 @@ Receive time includes remote work, network transit, transport processing
 and task scheduling. It overlaps the existing headers-to-delta interval.
 Compare its remainder with delta-to-preview and browser delivery before
 changing the writer. Keep payloads and transport objects out of the trace.
+
+### Prepare response event schemas before hosted traffic
+
+The first hosted writer spent 3 ms pulling HTTP chunks in a 699.8 ms
+headers-to-delta interval. The next writer spent 2.3 ms of 7.4 ms there.
+This leaves SDK work and scheduling in the remainder. A local profile
+with in-memory input showed first-use Pydantic event schema construction.
+
+Prepare the pinned event variants before serving requests. Retain the
+SDK's default behavior if warmup fails. Never create a provider client
+or read credentials to warm schemas. In six fresh-process pairs using
+identical in-memory responses, median headers to first answer delta fell
+from 119.9 to 15.8 ms. This adds a median 77.2 ms before local readiness.
+Both second-stream medians were under 1 ms. Check the first hosted turn
+after rollout and keep steady-state timing separate.
