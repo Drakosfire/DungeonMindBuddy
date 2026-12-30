@@ -1684,7 +1684,8 @@ it("checks just the historical scores, isolates draft edits and clears stale ord
   vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
   const query=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
     {key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}
-  ])).mockResolvedValueOnce(Response.json(comparedOrder(null))).mockRejectedValueOnce(Error("Check interrupted"))
+  ])).mockResolvedValueOnce(Response.json(comparedOrder(null)))
+    .mockResolvedValueOnce(Response.json(comparedOrder(null))).mockRejectedValueOnce(Error("Check interrupted"))
     .mockResolvedValueOnce(Response.json(comparedOrder(false)));
   const write=vi.spyOn(api,"save").mockClear().mockRejectedValueOnce(new api.InvalidSheet("Try this again."));
   const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Scout 1 / Pilot 2",abilities:{int:20}}};
@@ -1706,13 +1707,20 @@ it("checks just the historical scores, isolates draft edits and clears stale ord
   expect(await screen.findByText("Scout · INT ≥ 11 · Unknown")).toBeVisible();
   const score=screen.getByLabelText("Level 2 INT before entry");
   expect(score).toHaveValue(null);
-  fireEvent.change(score,{target:{value:"10"}});
+  fireEvent.change(score,{target:{value:"31"}});
+  click("Back one level");
+  click("Pilot · 1 left");
+  const restored=await screen.findByLabelText("Level 2 INT before entry");
+  expect(restored).toHaveValue(31);
+  expect(JSON.parse(String(query.mock.calls[2][2]?.body)).class_path.observations).toEqual([]);
+  expect(screen.queryByText("Use order")).toBeNull();
+  fireEvent.change(restored,{target:{value:"10"}});
   expect(screen.queryByText("Use order")).toBeNull();
   click("Check scores");
   fireEvent.click(await screen.findByText("Retry check"));
   await screen.findByText("Scout · INT ≥ 11 · Unmet");
   const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
-  expect(JSON.parse(String(query.mock.calls[3][2]?.body))).toEqual({level:3,classes:prior.sheet.classes,
+  expect(JSON.parse(String(query.mock.calls[4][2]?.body))).toEqual({level:3,classes:prior.sheet.classes,
     native_world_id:"space",binding_version:1,class_path:path});
   click("Use order");
   expect(select).toBeEnabled();
@@ -1727,7 +1735,7 @@ it("checks just the historical scores, isolates draft edits and clears stale ord
   query.mockImplementationOnce(()=>new Promise(()=>{}));
   click("Edit level order");
   click("Cancel order");
-  expect(query.mock.calls[4][2]?.signal?.aborted).toBe(true);
+  expect(query.mock.calls[5][2]?.signal?.aborted).toBe(true);
   expect(screen.getByText("Edit level order")).toBeEnabled();
   fireEvent.change(select,{target:{value:"scout"}});
   expect(screen.queryByText("Edit level order")).toBeNull();
