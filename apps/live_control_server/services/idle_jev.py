@@ -19,7 +19,7 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
         self._opening = set()
         self._transport = httpx2.AsyncHTTPTransport(
             retries=0,
-            limits=httpx2.Limits(max_connections=None, max_keepalive_connections=1,
+            limits=httpx2.Limits(max_connections=None, max_keepalive_connections=2,
                                  keepalive_expiry=KEEPALIVE_SECONDS),
         )
 
