@@ -148,3 +148,12 @@ it("keeps paid and nested attack receipts through recovery",()=>{
   expect(isCombatRecoveryDraft({...draft,expenditures:[receipt]})).toBe(true);
   expect(isCombatRecoveryDraft({...draft,expenditures:[{...receipt,units:-1}]})).toBe(false);
 });
+
+it('accepts omitted or valid change history and still checks each saved receipt',()=>{
+  const event={occurrence:'turn',request:'a'.repeat(64),proof:'b'.repeat(64),revision:1,
+    actor:'actor',subject:'actor',source:'skill',before:{},after:{},result:{},undone:false};
+  expect(isCombatRecoveryDraft(draft)).toBe(true);
+  expect(isCombatRecoveryDraft({...draft,mechanical_changes:[event]})).toBe(true);
+  expect(isCombatRecoveryDraft({...draft,mechanical_changes:[{...event,proof:"invalid"}]})).toBe(false);
+  expect(isCombatRecoveryDraft({...draft,mechanical_changes:null})).toBe(false);
+});
