@@ -1,5 +1,25 @@
 # Players in Buddy
 
+### H4 and H5 · Shared first-level obligations
+
+**Goal** · Prove all 45 shared obligations in the [existing inventory](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/clauses.txt).
+The population probe never linked a verdict to a shared clause. Its count
+of 45 measures a verification gap. Preserve the original comparison.
+
+1. Trace Gold evidence and required edges to the common program, Rust
+   decision and Buddy result. Verify named outcomes, missing inputs and
+   broken relationships. Exercise the Fighter and Wizard controls.
+2. Character facts, training, checks, inventory, initiative, resources and
+   decision authority, including invalid and stale choices.
+3. Movement, observations, reactions, grapple, shove and opportunity.
+4. Conditions, damage, life and recovery with independent causes.
+5. Interrupted rests and elapsed time with independent recovery terms.
+
+Exercise persistence, reload, continuation, retry and undo for writes.
+Separate calculations, GM decisions and committed effects. Require every
+branch before certifying a clause. Use the [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+Keep production and inference outside this proof.
+
 ### H4 and H5 · Every legal first-level configuration
 
 **Verified offline** · [Findings and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/population).
