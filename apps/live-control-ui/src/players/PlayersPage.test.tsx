@@ -2006,3 +2006,28 @@ it.each([false,true])("keeps each always-prepared source independent of action o
   view.rerender(show(7));
   expect(screen.queryByText("Aid")).toBeNull();
 });
+
+it.each([false,true])("shows local spellbook gains apart from prepared and castable spells (combat=%s)",async combat=>{
+  const action=vi.fn();
+  const gain={level:3,title:"Savant",optional:false,count:2,unresolved:false,groups:[0]};
+  const book={level:3,pending:false,groups:[{tier:2,names:["Gust of Wind"]}],gains:[
+    {...gain,level:2,title:"Study"},gain,{...gain,optional:true,count:1,unresolved:true,groups:[]}
+  ]};
+  const view=render(<Spells raw="" combat={combat} action={action} record={{
+    ...records[0],sheet:{...records[0].sheet,level:6},
+    progression:{total:6,bonus:3,capacity:{shared:{owners:["pilot","guild"],rank:6,counts:[4,3,3]},independent:{}},
+      selection:{pilot:{cantrips:0,prepared:1,ceiling:2,options:[],book}}}
+  }}/>);
+  fireEvent.click(screen.getByText("Pilot choices · through level 2"));
+  fireEvent.click(screen.getByText("Spellbook · Pilot level 3"));
+  expect(screen.getByText(/Ask the GM/)).toBeVisible();
+  expect(screen.queryByText("Pilot level 2")).toBeNull();
+  fireEvent.click(screen.getByText("Savant · Add 2 spells"));
+  fireEvent.click(screen.getByText("Level 2 · 1"));
+  expect(await screen.findByRole("button",{name:"Gust of Wind"})).toBeVisible();
+  expect(action).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Earlier levels"));
+  fireEvent.click(await screen.findByText("Pilot level 2"));
+  expect(screen.getByText("Study · Add 2 spells")).toBeVisible();
+  view.unmount();
+});

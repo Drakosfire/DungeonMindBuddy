@@ -2391,3 +2391,47 @@ def test_fixed_grant_mismatches_do_not_project(fault, monkeypatch):
     with pytest.raises(progression._Unsupported):
         progression._fixed_lists((("druid", 1),), 1, snapshot("Druid 1", 1).sheet,
                                  {"druid": dict(pending=False, entries=[dict(title="First", level=1)])})
+
+
+def test_collection_companion_pin():
+    artifact = (attack_worker.BUNDLE / "collections.json").read_bytes()
+    assert sha256(artifact).hexdigest() == "573990fc4a8f7ce5448200075d695c5c02394f023359ec95b96257211a31db8d"
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_spellbook_gains_reuse_local_options_without_claiming_picks():
+    plain = snapshot("Wizard 5 / Cleric 4", 9)
+    observed = snapshot("Wizard 5 / Cleric 4", 9)
+    observed.sheet.subclasses = {"wizard": "evoker"}
+    a, b, c = [v["progression"] for v in progression.compare_progression([plain, observed, plain])]
+    assert a == c and "spell_rosters" not in b
+    assert "book" not in b["selection"]["cleric"]
+    first, actual = [v["selection"]["wizard"]["book"] for v in (a, b)]
+    assert first["pending"] and [g["count"] for g in first["gains"]] == [6, 2, 2, 2, 2]
+    assert not actual["pending"] and actual["level"] == 5
+    assert len(actual["groups"]) <= 6
+    bonus = [g for g in actual["gains"] if g["title"] == "Evocation Savant"]
+    assert [(g["level"], g["count"], g["unresolved"]) for g in bonus] == [
+        (3, 2, False), (3, 1, True), (5, 1, False)
+    ]
+    assert not bonus[1]["groups"] and bonus[2]["optional"]
+    def names(gain):
+        return {name for i in gain["groups"] for name in actual["groups"][i]["names"]}
+    assert "Fireball" in names(bonus[2]) - names(bonus[0])
+    assert "Shield" not in names(bonus[2])
+    assert max(group["tier"] for group in actual["groups"]) == 3
+
+
+@pytest.mark.parametrize("fault", [
+    dict(chosen=[]), dict(rank=4), dict(optional=1), dict(eligible=["missing"]),
+    dict(owner="other"), dict(title="Earlier"), dict(ceiling=2), dict(unresolved=True),
+    dict(eligible=["a", "a"]), dict(eligible=["b"]), dict(count=2), dict(source=" "),
+])
+def test_collection_errors_are_held(fault, monkeypatch):
+    gain = dict(rank=1, source="first", collection="store", owner="pilot", title="Survey",
+                count=1, ceiling=1, optional=False, unresolved=False, eligible=["a"], chosen=None)
+    monkeypatch.setattr(attack_worker, "ask", lambda _: dict(pending=False, windows=[gain | fault]))
+    with pytest.raises(progression._Unsupported):
+        progression._book_gains((("pilot", 1),), 1, "pilot", snapshot("Wizard 1", 1).sheet,
+            dict(pending=False, level=1, entries=[dict(level=1, title="Survey")]),
+            dict(ceiling=1, identified={"a": ["A", 1, "collection"], "b": ["B", None, "missing_row"]}))
