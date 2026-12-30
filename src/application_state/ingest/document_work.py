@@ -254,7 +254,11 @@ def schedule_verified_page(
         work = _reader_work(conn, world_id, document_id)
         if work is None or work.is_recap != (session is not None):
             raise ApplicationStateConflictError("Could not confirm processing work")
-        from application_state.ingest.processing_operation import reserve
+        from application_state.ingest.processing_operation import get_operation, reserve
+        existing = get_operation(work.work_id, conn)
+        if existing:
+            # Retry aliases must keep the original reader across deployment and rollback.
+            profile = existing["profile"]
         reserve(conn, work, expected_revision, session, request_id, subject, binding, profile)
         return work
 

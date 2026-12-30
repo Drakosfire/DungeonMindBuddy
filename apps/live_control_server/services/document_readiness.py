@@ -62,7 +62,13 @@ def request_processing(
     from .corpus_worker import PROFILE
     import os
     active = os.environ.get("DMB_CORPUS_READER") == "v1.1"
-    profile = PROFILE if active and subject and request_id and binding_token else processing_profile(kind == "recap")
+    profile = processing_profile(kind == "recap")
+    if active and subject and request_id and binding_token:
+        from dataclasses import asdict
+        from . import automatic_record_document as records
+        from ..integrations.dungeonmind import native_registry_source as native
+        if records.current(native.repository(), asdict(binding)) is not None:
+            profile = PROFILE
     return schedule_verified_page(
         request_id=request_id, subject=subject, binding=binding_token, profile=profile,
         world_id=world_id, document_id=UUID(document_id), expected_revision=expected_revision,

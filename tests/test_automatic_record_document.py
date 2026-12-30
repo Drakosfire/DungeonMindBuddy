@@ -515,6 +515,13 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         expected_content_sha256=rev.content_sha256, kind="worldbuilding",campaign_id=space,
         request_id=uuid4(),subject="owner",binding_token=recap_ingest_context.recap_binding_token(binding),
     )
+    monkeypatch.setenv("DMB_CORPUS_READER", "legacy")
+    retry = document_readiness.request_processing(
+        world_id=space, document_id=doc, expected_revision=saved.page.object_revision,
+        expected_content_sha256=rev.content_sha256, kind="worldbuilding", campaign_id=space,
+        request_id=uuid4(), subject="owner", binding_token=recap_ingest_context.recap_binding_token(binding),
+    )
+    assert retry.work_id == job.work_id
     assert ops.get_operation(job.work_id)["profile"] == corpus_worker.PROFILE
     calls=[]
     def fake(req):
