@@ -170,6 +170,27 @@ def inspect(sheet, checking=None):
     return dict(identity=identity, origin=bool(origins), **view)
 
 
+def begin(sheet, checking):
+    view = inspect(sheet, checking)
+    # The worker asks in acquisition order. Surface any later branch dependency
+    # before locking the class fields for that sequence of decisions.
+    if sheet.elective_choices is None:
+        owner = view["identity"]["owner"]
+        if owner not in sheet.subclasses:
+            dependent = [
+                rank
+                for award in _profile()["awards"].values()
+                if award.get("track") == owner and award["owner"] != owner
+                for rank in award["ranks"]
+                if rank <= sheet.level
+            ]
+            if dependent:
+                raise ValueError(
+                    f"Select a subclass in Class choices first. Level {min(dependent)} depends on it."
+                )
+    return view
+
+
 def comparison(sheet):
     view = inspect(sheet)
     if "next" in view or "pending_branch" in view:

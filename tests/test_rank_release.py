@@ -1655,3 +1655,20 @@ def test_non_feat_alternative_is_a_selection():
         Sheet(**{**sheet.model_dump(), "elective_choices": record})
     )
     assert result["feats"][-1]["label"] == "Druidic Warrior"
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_check_subclass_before_collecting_earlier_choices():
+    from apps.live_control_server.services import elective_choices as service
+
+    def fighter(level, **kw):
+        return Sheet(
+            name="Test", extraction="manual", classes=f"Fighter {level}",
+            level=level, background="Soldier", species="Human", **kw
+        )
+
+    assert service.begin(fighter(6), None)["next"]["label"] == "Human"
+    with pytest.raises(ValueError, match="Class choices first. Level 7"):
+        service.begin(fighter(7), None)
+    ready = fighter(7, subclasses={"fighter": "champion"})
+    assert service.begin(ready, None)["next"]["label"] == "Human"
