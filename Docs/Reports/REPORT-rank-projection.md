@@ -458,3 +458,26 @@ through during a worker outage. Always validate a fresh schedule
 before reservation. A first rejection leaves the draft editable.
 If an earlier attempt had an uncertain outcome, retain the identical
 request even if a subsequent validation fails.
+
+## Class saving throws
+
+Use [the compiled terms](https://github.com/Drakosfire/RulesIngestion/pull/466)
+with [RulesEngine #115](https://github.com/Drakosfire/RulesEngine/pull/115)
+and [the previous host replay](https://github.com/Drakosfire/RulesIngestion/pull/468).
+The program and worker must move together. This is the class contribution
+at this revision's current scores. Other sources can legitimately change
+a save. Do not spend resources, turn the class value into an effective
+combat modifier, or replace a sheet observation.
+
+Under Saving throws & skills, show a shared value once. If the two
+differ, label the sheet and class values separately. A missing score
+keeps the contributing class names. A missing first class on a split
+shows only recorded saves. Keep independently verified saves even if
+the growth comparison fails. Use the existing roster projection. No
+new request on switching, expanding a section or viewing a prior pin.
+
+Run the rank release tests with the installed worker, including both
+class orders, an overlapping passive benefit, a missing score, malformed
+responses and absent growth. Run both CharacterSheet contexts in
+PlayersPage.test.tsx and typecheck. Check deployed pairs and repeat warm
+Combat switches before closing the rollout.

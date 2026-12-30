@@ -1151,3 +1151,21 @@ it("discards a late menu after a rank edit and allows clearing stale choices",as
   expect(screen.getByText("Class choices")).toBeTruthy();
   offer.mockRestore();
 });
+it.each([false,true])("keeps the printed save and shows one class value for overlapping sources (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const sheet={...records[1].sheet,level:16,saves:{wis:9,str:1}};
+  const record={...records[1],sheet,progression:{total:16,bonus:5,training:{values:{
+    wis:{value:7,sources:{table:"pilot",skill:"scout"}},
+    str:{value:1,sources:{}},dex:{value:4,sources:{table:"pilot"}}
+  }}}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const section=screen.getByText("Saving throws & skills");
+  fireEvent.click(section);
+  expect(section.parentElement).toHaveTextContent("Pilot + Scout");
+  expect(section.parentElement).toHaveTextContent("Sheet +9 · Class +7");
+  expect(section.parentElement).toHaveTextContent("Class +4");
+  view.rerender(<CharacterSheet pending record={{...record,progression:{total:16,bonus:5,training:{hold:"initial_source"}}}} {...props}/>);
+  expect(section.parentElement).toHaveTextContent("Showing sheet saves only.");
+  expect(section.parentElement).not.toHaveTextContent("Class +7");
+  expect(section.parentElement).toHaveTextContent("+9");
+});
