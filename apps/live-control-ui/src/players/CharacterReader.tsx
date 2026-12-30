@@ -62,7 +62,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
   },[world,catalog,record,request,combat,turnPending,prepared?.scope]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
   if(!data)return <>
-    {combatSpells?combatSpells():(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
+    {combatSpells?combatSpells():(error||data===null)&&<Spells record={record} raw={record.sheet.spellcasting}/>}
     <details key="actions" open={data!==null||showSource} onToggle={e=>{
       if(data===null&&e.currentTarget.open)reveal(true);
     }}><summary>Actions &amp; features</summary>
@@ -74,7 +74,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
     {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
   </>;
   return <>
-    {combatSpells?combatSpells(data.reading):<Spells raw={record.sheet.spellcasting} reading={data.reading}
+    {combatSpells?combatSpells(data.reading):<Spells record={record} raw={record.sheet.spellcasting} reading={data.reading}
       action={id=>data.capabilities?.[id]?{note:<small>{data.capabilities[id]==="bound"?
         "Sheet match · Check availability in Combat":"No direct cast · Check source, preparation or feature grants"}</small>}:undefined}/>}
     <details key="actions" open><summary>Actions &amp; features</summary>

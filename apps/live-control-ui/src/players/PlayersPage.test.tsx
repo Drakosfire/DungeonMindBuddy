@@ -5,7 +5,8 @@ import {it,expect,vi} from "vitest";
 import {Players} from "./PlayersPage";
 import {CharacterSheet} from "./SheetView";
 import {fromFields} from "./importSheet";
-import {roster,type Catalog} from "./api";
+import {Spells} from "./Spells";
+import {roster,type Catalog,type SlotCapacity} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
 vi.mock("./api",async original=>({...await original<typeof import("./api")>(),api:vi.fn(async()=>Response.json({campaign:"",campaigns:[],items:[],can_review:true})),roster:vi.fn(),readingInventory:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockImplementation(async(_w,_c,_s,preview)=>preview?{base:"auto",reading:comparison(2,"Signals"),exceptions:[]}:null),original:vi.fn(),save:vi.fn()}));
 
@@ -974,4 +975,21 @@ it.each([false,true])("keeps the multiclass score check with the selected revisi
     expect(screen.getByText(text)).toBeVisible();
   view.rerender(<CharacterSheet pending record={records[0]} {...props}/>);
   expect(screen.queryByText("Multiclass requirements")).toBeNull();
+});
+
+it.each([false,true])("separates slot capacity from remaining uses (combat=%s)",combat=>{
+  const show=(shared:SlotCapacity["shared"],total=9)=>{
+    const record={...records[0],sheet:{...records[0].sheet,level:9},
+      progression:{total,bonus:4,capacity:{shared,independent:{warlock:[1,2] as [number,number]}}}};
+    return <Spells raw="" combat={combat} record={record} balance={combat?<small>1/2 slots</small>:null}/>;
+  };
+  const view=render(show({owners:["ranger","sorcerer"],rank:5,counts:[4,3,2,null]}));
+  expect(screen.getByText("SRD slot capacity").parentElement).toHaveTextContent(/L1 × 4 · L2 × 3 · L3 × 2$/);
+  expect(screen.getByText("SRD Warlock slot capacity").parentElement).toHaveTextContent("L1 × 2");
+  expect(!!screen.queryByText("1/2 slots")).toBe(combat);
+  view.rerender(show({owners:["paladin","ranger"],held:true}));
+  expect(screen.getByText(/Shared slots need a rounding ruling/)).toBeVisible();
+  expect(screen.getByText("SRD Warlock slot capacity")).toBeVisible();
+  view.rerender(show(null,4));
+  expect(screen.queryByText("SRD Warlock slot capacity")).toBeNull();
 });
