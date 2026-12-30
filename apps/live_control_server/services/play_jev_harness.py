@@ -12,6 +12,7 @@ from .plan_jev_writer import PlanJevWriter
 
 
 class _Discussion(GovernedConversationRuntime):
+    hosted_jev_transport = None
     delivery_failure_suffix = "jev_delivery_failure"
 
     def execute(self, adapter, *, dialogue=(), retained_navigation=()):
@@ -80,7 +81,10 @@ class _Discussion(GovernedConversationRuntime):
                 adapter._claim_initial(None, resume_writer_handoff=True)
                 rules.restore_committed_lookup()
             else:
-                driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
+                driver = PlanJevDriver(
+                    adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation,
+                    hosted_jev_transport=self.hosted_jev_transport,
+                )
             from .pi_evidence_review import EvidenceReview
             return asyncio.run(run_conversation(
                 driver, adapter=adapter, dialogue=dialogue, write=write,

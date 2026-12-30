@@ -37,11 +37,13 @@ def named_page(target, message, candidates, pages):
 
 
 class PlanJevDriver:
-    def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False):
+    def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False,
+                 hosted_jev_transport=None):
         trace = getattr(adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         with measure("retrieval_driver_initialization"):
             self.adapter, self.rules = adapter, rules
+            self.hosted_jev_transport = hosted_jev_transport
             self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
             self.finished = False
             self.unavailable_pages = set()
@@ -1368,7 +1370,9 @@ class PlanJevDriver:
                     if observe_round is not None:
                         observe_round(current, finished=True)
 
-        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key, calls=self.calls)
+        decision_transport = self.hosted_jev_transport if transport is None and api_key is None else transport
+        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=decision_transport,
+                               api_key=api_key, calls=self.calls)
 
     async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
         from .pi_world_loop import run_loop
