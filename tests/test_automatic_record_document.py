@@ -531,3 +531,36 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert len(calls)==1
     assert ops.get_operation(job.work_id)["state"]=="finished"
     assert read_publication_candidates(job.work_id)["source_observation","claim:A1"].state=="published"
+
+
+def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_worker as corpus
+    from tests.test_corpus_reader import response
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    world = latest.world_id
+    work = SimpleNamespace(world_id=world,campaign_id="voyage",is_recap=True,work_id=73)
+    operation = dict(operation_id=uuid4(),state="queued",subject="owner",binding="token")
+    with pages.page_read_snapshot() as conn:
+        saved=pages.saved_page_in_transaction(conn, latest.document_id, world_id=world)
+    receipts={}
+    monkeypatch.setattr(corpus.journal,"read_publication_assessment",lambda work,key:receipts.get(key))
+    monkeypatch.setattr(corpus.journal,"save_publication_assessment",lambda work,key,data:receipts.setdefault(key,data))
+    monkeypatch.setattr(corpus.operations,"begin",lambda *args:True)
+    replies=iter([response({"needs":[]}),response({"records":[],"decisions":[]})])
+    monkeypatch.setattr(corpus,"respond",lambda req:next(replies))
+    def run():
+        active, earlier, owners, manifest, verify = corpus._manifest(work,saved,operation)
+        assert [p.document for p in earlier] == [str(first.document_id)]
+        return corpus._read(work,operation,active,earlier,lambda:True,manifest,verify)
+    run()
+    operation["state"]="publishing"
+    original=corpus._inputs
+    def expanded(w,s,o,pinned=None):
+        assert pinned==[str(first.document_id)]
+        return original(w,s,o,pinned)
+    monkeypatch.setattr(corpus,"_inputs",expanded)
+    run()
+    assert len(receipts)==3

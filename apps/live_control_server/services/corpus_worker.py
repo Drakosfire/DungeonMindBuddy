@@ -15,7 +15,7 @@ from ..integrations.worldkeeper.registry_standing_consumer import digest
 from . import automatic_markdown_commit as commit
 from . import automatic_record_document as document
 from . import corpus_claim_writer
-from .corpus_support import SavedPages
+from .corpus_support import SavedPages, MAX_NATIVE_TEXT_SPANS
 
 PROFILE = "buddy-corpus-v1.1:" + reader.MODEL
 
@@ -33,7 +33,7 @@ def respond(request):
         return client.responses.create(**request).model_dump(mode="json")
 
 
-def _inputs(work, saved):
+def _inputs(work, saved, operation, pinned=None):
     world = work.world_id
     scope = work.campaign_id if work.campaign_id != world else None
     ordinal = saved.metadata.recap_session
@@ -75,14 +75,26 @@ def _inputs(work, saved):
             rows = conn.execute(
                 """SELECT w.work_object_id FROM content.work_object w
                 JOIN content.page_metadata m USING(work_object_id)
+                JOIN ingest.current_document_ingest_input i ON i.source_id=w.work_object_id
+                AND i.world_id=w.world_id AND i.revision_id=w.current_revision_id
                 WHERE w.world_id=%s AND w.kind='worldbuilding_source' AND w.status='active'
                 AND w.current_revision_id IS NOT NULL AND m.document_class='recap'
                 AND m.recap_campaign_id=%s AND m.recap_session < %s
                 AND m.visibility_state IN ('internal','player_safe')
+                AND (w.campaign_id IS NULL OR w.campaign_id IN (w.world_id,m.recap_campaign_id))
+                AND (NOT m.require_processing_intent OR EXISTS (
+                    SELECT FROM ingest.document_revision_work j
+                    JOIN ingest.processing_operation o USING(work_id)
+                    WHERE (j.world_id,j.source_id,j.revision_id,j.context_sha256,j.reader_version)
+                      = (i.world_id,i.source_id,i.revision_id,i.context_sha256,i.reader_version)
+                    AND o.page_revision=w.object_revision AND o.session_number=m.recap_session
+                    AND o.subject IS NOT DISTINCT FROM %s AND o.binding=%s))
                 ORDER BY m.recap_session,w.work_object_id""",
-                (world, scope, ordinal),
+                (world, scope, ordinal, operation["subject"], operation["binding"]),
             ).fetchall()
             for (key,) in rows:
+                if pinned is not None and str(key) not in pinned:
+                    continue
                 page = pages.saved_page_in_transaction(conn, key, world_id=world)
                 number = page.metadata.recap_session
                 item = source(page, number)
@@ -96,7 +108,41 @@ def _inputs(work, saved):
     )
 
 
-def _read(work, operation, active, earlier, current):
+def _manifest(work, saved, operation):
+    key = digest([PROFILE, str(operation["operation_id"]), "sources"])
+    receipt = journal.read_publication_assessment(work.work_id, key)
+
+    def resolve(snapshot):
+        active, earlier, owners = _inputs(
+            work, saved, operation, snapshot and snapshot["earlier"]
+        )
+        manifest = {
+            "earlier": [s.document for s in earlier],
+            "sources": [
+                [
+                    s.document,
+                    s.revision,
+                    s.digest,
+                    s.ordinal,
+                    s.campaign,
+                    owners[s.document],
+                ]
+                for s in [active, *earlier]
+            ],
+        }
+        if snapshot is not None and snapshot != manifest:
+            raise ValueError("Corpus history changed")
+        return active, earlier, owners, manifest
+
+    active, earlier, owners, manifest = resolve(receipt)
+    if receipt is None:
+        if operation["state"] != "queued":
+            raise ValueError("Missing corpus manifest")
+        journal.save_publication_assessment(work.work_id, key, manifest)
+    return active, earlier, owners, manifest, lambda: resolve(manifest)
+
+
+def _read(work, operation, active, earlier, current, manifest, verify):
     attempt = uuid5(NAMESPACE_URL, str(operation["operation_id"]) + PROFILE)
     dispatch = operation["state"] == "queued" and operations.begin(
         work.work_id, attempt
@@ -105,12 +151,15 @@ def _read(work, operation, active, earlier, current):
     def ask(request):
         if not current():
             raise ValueError("Saved page changed")
-        key = digest([PROFILE, str(attempt), request])
+        key = digest([PROFILE, str(attempt), manifest, request])
         stored = journal.read_publication_assessment(work.work_id, key)
         if stored is None:
             if not dispatch:
                 raise ValueError("Unresolved extraction attempt")
-            stored = {"response": respond(request)}
+            verify()
+            if not current():
+                raise ValueError("Processing authority changed")
+            stored = {"request": request, "response": respond(request)}
             journal.save_publication_assessment(work.work_id, key, stored)
         return stored["response"]
 
@@ -128,8 +177,8 @@ def process(root, work, saved, operation, current):
     repo = native.repository()
     if document.current(repo, binding) is None:
         raise ValueError("Corpus worker requires record storage")
-    active, earlier, owners = _inputs(work, saved)
-    result = _read(work, operation, active, earlier, current)
+    active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
+    result = _read(work, operation, active, earlier, current, manifest, verify)
     run = str(operation["operation_id"])
     version = binding["binding_version"]
     operations.transition(work.work_id, "publishing", run)
@@ -169,7 +218,12 @@ def process(root, work, saved, operation, current):
     for finding in result.admission.findings:
         authorize(work.world_id)
         row = candidate("claim:" + finding.local_id)
-        if row.state == "published":
+        if row.state in ("published", "rejected"):
+            continue
+        if len(finding.current) + len(finding.earlier) > MAX_NATIVE_TEXT_SPANS:
+            journal.save_publication_candidate(
+                replace(row, state="rejected", payload={"reason": "evidence_limit"})
+            )
             continue
         selected = {}
         for address in finding.current + finding.earlier:
