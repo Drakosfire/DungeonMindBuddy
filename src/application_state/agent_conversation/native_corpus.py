@@ -844,7 +844,7 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
                 self.excerpt.catalog_sha256 != self.catalog.catalog_sha256
                 or self.excerpt.selector_policy != "native_full_document_v1"
                 or self.excerpt.section != full_document_section(self.catalog)
-                or self.excerpt.excerpt_sha256 != self._revision_fields(catalog.source).content_sha256):
+                or self.excerpt.excerpt_sha256 != _revision_fields(self.catalog.source).content_sha256):
             raise ValueError("Direct source read must cover its exact full source revision")
         return self
 
