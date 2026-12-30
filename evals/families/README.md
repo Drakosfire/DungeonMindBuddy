@@ -125,3 +125,23 @@ a spent schedule. Keep the [stopped attempts](../think_with_me/c3-stopped-2026-1
 [interruption](../think_with_me/c3-interrupted-stop.md) separate.
 
 See [B03 qualification inputs](retrieval-inputs.md) for the offline graph and saved document checks.
+
+## Scheduling independent conversations
+
+Use `evals.families.queue.run_groups` inside the registered runner after
+construction checks. Pass distinct conversation keys in the declared order.
+Keep all turns sharing history or mutable state in one group. Preserve a fixed
+arm order inside the group wherever the protocol requires it. The runner owns
+isolated workers, receipts and private files. Avoid changing process-wide
+settings from callbacks, which run on threads.
+
+Return a retained capture location from `execute(key)`. Use
+`grade(key, location)` for an independent review or verified packet preparation.
+Keep any required cross-group blinding and assessment in the final report.
+Raise on incomplete evidence. An observed failure with complete evidence
+retains its original grade. When a worker raises, already submitted work drains
+and the scheduler propagates the error without retries. A stopped schedule
+cannot receive full credit.
+
+The two monotonic intervals per group can overlap. Measure wall time separately
+from command entry through grading and verified report replay.
