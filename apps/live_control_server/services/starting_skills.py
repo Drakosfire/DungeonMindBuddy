@@ -12,9 +12,9 @@ _PROGRAM = "ba0d2379e267f2e46a9df71ff6e82192f075adae0c690da09c94a62908a6e48f"
 _UNAVAILABLE = "Starting skills unavailable. Retry or clear the choices."
 
 
-def _context(classes, level, background):
+def _context(classes, level, background, *, ranked=False):
     ranks = ranks_for(dict(classes=classes, level=level))
-    if level != 1 or len(ranks) != 1:
+    if level is None or (level != 1 and not ranked) or len(ranks) != 1:
         raise ValueError("Enter one class with its level to choose skills.")
     (owner,) = ranks
     try:
@@ -41,8 +41,8 @@ def _context(classes, level, background):
     return port, owner, domains[0]
 
 
-def options(classes, level, background):
-    port, owner, domain = _context(classes, level, background)
+def options(classes, level, background, *, ranked=False):
+    port, owner, domain = _context(classes, level, background, ranked=ranked)
     offer = port["choices"][owner]
     return dict(
         owner=owner,
@@ -61,7 +61,22 @@ def baseline(sheet):
         return None
     if picks.grants is not None:
         raise ValueError(_UNAVAILABLE)
-    port, owner, domain = _context(sheet.classes, sheet.level, sheet.background)
+    port, request = observations(sheet)
+    result = attack_worker.ask({"starting_skills": request})
+    if result == {"status": "invalid"}:
+        raise ValueError(
+            "Review the class skills and ability scores, or clear the choices."
+        )
+    if not isinstance(result, dict) or result.keys() != {"baseline"}:
+        raise ValueError(_UNAVAILABLE)
+    return project(sheet, port, result["baseline"])
+
+
+def observations(sheet, *, ranked=False):
+    picks = sheet.starting_skills
+    port, owner, domain = _context(
+        sheet.classes, sheet.level, sheet.background, ranked=ranked
+    )
     if (picks.program, picks.owner, picks.domain) != (_PROGRAM, owner, domain):
         raise ValueError("Choose starting skills again for this class and background.")
     if not all(sheet.abilities.get(k) is not None for k in _ATTRIBUTES):
@@ -72,14 +87,12 @@ def baseline(sheet):
         selected=picks.selected,
         scores={axis: sheet.abilities[k] for k, axis in _ATTRIBUTES.items()},
     )
-    result = attack_worker.ask({"starting_skills": request})
-    if result == {"status": "invalid"}:
-        raise ValueError(
-            "Review the class skills and ability scores, or clear the choices."
-        )
-    if not isinstance(result, dict) or result.keys() != {"baseline"}:
-        raise ValueError(_UNAVAILABLE)
-    rows = result["baseline"]
+    return port, request
+
+
+def project(sheet, port, rows):
+    owner = sheet.starting_skills.owner
+    domain = sheet.starting_skills.domain
     if not isinstance(rows, dict) or rows.keys() != port["skills"].keys():
         raise ValueError(_UNAVAILABLE)
     sources = {
@@ -105,8 +118,16 @@ def baseline(sheet):
     return output
 
 
+def comparison(sheet):
+    if sheet.starting_skills and sheet.starting_skills.grants is not None:
+        from . import training_grants
+
+        return training_grants.comparison(sheet)
+    return dict(core_skills=baseline(sheet))
+
+
 def validate(sheet):
     try:
-        baseline(sheet)
+        comparison(sheet)
     except ApplicationStateConflictError:
         raise ValueError(_UNAVAILABLE) from None

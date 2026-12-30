@@ -1335,3 +1335,145 @@ def test_skill_upgrade_requires_earlier_training():
     assert ask()["baseline"]["skill_nature"]["scale"] == 2
     data["level"] = 1
     assert ask() == {"status": "invalid"}
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_read_only_grant_domains_and_complete_values(monkeypatch):
+    from apps.live_control_server.routes.players import SkillRequest
+    from apps.live_control_server.services import training_grants as grants
+
+    query = dict(
+        native_world_id="test",
+        binding_version=1,
+        classes="Wizard 2",
+        level=2,
+        species="Human",
+        background="Sage",
+        abilities=dict(str=8, dex=14, con=13, int=15, wis=12, cha=10),
+    )
+    options = grants.menu(SkillRequest(**query))
+    assert len(options["labels"]) == 55
+    assert options["electives"]["feat_skilled"]["repeatable"]
+    awards = []
+
+    def draft(**fields):
+        return SkillRequest(
+            **dict(
+                query,
+                starting_skills=dict(
+                    skill_assignment(),
+                    grants=dict(program=options["grants"], awards=awards),
+                ),
+                **fields,
+            )
+        )
+
+    def step(**fields):
+        return grants.inspect(draft(**fields), [])
+
+    assert step()["next"]["id"] == ["human_skillful", 0, ""]
+    awards.extend(award_record()["awards"])
+    assert step()["next"]["id"] == ["wizard_scholar", 2, ""]
+    assert "skill_history" in step()["next"]["allowed"]
+    with pytest.raises(ValueError):
+        grants.comparison(draft())
+    awards.append(
+        dict(source="wizard_scholar", rank=2, witness="", selected=["skill_history"])
+    )
+    view = step()["complete"]
+    assert view == grants.comparison(draft())
+    assert view["core_skills"]["History"] == dict(
+        value=6, sources=["Sage", "Human", "Scholar"]
+    )
+    assert not view["training_pending"]
+    assert view["training_awards"][1] == dict(
+        label="Scholar", rank=2, items=["History"]
+    )
+    for fields in [
+        dict(classes="Wizard 1", level=1),
+        dict(background="Soldier"),
+        dict(species="Elf"),
+        dict(subclasses={"wizard": "unknown"}),
+        dict(abilities={}),
+        dict(level=3),
+    ]:
+        with pytest.raises(ValueError):
+            step(**fields)
+    for result in [None, {"next": None}, {"baseline": {}}, {"next": {"id": []}}]:
+        monkeypatch.setattr(attack_worker, "ask", lambda _: result)
+        with pytest.raises(ValueError):
+            step()
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_observed_mixed_elective_must_match_the_entire_revision():
+    from apps.live_control_server.services import training_grants as grants
+
+    data = snapshot("Wizard 1", 1).sheet.model_dump(mode="json")
+    picks = skill_assignment()
+    picks["grants"] = dict(award_record(), awards=[])
+    data.update(
+        abilities=dict(str=8, dex=14, con=13, int=15, wis=12, cha=10),
+        background="Sage",
+        starting_skills=picks,
+    )
+    extra = [["feat_skilled", 1, "course"]]
+    assert grants.inspect(Sheet.model_validate(data), extra)["next"]["count"] == 3
+    sel = ["equipment_tool_gaming_set/dice", "skill_athletics", "skill_nature"]
+    picks["grants"]["awards"].append(
+        dict(source="feat_skilled", rank=1, witness="course", selected=sel)
+    )
+    sheet = Sheet.model_validate(data)
+    assert grants.inspect(sheet, extra)["complete"]["training_awards"][0]["items"] == [
+        "Dice",
+        "Athletics",
+        "Nature",
+    ]
+    with pytest.raises(ValueError):
+        grants.inspect(sheet, [])
+    with pytest.raises(ValueError):
+        grants.inspect(sheet, extra + extra)
+    from apps.live_control_server.services import starting_skills
+
+    first = sheet.starting_skills.grants.awards[0]
+    sheet.starting_skills.grants.awards.append(first.model_copy(update={"witness": "second"}))
+    repeated = starting_skills.comparison(sheet)
+    assert repeated["core_skills"]["Nature"]["sources"][-2:] == ["Skilled · 1", "Skilled · 2"]
+    assert repeated["core_skills"]["Nature"]["value"] == 4
+    starting_skills.validate(sheet)
+    sheet.starting_skills.grants.program = "0" * 64
+    with pytest.raises(ValueError):
+        starting_skills.validate(sheet)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_training_requires_the_selected_subclass_at_this_revision():
+    from apps.live_control_server.services import starting_skills
+
+    data = snapshot("Bard 3", 3).sheet.model_dump(mode="json")
+    choices = dict(
+        skill_assignment(),
+        owner="bard",
+        selected=["skill_stealth", "skill_nature", "skill_survival"],
+        grants=dict(award_record(), awards=[dict(
+            source="bard_expertise", rank=2, witness="", selected=["skill_nature", "skill_survival"]
+        )]),
+    )
+    data.update(
+        abilities=dict(str=8, dex=14, con=13, int=15, wis=12, cha=10),
+        background="Sage",
+        starting_skills=choices,
+    )
+    assert starting_skills.comparison(Sheet.model_validate(data))["training_pending"]
+    data["subclasses"] = {"bard": "college_of_lore"}
+    with pytest.raises(ValueError):
+        starting_skills.validate(Sheet.model_validate(data))
+    choices["grants"]["awards"].append(dict(
+        source="lore_bonus_proficiencies", rank=3, witness="",
+        selected=["skill_perception", "skill_performance", "skill_persuasion"],
+    ))
+    sheet = Sheet.model_validate(data)
+    starting_skills.validate(sheet)
+    assert not starting_skills.comparison(sheet)["training_pending"]
+    with pytest.raises(ValueError):
+        starting_skills.validate(Sheet.model_validate(dict(data, subclasses={})))
