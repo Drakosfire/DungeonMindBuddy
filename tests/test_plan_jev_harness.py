@@ -978,7 +978,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "correct_source", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "correct_source", "correct_empty", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -986,7 +986,8 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Make that a warning instead." if mode in {"correct", "correct_source"} else
+        message_override=("Make that a warning instead." if mode in {"correct", "correct_empty"} else
+                          "Make that a warning about Éphanna instead." if mode == "correct_source" else
                           "Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode in {"source", "split_source"} else
                           "Rewrite the selection."),
@@ -1344,8 +1345,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         domain = "make"
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
-    source_placement = placement in {"source", "split_source", "correct_source"}
-    correction = placement in {"correct", "correct_source"}
+    source_placement = placement in {"source", "split_source", "correct_source", "correct_empty"}
+    correction = placement in {"correct", "correct_source", "correct_empty"}
     if source_placement:
         from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
         placement_choice = BUILD_EDIT_WITH_SOURCE
@@ -2014,6 +2015,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "Irrelevant background" not in str(excerpts)
                 segment = dict(kind="native_body_claim", text="Névé hid the silver bell.",
                                excerpt_handles=[excerpts[-1]["excerpt_handle"]])
+            elif placement == "correct_empty" and not self.calls:
+                frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
+                evidence_frame, = [row["native_body_evidence"] for row in frames if "native_body_evidence" in row]
+                assert evidence_frame["excerpts"] == []
+                segment = dict(kind="discussion", text="I found no matching passage.")
             elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
@@ -2275,7 +2281,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             row.pop("kind")
             draft_requests.append(row.copy())
             if placement == "source":
-                assert len(preparations) == len(queries) == 1 and len(decisions.calls) == 3
+                assert len(preparations) == len(queries) == 1
+                assert len(decisions.calls) == 2 and "operation" in json.loads(decisions.calls[1].content)["questions"]
                 assert row["target"]["document_id"] == saved_origin["work"]["object_id"]
             if build_placement:
                 row.update(draft=None, build=_build_placement_reply(row, placement))
@@ -2662,7 +2669,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or source or bool(native_pages) or world_page or session_kind in ("review", "compare_records", "without_notes"))
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (focused or published or (source and placement != "correct_empty") or bool(native_pages) or world_page or session_kind in ("review", "compare_records", "without_notes"))
     if native_pages or world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
         for call in [*decisions.calls, *wire.calls]:
@@ -2840,7 +2847,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
         resolutions = [(call, step) for call in read_transcript(trace)["calls"]
                        for step in call.get("application", []) if step["operation"] == "Action resolution"]
-        if placement in ("split_source", "correct_source", "correct"):
+        if placement in ("split_source", "correct_source", "correct_empty", "correct"):
             (call, step), = resolutions
             assert "requested_work" in json.loads(call["request"])["questions"]
             assert ("Action vote" if placement == "split_source" else "chat reply") in step["outcome"]
@@ -2870,15 +2877,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                          if "target" in json.loads(call.content)["questions"]]
             assert location["state"]["dialogue_reference"] == [row.model_dump() for row in proof.dialogue]
         assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
-        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
+        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + int(source) + int(placement == "correct_empty")
         if source:
+            assert len(preparations) == len(queries) == 1
+            assert "operation" in json.loads(decisions.calls[1].content)["questions"]
+        if placement == "correct_empty":
+            assert "I found no matching passage." in saved["assistant_text"]
+            assert not (saved.get("citation_preview") or {}).get("native_body_citations")
+            assert "build_suggestion_basis" not in saved
+        elif source:
             assert "Éphanna heard" in saved["assistant_text"]
             assert saved["citation_preview"]["native_body_citations"]
             if proposed:
                 assert saved["build_suggestion_basis"] == saved_origin["work"]
             else:
                 assert "build_suggestion_basis" not in saved
-            assert len(preparations) == len(queries) == 1
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
         assert placement_choice in first["questions"]["requested_work"]["criteria"]
