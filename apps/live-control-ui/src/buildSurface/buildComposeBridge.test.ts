@@ -1011,3 +1011,21 @@ it('places an image while retaining an unsaved empty paragraph and supports undo
   editor.commands.redo(); expect(editor.getJSON()).toEqual(after);
  }finally{editor.destroy();}
 });
+
+it.each([
+  ['/build?world=fixture&documentId=8fed62f2-dd65-5333-b13d-e0f0a5a77a08&campaign=fixture', false],
+  ['https://example.org/compass', true],
+])('keeps the draft but offers only supported prose links (%s)', async (href, offered) => {
+  const source = `An [opal compass](${href}) lies beneath the pier.\n\nThe dock is closed for repairs.\n`;
+  const editor = new Editor({extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, ...PAGE_COMPOSER_EXTENSIONS],
+    content: markdownToTiptapDoc(source).doc});
+  try {
+    const state: BuildComposeEditorState = {editor, worldId: 'fixture', documentId: id, revision: 1,
+      contentSha256: await testDigest(source), visibility: 'internal', draftGeneration: 0, selectionGeneration: 0,
+      canEdit: true, pagePresentation: null, savedMarkdown: source};
+    const capture = await createBuildComposeBridge(() => state, vi.fn()).capture();
+    expect(capture.draftMarkdown).toBe(source);
+    expect(capture.basis.draft_sha256).toBe(state.contentSha256);
+    expect(capture.contextualProse).toBe(offered ? true : undefined);
+  } finally { editor.destroy(); }
+});
