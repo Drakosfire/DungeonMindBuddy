@@ -21,6 +21,7 @@ export type Receipt = {
   refresh_pending?: boolean;
   graph_check_pending?: boolean;
   attempt_state?: string | null;
+  profile?: string | null;
   operation_id?: string | null;
   progress?: {version: 1; scheduled_at: string; completed_at: string | null} | null;
   publication: string;
@@ -52,7 +53,10 @@ function validReceipt(item: Receipt) {
     && (item.state !== "completed" || (item.extraction === "reviewable" && ["published", "no_change"].includes(item.publication)))
     && (item.campaign_id === null || typeof item.campaign_id === "string")
     && (item.run_id === null ? item.source_artifact_id === null
-      : typeof item.run_id === "string" && !!item.run_id && typeof item.source_artifact_id === "string" && !!item.source_artifact_id)
+      : typeof item.run_id === "string" && !!item.run_id && (
+        (typeof item.source_artifact_id === "string" && !!item.source_artifact_id)
+        || (item.source === "requested" && item.profile === "buddy-corpus-v1.1:gpt-6.1-terra"
+          && item.run_id === item.operation_id && item.source_artifact_id === null)))
     && (item.counts === null ? item.source === "manual" : categories.every(key => {
       const count = item.counts![key];
       return Number.isSafeInteger(count) && count >= 0;
