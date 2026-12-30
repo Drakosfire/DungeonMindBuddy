@@ -57,7 +57,7 @@ def test_idle_jev_reuses_socket_across_workers_without_client_state():
 def test_world_jev_socket_reuse_expiry_and_overlap(monkeypatch):
     from apps.live_control_server.services import idle_jev
 
-    monkeypatch.setattr(idle_jev, "KEEPALIVE_SECONDS", 0.5)
+    monkeypatch.setattr(idle_jev, "WORLD_KEEPALIVE_SECONDS", 0.5)
     seen = {}
     held, release = Event(), Event()
 
