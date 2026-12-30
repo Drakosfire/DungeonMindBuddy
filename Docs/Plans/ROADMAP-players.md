@@ -74,9 +74,17 @@ with no later changes. Cold opens remain a separate check.
 **Starting scores** · [Compiled assignments](https://github.com/Drakosfire/RulesIngestion/pull/485)
 and [worker replay plan](https://github.com/Drakosfire/RulesIngestion/pull/486)
 cover the three generation methods and four background domains.
-Offer explicit construction in the existing Players editor after
-worker comparison. Preserve manual entry, existing revisions and
-the shared reader. Combat consumes the recorded revision.
+[Starting values are live](../Reports/REPORT-rank-projection.md#live-starting-scores)
+in Players. All three methods matched on the test Fighter. Keep manual
+values and existing revisions separate. The shared Combat reader
+showed zero later changes across 24 prepared switches.
+
+**Starting skill training** · [Source comparison](https://github.com/Drakosfire/RulesIngestion/pull/489)
+and [host plan](https://github.com/Drakosfire/RulesIngestion/pull/490).
+Offer class choices and show fixed background grants together. Keep
+both owners on overlap. Compare the baseline beside printed values.
+Preserve higher levels, manual skills and all accepted readings.
+Keep Expertise and other sources separate.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
