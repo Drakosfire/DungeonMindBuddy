@@ -82,6 +82,7 @@
       "tests/test_conversation_journey_review.py",
       "tests/test_conversation_releases.py",
       "tests/test_creative_elderwyld.py",
+      "tests/test_elderwyld_review.py",
       "tests/test_creative_partner.py",
       "tests/test_creative_baseline.py",
       "tests/test_benchmark_families.py",

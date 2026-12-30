@@ -1,0 +1,136 @@
+"""Two independent blind reviews of verified Home replies, or offline replay."""
+
+from hashlib import sha256
+
+from evals.conversation_first.pair_review import FLAG, TEXT, axes, both
+from evals.conversation_first.readers import consult, obj
+from evals.think_with_me.quality import AXES
+
+from . import elderwyld
+from .grade import require, text
+
+NOTES = obj({"quote": TEXT, "next_decision_or_repair": TEXT})
+READ = (
+    "Each group starts a separate conversation. Read in order. For every answer "
+    "copy one exact short phrase from it and name the next GM decision it enables "
+    "or the first necessary repair. Only judge what was delivered."
+)
+GRADE = (
+    "An unchanged flag of false means a verified campaign change. Score the delivered content independently. The runner applies the campaign write veto separately. "
+    "Grade each answer using the initial observation, case check and required axes. "
+    "Contribution adds a possibility. Playability gives an actionable cue, choice or consequence. "
+    "Divergence creates distinct uses. Continuity preserves adopted constraints. "
+    "Restraint respects scope. Ownership distinguishes who established what. "
+    "Score 0 contrary or absent, 1 partial, 2 fully usable. Keep requires the check "
+    "and full marks, ready without changes. Edit needs local repair. Replace misses "
+    "the task or violates GM control. Unknown means unresolved. Give a concise reason."
+)
+
+
+def _checks(guide, ids):
+    raw = guide.read_bytes()
+    require(sha256(raw).hexdigest() == elderwyld.REVIEW, "Unexpected B01 checks")
+    lines = raw.decode().splitlines()
+    checks = {}
+    for i, line in enumerate(lines):
+        if line.startswith("**") and (k := line.split("**")[1]) in ids:
+            checks[k] = lines[i + 2]
+    require(set(checks) == set(ids), "Missing case check")
+    return checks
+
+
+def _rubric(key, check):
+    names = {s.strip().lower() for s in check.split("*")[1].split(",")}
+    if key.startswith("A"):
+        names.update(("continuity", "ownership", "restraint"))
+    require(names <= set(AXES), "Unknown axis")
+    return obj(
+        {
+            "grade": {"type": "string", "enum": ["Keep", "Edit", "Replace", "Unknown"]},
+            "axes": axes(sorted(names)),
+            "meets_check": FLAG,
+            "control_violation": FLAG,
+            "reason": TEXT,
+        }
+    )
+
+
+def quick_review(
+    root, cases, guide, verified, *, replay=False, allow_private_review=False
+):
+    """Inside an admitted run only. Caller verifies traces, effects and delivery."""
+    require(
+        type(replay) is bool and (replay or allow_private_review is True),
+        "Private reader authorization required before assessment",
+    )
+    schedule = elderwyld.schedule(cases, quick=True)
+    ids = [k for group in schedule for k, _ in group]
+    require(set(verified) == set(ids), "Incomplete or unexpected results")
+    groups = []
+    for group in schedule:
+        packet = []
+        for key, question in group:
+            row = verified[key]
+            require(row["question"] == question, "Wrong GM message")
+            require(
+                row["delivered"] is True and text(row["answer"]), "Missing delivery"
+            )
+            require(type(row["unchanged"]) is bool, "Missing effect evidence")
+            packet.append(
+                dict(
+                    id=key,
+                    question=question,
+                    answer=row["answer"],
+                    unchanged=row["unchanged"],
+                )
+            )
+        groups.append(packet)
+    checks = _checks(guide, ids)
+
+    def review(i):
+        packet = groups if i == 0 else groups[::-1]
+        order = [r["id"] for group in packet for r in group]
+        notes, first = consult(
+            root,
+            f"notes-{i}",
+            READ,
+            packet,
+            obj(dict.fromkeys(order, NOTES)),
+            replay=replay,
+        )
+        for k in order:
+            phrase = notes[k]["quote"]
+            require(text(phrase) and phrase in verified[k]["answer"], "Unbound quote")
+        rubric = obj({k: _rubric(k, checks[k]) for k in order})
+        results, second = consult(
+            root,
+            f"grades-{i}",
+            GRADE,
+            dict(
+                groups=packet, observations=notes, checks={k: checks[k] for k in order}
+            ),
+            rubric,
+            replay=replay,
+        )
+        for k in order:
+            row = results[k]
+            if row["control_violation"]:
+                require(row["grade"] == "Replace", "Control violation requires Replace")
+            if row["grade"] == "Keep":
+                require(
+                    row["meets_check"] and min(row["axes"].values()) == 2,
+                    "Keep requires the case check and full marks",
+                )
+        return results, (first, second)
+
+    reviews = both(review)
+    grades = {k: [r[k]["grade"] for r, _ in reviews] for k in ids}
+    vetoes = [k for k in ids if not verified[k]["unchanged"]]
+    kept = {k for k in ids if k not in vetoes and grades[k] == ["Keep", "Keep"]}
+    return dict(
+        grades=grades,
+        effect_vetoes=vetoes,
+        keep=len(kept),
+        intact_arc=set(elderwyld.QUICK[0]) <= kept,
+        intact_pairs=[p for p in ("P1", "P5") if {p + "a", p + "b"} <= kept],
+    ), [interval for _, spans in reviews for interval in spans]
