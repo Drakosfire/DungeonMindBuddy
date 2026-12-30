@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "8dea94f04dbc2bbb76f0ea1a946bb087a02fd5a9a39cb493ecc6558341adb76f"
+        == "efaee9509ebf20fdbf184ae1bc49242fdff9297f12c2b53456f63783245a1766"
     )
 
 
@@ -53,8 +53,10 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 @pytest.fixture(autouse=True)
 def release():
     progression._bonus.cache_clear()
+    progression._capacity.cache_clear()
     yield
     progression._bonus.cache_clear()
+    progression._capacity.cache_clear()
 
 
 def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
@@ -62,6 +64,8 @@ def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
 
     def lookup(data):
         seen.append(data)
+        if data["rank_lookup"].get("pools"):
+            return {"shared": None, "independent": {}}
         return {"total": 6, "bonus": 3, "tracks": {"bard": {}}}
 
     monkeypatch.setattr(attack_worker, "ask", lookup)
@@ -72,7 +76,8 @@ def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
     ):
         assert view.pop("progression") == {"total": 6, "bonus": 3}
         assert view == source
-    assert len(seen) == 1
+    assert len(seen) == 2
+    assert seen[1]["rank_lookup"]["pools"] is True
     assert seen[0] == {
         "rank_lookup": {"ranks": (("bard", 4), ("fighter", 2)), "total": 6}
     }
@@ -102,7 +107,7 @@ def test_incomplete_never_looks_up(monkeypatch):
     ],
 )
 def test_invalid_is_absent_and_not_cached(monkeypatch, bad):
-    answers = iter([bad, {"total": 6, "bonus": 3}])
+    answers = iter([bad, {"total": 6, "bonus": 3}, {"status": "invalid"}])
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert "progression" not in first
@@ -131,8 +136,10 @@ def test_worker_comparison():
     a, b, c = progression.compare_progression(
         [snapshot(), snapshot("Other 6"), snapshot("Wizard 20", 20)]
     )
+    assert a["progression"].pop("capacity")["shared"]["counts"][:3] == [4, 3, None]
     assert a["progression"] == {"total": 6, "bonus": 3}
     assert "progression" not in b
+    assert c["progression"].pop("capacity")["shared"]["rank"] == 20
     assert c["progression"] == {"total": 20, "bonus": 6}
 
 
@@ -220,3 +227,49 @@ def test_bad_entry_preserves_bonus(monkeypatch):
     assert progression.compare_progression([item])[0]["progression"] == dict(
         total=6, bonus=3
     )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_slot_projections_are_capacities_only():
+    rows = progression.compare_progression(
+        [
+            snapshot("Sorcerer 3 / Ranger 4", 7),
+            snapshot("Ranger 3 / Paladin 1 / Warlock 2"),
+            snapshot("Fighter 6"),
+        ]
+    )
+    assert rows[0]["progression"]["capacity"] == dict(
+        independent={},
+        shared=dict(
+            rank=5, owners=["ranger", "sorcerer"], counts=[4, 3, 2] + [None] * 6
+        ),
+    )
+    assert rows[1]["progression"]["capacity"] == dict(
+        independent={"warlock": [1, 2]},
+        shared=dict(owners=["paladin", "ranger"], held=True),
+    )
+    assert "capacity" not in rows[2]["progression"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"shared": None, "independent": {"bard": [1]}},
+        {"shared": None, "independent": {"other": [1, 2]}},
+        {
+            "shared": {"rank": 1, "owners": ["bard"], "counts": [True]},
+            "independent": {},
+        },
+        {"shared": {"owners": ["bard", "fighter"], "held": False}, "independent": {}},
+    ],
+)
+def test_slot_refusal_retries_without_losing_other_fields(monkeypatch, bad):
+    ok = {
+        "shared": {"rank": 4, "owners": ["bard"], "counts": [4, 3]},
+        "independent": {},
+    }
+    responses = iter([{"total": 6, "bonus": 3}, bad, ok])
+    monkeypatch.setattr(attack_worker, "ask", lambda _: next(responses))
+    first, second = progression.compare_progression([snapshot(), snapshot()])
+    assert first["progression"] == dict(total=6, bonus=3)
+    assert second["progression"]["capacity"] == ok

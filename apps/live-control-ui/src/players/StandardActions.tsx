@@ -30,7 +30,7 @@ const info:Record<string,string>={
 
 function jump(origin:HTMLElement,key:string){
   const scope=origin.closest(".combat-player")??document;
-  const panel=scope.querySelector<HTMLDetailsElement>(key==="cast"?".sheet-spells details":"details.sheet-attacks");
+  const panel=scope.querySelector<HTMLDetailsElement>(key==="cast"?".sheet-spells > details[data-recorded]":"details.sheet-attacks");
   if(!panel){
     const pending=key==="cast"&&scope.querySelector<HTMLElement>(".pc-reading-pending");
     if(!pending)return false;
