@@ -857,3 +857,9 @@ its original sibling artifacts directory or a Buddy JSON trace export.
 Only combine matching questions in a row. Retained prompt references must
 match their SHA-256. Saved interpretations cannot recover missing raw responses.
 Keep the manifest and HTML private. They can contain campaign text.
+
+### B01 Elderwyld development extension
+
+[Private schedule](creative_partner/elderwyld.py) adds a separate 28-request version under the [B01 rubric](creative_partner/v1/Grading.md). Keep the inputs and matching reviewer supplement in private storage. Check both digests before registration. Never send the supplement to the models. The original v1 schedule, rubric and results stay frozen.
+
+Use `schedule(path, quick=True)` for ten Home Sends on populated disposable Elderwyld copies. Arc A tests a shortlist, an excluded device, a revived option and conversion into a playable scene. P1 contrasts consequential questions with delegated judgment. P5 contrasts an intimate detail with a location that supports choices. Restore each group independently. Continue the arc with Buddy’s actual replies. Record individual Keep/Edit/Replace/Unknown, first repair, intact pairs and trajectory, effects, visible and durable timing, calls, tokens and cost separately. Use the shared preflight before inference. The quick subset cannot establish a full baseline or qualify a release.
