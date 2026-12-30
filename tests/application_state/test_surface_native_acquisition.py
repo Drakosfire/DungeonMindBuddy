@@ -1577,6 +1577,9 @@ def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(applica
                 assert execute("SHOW transaction_read_only").fetchone() == ("on",)
                 if fail:
                     raise RuntimeError("probe failed")
+                result = execute(query, *args, **kwargs)
+                assert result.rowcount == 6
+                return result
             return execute(query, *args, **kwargs)
 
         monkeypatch.setattr(conn, "execute", check)
