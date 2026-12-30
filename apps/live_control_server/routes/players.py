@@ -336,6 +336,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.spell_rosters:
+                raise ValueError("Spell lists are read-only during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)

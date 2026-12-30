@@ -102,7 +102,20 @@ class ClassPath(Record):
     observations: list[EntryObservation] = Field(default_factory=list, max_length=19)
 
 
+class SpellRoster(Record):
+    """Positive observations from one class at a single local level."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    rank: Annotated[int, Field(strict=True, ge=1, le=20)]
+    cantrips: list[Name] = Field(max_length=32)
+    prepared: list[Name] = Field(min_length=1, max_length=64)
+    collection: list[Name] | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+
+
 class Sheet(Record):
+    spell_rosters: dict[Name, SpellRoster] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     class_path: ClassPath | None = Field(default=None, exclude_if=lambda v: v is None)
     name: Name
     player: Text = ""
