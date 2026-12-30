@@ -44,7 +44,7 @@ export function ScoreBuilder(props:Props){
   const discard=()=>{mark(false);reset(n=>n+1);};
   return <details className="pc-score" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
     <summary>Build starting scores{sheet.starting_scores?" · applied":""}</summary>
-    {sheet.level!==1&&<small>Reconstruct level 1 for a single class. Printed scores stay as entered.
+    {sheet.level!==1&&<small>Reconstruct level 1. Printed scores stay as entered.
       {sheet.elective_choices?" Changing the assignment clears feats and training.":""}</small>}
     {error?<div role="alert">{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
       profile?<AssignmentForm key={JSON.stringify([version,sheet.background,sheet.abilities,sheet.starting_scores])} {...props} left={left} remainder={remainder} profile={profile} discard={discard}/>:<small>Loading choices…</small>}

@@ -1,11 +1,12 @@
 """Present earned adjustments. Eligibility and totals must come from the same replay."""
 
+from collections import Counter
 from hashlib import sha256
 from itertools import permutations
 import json
 
 from . import attack_worker, starting_scores
-from .progression import _ATTRIBUTES
+from .progression import _ATTRIBUTES, _AtEntry
 
 _PROGRAM = "dd51ebdbcbc5f747e7642230102c9cd3e0106437192c40d0a6189ae3277866d3"
 _SHORT = {v: k for k, v in _ATTRIBUTES.items()}
@@ -66,22 +67,70 @@ def _choices(option, rule):
     return dict(increases=[dict(a) for a in sorted(distinct)], cap=rule["cap"])
 
 
-def _growth(data, gains):
+def _entry_results(rows, timeline):
+    """Bind derived checks to the same levels and clauses as the reported path."""
+    entries = []
+    if type(rows) is not list:
+        raise ValueError
+    for raw, expected in zip(rows, timeline["entries"], strict=True):
+        row = _AtEntry.model_validate(raw)
+        if (
+            row.level != expected["level"]
+            or row.met is None
+            or row.checks.keys() != expected["checks"].keys()
+        ):
+            raise ValueError
+        for owner, clause in row.checks.items():
+            rule = expected["checks"][owner]
+            if (
+                clause.met is None
+                or clause.fields != rule["fields"]
+                or clause.mode != rule["mode"]
+            ):
+                raise ValueError
+        entries.append(row.model_dump())
+    return entries
+
+
+def _die_sizes(order):
+    try:
+        raw = (attack_worker.BUNDLE / "progression.json").read_bytes()
+    except OSError:
+        raise ValueError(_UNAVAILABLE) from None
+    if (
+        sha256(raw).hexdigest()
+        != "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d"
+    ):
+        raise ValueError(_UNAVAILABLE)
+    sources = json.loads(raw)["ports"]["progression"]["growth"]["sources"]
+    return [sources[k]["faces"] for k in order]
+
+
+def _growth(data, gains, order=None):
     # Verify the returned trace against the observations, without evaluating rules.
     pools = data["pools"]
-    if type(pools) is not dict or len(pools) != 1:
+    if type(pools) is not dict or not pools:
         raise ValueError
-    ((faces, count),) = pools.items()
-    if (
-        type(faces) is not str
-        or not 1 <= len(faces) <= 5
-        or not faces.isascii()
-        or not faces.isdecimal()
-        or faces.startswith("0")
-        or int(faces) > 65535
-        or type(count) is not int
-        or count != len(gains) + 1  # The admitted profile earns one unit per level.
-        or any(n != "fixed" and n > int(faces) for n in gains)
+    for faces, count in pools.items():
+        if (
+            type(faces) is not str
+            or not 1 <= len(faces) <= 5
+            or not faces.isascii()
+            or not faces.isdecimal()
+            or faces.startswith("0")
+            or int(faces) > 65535
+            or type(count) is not int
+            or count < 1
+        ):
+            raise ValueError
+    if order is None:
+        if len(pools) != 1:
+            raise ValueError
+        sizes = [int(next(iter(pools)))] * (len(gains) + 1)
+    else:
+        sizes = _die_sizes(order)
+    if pools != Counter(map(str, sizes)) or any(
+        n != "fixed" and n > limit for n, limit in zip(gains, sizes[1:], strict=True)
     ):
         raise ValueError
     if data["base"] is None:
@@ -115,7 +164,7 @@ def _growth(data, gains):
     return data
 
 
-def replay(sheet, query, picks, pin):
+def replay(sheet, query, picks, pin, timeline=None):
     if query["observations"] or sheet.starting_scores.domain != query["background"]:
         raise ValueError(_REVIEW)
     port = _profile(pin)
@@ -135,7 +184,9 @@ def replay(sheet, query, picks, pin):
             "score_history": dict(
                 owner=query["owner"],
                 level=query["level"],
-                branch=query["branch"],
+                **(
+                    {"path": query["path"]} if timeline else {"branch": query["branch"]}
+                ),
                 lineage=query["lineage"],
                 starting=entry.model_dump(mode="json", exclude={"program"}),
                 steps=steps,
@@ -145,17 +196,23 @@ def replay(sheet, query, picks, pin):
     )
     if response == {"status": "invalid"}:
         if gains is not None:
-            raise ValueError("Check each HP roll and finish the choices for this level.")
+            raise ValueError(
+                "Check each HP roll and finish the choices for this level."
+            )
         raise ValueError(_REVIEW)
     try:
         extra = {}
+        if timeline and response["eligibility"].get("complete") is True:
+            extra["entries"] = _entry_results(response["entries"], timeline)
         if gains is not None:
             if (
                 len(gains) != sheet.level - 1
                 or response["eligibility"]["complete"] is not True
             ):
                 raise ValueError
-            extra["growth"] = _growth(response["growth"], gains)
+            extra["growth"] = _growth(
+                response["growth"], gains, query["path"]["order"] if timeline else None
+            )
         if type(response) is not dict or set(response) - extra.keys() != {
             "scores",
             "changes",
