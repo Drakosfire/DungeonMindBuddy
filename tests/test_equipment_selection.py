@@ -598,7 +598,16 @@ def test_recorded_mixed_owners_share_one_tactical_result(monkeypatch):
     assert m.read(scope, user, record, []) is None
     pick([axe, axe])
     assert m.read(scope, user, record, []) is None
-    pick([dagger, axe])
+    sheet.classes = "Fighter 1 / Wizard 1"
+    sheet.starting_class = None
+    sheet.equipment_choices = FeatureChoices(
+        program=m.ranked_selection.PROGRAM, picks={a: [dagger, mace, axe]}
+    )
+    from apps.live_control_server.services import progression
+    progression.validate_choices(sheet)
+    assert m.read(scope, user, record, []) is None
+    sheet.starting_class = "fighter"
+    assert m.read(scope, user, record, [])
     sheet.extraction = "widgets"
     assert m.read(scope, user, record, []) is None
 
