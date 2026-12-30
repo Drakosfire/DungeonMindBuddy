@@ -1433,6 +1433,47 @@ def test_observed_mixed_elective_must_match_the_entire_revision():
         grants.inspect(sheet, [])
     with pytest.raises(ValueError):
         grants.inspect(sheet, extra + extra)
+    from apps.live_control_server.services import starting_skills
+
+    first = sheet.starting_skills.grants.awards[0]
+    sheet.starting_skills.grants.awards.append(first.model_copy(update={"witness": "second"}))
+    repeated = starting_skills.comparison(sheet)
+    assert repeated["core_skills"]["Nature"]["sources"][-2:] == ["Skilled · 1", "Skilled · 2"]
+    assert repeated["core_skills"]["Nature"]["value"] == 4
+    starting_skills.validate(sheet)
     sheet.starting_skills.grants.program = "0" * 64
     with pytest.raises(ValueError):
-        grants.comparison(sheet)
+        starting_skills.validate(sheet)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_training_requires_the_selected_subclass_at_this_revision():
+    from apps.live_control_server.services import starting_skills
+
+    data = snapshot("Bard 3", 3).sheet.model_dump(mode="json")
+    choices = dict(
+        skill_assignment(),
+        owner="bard",
+        selected=["skill_stealth", "skill_nature", "skill_survival"],
+        grants=dict(award_record(), awards=[dict(
+            source="bard_expertise", rank=2, witness="", selected=["skill_nature", "skill_survival"]
+        )]),
+    )
+    data.update(
+        abilities=dict(str=8, dex=14, con=13, int=15, wis=12, cha=10),
+        background="Sage",
+        starting_skills=choices,
+    )
+    assert starting_skills.comparison(Sheet.model_validate(data))["training_pending"]
+    data["subclasses"] = {"bard": "college_of_lore"}
+    with pytest.raises(ValueError):
+        starting_skills.validate(Sheet.model_validate(data))
+    choices["grants"]["awards"].append(dict(
+        source="lore_bonus_proficiencies", rank=3, witness="",
+        selected=["skill_perception", "skill_performance", "skill_persuasion"],
+    ))
+    sheet = Sheet.model_validate(data)
+    starting_skills.validate(sheet)
+    assert not starting_skills.comparison(sheet)["training_pending"]
+    with pytest.raises(ValueError):
+        starting_skills.validate(Sheet.model_validate(dict(data, subclasses={})))

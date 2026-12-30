@@ -462,3 +462,31 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert all("core_skills" not in row["progression"] for row in rest)
     with pytest.raises(ApplicationStateConflictError):
         save(dict(fourth, sheet=third["sheet"]))
+
+    from apps.live_control_server.services.training_grants import menu as grants
+
+    fifth = revision(1, 4)
+    base = fourth["sheet"]["starting_skills"]
+    profile = grants(corrected.sheet)
+    origin = dict(source="human_skillful", rank=0, witness="", selected=["skill_history"])
+    award = dict(source="wizard_scholar", rank=2, witness="", selected=["skill_history"])
+
+    def choose(*awards):
+        return dict(base, grants=dict(program=profile["grants"], awards=list(awards)))
+
+    fifth["sheet"].update(species="Human", starting_skills=choose(origin), skills={"Insight": 7})
+    human = save(fifth)
+    advanced = dict(fifth["sheet"], level=2, classes="Wizard 2")
+    del advanced["starting_scores"]
+    sixth = dict(fifth, operation_id=str(uuid4()), expected=5, sheet=advanced)
+    with pytest.raises(players.HTTPException) as exc:
+        save(sixth)
+    assert exc.value.status_code == 422
+    advanced["starting_skills"] = choose(origin, award)
+    scholar = save(sixth)
+    assert save(sixth) == scholar and save(fifth) == human and save(third) == trained
+    latest, previous, *rest = players.compare_progression(history(scope, "pilot"))
+    assert latest["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human", "Scholar"]
+    assert previous["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human"]
+    assert latest["sheet"]["skills"] == previous["sheet"]["skills"] == {"Insight": 7}
+    assert all("training_awards" not in row["progression"] for row in rest)

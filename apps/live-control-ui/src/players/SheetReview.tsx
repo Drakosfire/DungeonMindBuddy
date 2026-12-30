@@ -104,7 +104,7 @@ function Fields({sheet:p,set,extras=false,choices,building}:{sheet:Sheet;buildin
   return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].filter(k=>!extras||!["name","player","level"].includes(k)).map(k=>{
     const number=numbers.includes(k);
     return <label key={k}>{labels[k]}{["name","level"].includes(k)?" *":""}
-      <input disabled={building&&(k==="level"||k==="background"||k==="classes")} type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
+      <input disabled={building&&(k==="level"||k==="background"||k==="classes"||k==="species")} type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
         min={k==="level"?1:number && !["initiative","proficiency"].includes(k)?0:undefined}
         max={k==="level"?20:undefined} placeholder={k==="player"?"Optional":"Unknown"}
         value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...((k==="level"||k==="background")?manual(p):p),[k]:number?numeric(e.target.value):e.target.value})}/></label>;
@@ -210,7 +210,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     }catch(e){if(!retry&&e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   function update(next:Sheet){
-    const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level);
+    const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
+      next.species!==draft.species||JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
     setDraft(changed?untrained(next):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
@@ -251,14 +252,14 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
-        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><ClassChoices world={world} catalog={catalog} sheet={draft} set={setDraft}
-          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>
-          {draft.level===1&&<>
+        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
+          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
+          {draft.level===1&&
             <fieldset className="pc-wide" disabled={selecting}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>
-            <fieldset className="pc-wide" disabled={building}><SkillChoices world={world} catalog={catalog} sheet={draft} set={setDraft} mark={markSkills}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background])}/></fieldset>
-          </>}</>}/>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building}><SkillChoices world={world} catalog={catalog} sheet={draft} set={setDraft} mark={markSkills}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses])}/></fieldset>}</>}/>}
+        {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
         {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutChoices(draft))),level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
