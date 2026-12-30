@@ -993,3 +993,37 @@ without saving. Existing values and current resources stayed intact.
 Two passes through the six Grant choices test sheets at revision
 15 with #sheet-timing took 25 ms on the first opening and 14–17 ms
 on eleven switches. Every sample reported zero later changes.
+
+## Live class spell lists
+
+[Comparison](https://github.com/Drakosfire/RulesIngestion/pull/519)
+covered all 160 ordinary class ranks and 10,223 complete sets.
+Reader #10322 and serving #10324 deployed in run 52806021600
+at b3a571922dc7 before enabling revision writes. Matching Vesper
+choices through level one and two level-one slots appeared in Players
+and Combat. One early Kes opening accumulated four later changes.
+Twelve warm switches after preload took 14–17 ms with no later changes.
+Cold openings remain a separate performance issue.
+
+Revision checks #10325 and Players editor #10326 shipped in serving
+#10328 at 371ec0803da5 in run 52809461100. All nine files matched main
+after the intervening corpus release. Both writer heads passed 144
+backend checks, the UI passed 125 tests and typecheck, and five isolated
+database tests covered 12 revisions. Worker-absent run had 80 passes
+and 64 skips. Checked desktop and 360px layouts locally.
+
+For the signed-in check, start a draft from disposable Rowan Bind.
+Set level three and Wizard 1 / Sorcerer 2. Expand Spell lists and
+select three cantrips and four prepared spells for Wizard. Use list
+remained disabled until confirming the prepared spells were in the
+book. Sorcerer allowed four and four without that confirmation.
+Three shared cantrips appeared on both lists in the draft comparison.
+Escape from search restored focus to Edit Sorcerer spells. Closed
+without saving. The stored list reports a current observation only.
+It grants no actions and establishes no rest or change history.
+
+Grants B showed Fern at 20 ms with no later changes. With #sheet-timing
+on Grants A revision 13, four passes over Fern, Rowan and Tor took
+14–17 ms per opening. All twelve samples had progression visible
+and zero later changes. Grant choices was locked in another editor.
+No live encounters or resources were edited.
