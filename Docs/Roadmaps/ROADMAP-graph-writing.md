@@ -32,9 +32,9 @@ existing manual edits, campaign isolation, held proposals and historical reads.
    evidence registration, target freshness and readback through the product.
    [Document support](../../apps/live_control_server/services/corpus_support.py)
    binds an ordered set of admitted pages to one graph revision. Callers select
-   eligible history and check the narrative campaign before registration.
-   The saved-page fence checks the storage campaign, which can be the World
-   even for a recap. It locks all selected pages in document order for first
+   eligible history. The fence checks each page’s storage owner independently,
+   then requires earlier, distinct sessions from the same narrative campaign
+   for recaps. It locks all selected pages in document order for first
    dispatch. An acknowledged graph write can replay without a second dispatch.
    A single withdrawn receipt cannot recover a multi-page write. Keep an
    unresolved packet for reconciliation in that case. The
