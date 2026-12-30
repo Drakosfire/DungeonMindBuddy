@@ -101,6 +101,16 @@ later changes. Two first-pass sheets changed again.
 Require the award source, prerequisites and earlier choices at
 acquisition. Keep explicitly reported selections separate from
 verified eligibility. Never infer a feat from a recommendation.
+[Live checks](../Reports/REPORT-rank-projection.md#live-feat-choices)
+verified a Human Fighter choosing Skilled and Archery. Starting
+skills used the earned selection directly. Warm repeat switches
+took 14–17 ms with no later changes. Investigate first-pass changes.
+
+**Advancement scores** · [Seven compiled rules](https://github.com/Drakosfire/RulesIngestion/pull/501)
+cover eleven grants. Verify the chronological worker before
+offering an optional history in Players. Show derived scores beside
+printed values on the shared sheet. Keep eligibility separate
+from unrelated feat benefits and temporary changes.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
