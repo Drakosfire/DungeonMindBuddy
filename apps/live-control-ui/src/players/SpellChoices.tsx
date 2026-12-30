@@ -13,45 +13,64 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
   const [search,filter]=useState("");
   const [selectedOnly,showSelected]=useState(false);
   const [ids,select]=useState(()=>new Set(saved?[...saved.cantrips,...saved.prepared]:[]));
-  const [book,confirm]=useState(false);
+  const [inBook,viewBook]=useState(false);
+  const [observed,record]=useState(()=>new Set(saved?.collection??[]));
+  const [confirmed,confirm]=useState(false);
   const picked=menu.options.filter(o=>ids.has(o.id));
   const cantrips=picked.filter(o=>!o.tier).map(o=>o.id);
   const prepared=picked.filter(o=>o.tier).map(o=>o.id);
-  const visible=(selectedOnly?picked:menu.options).filter(o=>o.label.toLowerCase().includes(search.trim().toLowerCase()));
-  const ready=prepared.length===menu.prepared&&cantrips.length===menu.cantrips&&(!menu.book||book);
+  const additions=prepared.filter(id=>!observed.has(id));
+  const needsConfirmation=menu.book&&additions.length>0;
+  const entries=menu.options.filter(o=>o.tier&&observed.has(o.id));
+  const staleBook=entries.length!==observed.size||(!menu.book&&observed.size>0);
+  const collection=[...observed,...additions];
+  const visible=menu.options.filter(o=>{
+    if(inBook&&!o.tier)return false;
+    if(selectedOnly&&!(inBook?observed:ids).has(o.id))return false;
+    return o.label.toLowerCase().includes(search.trim().toLowerCase());
+  });
+  const ready=!staleBook&&prepared.length===menu.prepared&&cantrips.length===menu.cantrips&&(!needsConfirmation||confirmed);
+  function toggle(id:string,tier:number,checked:boolean){
+    const next=new Set(inBook?observed:ids);
+    if(checked)next.add(id);else next.delete(id);
+    if(tier)confirm(false);
+    if(inBook)record(next);else select(next);
+  }
   return <div className="pc-spell-picker" onKeyDown={event=>{
     if(event.key==="Escape"){event.preventDefault();event.stopPropagation();cancel();}
   }}>
     <strong>{title(owner)} · {menu.rank}</strong>
     <ReplacementRules label={title(owner)} source={menu}/>
+    {menu.book&&<div className="pc-row">
+      <button type="button" className="pc-choice" aria-pressed={!inBook} onClick={()=>{viewBook(false);filter("");showSelected(false);}}>Preparation</button>
+      <button type="button" className="pc-choice" aria-pressed={inBook} onClick={()=>{viewBook(true);filter("");showSelected(false);}}>Spellbook · {observed.size}</button>
+    </div>}
     <div className="pc-row" aria-live="polite">
-      {!!menu.cantrips&&<>Cantrips {cantrips.length}/{menu.cantrips} · </>}
-      Prepared {prepared.length}/{menu.prepared}
-      <button type="button" aria-pressed={selectedOnly} onClick={()=>{showSelected(!selectedOnly);filter("");}}>{selectedOnly?"Show all":"Selected"}</button>
+      {!inBook&&!!menu.cantrips&&<>Cantrips {cantrips.length}/{menu.cantrips} · </>}
+      {inBook?"Record spells in your book.":"Prepared "+prepared.length+"/"+menu.prepared}
+      <button type="button" className="pc-choice" aria-pressed={selectedOnly} onClick={()=>{showSelected(!selectedOnly);filter("");}}>{selectedOnly?"Show all":"Selected"}</button>
     </div>
-    {picked.length!==ids.size&&<small role="alert">Some prior choices are unavailable. Applying this list drops them.</small>}
+    {staleBook?<small role="alert">Some recorded book spells are unavailable here. Check the class and level or cancel and clear this list to start over.</small>:
+      picked.length!==ids.size&&<small role="alert">Some prior choices are unavailable. Applying this list drops them.</small>}
     <input autoFocus type="search" aria-label="Find a spell" placeholder="Find a spell" value={search}
       onChange={e=>filter(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}}/>
     <div className="pc-spell-options">
       {!visible.length&&<small>{selectedOnly?"No matching selections.":"No matching options at this class level."}</small>}
       {visible.map(({id,label,tier})=><label key={id}>
-        <input type="checkbox" checked={ids.has(id)}
-          disabled={!ids.has(id)&&(tier?prepared.length>=menu.prepared:cantrips.length>=menu.cantrips)}
-          onChange={e=>{
-            const next=new Set(ids);
-            if(e.target.checked)next.add(id);else next.delete(id);
-            if(tier)confirm(false);
-            select(next);
-          }}/>
-        {label}<small>{tier?"Level "+tier:"Cantrip"}</small>
+        <input type="checkbox" checked={(inBook?observed:ids).has(id)}
+          disabled={inBook?ids.has(id)&&observed.has(id):
+            !ids.has(id)&&(tier?prepared.length>=menu.prepared:cantrips.length>=menu.cantrips)}
+          onChange={e=>toggle(id,tier,e.target.checked)}/>
+        {label}<small>{inBook&&ids.has(id)?"Prepared · ":!inBook&&observed.has(id)?"In book · ":""}{tier?"Level "+tier:"Cantrip"}</small>
       </label>)}
     </div>
-    {menu.book&&<label><input type="checkbox" checked={book} disabled={prepared.length!==menu.prepared}
-      onChange={e=>confirm(e.target.checked)}/> These prepared spells are in the spellbook</label>}
+    {inBook&&<small>Unprepare a spell before removing it from your book.</small>}
+    {needsConfirmation&&<label><input type="checkbox" checked={confirmed} disabled={prepared.length!==menu.prepared}
+      onChange={e=>confirm(e.target.checked)}/> These prepared spells are in the spellbook · add {additions.length}</label>}
     <div className="pc-row">
       <button type="button" onClick={cancel}>Cancel</button>
       <button type="button" disabled={!ready} onClick={()=>apply({program,rank:menu.rank,cantrips,prepared,
-        ...(menu.book?{collection:prepared}:{})})}>Use list</button>
+        ...(menu.book?{collection}:{})})}>Use list</button>
     </div>
   </div>;
 }
@@ -146,8 +165,6 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
     else delete next.spell_rosters;
     set(next);choose("");
   }
-  if(Object.values(saved??{}).some(p=>p.collection&&p.collection.length>p.prepared.length))
-    return <p role="alert">This sheet has unprepared spells in its spellbook. Saving with this book is unavailable until spellbook editing returns.</p>;
   const owners=[...new Set([...Object.keys(menu?.sources??{}),...Object.keys(saved??{})])];
   return <details className="pc-choices" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
     <summary>Spell lists{saved?" · recorded":""}</summary>

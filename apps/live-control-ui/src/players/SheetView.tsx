@@ -31,6 +31,7 @@ function flatten(p:Sheet) {
       for(const [owner,choice] of Object.entries(p.spell_rosters??{})){
         const label=owner.charAt(0).toUpperCase()+owner.slice(1)+" "+choice.rank;
         const names=(ids:string[])=>ids.map(id=>id.replace(/^spell_/,"").replaceAll("_"," ")).sort().join(", ");
+        for(const id of choice.collection??[])fields.set(owner.charAt(0).toUpperCase()+owner.slice(1)+" spellbook · "+names([id]),"Recorded");
         if(choice.cantrips.length)fields.set(label+" cantrips",names(choice.cantrips));
         fields.set(label+" prepared"+(choice.collection?" from book":""),names(choice.prepared));
       }

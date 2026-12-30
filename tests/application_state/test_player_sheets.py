@@ -673,7 +673,7 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
                      cantrips=free[:menu["cantrips"]],
                      prepared=spells[offset:offset+menu["prepared"]])
         if menu["book"]:
-            picks["collection"] = picks["prepared"]
+            picks["collection"] = spells[:menu["prepared"]+2]
         return picks
 
     lists = dict(wizard=observation("wizard", 0), sorcerer=observation("sorcerer", 0))
@@ -689,4 +689,10 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert "spell_rosters" not in prior["sheet"]
     assert latest["sheet"]["spellcasting"] == previous["sheet"]["spellcasting"] == "Printed spell"
     now, then = (r["progression"]["spell_rosters"] for r in (latest, previous))
+    for entry in (latest, previous):
+        assert entry["sheet"]["spell_rosters"]["wizard"]["collection"] == lists["wizard"]["collection"]
+    assert len(now["wizard"]["unprepared"]) == len(then["wizard"]["unprepared"]) == 2
+    assert sorted(now["wizard"]["prepared"] + now["wizard"]["unprepared"]) == sorted(
+        then["wizard"]["prepared"] + then["wizard"]["unprepared"]
+    )
     assert now["wizard"] != then["wizard"] and now["sorcerer"] == then["sorcerer"]
