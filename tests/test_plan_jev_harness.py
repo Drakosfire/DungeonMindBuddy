@@ -2879,6 +2879,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + int(source) + int(placement == "correct_empty")
         if source:
+            assert len(preparations) == len(queries) == 1
             assert "operation" in json.loads(decisions.calls[1].content)["questions"]
         if placement == "correct_empty":
             assert "I found no matching passage." in saved["assistant_text"]
@@ -2891,7 +2892,6 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert saved["build_suggestion_basis"] == saved_origin["work"]
             else:
                 assert "build_suggestion_basis" not in saved
-            assert len(preparations) == len(queries) == 1
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
         assert placement_choice in first["questions"]["requested_work"]["criteria"]
