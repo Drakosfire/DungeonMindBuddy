@@ -142,11 +142,15 @@ loading remains open.
 
 **Earned feature choices** · [Live revision checks](../Reports/REPORT-rank-projection.md#earned-feature-observations)
 verified the shared reader and Players editor for Cleric and Druid.
-Four groups, eight options and four later dependencies are represented.
-An observation does not award a mechanical benefit. Next verify
-[replaceable Hunter options](https://github.com/Drakosfire/DungeonOverMind/pull/813)
-at class levels three and seven. Separate correction from replacement
-after either kind of rest. Keep a stable identity for unchanged choices.
+[Hunter replacements](../Reports/REPORT-rank-projection.md#when-a-choice-can-change)
+added two groups and four options. Both changes can be checked
+together at either rest. These checks do not record a rest or apply
+the tactical benefits. Investigate intermittent Players reads.
+
+**Equipment training** · [The printed comparison](https://github.com/Drakosfire/RulesIngestion/pull/532)
+covered 26 sources and 51 items. Verify starting and joining
+classes, selected options and overlaps together in RulesEngine.
+Keep attack totals, equipment in use and mastery independent.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

@@ -1182,3 +1182,49 @@ ability bonuses, damage and triggered effects still need execution proof.
    then Potent Spellcasting and then Primal Strike. Warden remains.
    Close without saving. The saved sheet still shows level six,
    revision 1. No live character or encounter changes were needed.
+
+
+## When a choice can change
+
+Use Players → Edit sheet → Class choices. Select a subclass explicitly.
+A Ranger 6 Hunter can choose Hunter’s Prey. Defensive Tactics appears
+at Ranger 7. Select a current answer in each group, then open **Check
+a swap**. Mark either change or both and choose the event to check.
+This comparison uses the unsaved draft as its starting point. A
+correction edits the draft directly. Neither operation witnesses
+a rest, applies a benefit or spends an opportunity. The saved
+projection on both sheets shows the current choice and its timing.
+
+[Compilation](https://github.com/Drakosfire/RulesIngestion/pull/530)
+and [worker replay](https://github.com/Drakosfire/RulesIngestion/pull/531)
+cover both printed windows and all 464 valid exchanges under
+[RulesEngine 137](https://github.com/Drakosfire/RulesEngine/pull/137).
+The previous four decisions have identical terms. Verify the original
+program and unchanged subset before reading those observations. A
+revision using that program cannot supply one of the new choices.
+Updating its draft to the new program requires an explicit click.
+
+[Buddy 10364](https://github.com/Drakosfire/DungeonMindBuddy/pull/10364)
+and [serving 10365](https://github.com/Drakosfire/DungeonMindBuddy/pull/10365)
+matched across 11 files. Review identified a boolean passing an integer
+comparison on the final reply. The reader now validates each reply
+strictly. Independent review cleared both revised heads. Each passed
+187 backend checks. Without the worker, 92 passed and 62 skipped.
+Five isolated database checks passed before the final read-only
+validation fix. UI coverage included 166 tests, types, a crew fixture
+and layouts at 345 and 720 px.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52837785443)
+served 26dd4e43b2f3 with readiness 200. In Elderwyld, Source Test Ranger
+started with no chosen subclass. The level-six and level-seven unsaved
+drafts showed the expected groups. Check both Colossus Slayer to Horde
+Breaker and Escape the Horde to Multiattack Defense. Short and long
+rest each allowed both changes while leaving the original answers
+selected. Close without saving. Revision one still showed Ranger 6.
+No live rest, sheet write or effect was exercised.
+
+Two Players reads reported “Failed to fetch”, once on opening the
+editor and once when reopening the new level’s choices. Retry
+recovered both. Cause unknown. The separate six-sheet Rays check
+at revision 57 produced 12 warm switches at 14–19 ms with no later
+changes at sampling. This excludes cold requests and editor latency.
