@@ -2178,3 +2178,22 @@ Both citation passages reopened. The live-provider comparison made different
 read choices. Verify hosted latency separately before attributing a user
 gain. The next independent cost is opening App connections for display
 metadata and schema checks.
+
+### Keep Page checks scoped to the revisions offered
+
+A mixed catalog loaded all source metadata again to check ordinary Page
+passages. For the offer, revalidate only the registered Page pairs through
+Core. For one selected Page, reconstruct all its references from the pinned
+membership and require an exact match. Keep the full catalog for unscoped
+coverage. A filtered offer cannot establish completeness. Retain the fresh
+binding, source release, document policy and span checks.
+
+The second fetch went from 55 revisions to 3 on the indexed recall fixture.
+Candidate preparation improved in all 14 local pairs with fixed responses.
+The first six pairs overlapped other test work and split evenly on first
+text. In eight isolated pairs, median candidate preparation fell from
+138.6 to 112.8 ms. First visible prose fell from 1258.5 to 1239 ms and
+the completed row from 1395.5 to 1373.5 ms. All five provider inputs,
+saved answers and both citations matched across arms. Record completion
+when the visible row changes because polling can add hundreds of milliseconds.
+Verify live-provider results separately.

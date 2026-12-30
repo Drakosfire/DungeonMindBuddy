@@ -364,8 +364,12 @@ class NativeBodyNavigation:
 
             items = context.admitted_source_metadata
             self._page_handles = set()
-            if any(_registry_page(item) for item in items):
-                pages = current_page_passages(context)[0] if context.record_catalog else {}
+            page_pairs = {
+                (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
+                for item in items if _registry_page(item)
+            }
+            if page_pairs:
+                pages = current_page_passages(context, offered_pairs=page_pairs)[0] if context.record_catalog else {}
                 items = tuple(item for item in items if not _registry_page(item) or (
                     item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
                 ) in pages)
