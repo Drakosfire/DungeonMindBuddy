@@ -21,7 +21,11 @@ def test_distinct_version_and_group_boundaries(tmp_path, monkeypatch):
         for i, (key, text) in enumerate(group):
             case = suite.cases()[key]
             assert text == ("" if i else case["context"] + "\n\n") + case["message"]
-    assert sum(map(len, elder.schedule(path, quick=False))) == 28
+    rest = elder.remainder(path)
+    assert [len(g) for g in rest] == [6] + [1] * 12
+    assert tuple(k for k, _ in rest[0]) == suite.ARCS[1]
+    assert sorted(groups + rest) == sorted(elder.schedule(path, quick=False))
+    assert sum(map(len, groups + rest)) == len(set(suite.IDS)) == 28
 
 
 @pytest.mark.parametrize("field", ["grade", "context", "id"])

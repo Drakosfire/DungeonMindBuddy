@@ -10,10 +10,20 @@ from evals.creative_partner import elderwyld_review as review
 
 
 @pytest.fixture
-def run(tmp_path, monkeypatch):
-    ids = [k for g in review.elderwyld.QUICK for k in g]
-    schedule = [[(k, "GM " + k) for k in g] for g in review.elderwyld.QUICK]
+def run(tmp_path, monkeypatch, request):
+    remaining = getattr(request, "param", False)
+    suite = review.elderwyld.suite
+    groups = review.elderwyld.QUICK
+    if remaining:
+        groups = (suite.ARCS[1],) + tuple(
+            g for g in suite.GROUPS if g not in groups and len(g) == 1
+        )
+    ids = [k for g in groups for k in g]
+    schedule = [[(k, "GM " + k) for k in g] for g in groups]
     monkeypatch.setattr(review.elderwyld, "schedule", lambda *a, **kw: schedule)
+    monkeypatch.setattr(
+        review.elderwyld, "remainder", lambda path: schedule if remaining else ()
+    )
     guide = tmp_path / "guide"
     guide.write_text(
         "".join(f"**{k}**\n\n*Playability* — private check\n" for k in ids)
@@ -114,6 +124,7 @@ def run(tmp_path, monkeypatch):
             allow_private_review=allow,
             select_lines=lines,
             parallel_groups=parallel,
+            remaining=remaining,
         )
     )
     return state
@@ -232,3 +243,23 @@ def test_parallel_packets_keep_complete_arc_and_reverse_contrasts(run):
         assert run.calls[prefix + "-0-contrasts"] == ["P1a", "P1b", "P5a", "P5b"]
         assert run.calls[prefix + "-1-contrasts"] == ["P5b", "P5a", "P1b", "P1a"]
     assert run.execute(replay=True, lines=True, parallel=True) == (result, spans)
+
+
+@pytest.mark.parametrize("run", [True], indirect=True)
+def test_remaining_arc_and_contrasts(run):
+    run.rows["B2"]["unchanged"] = False
+    run.rows["P3b"]["unchanged"] = False
+    result, spans = run.execute(parallel=True)
+    assert len(spans) == 8
+    assert result["keep"] == 16 and not result["intact_arc"]
+    assert result["intact_pairs"] == ["P2", "P4", "P6", "P7", "P8"]
+    assert (
+        run.calls["notes-0-arc"]
+        == run.calls["notes-1-arc"]
+        == list(review.elderwyld.suite.ARCS[1])
+    )
+    assert run.calls["notes-0-contrasts"] == run.calls["notes-1-contrasts"][::-1]
+    assert run.execute(True, parallel=True) == (result, spans)
+    run.rows["A1"] = run.rows.pop("B1")
+    with pytest.raises(ValueError, match="Incomplete"):
+        run.execute(parallel=True)

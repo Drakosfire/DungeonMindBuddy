@@ -19,6 +19,17 @@ def schedule(path: Path, *, quick: bool):
     return _groups([json.loads(line) for line in raw.splitlines()], quick)
 
 
+def remainder(path: Path):
+    """Keep arc B together, then each independent contrast outside Quick."""
+    full = schedule(path, quick=False)
+    return tuple(
+        sorted(
+            (g for g in full if tuple(k for k, _ in g) not in QUICK),
+            key=lambda g: -len(g),
+        )
+    )
+
+
 def _groups(rows, quick):
     if [r["id"] for r in rows] != list(suite.IDS) or any(
         set(r) != {"id", "context", "message"}
@@ -32,7 +43,12 @@ def _groups(rows, quick):
             raise ValueError("Inconsistent scenario")
     return tuple(
         tuple(
-            (key, cases[key]["message"] if i else suite.dialogue([cases[key]], [])[0]["content"])
+            (
+                key,
+                cases[key]["message"]
+                if i
+                else suite.dialogue([cases[key]], [])[0]["content"],
+            )
             for i, key in enumerate(keys)
         )
         for keys in (QUICK if quick else suite.GROUPS)
