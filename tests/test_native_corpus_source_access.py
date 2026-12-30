@@ -197,7 +197,7 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
 def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_naming(lane, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
     from apps.live_control_server.services import native_source_display as display
-    from dungeonmind.contracts.vnext.source import SourceArtifactV3
+    from application_state.agent_conversation.native_corpus import NativeCorpusMemberV1
 
     receipt = admit(lane)
     prepared = owner.prepare_native_source_context(managed_world_id="managed", principal=GM,
@@ -215,14 +215,15 @@ def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_nam
         with pytest.raises(ValueError, match="body differs from its source revision"):
             archived_capture(lane, prepared=prepared)
 
-    decode = SourceArtifactV3.model_validate_json
+    # Core also decodes a detached snapshot before Buddy captures its member.
+    decode = NativeCorpusMemberV1.artifact.fget
     decoded = []
 
-    def count_artifact_validation(raw):
-        decoded.append(raw)
-        return decode(raw)
+    def count_artifact_validation(member):
+        decoded.append(member.artifact_json)
+        return decode(member)
 
-    monkeypatch.setattr(SourceArtifactV3, "model_validate_json", count_artifact_validation)
+    monkeypatch.setattr(NativeCorpusMemberV1, "artifact", property(count_artifact_validation))
     member, = archived_capture(lane, prepared=prepared).members
     assert decoded == [member.artifact_json]
     assert member.evidence_ref_id == receipt.bindings[0].evidence_ref_id
@@ -1817,3 +1818,59 @@ def test_core_ranks_recap_ties_across_batches_before_transfer(monkeypatch):
             object(), sources, 'tower signal gate', recap_session_cutoff=cutoff)
         assert opened == expected
         assert incomplete
+
+
+def test_turn_write_reuses_only_exact_source_identity(lane, monkeypatch):
+    from application_state.agent_conversation import native_corpus as corpus
+    from dungeonmind.contracts.vnext.source import SourceArtifactV3
+
+    admit(lane)
+    member, = archived_capture(lane).members
+    payload = member.model_dump()
+    decode = SourceArtifactV3.model_validate_json
+    decoded = []
+
+    def count(raw):
+        decoded.append(raw)
+        return decode(raw)
+
+    monkeypatch.setattr(SourceArtifactV3, "model_validate_json", count)
+    with corpus.source_identity_scope():
+        first = corpus.NativeCorpusMemberV1.model_validate(payload)
+        second = corpus.NativeCorpusMemberV1.model_validate(payload)
+        assert first._identity is second._identity
+        assert decoded == [member.artifact_json]
+        first.artifact.foreign_refs.append("injected")
+        first.revision.content_sha256 = "0" * 64
+        assert "injected" not in second.artifact.foreign_refs
+        assert second._identity.content_sha256 == member.revision.content_sha256
+        assert second.model_dump() == payload
+        for key in ("artifact_json", "revision_json"):
+            with pytest.raises(ValueError, match="canonical"):
+                corpus.NativeCorpusMemberV1.model_validate(payload | {key: payload[key] + " "})
+        with pytest.raises(ValueError, match="active source pair"):
+            corpus.NativeCorpusMemberV1.model_validate(payload | {"access_start_byte": member.access_end_byte})
+        withdrawn = member.artifact.model_copy(update={"status": "retracted"})
+        with pytest.raises(ValueError, match="active source pair"):
+            corpus.NativeCorpusMemberV1.model_validate(payload | {"artifact_json": corpus.canonical(withdrawn)})
+
+
+def test_turn_identity_scope_isolated_across_nested_and_failed_writes(lane):
+    from application_state.agent_conversation import service
+
+    admit(lane)
+    member, = archived_capture(lane).members
+    with pytest.raises(RuntimeError, match="abort"):
+        with service.reuse_turn_connection():
+            member.exact_source_pair()
+            outer = member._identity
+            assert outer is not None
+            with service.reuse_turn_connection():
+                assert member._identity is None
+                member.exact_source_pair()
+                assert member._identity is not outer
+            assert member._identity is outer
+            raise RuntimeError("abort")
+    assert member._identity is None
+    with service.reuse_turn_connection():
+        assert member._identity is None

@@ -1,6 +1,8 @@
 """Native source inspection pins, distinct from Graph and assertion support."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from hashlib import sha256
@@ -46,6 +48,30 @@ def verify_native_source_body(text: str, *, content_sha256: str,
         raise ValueError("Native corpus original access interval differs")
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceIdentity:
+    source_artifact_id: str
+    source_revision_id: str
+    content_sha256: str
+    source_classification: str
+
+
+_identities: ContextVar[dict[tuple[str, str], _SourceIdentity] | None] = ContextVar(
+    "native_corpus_identities", default=None)
+
+
+@contextmanager
+def source_identity_scope():
+    """Reuse only the pure interpretation of exact source bytes within one turn session."""
+    identities = {}
+    token = _identities.set(identities)
+    try:
+        yield
+    finally:
+        identities.clear()
+        _identities.reset(token)
+
+
 class NativeCorpusMemberV1(Strict):
     """One authorized body with its original access interval, not a new fact."""
     artifact_json: str
@@ -83,8 +109,18 @@ class NativeCorpusMemberV1(Strict):
             raise ValueError("Captured source name must be nonblank and trimmed")
         return value
 
-    @model_validator(mode="after")
-    def exact_source_pair(self):
+    @property
+    def _identity(self) -> _SourceIdentity | None:
+        identities = _identities.get()
+        if identities is not None:
+            return identities.get((self.artifact_json, self.revision_json))
+        return None
+
+    def _validate_pair(self) -> None:
+        identities = _identities.get()
+        key = (self.artifact_json, self.revision_json)
+        if identities is not None and key in identities:
+            return
         artifact = self.artifact
         if canonical(artifact) != self.artifact_json:
             raise ValueError("Native corpus metadata requires canonical immutable bytes")
@@ -94,14 +130,33 @@ class NativeCorpusMemberV1(Strict):
         if (artifact.status != "active"
                 or artifact.source_artifact_id != revision.source_artifact_id
                 or artifact.current_revision_id != revision.source_revision_id
-                or revision.body_storage != "dm_native_utf8_body_v1"
-                or self.access_start_byte >= self.access_end_byte):
+                or revision.body_storage != "dm_native_utf8_body_v1"):
+            raise ValueError("Native corpus member requires its exact active source pair")
+        if identities is not None:
+            identities[key] = _SourceIdentity(artifact.source_artifact_id, revision.source_revision_id,
+                revision.content_sha256, artifact.source_classification)
+
+    @model_validator(mode="after")
+    def exact_source_pair(self):
+        # Access spans are independent even when their source bytes match.
+        self._validate_pair()
+        if self.access_start_byte >= self.access_end_byte:
             raise ValueError("Native corpus member requires its exact active source pair")
         return self
 
     def verify_body(self, text: str) -> None:
         verify_native_source_body(text, content_sha256=self.revision.content_sha256,
             start_byte=self.access_start_byte, end_byte=self.access_end_byte, slice_sha256=self.access_slice_sha256)
+
+
+def _artifact_fields(source):
+    identity = source._identity if type(source) is NativeCorpusMemberV1 else None
+    return identity or source.artifact
+
+
+def _revision_fields(source):
+    identity = source._identity if type(source) is NativeCorpusMemberV1 else None
+    return identity or source.revision
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +239,7 @@ class _PublishedPassage(Strict):
 
     @property
     def span_pin(self) -> NativeTextSpanPin:
-        source, revision = self.source, self.source.revision
+        source, revision = self.source, _revision_fields(self.source)
         return NativeTextSpanPin(evidence_ref_id=source.evidence_ref_id,
             span_id=source.access_span_id, source_artifact_id=revision.source_artifact_id,
             source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256,
@@ -220,7 +275,7 @@ class NativePublishedRecapCatalogV1(_PublishedPassage):
     def recap_source(self):
         if self.campaign_projection and not self.source.registered_campaign_id:
             raise ValueError("Campaign grouping requires a registered recap campaign")
-        if self.source.artifact.source_classification != "dungeonbuddy.source:session_recap":
+        if _artifact_fields(self.source).source_classification != "dungeonbuddy.source:session_recap":
             raise ValueError("Published recap coverage differs from its pinned source")
         return self
 
@@ -232,7 +287,7 @@ class NativePublishedPageCatalogV1(_PublishedPassage):
 
     @model_validator(mode="after")
     def page_source(self):
-        if (self.source.artifact.source_classification != "dungeonbuddy.source:worldbuilding"
+        if (_artifact_fields(self.source).source_classification != "dungeonbuddy.source:worldbuilding"
                 or self.source.session_scope != "unestablished"
                 or self.sections[0].label != "Published Page passage"):
             raise ValueError("Published Page must retain ordinary document authority")
@@ -789,7 +844,7 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
                 self.excerpt.catalog_sha256 != self.catalog.catalog_sha256
                 or self.excerpt.selector_policy != "native_full_document_v1"
                 or self.excerpt.section != full_document_section(self.catalog)
-                or self.excerpt.excerpt_sha256 != self.catalog.source.revision.content_sha256):
+                or self.excerpt.excerpt_sha256 != _revision_fields(self.catalog.source).content_sha256):
             raise ValueError("Direct source read must cover its exact full source revision")
         return self
 
@@ -999,8 +1054,8 @@ def validate_native_body_events(execution):
                 if (catalog.authority.model_dump(exclude={"acquisition_epoch"})
                             != authority.model_dump(exclude={"acquisition_epoch"})
                         or catalog.authority.acquisition_epoch < authority.acquisition_epoch
-                        or (catalog.source.artifact.source_artifact_id,
-                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
+                        or (_artifact_fields(catalog.source).source_artifact_id,
+                            _revision_fields(catalog.source).source_revision_id, _revision_fields(catalog.source).content_sha256)
                             != (authorized.source_artifact_id, authorized.source_revision_id, authorized.content_sha256)):
                     raise ValueError("Direct source result changed its selected source or authority")
             reads[event.event_id] = event
@@ -1037,7 +1092,7 @@ def validate_native_body_events(execution):
                 raise ValueError("Native Event passage projection differs from its authorized Graph revision")
             pair_sources, published_spans, catalogs = {}, set(), {}
             for catalog in event.catalogs:
-                pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
+                pair = (_artifact_fields(catalog.source).source_artifact_id, _revision_fields(catalog.source).source_revision_id)
                 same_authority = catalog.authority == grant.authority
                 if not same_authority and request_owned_build:
                     same_authority = (catalog.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
@@ -1138,9 +1193,9 @@ def resolve_retained_body_citation(execution, citation):
     if catalog is None:
         raise ValueError("Native body citation lacks its retained catalog")
     if (citation.catalog_sha256 != catalog.catalog_sha256
-            or citation.source_artifact_id != catalog.source.artifact.source_artifact_id
-            or citation.native_source_revision_id != catalog.source.revision.source_revision_id
-            or citation.content_sha256 != catalog.source.revision.content_sha256
+            or citation.source_artifact_id != _artifact_fields(catalog.source).source_artifact_id
+            or citation.native_source_revision_id != _revision_fields(catalog.source).source_revision_id
+            or citation.content_sha256 != _revision_fields(catalog.source).content_sha256
             or citation.selector_policy != excerpt.selector_policy):
         raise ValueError("Native body citation differs from the retained source identity")
     section, text = excerpt.section, excerpt.text
@@ -1270,8 +1325,8 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
         return ()
     section = next(s for s in catalog.sections if handle == native_body_handle(catalog.catalog_sha256, s.section_id))
     def identity(c):
-        return (c.source.artifact.source_artifact_id,
-            c.source.revision.source_revision_id, c.source.revision.content_sha256)
+        return (_artifact_fields(c.source).source_artifact_id,
+            _revision_fields(c.source).source_revision_id, _revision_fields(c.source).content_sha256)
     target_identity = identity(catalog)
 
     def covers(candidate, excerpt):
@@ -1652,9 +1707,9 @@ def body_citation(support, *, index, text, producer, envelope_sha256):
     section, passage = support.passage()
     return t.NativeBodyExcerptCitationV1(segment_index=index, text_sha256=sha256(text.encode()).hexdigest(),
         provider_attempt_id=producer, envelope_sha256=envelope_sha256, read_event_id=read.event_id,
-        catalog_sha256=catalog.catalog_sha256, source_artifact_id=catalog.source.artifact.source_artifact_id,
-        native_source_revision_id=catalog.source.revision.source_revision_id,
-        content_sha256=catalog.source.revision.content_sha256, excerpt_sha256=sha256(passage.encode()).hexdigest(),
+        catalog_sha256=catalog.catalog_sha256, source_artifact_id=_artifact_fields(catalog.source).source_artifact_id,
+        native_source_revision_id=_revision_fields(catalog.source).source_revision_id,
+        content_sha256=_revision_fields(catalog.source).content_sha256, excerpt_sha256=sha256(passage.encode()).hexdigest(),
         section_id=section.section_id, selector_policy=excerpt.selector_policy,
         source_name=body_source_name(catalog), section_title=section.label,
         line_start=section.line_start, line_end=section.line_end)
@@ -1742,8 +1797,8 @@ def validate_source_exposure(execution, body_reads):
     for row in body_reads:
         excerpt = row.excerpt
         catalog = catalogs[excerpt.catalog_sha256]
-        pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id,
-            catalog.source.revision.content_sha256)
+        pair = (_artifact_fields(catalog.source).source_artifact_id, _revision_fields(catalog.source).source_revision_id,
+            _revision_fields(catalog.source).content_sha256)
         include(pair, excerpt.section.byte_start, excerpt.section.byte_end, catalog.body_bytes)
     for event in execution.events:
         if isinstance(event, NativePlanStatementReadObservedV1):
