@@ -1368,3 +1368,141 @@ and no loading or equipment errors. This checks warm projection only.
 The later attempt to open the level-six sheet retained the previous
 sheet with an alert. Higher-rank positive qualification and spending
 remain isolated tests. No encounter or revision edits in this check.
+
+
+## Owner-scoped equipment choices
+
+[Reader 10381](https://github.com/Drakosfire/DungeonMindBuddy/pull/10381)
+and [serving 10384](https://github.com/Drakosfire/DungeonMindBuddy/pull/10384)
+preceded [editor 10385](https://github.com/Drakosfire/DungeonMindBuddy/pull/10385).
+This order matters. The old reader validates every row against a closed
+schema, so even one unexpected field can block an entire roster or history.
+The reader accepts both shapes and omits absent choices when serializing
+retries. It refuses observation writes and edits to a revision carrying
+them before reservation. Recover to a compatible image after enabling
+writes. Earlier images cannot safely read this data. Preserve the records
+and repair forward when a compatible recovery image is unavailable.
+
+The initial publication 52851554032 failed before build because its
+rollback image argument was empty. Check the exact image length and the
+entire live receipt, including its end, before dispatch.
+[Reader activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52851735420)
+served 1884441f9395. Six isolated database tests passed. After a fetch
+retry the signed-in roster had 66 entries and the disposable Fighter
+still showed three properties on revision 1.
+
+The class editor loads equipment only on disclosure. The server obtains
+training and limits again when saving. The observation contains only
+a program digest and keys grouped by granting source. A class may be
+unanswered. Each answered source must have a complete distinct legal set.
+The same weapon may appear under both sources. An invalid observation
+cannot erase valid training on other records. A failed equipment lookup
+must not disable unrelated feature or subclass editing. Independent review
+caught that coupling and an implicit sheet submission when pressing Enter
+in search. Both have regression tests.
+
+Run test_recorded_equipment_is_owned_by_source, test_unavailable_equipment_does_not_disable_other_choices,
+test_players_owner_routes and test_class_choice_revisions against the installed
+worker. Reopen history, retry the operation, and try increasing Fighter 3
+to Fighter 4 without a fourth choice. The incomplete revision was refused.
+Both editor branches passed 338 focused checks with one private fixture
+skipped. The offline suite passed 94 with 69 skipped. Five database cases
+and 171 UI tests passed with both type checks. A local Fighter 4 / Rogue 2
+selected Dagger independently under both limits in the narrow editor.
+No overflow at 345 or 720 px.
+
+[Serving 10386](https://github.com/Drakosfire/DungeonMindBuddy/pull/10386)
+[activated 4075c41f6e99](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52852921846).
+On the signed-in disposable Fighter open Edit sheet. After a source
+fetch failure, Retry and reopen the editor. Enter Fighter 4 / Rogue 2,
+level 6 and choose Fighter first. Open Class choices → Equipment choices
+and filter for Dagger. Both groups offered Nick. Selecting it twice
+changed the independent counts to 1/4 and 1/2. Close without saving.
+The original revision remained 1. This verifies the editor. Saving a
+mixed revision and reloading history were tested in isolation.
+
+
+## Shared ownership on an attack
+
+A recorded source set can be complete while a printed weapon line is
+unusable. Check class training, printed totals, item readiness and the
+current eligibility domain separately. An unscoped mixed PDF still
+cannot assign sources. An accepted PDF with explicit recorded owners
+must match the class and bonus. If it also lists choices, reconcile
+the list against either the distinct items or their full multiplicity
+across grants. Never resolve a conflicting or disputed observation by
+ordering its fields. A manual sheet can supply a positive observation
+directly. Do not use an unaccepted import as a manual observation.
+
+Use test_recorded_mixed_owners_share_one_tactical_result,
+test_explicit_owners_check_accepted_printed_fields and the owners case
+of test_recognized_attack with the installed worker. The PostgreSQL
+runner did not propagate the worker variable and the old miss fixture
+omitted the critical flag. Use the same installed buddy-attacks discovery
+as in the sheet tests. Keep the miss fixture aligned. Replay all attack
+cases and require zero skips with the installed release.
+
+For a Fighter 1 / Rogue 5, both sources included Shortbow. The shared
+action applied one Vex window, took the target from 12 to 8 HP and
+spent one of 20 arrows. Retry preserved 19 arrows. Undo twice left
+20 arrows, 12 HP and no active window. Keeping the same item union but
+changing which source chose an item changed the training token. The
+payment and result were exercised only against a disposable database.
+
+
+[Main 10387](https://github.com/Drakosfire/DungeonMindBuddy/pull/10387)
+and [serving 10388](https://github.com/Drakosfire/DungeonMindBuddy/pull/10388)
+[activated 9c9cbeb2f39d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52854501224).
+Both trees passed 340 focused checks with one private fixture skipped.
+All 14 disposable database cases passed. Review caught two omissions.
+A failed property lookup must preserve the rest of Players inventory
+and a mixed selection must have actual positive training.
+
+On the twelve disposable characters, revision 16, the Fighter had
+Sap, Nick and Vex on both surfaces. The Rogue had Nick and Vex in
+Combat. Opening the Fighter and Rogue before preload finished showed
+temporary placeholders. Two casters still showed loading during the
+first pass across the party. The second pass measured 15–17 ms
+on all twelve, with zero later changes or loading states. Do not
+use the first paint time alone as proof of a warm switch.
+
+## Check a swap against a saved choice
+
+[Main 10390](https://github.com/Drakosfire/DungeonMindBuddy/pull/10390)
+and [serving 10392](https://github.com/Drakosfire/DungeonMindBuddy/pull/10392)
+provide a hypothetical comparison in the correction editor. A swap
+needs matching owners, a complete selection before and after, and
+one compatible event. Changing training hides the comparison.
+Restoring the same subclasses or unordered feature choices in another
+order restores eligibility. The worker qualifies both endpoints in one
+context. It records neither a rest nor a new entitlement.
+
+Run test_equipment_exchange_uses_one_context_and_each_local_limit and
+the equipment exchange tests in PlayersPage.test.tsx. With a saved
+Fighter 4 / Rogue 2, replace Dagger with Club for the Fighter and
+preserve both for the Rogue. The isolated editor showed permission
+after a long rest without recording one at 345 and 720 px. The server
+also accepted simultaneous changes of one and two respectively. A
+second Fighter swap, a short rest, incomplete sets and a stale program
+were refused. A revision correction remains separate from this check.
+
+Both server trees passed 341 checks with one private skip. Without
+the worker 94 passed and 70 skipped. The UI passed 173 tests and both
+type checks. A one-second wait for the Plan heading timed out in CI
+and in an isolated test. The full App file passed on both base and
+head with all 34 tests. CI passed on the same head on retry. No test
+or timeout was changed to bypass the failure.
+
+[Activation 52856460749](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52856460749)
+served 573aacc07816 on attempt two. The initial connection timed
+out before staging. The running container and last healthy receipt
+agreed on c69a654fc8f9. The monitor briefly returned the earlier
+attempt after observing the retry, so check the explicit attempt
+and its deployment receipt before taking any further action.
+
+In signed-in Players edit the disposable Fighter, enter Fighter 4 /
+Rogue 2 at level 6, choose Fighter first and open Equipment choices.
+The initial source took several seconds to open. Both swap limits
+were visible in the unsaved draft. Closing preserved revision 1.
+This checks the live menus. Comparison with an earlier saved set
+was exercised in isolation only.

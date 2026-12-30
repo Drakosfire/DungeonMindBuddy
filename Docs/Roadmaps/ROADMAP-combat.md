@@ -156,8 +156,12 @@ are live. Five classes have source-specific menus across 100 ranks.
 The shared sheets showed the expected earned properties. Tactical
 execution still covers 18 of 38 weapons. One warm pass took 14–18 ms.
 World changes conflicted with inventory reads during the first attempt.
-Record explicit sources for mixed classes next. Verify overlapping
-choices, revision recovery and transfer to attacks before exchanges.
+[Explicit source choices](../Reports/REPORT-rank-projection.md#owner-scoped-equipment-choices)
+persist on revisions. One shared hit had two owners and one payment
+in isolation. [Check a swap](../Reports/REPORT-rank-projection.md#check-a-swap-against-a-saved-choice)
+does not record a rest. Twelve warm switches measured 15–17 ms.
+Cold placeholders remain. Next verify [selected benefits](https://github.com/Drakosfire/DungeonOverMind/pull/828)
+against confirmed choices, list capacity and skill checks.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
