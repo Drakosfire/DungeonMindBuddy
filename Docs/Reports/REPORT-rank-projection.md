@@ -148,3 +148,29 @@ Warlock L1 × 2 below. At 360 pixels the unresolved rounding text
 wrapped without obscuring the separate schedule. At 1150 pixels both
 capacity lines stayed together above the spell list. Changing from
 the temporary sheet to a saved reading needs no extra capacity fetch.
+
+## Live capacity checks
+
+[Main #10215](https://github.com/Drakosfire/DungeonMindBuddy/pull/10215)
+and [serving #10218](https://github.com/Drakosfire/DungeonMindBuddy/pull/10218)
+reached production at c443aec75f4a in [52710557682](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52710557682).
+The live readiness probe returned 200. Independent reviews cleared
+020d10cfaa82 and 85662c330a8a. The Magic shortcut now distinguishes
+a capacity-only panel from a populated list while the reading settles.
+
+Use Combat with #sheet-timing and the binding test encounter at
+revision 16. Open the twelve sheets in order and repeat. Seven
+displayed two first-tier slots, one displayed one independent slot
+and four had no slot line. The initial pass measured 15–20 ms with
+one later change each on the Paladin and Wizard. The repeated pass
+measured 15–18 ms with zero changes at sampling. The counter alone
+cannot attribute individual changes to a component. Players matched
+the Wizard and Warlock. A level-six Sorcerer showed 4, 3 and 3.
+No encounter or resource edits. No live multiclass claim.
+
+Two existing recovery tests also failed on unmodified main. The
+server omits empty change history. [#10216](https://github.com/Drakosfire/DungeonMindBuddy/pull/10216)
+aligned the generated validator while retaining checks on present
+receipts. The serving line lacked that field. The combined main
+tree passed 105 focused UI tests and type checking. Serving passed
+79 UI, 25 backend and two isolated database checks.
