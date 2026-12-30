@@ -74,3 +74,17 @@ it("refreshes an open Inspector when a render mark arrives",()=>{
   act(()=>timing.mark("saved"));
   expect(value).toHaveTextContent(/ms/);
 });
+
+it("discards a suspended frame and skips replies arriving in the background",()=>{
+  const {timing,row,rects}=fixture();
+  const hidden=vi.spyOn(document,"hidden","get").mockReturnValue(false);
+  const view=render(row("Starting"));
+  hidden.mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  vi.advanceTimersByTime(16);
+  view.rerender(row("Saved",true));
+  hidden.mockReturnValue(false);
+  vi.advanceTimersByTime(16);
+  expect(rects).not.toHaveBeenCalled();
+  expect(timing.elapsed).toEqual({});
+});
