@@ -1557,8 +1557,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert body["questions"]["requested_work"]["instructions"].startswith(f"Requested help: {domain.title()}.")
             if lineup and "requested_work" in body.get("questions", {}):
                 criteria = body["questions"]["requested_work"]["criteria"]
-                assert "past encounter" in criteria["read_source"]
-                assert "current saved lineup only" in criteria["read_saved_lineup"]
+                assert "Carry the session forward" in criteria["read_source"]
+                assert "switch to the current lineup" in criteria["read_saved_lineup"]
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]

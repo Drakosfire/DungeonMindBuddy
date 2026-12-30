@@ -145,7 +145,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     core_build_focus: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2", "lineup_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     make_action_wording: Literal["save_scope_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -164,7 +164,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @property
     def offers_lineup(self) -> bool:
-        return self.inventory_menu in ("lineup_v1", "lineup_v2")
+        return self.inventory_menu in ("lineup_v1", "lineup_v2", "lineup_v3")
 
     @model_validator(mode="after")
     def world_opening(self):
