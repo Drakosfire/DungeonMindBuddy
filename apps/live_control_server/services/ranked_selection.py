@@ -93,62 +93,80 @@ def _matches(row, grant, ix, trained):
     )
 
 
-def qualify(tracks, total, selected, bonus):
-    source = single_source(tracks)
-    if source is None:
-        return {}
+def earned_tracks(tracks):
+    return {g["track"] for g in _earned(tracks).values()}
+
+
+def _checked(ranks, total, bonus, training, trained, picks):
+    tracks = dict(ranks)
     port = definition()
-    grant = port["groups"][source]
-    track = grant["track"]
-    ix = tracks[track] - 1
-    items = sorted(selected)
-    if len(items) != len(set(items)) or not items:
-        return {}
-    answer = _query(
-        tuple(tracks.items()),
-        total,
-        dict(first=track, branches=[], picks=[]),
-        [(source, items)],
-    )
-    row = answer.groups.get(source)
-    if (
-        answer.changed
-        or answer.bonus != bonus
-        or answer.groups.keys() != {source}
-        or not _matches(row, grant, ix, equipment_training.initial(track))
-        or len(items) != row.limit
-        or row.selected != items
-        or not set(items) <= set(row.eligible)
-        or answer.grants.keys() != set(items)
-        or any(
-            item.sources != [source] or item.definition != port["options"][key]
-            for key, item in answer.grants.items()
-        )
+    earned = _earned(tracks)
+    if not picks.keys() <= earned.keys():
+        raise Unverified
+    selections = sorted((k, sorted(v)) for k, v in picks.items())
+    answer = _query(ranks, total, training, selections)
+    if answer.bonus != bonus or answer.groups.keys() != earned.keys() or answer.changed:
+        raise Unverified
+    owners = defaultdict(list)
+    for key, grant in sorted(earned.items()):
+        row = answer.groups[key]
+        ix = tracks[grant["track"]] - 1
+        if not _matches(row, grant, ix, trained):
+            raise Unverified
+        selected = sorted(picks[key]) if key in picks else None
+        if row.selected != selected:
+            raise Unverified
+        if selected is None:
+            continue
+        if (
+            len(selected) != row.limit
+            or len(set(selected)) != row.limit
+            or not set(selected) <= set(row.eligible)
+        ):
+            raise Unverified
+        for item in selected:
+            owners[item].append(key)
+    if answer.grants.keys() != owners.keys() or any(
+        grant.sources != owners[item] or grant.definition != port["options"][item]
+        for item, grant in answer.grants.items()
     ):
         raise Unverified
+    return answer
+
+
+def qualify(tracks, total, selected, bonus):
+    source = single_source(tracks)
+    if source is None or not selected or len(set(selected)) != len(selected):
+        return {}
+    track = definition()["groups"][source]["track"]
+    answer = _checked(
+        tuple(tracks.items()),
+        total,
+        bonus,
+        dict(first=track, branches=[], picks=[]),
+        equipment_training.initial(track),
+        {source: selected},
+    )
     return {key: item.definition for key, item in answer.grants.items()}
 
 
-def project(ranks, current, training, trained):
+def project(ranks, current, training, trained, record=None, *, editor=False):
     port = definition()
     tracks = dict(ranks)
     earned = _earned(tracks)
+    if record is not None and (not earned or record.program != PROGRAM):
+        raise Unverified
     if not earned:
         return []
-    answer = _query(ranks, current["total"], training, [])
-    if (
-        answer.bonus != current["bonus"]
-        or answer.groups.keys() != earned.keys()
-        or answer.grants
-        or answer.changed
-    ):
-        raise Unverified
+    answer = _checked(
+        ranks, current["total"], current["bonus"], training, trained,
+        record.picks if record is not None else {},
+    )
 
     menus = []
     for key, grant in sorted(earned.items()):
         row = answer.groups[key]
         track = grant["track"]
-        rank = tracks[track] - 1
         titles = [
             e["title"]
             for e in current["milestones"][track]["entries"]
@@ -157,19 +175,26 @@ def project(ranks, current, training, trained):
             and e["level"] == grant["rank"]
         ]
         restricted = grant["requires_training"]
-        if (
-            len(titles) != 1
-            or row.selected is not None
-            or not _matches(row, grant, rank, trained)
-        ):
+        if len(titles) != 1:
             raise Unverified
         properties = defaultdict(list)
         for item in row.eligible:
             option = port["options"][item]
             properties[option["property"]].append(option["name"])
         coverage = current["equipment_training"]
+        if editor:
+            menus.append(dict(
+                title=titles[0], track=track, key=key, limit=row.limit, program=PROGRAM,
+                options={
+                    k: port["options"][k]["name"] + " · " + port["options"][k]["property"]
+                    for k in row.eligible
+                },
+            ))
+            continue
         menus.append(
             dict(
+                **({"selected": sorted(port["options"][k]["name"] for k in row.selected)}
+                   if row.selected else {}),
                 title=titles[0],
                 track=track,
                 limit=row.limit,

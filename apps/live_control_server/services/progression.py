@@ -608,7 +608,15 @@ def class_options(classes, level):
             hypothetical = _schedule(ranks, level, selected, _domains(ranks, level))
             offers = feature_choices.resolve(ranks, level, selected, hypothetical)
             decisions.update({k:d for k,d in offers.items() if d.owner == branch})
+        try:
+            equipment = ranked_selection.earned_tracks(dict(ranks))
+        except feature_choices.Unverified:
+            # Keep unrelated class menus available. A saved observation
+            # still requires full validation at the save boundary.
+            equipment = set()
         for row in rows:
+            if row["key"] in equipment:
+                row["equipment"] = True
             groups = sorted(
                 ((key, d) for key, d in decisions.items() if d.track == row["key"]),
                 key=lambda item: (item[1].rank, item[1].title),
@@ -664,9 +672,39 @@ def compare_path(classes, level, path):
         ) from exc
 
 
+def _equipment(ranks, sheet, milestones, *, editor=False):
+    decisions = feature_choices.resolve(
+        ranks, sheet.level, sheet.subclasses, milestones, sheet.feature_choices
+    )
+    view, observation, trained = equipment_training.project(
+        ranks, sheet.level, sheet, decisions
+    )
+    current = dict(
+        milestones=milestones, equipment_training=view, total=sheet.level,
+        bonus=_bonus(ranks, sheet.level),
+    )
+    return ranked_selection.project(
+        ranks, current, observation, trained,
+        None if editor else sheet.equipment_choices, editor=editor,
+    )
+
+
+def equipment_options(body):
+    rows = _class_rows(body.classes, body.level)
+    ranks = tuple((r["key"], r["level"]) for r in rows)
+    if body.starting_class is not None and len(rows) < 2:
+        raise ValueError("Only multiclass sheets need a starting class.")
+    try:
+        milestones = _observed(ranks, body.level, body, saving=True)
+        return _equipment(ranks, body, milestones, editor=True)
+    except (_Unsupported, feature_choices.Unverified) as exc:
+        raise ValueError("Check the class levels and training choices first.") from exc
+
+
 def validate_choices(sheet):
     if (sheet.starting_class is None and not sheet.subclasses
-            and sheet.class_path is None and sheet.feature_choices is None):
+            and sheet.class_path is None and sheet.feature_choices is None
+            and sheet.equipment_choices is None):
         return
     if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
         raise ValueError("Level order must begin with the starting class.")
@@ -676,7 +714,12 @@ def validate_choices(sheet):
         if sheet.starting_class is not None and len(rows) < 2:
             raise ValueError("Only multiclass sheets need a starting class.")
         milestones = _observed(ranks, sheet.level, sheet, saving=True)
-        if sheet.feature_choices is not None:
+        if sheet.equipment_choices is not None:
+            try:
+                _equipment(ranks, sheet, milestones)
+            except feature_choices.Unverified as exc:
+                raise ValueError("Check the number and eligibility of choices under Equipment.") from exc
+        elif sheet.feature_choices is not None:
             try:
                 feature_choices.resolve(ranks, sheet.level, sheet.subclasses, milestones, sheet.feature_choices)
             except feature_choices.Unverified as exc:
@@ -918,12 +961,12 @@ def compare_progression(snapshots):
                         keys, current["total"], sheet, decisions
                     )
                     current["equipment_training"] = view
-                    menus.append((current, keys, observation, trained))
+                    menus.append((current, keys, observation, trained, sheet.equipment_choices))
                 except feature_choices.Unverified:
                     continue
-            for current, keys, observation, trained in menus:
+            for current, keys, observation, trained, record in menus:
                 try:
-                    choices = ranked_selection.project(keys, current, observation, trained)
+                    choices = ranked_selection.project(keys, current, observation, trained, record)
                     if choices:
                         current["equipment_choices"] = choices
                 except feature_choices.Unverified:

@@ -31,7 +31,7 @@ export type ClassGrowth={pools:Record<string,number>} & (
 );
 export type EquipmentChoice={
   title:string; track:string; limit:number; maximum:number; after:string;
-  incomplete:boolean; properties:Record<string,string[]>;
+  incomplete:boolean; properties:Record<string,string[]>; selected?:string[];
 };
 export type EquipmentTraining={
   missing_first:boolean; pending:string[];

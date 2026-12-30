@@ -27,6 +27,12 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="equipment_choices"){
+      const readable=(s:string)=>s.replace(/^equipment_weapon_/,"").replaceAll("_"," ");
+      for(const [key,values] of Object.entries(p.equipment_choices?.picks??{}))
+        fields.set("Equipment · "+readable(key),values.map(readable).sort().join(", "));
+      continue;
+    }
     if(k==="feature_choices"){
       const readable=(s:string)=>s.replaceAll("_"," ");
       for(const [key,values] of Object.entries(p.feature_choices?.picks??{}))
@@ -159,9 +165,10 @@ function EquipmentOptions({menu}:{menu:EquipmentChoice}){
   const count=Object.values(properties).reduce((n,items)=>n+items.length,0);
   return <details className="pc-entry">
     <summary>{title} · {track.charAt(0).toUpperCase()+track.slice(1)} · {limit} choices{incomplete&&" · Incomplete"}</summary>
+    {menu.selected&&<div><b>Selected</b> · {menu.selected.join(", ")}</div>}
     <div>Replace up to {maximum} after a {after.replaceAll("_"," ")}.</div>
     {incomplete&&<small>Training incomplete. Only confirmed options are shown.</small>}
-    <div><b>{count} eligible</b> · Options only</div>
+    <div><b>{count} eligible</b>{!menu.selected&&" · Options only"}</div>
     {Object.entries(properties).map(([label,items])=><div key={label}>
       <b>{label}</b> · {items.join(", ")}
     </div>)}
@@ -305,6 +312,8 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
         <small>Recorded HP gains unavailable for comparison.</small>}
       {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
     </>}
+    {p.equipment_choices&&!progression?.equipment_choices?.some(m=>m.selected?.length)&&
+      <small>Recorded equipment choices couldn’t be verified for this revision.</small>}
     {p.feature_choices&&!Object.values(progression?.milestones??{}).some(s=>s.entries.some(e=>e.choices?.length))&&
       <small>Recorded feature choices couldn’t be verified for this revision.</small>}
     {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression menus={progression.equipment_choices} training={progression.equipment_training} sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
