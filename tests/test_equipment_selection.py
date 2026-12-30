@@ -187,3 +187,26 @@ def test_spend_arrow_and_persist_advantage():
     items[1]["quantity"] = 0
     with pytest.raises(c.Conflict):
         c.resolve(saved, sheet, x, items, [])
+
+
+def test_next_then_back_still_uses_processed_start():
+    saved, sheet, x, items = turn()
+    op = x.model_copy(update={"item": items[3]["key"]})
+    draft, *_ = resolve((saved, sheet, op, items), [14], [1])
+    state = draft.effects
+    t = state.history.ticks[0]
+    state.history.ticks.extend(
+        [
+            t.model_copy(update=dict(id=k, actor=k, kind="turn.start"))
+            for k in ["b", "a"]
+        ]
+    )
+    state.processed += 2
+    state.cursor += 1
+    draft.active_turn_entity_id = "b"
+    assert state.latest_actor() == "a"
+    assert state.last_start("a") == "start:a"
+    state.history.ticks.append(
+        t.model_copy(update=dict(id="third", actor="b", kind="turn.start"))
+    )
+    assert state.latest_actor() == "b"
