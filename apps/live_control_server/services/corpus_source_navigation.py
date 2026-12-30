@@ -1,6 +1,6 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
-from contextlib import ExitStack, closing, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
@@ -313,6 +313,16 @@ def _navigation_query(turn):
             or uses_build_source_observation(turn.graph_context_execution)):
         return effective_native_query(turn.graph_context_receipt, turn.graph_context_execution)
     return turn.graph_context_receipt.native_query
+
+
+@contextmanager
+def _direct_transport(source_session, *, retain_for_search):
+    with ExitStack() as direct:
+        yield direct
+        if retain_for_search:
+            # Only idle Core connections survive the direct group. The next
+            # search still needs its committed grant and fresh transactions.
+            source_session.callback(direct.pop_all().close)
 
 
 class NativeBodyNavigation:
@@ -685,7 +695,7 @@ class NativeBodyNavigation:
                 if not named_bound:
                     cutoff_balance_request = turn.user_text
             with ExitStack() as transport:
-                # Reuse connections only for this authorized search. Core still
+                # Borrow any adjacent direct connections. Core still
                 # opens fresh transactions for each authority and release check.
                 if getattr(context, "record_catalog", False):
                     repo = context.repository
@@ -1153,7 +1163,9 @@ class NativeBodyNavigation:
             if is_direct:
                 reads = []
                 try:
-                    with ExitStack() as direct_scope:
+                    retain = (context.record_catalog and index + len(direct_group) == len(handles) - 1
+                              and handles[-1] == search_handle and search_handle in offered)
+                    with _direct_transport(source_session, retain_for_search=retain) as direct_scope:
                         batch = DirectNativeSourceBatch(
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),

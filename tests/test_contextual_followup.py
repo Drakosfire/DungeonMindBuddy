@@ -599,3 +599,34 @@ def test_search_transport_is_bounded_by_grant_and_observation(monkeypatch, failu
     if failure != "capture":
         expected.append("observe_native_body_search")
     assert events == expected
+
+
+@pytest.mark.parametrize("outcome", ["search", "direct-only", "read-error", "grant-error"])
+def test_direct_transport_lifetime(outcome):
+    from contextlib import ExitStack
+    from apps.live_control_server.services.corpus_source_navigation import _direct_transport
+
+    events = []
+    def run():
+        with ExitStack() as selection:
+            with _direct_transport(selection, retain_for_search=outcome != "direct-only") as direct:
+                direct.callback(events.append, "close")
+                if outcome == "read-error":
+                    raise RuntimeError("read")
+            events.append("grant")
+            if outcome == "grant-error":
+                raise RuntimeError("grant")
+            if outcome == "search":
+                events.append("search")
+
+    if outcome.endswith("-error"):
+        with pytest.raises(RuntimeError, match=outcome.split("-")[0]):
+            run()
+    else:
+        run()
+    assert events == {
+        "search": ["grant", "search", "close"],
+        "direct-only": ["close", "grant"],
+        "read-error": ["close"],
+        "grant-error": ["grant", "close"],
+    }[outcome]
