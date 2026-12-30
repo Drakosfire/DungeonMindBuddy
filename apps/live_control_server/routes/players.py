@@ -368,7 +368,7 @@ def reading(request: Request, response: Response, world_id: str, pc_id: str,
             revision: int, native_world_id: str, binding_version: int,
             version: Digest | None = None, base: Digest | None = None,
             companion_operation: UUID | None = None, expected_reading: Digest | None = None,
-            pool_operation: UUID | None = None):
+            pool_operation: UUID | None = None, inspect_class: bool = False):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (principal, scope, current):
         try:
@@ -401,7 +401,18 @@ def reading(request: Request, response: Response, world_id: str, pc_id: str,
                 return construct(load_binding(pin, source=source, version=expected_reading))
             except (ValueError, OSError, KeyError):
                 raise HTTPException(409, "Reopen the sheet to refresh its abilities.") from None
-        return _result(readings.load(pin, version=version, base=base))
+        pair = readings.load(pin, version=version, base=base)
+        result = _result(pair)
+        if inspect_class and result and not version and not base and pair[1].interpretation.review == "accepted":
+            from apps.live_control_server.services.combat_cast import sheet_status
+            latest = store.history(scope, pc_id)
+            if latest and latest[0].revision == revision:
+                from application_state.errors import ApplicationStateConflictError
+                try:
+                    result["capabilities"] = sheet_status(pair, vars(latest[0].sheet))
+                except ApplicationStateConflictError:
+                    result["capabilities"] = {}
+        return result
 
 
 def _write_reading(request, world_id, body):
