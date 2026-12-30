@@ -1181,10 +1181,12 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
 
 
-def test_direct_record_checks_share_transport_but_observe_new_publication(
-    tmp_path, monkeypatch, application_state_dsn, record_core_dsn,
+@pytest.mark.parametrize("disconnect", [False, True], ids=["reuse", "open-failure"])
+def test_direct_record_checks_observe_new_publication(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, disconnect,
 ):
     from contextlib import ExitStack, contextmanager
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from psycopg.pq import TransactionStatus
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import DirectNativeSourceBatch
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
@@ -1212,13 +1214,33 @@ def test_direct_record_checks_share_transport_but_observe_new_publication(
             yield connection
 
     monkeypatch.setattr(database, "_retained_record_snapshot", observe)
+    attempts = []
+    if disconnect:
+        reuse = database.reuse_record_read_connection
+
+        @contextmanager
+        def interrupt_open():
+            attempts.append(True)
+            if len(attempts) == 1:
+                raise PersistenceUnavailableError("record connection unavailable")
+            with reuse():
+                yield
+
+        monkeypatch.setattr(database, "reuse_record_read_connection", interrupt_open)
+
     with ExitStack() as scope:
         batch = DirectNativeSourceBatch(context, context.authority, scope)
-        assert batch.group_is_current(epoch)
-        assert checks[-1].info.transaction_status == TransactionStatus.IDLE
-        assert batch.group_is_current(epoch)
-        assert len(checks) == 2 and checks[0] is checks[1]
-        assert checks[-1].info.transaction_status == TransactionStatus.IDLE
+        for _ in range(2):
+            assert batch.group_is_current(epoch)
+            if disconnect:
+                assert checks[-1].closed
+            else:
+                assert checks[-1].info.transaction_status == TransactionStatus.IDLE
+        assert len(checks) == 2
+        if disconnect:
+            assert attempts == [True] and checks[0] is not checks[1]
+        else:
+            assert checks[0] is checks[1]
         _committed_source(tmp_path, world=world, provisioned=True, markdown="A newly saved page.")
         publish()
         assert not batch.group_is_current(epoch)
