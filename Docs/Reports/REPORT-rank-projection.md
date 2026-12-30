@@ -201,7 +201,7 @@ one and two even though the shared pool reaches three. Check the
 book requirement on Wizard 1 and independent Warlock capacity.
 The comparison uses only the rank vector. Retain the printed spells
 and actual balances. Run PlayersPage, combatSheetRead, importSheet
-and SummonAction with the UI type checks. Main passed 28 backend
+and SummonAction with the UI type checks. Main passed 29 backend
 checks, two isolated route tests and 81 UI tests. Inspected mixed
 capacity, source differences and nested lists at 340, 360 and
 1,150 pixels with synthetic input. No horizontal overflow observed.

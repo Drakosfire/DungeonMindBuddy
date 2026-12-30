@@ -181,7 +181,7 @@ def _selection_block(source):
 
 
 @lru_cache(maxsize=512)
-def _selection(ranks, total):
+def _selection(ranks, total, owners):
     data = attack_worker.ask(
         {"rank_lookup": {"ranks": ranks, "total": total, "selection": True}}
     )
@@ -190,7 +190,7 @@ def _selection(ranks, total):
         or set(data) != {"sources", "otherwise"}
         or data["otherwise"] != "outside"
         or not isinstance(data["sources"], dict)
-        or not data["sources"].keys() <= dict(ranks).keys()
+        or data["sources"].keys() != owners
     ):
         raise _Unsupported
     return {k: _selection_block(v) for k, v in data["sources"].items()}
@@ -218,13 +218,12 @@ def compare_progression(snapshots):
             capacity = _capacity(keys, level)
             if capacity.shared or capacity.independent:
                 view["progression"]["capacity"] = capacity.model_dump()
-                choices = _selection(keys, level)
                 owners = (
                     set(capacity.shared.owners if capacity.shared else [])
                     | capacity.independent.keys()
                 )
-                if choices.keys() == owners:
-                    view["progression"]["selection"] = deepcopy(choices)
+                choices = _selection(keys, level, frozenset(owners))
+                view["progression"]["selection"] = deepcopy(choices)
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

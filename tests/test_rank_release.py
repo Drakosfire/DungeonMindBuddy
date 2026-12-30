@@ -305,12 +305,15 @@ def test_choices_are_source_local_and_never_saved():
     assert all("progression" not in r.model_dump() for r in records)
 
 
-def test_malformed_choices_preserve_capacity_and_retry(monkeypatch):
+@pytest.mark.parametrize("omit", [True, False])
+def test_malformed_choices_preserve_capacity_and_retry(monkeypatch, omit):
     calls = []
 
     def lookup(data):
         if "selection" in data["rank_lookup"]:
             calls.append(data)
+            if omit and len(calls) == 1:
+                return {"otherwise": "outside", "sources": {}}
             state = "available" if len(calls) == 1 else "collection"
             return {
                 "otherwise": "outside",

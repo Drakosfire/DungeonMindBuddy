@@ -1015,7 +1015,8 @@ it.each([false,true])("inspects class options separately from recorded spells (c
   expect(screen.queryByText(/Level 2/)).toBeNull();
   expect(screen.queryByText("Sleep")).toBeNull();
   fireEvent.click(screen.getByText("Level 1 · 1 · Spellbook required"));
-  expect(await screen.findByRole("button",{name:"Sleep"})).toBeVisible();
+  fireEvent.click(await screen.findByRole("button",{name:"Sleep"}));
+  expect(await screen.findByText(/^SRD 5\.2\.1 · p\. \d+$/,{selector:"div"})).toBeInTheDocument();
   expect(action).not.toHaveBeenCalled();
   expect(screen.queryByRole("button",{name:/Cast/})).toBeNull();
   view.rerender(show(2));

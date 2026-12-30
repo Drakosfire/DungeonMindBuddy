@@ -41,7 +41,7 @@ function ChoiceList({group}:{group:SourceChoices["options"][number]}){
   const label=issue??(state==="cantrip"?"Cantrips":"Level "+tier);
   return <details onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
     <summary>{label} · {names.length}{state==="collection"&&" · Spellbook required"}</summary>
-    {open&&names.map(name=><SpellRow key={name} spell={{name}}/>)}
+    {open&&names.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
   </details>;
 }
 
