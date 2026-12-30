@@ -9168,6 +9168,13 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    def scores(version):
+        return hosted.client.request("POST", path + "/starting-scores", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version))
+    result = scores(1)
+    assert result.status_code == expected
+    if expected == 200:
+        assert result.headers["cache-control"] == "no-store"
+        assert scores(2).status_code == 409
     inventory_path = path + "/inventory"
     assert hosted.client.request("GET", inventory_path + "?pc_id=test&revision=1&native_world_id=test&binding_version=1", session=session).status_code == expected
     correction = dict(pc_id="test", revision=1, native_world_id="test", binding_version=1, campaign="", graph_revision="r", expected=0,

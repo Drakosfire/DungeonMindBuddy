@@ -195,3 +195,12 @@
 .pc .sheet-spells .pc-choices,.pc .pc-choices>details{border:0;margin:4px 0;padding:0}
 .pc .pc-choices>details{padding-left:.8em}
 .pc .pc-choices>summary,.pc .pc-choices>details>summary{font:inherit;font-weight:600;color:#812f27}
+
+.pc dialog .pc-score>summary{color:var(--gold)}
+.pc-score .pc-row{margin:8px 0;gap:5px}
+.pc-score button{font-size:13px;padding:6px 9px}
+.pc-score button[aria-pressed=true]{color:var(--gold);border-color:currentColor}
+.pc-score-grid,.pc-score-origin{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:0 8px}
+.pc-score-origin{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.pc-score :is(select,input){width:100%;padding:7px}
+.pc .pc-score-source{color:#674220;font-size:13px}

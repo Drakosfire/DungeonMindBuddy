@@ -1001,7 +1001,7 @@ def test_installed_starting_scores():
     assert attack_worker.ask(dict(starting_scores=assignment)) == {"status": "invalid"}
 
 
-def test_assignment_reader_cannot_write_until_rollback_ready(monkeypatch):
+def test_assignment_writer_refuses_before_reservation(monkeypatch):
     import json
     from contextlib import nullcontext
     from fastapi import HTTPException
@@ -1028,6 +1028,59 @@ def test_assignment_reader_cannot_write_until_rollback_ready(monkeypatch):
         expected=0,
         sheet=data,
     )
-    with pytest.raises(HTTPException) as exc:
-        players.save(None, "example", json.dumps(request).encode() + b"\n%PDF", True)
-    assert exc.value.status_code == 422 and "available" in exc.value.detail
+    for fields in [
+        dict(starting_scores=dict(starting_assignment(), program="0" * 64)),
+        dict(level=2),
+        dict(background="Soldier"),
+        dict(abilities=dict(data["abilities"], int=20)),
+        dict(starting_scores=dict(starting_assignment(), method="roll")),
+    ]:
+        bad = dict(request, sheet=dict(data, **fields))
+        with pytest.raises(HTTPException) as exc:
+            players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
+        assert exc.value.status_code == 422
+    for answer in [None, {}, dict(scores=data["abilities"]), dict(status="invalid")]:
+        monkeypatch.setattr(attack_worker, "ask", lambda _: answer)
+        with pytest.raises(HTTPException) as exc:
+            players.save(
+                None, "example", json.dumps(request).encode() + b"\n%PDF", True
+            )
+        assert exc.value.status_code == 422
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_starting_editor_each_choice_and_method():
+    from apps.live_control_server.routes.players import ScoreInput
+    from apps.live_control_server.services import starting_scores as scores
+
+    p = scores.options()
+    assert len(p["domains"]) == 4
+    for key, domain in p["domains"].items():
+        assert len(domain["adjustments"]) == 7
+        for delta in domain["adjustments"]:
+            entry = ScoreInput(**dict(starting_assignment(), domain=key, delta=delta))
+            assert scores.construct(entry)["background"] == domain["label"]
+    entry = ScoreInput(
+        **dict(starting_assignment(), method="budget", base=dict.fromkeys(p["axes"], 8))
+    )
+    assert scores.construct(entry)["remaining"] == 27
+    with pytest.raises(ValueError):
+        scores.construct(
+            entry.model_copy(update={"base": dict.fromkeys(p["axes"], 15)})
+        )
+    entry = entry.model_copy(
+        update={
+            "method": "roll",
+            "base": {},
+            "rolls": [[1, 2, 3, n] for n in range(1, 7)],
+        }
+    )
+    result = scores.construct(entry)
+    assert result["abilities"] == dict(str=6, dex=7, con=8, int=11, wis=11, cha=11)
+    assert scores.construct(result["starting_scores"]) == result
+    for bad in (
+        dict(rolls=[[0] * 4] * 6),
+        dict(base=dict(reversed(list(zip(p["axes"], range(11, 5, -1)))))),
+    ):
+        with pytest.raises(ValueError):
+            scores.construct(entry.model_copy(update=bad))
