@@ -249,3 +249,8 @@ An individual claim above the evidence limit is isolated with its local ID.
 Unsupported endpoint links and duplicate link positions receive separate
 journal dispositions. Keep the response record intact, including proposed
 links, and publish the remaining valid claims and bindings.
+
+Keep corpus role names visible in scoped assertion readback but exclude them
+from ordinary automatic identity candidates. Identical labels on an existing
+character and a statement occurrence do not make two characters. Check both
+the same-name collision test and the reserved worker record readback.

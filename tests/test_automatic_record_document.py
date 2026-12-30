@@ -567,7 +567,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert len(set(ids)) == len(ids) == 4
         claims, names, directed = {}, {}, []
         for obj in ids:
-            _, assertions, _ = reader._subject(obj)
+            identities, assertions, _ = reader._subject(obj)
+            if not any(a.predicate == "dnd5e:summary" for a in assertions):
+                assert identities == ()
             for a in assertions:
                 if a.predicate == "dnd5e:summary":
                     claims[obj] = a.metadata.domain_metadata[0].payload["local_id"]
