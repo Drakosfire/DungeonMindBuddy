@@ -36,6 +36,33 @@ def test_shared_controls(application_state_dsn):
             with checked_unit_of_work() as conn:
                 return m.read(conn, record)
 
+        def patch(query, decision):
+            fields = {k: decision[v] for k, v in query.get("patch", {}).items()}
+            if "effects" in query:
+                fields["conditions"] = [
+                    label for label, flag in query["effects"].items() if decision[flag]
+                ]
+            return fields
+
+        def verify(record, query, decision):
+            event = record.draft.mechanical_changes[-1]
+            row = record.draft.entities[1]
+            expected = {k: decision[v] for k, v in query.get("patch", {}).items()}
+            if "effects" in query:
+                expected["conditions"] = [
+                    k for k, v in query["effects"].items() if decision[v]
+                ]
+            if expected.get("temp_hp") == 0:
+                expected["temp_expires"] = None
+            for k, v in expected.items():
+                assert (
+                    json.dumps(event.after[k])
+                    == json.dumps(v)
+                    == json.dumps(getattr(row, k))
+                )
+            assert expected == event.after
+            return {k: getattr(row, k) for k in expected}
+
         def run(before, tick, query, prior=None):
             def project(current, active):
                 facts = query["facts"].copy()
@@ -47,7 +74,7 @@ def test_shared_controls(application_state_dsn):
                 if result.get("hold"):
                     return result
                 decision = result["decision"]
-                fields = {k: decision[v] for k, v in query.get("patch", {}).items()}
+                fields = patch(query, decision)
                 return dict(fields=fields, proof=result["proof"], result=decision)
 
             with checked_unit_of_work() as conn:
@@ -93,10 +120,7 @@ def test_shared_controls(application_state_dsn):
                     and event.result == reply["decision"]
                     and event.proof == reply["proof"]
                 )
-                assert all(
-                    getattr(loaded.draft.entities[1], k) == v
-                    for k, v in event.after.items()
-                )
+                saved_fields = verify(loaded, query, reply["decision"])
                 with checked_unit_of_work() as conn:
                     restored = m.undo(conn, loaded, "t", lambda: None)
                 assert (
@@ -119,7 +143,15 @@ def test_shared_controls(application_state_dsn):
                         )
                     )
                     steps.append(again.draft.mechanical_changes[-1].result)
-                history.append(dict(**reply, steps=steps, revision=again.revision))
+                    verify(again, follow, steps[-1])
+                history.append(
+                    dict(
+                        **reply,
+                        fields=saved_fields,
+                        steps=steps,
+                        revision=again.revision,
+                    )
+                )
         finally:
             worker.stdin.close()
             assert worker.wait(timeout=5) == 0
