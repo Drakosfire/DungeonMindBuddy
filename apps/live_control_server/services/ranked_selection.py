@@ -65,13 +65,16 @@ def single_source(tracks):
     return None
 
 
-def _query(ranks, total, training, selections):
+def _query(ranks, total, training, selections, *, exchange=None):
     reply = attack_worker.ask(
         {
             "rank_lookup": {
                 "ranks": ranks,
                 "total": total,
-                "ranked_selection": {"training": training, "selections": selections},
+                "ranked_selection": {
+                    "training": training, "selections": selections,
+                    **({"exchange": exchange} if exchange is not None else {}),
+                },
             }
         }
     )
@@ -134,6 +137,37 @@ def _checked(ranks, total, bonus, training, trained, picks):
     return answer
 
 
+def compare(ranks, current, training, trained, event, before, after):
+    """Verify an exchange without recording a rest or mutating the choices."""
+    if (
+        before.program != PROGRAM
+        or after.program != PROGRAM
+        or before.picks.keys() != after.picks.keys()
+    ):
+        raise Unverified
+    total, bonus = current["total"], current["bonus"]
+    old = _checked(ranks, total, bonus, training, trained, before.picks)
+    new = _checked(ranks, total, bonus, training, trained, after.picks)
+    changed = []
+    for key in sorted(before.picks):
+        start, proposed = old.groups[key], new.groups[key]
+        additions = set(proposed.selected) - set(start.selected)
+        if not additions:
+            continue
+        if start.event != event or len(additions) > start.maximum:
+            raise Unverified
+        changed.append(key)
+    if not changed:
+        raise Unverified
+    result = _query(
+        ranks, total, training, sorted(before.picks.items()),
+        exchange=dict(event=event, after=sorted(after.picks.items())),
+    )
+    if result != new.model_copy(update={"changed": changed}):
+        raise Unverified
+    return dict(event=event, changed=changed)
+
+
 def qualify(tracks, total, selected, bonus):
     source = single_source(tracks)
     if source is None or not selected or len(set(selected)) != len(selected):
@@ -185,6 +219,7 @@ def project(ranks, current, training, trained, record=None, *, editor=False):
         if editor:
             menus.append(dict(
                 title=titles[0], track=track, key=key, limit=row.limit, program=PROGRAM,
+                event=row.event, after=row.source, maximum=row.maximum,
                 options={
                     k: port["options"][k]["name"] + " · " + port["options"][k]["property"]
                     for k in row.eligible

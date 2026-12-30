@@ -720,6 +720,23 @@ def _equipment(ranks, sheet, milestones, *, editor=False):
     )
 
 
+def compare_equipment(body):
+    rows = _class_rows(body.classes, body.level)
+    ranks = tuple((r["key"], r["level"]) for r in rows)
+    if body.starting_class is not None and len(rows) < 2:
+        raise ValueError("Only multiclass sheets need a starting class.")
+    try:
+        milestones = _observed(ranks, body.level, body, saving=True)
+        current, observation, trained = _equipment_context(ranks, body, milestones)
+        return ranked_selection.compare(
+            ranks, current, observation, trained, body.event, body.before, body.after
+        )
+    except (_Unsupported, feature_choices.Unverified) as exc:
+        raise ValueError(
+            "Couldn’t verify this swap. Check each class’s limit, training and rest."
+        ) from exc
+
+
 def equipment_options(body):
     rows = _class_rows(body.classes, body.level)
     ranks = tuple((r["key"], r["level"]) for r in rows)

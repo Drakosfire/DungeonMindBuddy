@@ -3030,3 +3030,51 @@ def test_unavailable_equipment_does_not_disable_other_choices(monkeypatch):
     assert "equipment" not in fighter
     with pytest.raises(ValueError):
         progression.equipment_options(snapshot("Fighter 1", 1).sheet)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_equipment_exchange_uses_one_context_and_each_local_limit(monkeypatch):
+    from apps.live_control_server.routes.players import EquipmentChangeRequest
+    from apps.live_control_server.services import ranked_selection as rs
+
+    test = snapshot("Fighter 4 / Rogue 2", 6)
+    test.sheet.starting_class = "fighter"
+    left, right = progression.equipment_options(test.sheet)
+    assert left["event"] == right["event"] == "finish_long_rest"
+    a, b = left["key"], right["key"]
+    assert (left["maximum"], right["maximum"]) == (1, 2)
+    ids = sorted(set(left["options"]) & set(right["options"]))
+    first = {a: ids[:4], b: ids[2:4]}
+    changed = {a: ids[1:5], b: ids[:2]}
+
+    def query(picks=changed, event=left["event"], program=rs.PROGRAM):
+        return EquipmentChangeRequest(
+            native_world_id="world", binding_version=1, classes=test.sheet.classes,
+            level=6, starting_class="fighter", view="compare_equipment",
+            event=event, before=dict(program=rs.PROGRAM, picks=first),
+            after=dict(program=program, picks=picks),
+        )
+
+    body = query()
+    original = body.model_dump()
+    assert progression.compare_equipment(body) == dict(event=body.event, changed=[a, b])
+    assert body.model_dump() == original
+    for bad in [
+        query(first), query({a: ids[2:6], b: ids[:2]}), query({b: ids[:2]}),
+        query({a: ids[:3], b: ids[:2]}), query(event="finish_short_rest"),
+        query(program="0"*64),
+    ]:
+        with pytest.raises(ValueError):
+            progression.compare_equipment(bad)
+
+    ask = attack_worker.ask
+
+    def missing_owner(data):
+        result = ask(data)
+        if data["rank_lookup"].get("ranked_selection", {}).get("exchange"):
+            result["grants"][ids[1]]["sources"] = [b]
+        return result
+
+    monkeypatch.setattr(attack_worker, "ask", missing_owner)
+    with pytest.raises(ValueError):
+        progression.compare_equipment(body)

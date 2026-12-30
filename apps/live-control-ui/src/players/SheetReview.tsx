@@ -143,8 +143,51 @@ function FeaturePicks({world,catalog,rows,sheet,set,disabled}:{
   </div>;
 }
 
-type EquipmentGroup={title:string;track:string;key:string;limit:number;program:string;options:Record<string,string>};
-function EquipmentPicks({world,catalog,sheet,set,disabled}:{
+function equipmentContext(s:Sheet){
+  return JSON.stringify([s.classes,s.level,s.starting_class,s.subclasses,s.feature_choices]);
+}
+
+function EquipmentChange({world,body,menus,before,after}:{
+  world:string;body:string;menus:EquipmentGroup[];
+  before:NonNullable<Sheet['equipment_choices']>;after:NonNullable<Sheet['equipment_choices']>
+}){
+  const [busy,checking]=useState(false),[result,show]=useState("");
+  const active=useRef<AbortController|null>(null);
+  useEffect(()=>()=>active.current?.abort(),[]);
+  const owners=Object.keys(before.picks).sort();
+  if(before.program!==after.program||JSON.stringify(owners)!==JSON.stringify(Object.keys(after.picks).sort()))return null;
+  const changed=owners.filter(k=>JSON.stringify([...before.picks[k]].sort())!==JSON.stringify([...after.picks[k]].sort()));
+  if(!changed.length)return null;
+  const groups=menus.filter(m=>changed.includes(m.key));
+  const {event,after:source}=groups[0]??{};
+  if(!event||!source||changed.length!==groups.length||groups.some(m=>m.event!==event||m.after!==source||
+    before.picks[m.key].length!==m.limit||after.picks[m.key].length!==m.limit))return null;
+  const label=source.replaceAll("_"," ");
+  async function check(){
+    active.current?.abort();
+    const controller=new AbortController();
+    active.current=controller;
+    checking(true);show("");
+    try{
+      const response=await api(world,"/class-options",{method:"POST",signal:controller.signal,
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...JSON.parse(body),view:"compare_equipment",event,before,after})});
+      const data=await response.json();
+      if(data.event!==event||JSON.stringify(data.changed)!==JSON.stringify(changed))
+        throw Error("Couldn’t verify this swap.");
+      if(!controller.signal.aborted)show("Allowed after "+label+". No rest recorded.");
+    }catch(error){if(!controller.signal.aborted)show(message(error));}
+    finally{if(!controller.signal.aborted)checking(false);}
+  }
+  return <div>
+    <button type="button" disabled={busy} onClick={()=>void check()}>Check swap after {label}</button>
+    <small role="status">{busy?"Checking…":result}</small>
+  </div>;
+}
+
+type EquipmentGroup={event:string;after:string;maximum:number;title:string;track:string;key:string;limit:number;program:string;options:Record<string,string>};
+function EquipmentPicks({world,catalog,sheet,set,disabled,baseline}:{
+  baseline?:Sheet;
   world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;disabled:boolean
 }){
   const [menus,show]=useState<EquipmentGroup[]>(),[error,fail]=useState("");
@@ -187,6 +230,7 @@ function EquipmentPicks({world,catalog,sheet,set,disabled}:{
             selected.includes(id)||label.toLowerCase().includes(filter.trim().toLowerCase()));
           return <fieldset key={m.key} disabled={disabled}>
             <legend>{m.track.charAt(0).toUpperCase()+m.track.slice(1)} · {m.title} · {selected.length} of {m.limit}</legend>
+            {m.after&&<small>Swap up to {m.maximum} after {m.after.replaceAll("_"," ")}.</small>}
             {!options.length&&<small>{filter?"No matches.":"Check the starting class and training first."}</small>}
             <div>{options.map(([id,label])=>{
               const checked=selected.includes(id);
@@ -203,6 +247,9 @@ function EquipmentPicks({world,catalog,sheet,set,disabled}:{
           </fieldset>;
         })}
         <small>Choose the full set for each class you know. Leave the others blank.</small>
+        {!disabled&&saved&&baseline?.equipment_choices&&equipmentContext(sheet)===equipmentContext(baseline)&&
+          <EquipmentChange key={JSON.stringify([baseline.equipment_choices,saved])}
+            world={world} body={body} menus={menus} before={baseline.equipment_choices} after={saved}/>}
       </>}
     {saved&&<button type="button" disabled={disabled} onClick={()=>update(saved.program,{})}>Clear equipment choices</button>}
   </details>;
@@ -220,7 +267,8 @@ function withoutChoices(sheet:Sheet){
 
 // Keyed by World binding and rank fields. A response for an old draft
 // must never offer choices for a new one.
-function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
+function ClassChoices({world,catalog,sheet,set,ordering,markOrder,baseline}:{
+  baseline?:Sheet;
   ordering:boolean;markOrder:(v:boolean)=>void;
   world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void
 }){
@@ -274,7 +322,7 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
             onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
         <FeaturePicks world={world} catalog={catalog} rows={rows} sheet={sheet} set={set} disabled={ordering}/>
         {(sheet.equipment_choices||rows.some(r=>r.equipment))&&<EquipmentPicks
-          key={JSON.stringify([starting_class,subclasses,sheet.feature_choices])}
+          baseline={baseline} key={JSON.stringify([starting_class,subclasses,sheet.feature_choices])}
           world={world} catalog={catalog} sheet={sheet} set={set} disabled={ordering}/>}
         {rows.length===1&&!rows[0].equipment&&!rows[0].features?.length&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
       </>}
@@ -446,7 +494,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
-        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={picking||building||selecting||electing||gaining}><ClassChoices ordering={ordering} markOrder={markOrder} world={world} catalog={catalog} sheet={draft} set={update}
+        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={picking||building||selecting||electing||gaining}><ClassChoices baseline={mode==="correct"?prior?.sheet:undefined} ordering={ordering} markOrder={markOrder} world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
           {!!draft.level&&
             <fieldset className="pc-wide" disabled={picking||ordering||selecting||electing||gaining}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}

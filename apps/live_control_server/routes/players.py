@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from application_state import player_sheets as store
 from apps.live_control_server.services import spell_rosters, starting_scores, starting_skills, training_grants, elective_choices
 from application_state.errors import ApplicationStateConflictError
-from apps.live_control_server.services.progression import class_options, equipment_options, compare_features, compare_path, compare_progression, validate_choices
+from apps.live_control_server.services.progression import class_options, equipment_options, compare_equipment, compare_features, compare_path, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
@@ -132,11 +132,21 @@ class ClassRanks(store.Record):
     level: int = Field(ge=1, le=20, strict=True)
 
 
-class EquipmentOptionsRequest(ClassRanks):
-    view: Literal["equipment"]
+class EquipmentContext(ClassRanks):
     starting_class: store.Name | None = None
     subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
     feature_choices: store.FeatureChoices | None = None
+
+
+class EquipmentOptionsRequest(EquipmentContext):
+    view: Literal["equipment"]
+
+
+class EquipmentChangeRequest(EquipmentContext):
+    view: Literal["compare_equipment"]
+    event: store.Name
+    before: store.FeatureChoices
+    after: store.FeatureChoices
 
 
 class FeatureChangeRequest(ClassRanks):
@@ -164,12 +174,14 @@ class ClassViewRequest(ClassOptionRequest):
 
 
 @router.post("/class-options")
-def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellChangeRequest | FeatureChangeRequest | EquipmentOptionsRequest):
+def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellChangeRequest | FeatureChangeRequest | EquipmentOptionsRequest | EquipmentChangeRequest):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (_, scope, version):
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if isinstance(body, EquipmentChangeRequest):
+                return compare_equipment(body)
             if isinstance(body, EquipmentOptionsRequest):
                 return equipment_options(body)
             if isinstance(body, FeatureChangeRequest):
