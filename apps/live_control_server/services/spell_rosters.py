@@ -1,0 +1,97 @@
+"""Compare recorded source choices only. Never add to accepted spell evidence."""
+
+from functools import lru_cache
+from hashlib import sha256
+from . import attack_worker
+from .action_economy import ranks_for
+from .progression import _Unsupported, _selection, _capacity
+
+_PROGRAM = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d"
+
+
+@lru_cache(maxsize=1)
+def _pinned(bundle):
+    return sha256((bundle / "progression.json").read_bytes()).hexdigest() == _PROGRAM
+
+
+def sources(classes, level):
+    ranks = ranks_for(dict(classes=classes, level=level))
+    if not ranks or level is None:
+        raise ValueError("Enter the level of each class before choosing spells.")
+    keys = tuple(sorted(ranks.items()))
+    try:
+        if not _pinned(attack_worker.BUNDLE):
+            raise _Unsupported
+        pools = _capacity(keys, level)
+        owners = (
+            set(pools.shared.owners if pools.shared else []) | pools.independent.keys()
+        )
+        choices = _selection(keys, level, frozenset(owners)) if owners else {}
+    except (OSError, _Unsupported):
+        raise ValueError(
+            "Class lists unavailable. Check the classes and levels."
+        ) from None
+    return keys, choices
+
+
+def comparison(sheet):
+    if not sheet.spell_rosters:
+        return {}
+    keys, choices = sources(sheet.classes, sheet.level)
+    result = {}
+    for owner, pick in sheet.spell_rosters.items():
+        if (
+            owner not in choices
+            or pick.program != _PROGRAM
+            or pick.rank != dict(keys)[owner]
+        ):
+            raise ValueError("Review the spell lists after changing classes or levels.")
+        selected = dict(selected=pick.prepared)
+        if pick.collection is not None:
+            selected["collection"] = pick.collection
+        roster = dict(source=owner, cantrips=pick.cantrips, prepared=selected)
+        answer = attack_worker.ask(
+            dict(rank_lookup=dict(ranks=keys, total=sheet.level, roster=roster))
+        )
+        if answer == {"status": "invalid"}:
+            raise ValueError(
+                f"Check {owner.title()} spell counts, choices and book evidence."
+            )
+        menu = choices[owner]
+        by_id = menu["identified"]
+        # Match every returned identity, name and tier to the sealed menu.
+        # A refusal, stale worker or partial reply must never publish a subset.
+        needs_book = any(row[2] == "collection" for row in by_id.values())
+        witnesses = sorted(pick.prepared) if needs_book else []
+        if sorted(pick.collection or []) != witnesses:
+            raise ValueError("Confirm book evidence for the selected spells only.")
+        expected = {"source": owner}
+        for field in ("cantrips", "prepared"):
+            ids = getattr(pick, field)
+            if (
+                len(set(ids)) != len(ids)
+                or len(ids) != menu[field]
+                or not by_id.keys() >= set(ids)
+            ):
+                raise ValueError("Incomplete spell list.")
+            role = (
+                "cantrip"
+                if field == "cantrips"
+                else ("collection" if needs_book else "ordinary")
+            )
+            if any(by_id[k][2] != role for k in ids):
+                raise ValueError("Check the source and level for each spell.")
+            expected[field] = [
+                dict(id=k, label=by_id[k][0], tier=by_id[k][1]) for k in sorted(ids)
+            ]
+        if answer != expected or any(
+            type(row["tier"]) is not int
+            for field in ("cantrips", "prepared")
+            for row in answer[field]
+        ):
+            raise ValueError("Spell list comparison unavailable. Retry.")
+        result[owner] = {
+            field: sorted([row["label"] for row in expected[field]])
+            for field in ("cantrips", "prepared")
+        }
+    return {"spell_rosters": result}

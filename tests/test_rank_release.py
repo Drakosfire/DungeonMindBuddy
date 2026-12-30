@@ -1052,6 +1052,10 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
         assert exc.value.status_code == 422 and "starting class" in exc.value.detail
+        sheet = dict(data,spell_rosters=dict(wizard=dict(program="a"*64,rank=1,cantrips=[],prepared=["spell_sleep"])))
+        with pytest.raises(HTTPException) as exc:
+            players.save(None,"example",json.dumps(dict(payload,sheet=sheet)).encode() + (b"\n%PDF" if binary else b""), binary)
+        assert exc.value.status_code == 422 and "read-only" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -2168,3 +2172,46 @@ def test_mixed_training_timeout_stops_optional_roster_reads(monkeypatch):
         assert view["sheet"]["skills"]=={"Arcana":9}
         assert view["progression"]["bonus"]==2
         assert "core_skills" not in view["progression"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_roster_reader_is_scoped_and_fail_closed(monkeypatch):
+    from apps.live_control_server.services import spell_rosters as rosters
+    from application_state.player_sheets import SpellRoster
+    record = snapshot("Wizard 1 / Sorcerer 2",3)
+    sheet = record.sheet
+    assert "spell_rosters" not in sheet.model_dump(mode="json")
+    sheet.spellcasting = "Recorded text"
+    _, sources = rosters.sources(sheet.classes,sheet.level)
+    def pick(key, rank):
+        m=sources[key]
+        free=[k for k,v in m["identified"].items() if v[2]=="cantrip"][:m["cantrips"]]
+        active=[k for k,v in m["identified"].items() if v[2] in ("collection","ordinary")][:m["prepared"]]
+        return SpellRoster(program=rosters._PROGRAM,rank=rank,cantrips=free,
+                           prepared=active,collection=active if key=="wizard" else None)
+
+    a,b=pick("wizard",1),pick("sorcerer",2)
+    sheet.spell_rosters={"wizard":a,"sorcerer":b}
+    assert Sheet.model_validate_json(sheet.model_dump_json())==sheet
+    def view():
+        result=progression.compare_progression([record])[0]
+        assert result["sheet"]["spellcasting"]=="Recorded text"
+        assert "identified" not in result["progression"]["selection"]["wizard"]
+        return result["progression"].get("spell_rosters")
+    ok=view()
+    assert progression._selection.cache_info().misses == 1
+    assert len(ok["wizard"]["prepared"])==4 and len(ok["sorcerer"]["cantrips"])==4
+    for change in (dict(rank=2),dict(program="0"*64),dict(collection=None),
+                   dict(cantrips=a.cantrips[:-1]),dict(collection=a.collection[1:])):
+        sheet.spell_rosters["wizard"]=a.model_copy(update=change)
+        assert view() is None
+    sheet.spell_rosters["wizard"]=a
+    assert view()==ok
+    original=attack_worker.ask
+    def broken(data):
+        result=original(data)
+        if "roster" in data.get("rank_lookup",{}):
+            result["prepared"][0]["label"]="Wrong"
+        return result
+    monkeypatch.setattr(attack_worker,"ask",broken)
+    assert view() is None
