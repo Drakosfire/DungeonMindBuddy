@@ -2213,3 +2213,17 @@ alone. In ten alternating pairs with scripted providers, median first visible
 text fell from 1361.5 to 1339 ms and visible completion from 1512 to 1471 ms.
 Both improved in nine pairs. The five provider inputs, saved reply and two
 citation passages matched in each pair. Verify hosted behavior separately.
+
+### Separate writer receive time from local stream handling
+
+Three hosted Sends with the same Page question spent 132, 664 and 1004 ms
+between response headers and the first answer delta. Measure how much of
+that interval the SDK spent asking the HTTP transport for the next chunk.
+The private writer log freezes receive_to_first_delta_ms at the first
+nonempty answer delta for that attempt. It excludes time processing yielded
+chunks. Buffered responses and turns without a delta can omit this measure.
+
+Receive time includes remote work, network transit, transport processing
+and task scheduling. It overlaps the existing headers-to-delta interval.
+Compare its remainder with delta-to-preview and browser delivery before
+changing the writer. Keep payloads and transport objects out of the trace.

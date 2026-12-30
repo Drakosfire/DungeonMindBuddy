@@ -168,10 +168,30 @@ def _writer_transport():
     return httpx.AsyncHTTPTransport(verify=_writer_tls.context, retries=0)
 
 
+class _WriterReceiveStream(httpx.AsyncByteStream):
+    """Count only time pulling raw chunks, excluding time in the consumer."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.elapsed_ms = 0.0
+
+    async def __aiter__(self):
+        started = perf_counter()
+        async for chunk in self.stream:
+            self.elapsed_ms += (perf_counter() - started) * 1000
+            yield chunk
+            started = perf_counter()
+
+    async def aclose(self):
+        await self.stream.aclose()
+
+
 class _ObservedWriterTransport(httpx.AsyncBaseTransport):
     """Observe the actual wire below the existing SDK's authorization gate."""
 
-    def __init__(self, transport, observe):
+    def __init__(self, transport, observe, *, streaming=False):
+        self.streaming = streaming
+        self.receive = None
         self.transport = transport
         self.observe = observe
 
@@ -179,6 +199,9 @@ class _ObservedWriterTransport(httpx.AsyncBaseTransport):
         self.observe("dispatch")
         response = await send_with_wire_timing(self.transport, request, self.observe)
         self.observe("response_headers")
+        if self.streaming and not response.is_stream_consumed and isinstance(response.stream, httpx.AsyncByteStream):
+            self.receive = _WriterReceiveStream(response.stream)
+            response.stream = self.receive
         return response
 
     async def aclose(self):
@@ -939,11 +962,11 @@ class PlanJevWriter:
         self.output_limit_exceeded = False
         self.target_changed = False
 
-    def _note_timing(self, milestone: WriterTimingMilestone) -> None:
+    def _note_timing(self, milestone: WriterTimingMilestone, *, receive_ms=None) -> None:
         trace = getattr(self.adapter, "trace", None)
         if self.shared and trace is not None and self.authorization is not None:
             try:
-                trace.observe_writer_timing(milestone,
+                trace.observe_writer_timing(milestone, receive_ms=receive_ms,
                     attempt_id=str(self.authorization.provider_attempt_id),
                     authorization_id=str(self.authorization.event_id), streaming=self._reply_sink is not None)
             except Exception:
@@ -1260,8 +1283,10 @@ class PlanJevWriter:
                 sdk_preparation.close()
                 return self.authorize(prepared)
             async def record(event): return self.record(event)
+            wire = None
             if trace is not None and self.shared:
-                transport = _ObservedWriterTransport(transport or _writer_transport(), self._note_timing)
+                transport = wire = _ObservedWriterTransport(transport or _writer_transport(),
+                    self._note_timing, streaming=self._reply_sink is not None)
             options = {'dispatch_gate':TextDispatchGate(authorize,record),'transport':transport}
             if api_key is not None: options['api_key'] = api_key
             preview = None
@@ -1269,7 +1294,8 @@ class PlanJevWriter:
                 from .build_reply_writer import BuildAnswerObserver
 
                 options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
-                    first_answer_delta=lambda: self._note_timing("first_answer_delta"),
+                    first_answer_delta=lambda: self._note_timing("first_answer_delta",
+                        receive_ms=wire.receive.elapsed_ms if wire and wire.receive else None),
                     first_preview=lambda: self._note_timing("first_preview"))
             projected = self._pi_direct
             provider = client = None

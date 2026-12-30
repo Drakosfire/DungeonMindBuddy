@@ -211,7 +211,7 @@ _WRITER_TIMING_KEYS = (
     "provider_attempt_id", "authorization_event_id", "streaming", "ready_offset_ms",
     "dispatch_offset_ms", "tcp_connected_offset_ms", "tls_ready_offset_ms",
     "body_sent_offset_ms", "response_headers_offset_ms", "first_answer_delta_offset_ms", "first_preview_offset_ms",
-    "sdk_result_offset_ms", "reply_captured_offset_ms", "completion_offset_ms", "failed_offset_ms",
+    "receive_to_first_delta_ms", "sdk_result_offset_ms", "reply_captured_offset_ms", "completion_offset_ms", "failed_offset_ms",
 )
 
 _PRIVACY_KEY_DENY = frozenset(
@@ -1029,6 +1029,7 @@ class AgentTurnTraceBuilder:
 
     def observe_writer_timing(
         self, milestone: WriterTimingMilestone, *, attempt_id: str, authorization_id: str, streaming: bool,
+        receive_ms: float | None = None,
     ) -> None:
         """Record the shared writer's marks under its exact admitted attempt."""
         offset = round((time.monotonic() - self._started_mono) * 1000, 1)
@@ -1042,7 +1043,13 @@ class AgentTurnTraceBuilder:
         elif self._writer_timing is not None and (
             self._writer_timing["provider_attempt_id"], self._writer_timing["authorization_event_id"],
         ) == (attempt_id, authorization_id):
-            self._writer_timing.setdefault(f"{milestone}_offset_ms", offset)
+            key = f"{milestone}_offset_ms"
+            if key in self._writer_timing:
+                return
+            self._writer_timing[key] = offset
+            if (milestone == "first_answer_delta" and self._writer_timing["streaming"]
+                    and receive_ms is not None and math.isfinite(receive_ms) and receive_ms >= 0):
+                self._writer_timing["receive_to_first_delta_ms"] = round(receive_ms, 1)
 
     def observe_jev_transport(self, attempt_id: str, milestone: JevTransportMilestone) -> None:
         """Record in-process offsets from trace start, including unfinished attempts."""
