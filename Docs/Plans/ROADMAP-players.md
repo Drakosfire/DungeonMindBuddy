@@ -1,5 +1,53 @@
 # Players in Buddy
 
+### H4 and H5 · Complete deterministic combat from Gold
+
+**Standing goal** · Derive every legal level 1–20 SRD 5.2.1 character,
+spell, ability, item and monster through one common executable representation
+and one deterministic RulesEngine. Buddy projects the same accepted facts into
+Players and Combat. Success means introducing unseen combinations of supported
+mechanics without changing the compiler, worker or host.
+
+1. Compare the source population with Gold and the
+   [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
+   Reconcile all 817 action or trait evidence rows and 475 ability evidence
+   rows to owners. Account for missing definitions, duplicate witnesses and
+   every progression grant. Distinguish source, construction, execution,
+   authorization and live proof.
+2. Extend legal selection, advancement, retraining and revision validation
+   through every class and level, including multiclass resources, spell
+   replacement, equipment and attunement. Reconcile accepted sheets against
+   those same constraints.
+3. Rank unresolved dependencies by the number of complete definitions they
+   would unlock. Extend generic choices, costs, clocks, interventions,
+   interactions, lifetimes, transformations and consequences as demonstrated.
+4. Execute all 339 spells including scaling, target branches, ongoing effects,
+   termination and interactions. Every spell needs live projection.
+5. Cover active and passive features, feats, actions, weapon masteries, gear,
+   magic items and custom compositions. Keep independent sources and balances.
+6. Derive all monster statistics, defenses, action alternatives, recharge,
+   spellcasting, special economies and dependent creatures on that same path.
+7. Project controls from the program. Recheck authority at commit. Preserve
+   tabletop rolls, GM decisions, Undo, reload, recovery and retcons. Keep
+   warm switches under 50 ms with no staged loading.
+8. Replay mixed encounters, cancellation and restoration. Revisit all holds,
+   prove behavioral parity and retire redundant paths after preserving evidence.
+
+For each slice discover prior evidence, register the question, improve Gold
+first, then change shared code only for demonstrated gaps. Freeze compiler,
+worker and Buddy after controls. Attempt every dependent definition through
+graph changes alone. Report complete transfers, failures and regressions
+separately. Reconcile the catalog, review, merge, deploy runtime changes and
+verify before proceeding. Keep the same roadmaps.
+
+Finite populations require exhaustive evidence. Validate combinatorial
+domains independently with generated configurations and interaction tests.
+No partial credit, implicit grants, identity dispatch, individual registration,
+automatic ingestion, runtime inference or inferred geometry. Use host
+observations, preserve provenance and fictional time, and exercise the
+generic primitives under another configuration. Finish only when there are
+no unresolved in-scope obligations across the full path.
+
 ### H4 and H5 · Automatic capability binding
 
 **Deployed** · [Verification and limits](../Reports/REPORT-automatic-binding.md).
