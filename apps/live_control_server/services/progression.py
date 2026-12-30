@@ -478,6 +478,42 @@ def _training(ranks, total, sheet):
     return {"values": result}
 
 
+class _Limit(BaseModel, strict=True, extra="forbid", frozen=True):
+    owner: str
+    column: str = Field(min_length=1)
+    capacity: PositiveInt = Field(le=65535)
+
+
+@lru_cache(maxsize=512)
+def _limits(ranks, total):
+    # Cache only the public result for these coordinates. A remaining
+    # balance is private, mutable and bound to another observation.
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "allowances": True}}
+    )
+    if not isinstance(raw, dict):
+        raise _Unsupported
+    result = []
+    used = set()
+    for key, payload in raw.items():
+        try:
+            row = _Limit.model_validate(payload)
+        except ValidationError as exc:
+            raise _Unsupported from exc
+        pair = (row.owner, row.column)
+        if (
+            type(key) is not str
+            or not key.strip()
+            or row.owner not in dict(ranks)
+            or not row.column.strip()
+            or pair in used
+        ):
+            raise _Unsupported
+        used.add(pair)
+        result.append((key, row))
+    return tuple(result)
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -522,7 +558,20 @@ def compare_progression(snapshots):
                 )
             except _Unsupported:
                 pass
-            view["progression"]["training"] = _training(keys, level, record.sheet)
+            try:
+                view["progression"]["training"] = _training(keys, level, record.sheet)
+            except _Unsupported:
+                pass
+            if "milestones" in view["progression"]:
+                try:
+                    limits = _limits(keys, level)
+                except _Unsupported:
+                    limits = ()
+                for key, row in limits:
+                    source = view["progression"]["milestones"][row.owner]
+                    source.setdefault("limits", {})[key] = dict(
+                        column=row.column, capacity=row.capacity
+                    )
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

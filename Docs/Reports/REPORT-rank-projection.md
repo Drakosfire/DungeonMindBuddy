@@ -481,3 +481,45 @@ class orders, an overlapping passive benefit, a missing score, malformed
 responses and absent growth. Run both CharacterSheet contexts in
 PlayersPage.test.tsx and typecheck. Check deployed pairs and repeat warm
 Combat switches before closing the rollout.
+
+## Live class saves
+
+[Main #10253](https://github.com/Drakosfire/DungeonMindBuddy/pull/10253)
+and [serving #10254](https://github.com/Drakosfire/DungeonMindBuddy/pull/10254)
+shipped together in [run 52738066182](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52738066182).
+The live receipt matched 6ec05e62e95f and readiness returned 200.
+
+Open the twelve-class binding encounter in Combat with
+`#sheet-timing`. Open each sheet in initiative order twice without
+interacting with the sheet. First open took 21 ms and showed one
+later change at sampling. The other eleven took 14–17 ms. Repeat
+switches took 15–17 ms, all with zero later changes at sampling.
+The timing tool counts content, geometry and enabled-state changes.
+The first change remains unattributed.
+
+Expand Saving throws & skills and compare the equivalent roster
+entry in Players. The trained pairs, class names and all 72 displayed
+values agreed. A separate level-six Sorcerer showed +6 for Constitution
+and Charisma in Players. No new revision, resource or combat mutation.
+This checks the contribution display. Conditional bonuses, optional
+rerolls and the actual save outcome are separate.
+
+## Class resource limits
+
+Use [the existing progression port](https://github.com/Drakosfire/RulesEngine/pull/116)
+and [the measured resource columns](https://github.com/Drakosfire/RulesIngestion/pull/473).
+The executable and program pin must move together. Keep the previous
+image available. This read introduces no stored format change.
+
+In Players and Combat, expand Class progression. Show the maximum
+below its class name, inside the existing disclosure. Two sources with
+the same heading remain separate. The earlier ranks show no maximum
+until the underlying class rule applies. The source keys survive on
+the revision-bound response. No browser fetch on expansion or switch.
+
+Check the installed worker with test_rank_release.py. Include a mixed
+Cleric and Paladin and an earlier revision, a Fighter and Barbarian,
+a malformed limit and a repeated read after mutating the view. Exercise
+both sheet contexts in PlayersPage.test.tsx. Check the test roster on
+the deployed reader and measure warm switches. Remaining uses, action
+authority and rest decisions continue through their own paths.
