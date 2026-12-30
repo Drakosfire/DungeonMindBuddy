@@ -749,3 +749,47 @@ Ash took 16 ms both times with zero later changes. The earlier
 change was not specific to Ash. Inspect first-pass readiness
 before claiming no visible pop-in. No new live save or combat
 bonus application was tested in this release.
+
+## Live feat choices
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/497) and
+[the worker](https://github.com/Drakosfire/RulesEngine/pull/123)
+compose the prior schedule with the categories, prerequisites and
+selection history. [The installed replay](https://github.com/Drakosfire/RulesIngestion/pull/499)
+covers 17 definitions, 33 sources, 72 occurrences and 240 class
+positions. Candidate tests made 5,032 accepted proposals over 669
+windows. Four exceptional sources remain held. Keep benefits
+separate from qualification. Mixed-class chronology and unsupported
+origins remain open. Unmatched species receive no species feat.
+
+Buddy #10284 and serving #10285 installed a compatible reader in
+run 52769896597. Use that reader as the rollback floor for sheets
+with these records. #10286 checks the exact World binding and
+owner. An initial owner test returned 403 until the endpoint
+was added to the same hosted resolver as starting skills. #10287
+uses that endpoint for review and validates all choices on save.
+Independent review caught a late dependency on the Fighter subclass
+after four selections at level seven. The initial request now
+surfaces that dependency while Class choices is still accessible.
+A test checks the transition from six to seven and the Champion
+selection. An isolated database test checks the seventh Wizard
+revision, refusal without a qualifying acquisition score, retry,
+training and older snapshots. Printed values stay unchanged.
+
+Serving #10288 and run 52771726372 activated ee584a89cb41 with
+public readiness 200. Reproduce on the disposable Human Fighter
+with Soldier in Players. Open Edit sheet, Feats & styles and Choose
+feats. Verify Savage Attacker, pick Skilled and Archery. Save stays
+disabled until Apply feats. Starting skills offers training from
+Skilled without another report. Choose Athletics and Insight, Dice,
+History and Nature for Skilled, then Perception from Human. Review
+six changes. Clear feats and training restores zero. Close without
+saving. This signed-in check wrote no live records.
+
+In Combat on the twelve-character fixture at revision 16 with
+#sheet-timing, pass one took 14–20 ms. Pip had two later changes
+and Tor had one. Pass two took 14–17 ms with zero later changes.
+The reader build had two changes on Mira on pass one. The counter
+does not identify whether they were visible. Do not treat stable
+repeat switches as proof of a pop-in-free first pass. No live
+benefit beyond eligibility and training is established here.
