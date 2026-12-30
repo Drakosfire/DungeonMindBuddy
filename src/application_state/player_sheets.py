@@ -72,11 +72,13 @@ class ElectivePick(Record):
     rank: Count
     choice: Name
     variant: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    increase: dict[Ability, Count] | None = Field(default=None, min_length=1, exclude_if=lambda v: v is None)
     # Only observations made at this award can establish its prerequisites.
     scores: dict[Ability, Count] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
 
 class ElectiveChoices(Record):
+    advances: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = Field(default=None, exclude_if=lambda v: v is None)
     program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     owner: Name
     domain: Name

@@ -1672,3 +1672,49 @@ def test_check_subclass_before_collecting_earlier_choices():
         service.begin(fighter(7), None)
     ready = fighter(7, subclasses={"fighter": "champion"})
     assert service.begin(ready, None)["next"]["label"] == "Human"
+
+
+def test_advancement_reader_preserves_earlier_choices():
+    record = dict(
+        program="0" * 64,
+        owner="wizard",
+        species="Human",
+        domain="sage_origin",
+        choices=[
+            dict(
+                source="wizard_ability_feat",
+                rank=4,
+                choice="feat_ability_score_improvement",
+            )
+        ],
+    )
+    data = dict(
+        snapshot("Wizard 4", 4).sheet.model_dump(mode="json"), elective_choices=record
+    )
+    assert Sheet.model_validate(data).model_dump(mode="json") == data
+    record["advances"] = "c" * 64
+    record["choices"][0]["increase"] = {"int": 2}
+    assert Sheet.model_validate(data).model_dump(mode="json") == data
+    record["choices"][0]["increase"] = {"missing": 1}
+    with pytest.raises(ValueError):
+        Sheet.model_validate(data)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_installed_timeline_respects_prior_allocations():
+    entry = starting_assignment()
+    entry.pop("program")
+    query = dict(starting=entry, owner="wizard", level=4, steps=[])
+
+    def ask():
+        return attack_worker.ask({"score_history": query})
+
+    row = ask()
+    assert row["scores"]["intelligence"] == 17
+    offer = row["eligibility"]["next"]
+    option = "feat_ability_score_improvement"
+    assert offer["allowed"][option]["allocation"]["patterns"] == [[1, 1], [2]]
+    query["steps"].append([[*offer["id"], option, None], {"intelligence": 2}])
+    assert ask()["scores"]["intelligence"] == 19
+    query["observations"] = []
+    assert ask() == {"status": "invalid"}
