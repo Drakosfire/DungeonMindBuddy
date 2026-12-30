@@ -3658,15 +3658,20 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if surface == "plan" and reply_relation == "explain":
                 from application_state.agent_conversation import library
                 from application_state.errors import ApplicationStateConflictError
+                accept_and_claim = AgentConversationService.accept_and_claim_fresh_world_turn
+
+                def lose_before_first_dispatch(owner, submission, **options):
+                    opening = accept_and_claim(owner, submission, **options)
+                    assert opening.receipt.disposition == "claimed"
+                    assert not opening.receipt.turn.graph_context_execution.events
+                    raise ApplicationStateConflictError("before first dispatch")
+
                 with monkeypatch.context() as patch:
-                    patch.setattr(AgentConversationService, "_claim_turn",
-                                  Mock(side_effect=ApplicationStateConflictError("before first dispatch")))
+                    patch.setattr(AgentConversationService, "accept_and_claim_fresh_world_turn",
+                                  lose_before_first_dispatch)
                     assert asyncio.run(post()).status_code in {409, 503}
                 pending = library.read_turn_status(world, request.turn_id)
-                restarted = AgentConversationService()
-                claim, _ = restarted.claim_shared_opening(
-                    restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120)
-                assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
+                assert pending["status"] == "running"
                 with psycopg.connect(application_state_dsn) as conn:
                     conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
                                  (pending["turn_id"],))
