@@ -150,11 +150,14 @@ the tactical benefits. Investigate intermittent Players reads.
 **Equipment training** · [The printed comparison](https://github.com/Drakosfire/RulesIngestion/pull/532)
 covered 26 sources and 51 items. [Live verification](../Reports/REPORT-rank-projection.md#class-equipment-training)
 matched all twelve classes in Combat and two revisions in Players.
-Cold loading still changed the first sheet. [Ranked selection replay](https://github.com/Drakosfire/RulesIngestion/pull/535)
-covers five grants across 100 class ranks. Project the earned limits,
-eligible properties and exchange windows on both sheets, then match
-accepted observations to an unambiguous source. Verify earlier attacks
-and Undo separately. Keep tactical effects and possession independent.
+Cold loading still changed the first sheet.
+[Ranked choices and accepted weapons](../Reports/REPORT-rank-projection.md#ranked-weapon-choices)
+are live. Five classes have source-specific menus across 100 ranks.
+The shared sheets showed the expected earned properties. Tactical
+execution still covers 18 of 38 weapons. One warm pass took 14–18 ms.
+World changes conflicted with inventory reads during the first attempt.
+Record explicit sources for mixed classes next. Verify overlapping
+choices, revision recovery and transfer to attacks before exchanges.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

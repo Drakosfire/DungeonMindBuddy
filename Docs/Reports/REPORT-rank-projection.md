@@ -1266,7 +1266,105 @@ included a loading or alert line. The second pass over all twelve
 reported 14–19 ms and zero later changes at sampling. This confirms
 warm switching only. Track first-pass hydration separately.
 
-**Next** · Qualify mastery choices by rank, training and independent
+**Qualification question** · Verify mastery choices by rank, training and independent
 grant. The old accepted-widget path has no grant attribution on mixed
 sheets. Preserve ambiguity and separate tactical effect support from
 selection validity.
+
+## Ranked weapon choices
+
+[Gold domains](https://github.com/Drakosfire/RulesIngestion/pull/534),
+[independent replay](https://github.com/Drakosfire/RulesIngestion/pull/535)
+and [RulesEngine 139](https://github.com/Drakosfire/RulesEngine/pull/139)
+establish how choices relate to current training. A grant belongs to
+its class, even when another grant supplies training for a weapon. The
+number of choices follows local rank. Proficiency follows total rank.
+The same property can occur on many weapons. Keep every granting
+source when a weapon appears under several of them.
+
+[Main 10372](https://github.com/Drakosfire/DungeonMindBuddy/pull/10372)
+and [serving 10373](https://github.com/Drakosfire/DungeonMindBuddy/pull/10373)
+add **Class progression → Weapon Mastery**. Rendering a menu never grants
+a selection. A pending training source can leave the current selection
+domain incomplete. An unanswered Divine Order cannot make an already
+complete set of 38 incomplete. Independent review caught that case.
+Validated the corrected projection with 295 checks on each branch,
+94 offline with 67 skipped, 170 UI tests, both type checks and local
+345 and 720 px sheets. Simulate an outage at the last lookup and ensure
+the complete roster retains its previously verified training.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52846637865)
+served 30b8f97ac809 with readiness 200. On the isolated Automatic
+binding encounter revision 16, open each test sheet and expand the
+two disclosures. The five menus matched the following observations.
+
+| First class | Choices | Eligible | Changes per Long Rest |
+| --- | ---: | ---: | ---: |
+| Fighter | 3 | 38 | 1 |
+| Rogue | 2 | 19 | 2 |
+| Barbarian | 2 | 28 | 1 |
+| Ranger | 2 | 38 | 2 |
+| Paladin | 2 | 38 | 2 |
+
+The other seven had no menu. Players matched the Fighter and Rogue.
+The level-six Fighter in Players had four choices among 38 with one
+replacement. All twelve warm switches reported 15–18 ms with zero
+later changes at sampling. The first Fighter reported 18 ms and two
+subsequent changes. No save, exchange or rest occurred.
+
+## Accepted weapon choices
+
+[Main 10374](https://github.com/Drakosfire/DungeonMindBuddy/pull/10374)
+uses the same sealed domain for accepted weapon fields. A complete
+set, matching printed class and bonus, unambiguous source and verified
+eligible items are required. Never infer source ownership from field
+order. Mixed-class observations need explicit grant keys. Keep the
+observed revision and current review version in the stock check.
+Only a ready, recognized, trained instance can inherit an admitted
+property. A review, stale observation, disputed widget or exhausted
+item cannot supply it.
+
+Reproduce with the worker built at 208893a and the installed bundle.
+Run tests/test_equipment_selection.py, tests/test_interventions.py,
+tests/test_equipment_recognition.py, tests/test_item_actions.py,
+tests/test_action_economy.py, tests/test_character_binding.py,
+tests/test_rank_release.py and tests/test_funding.py plus the Players
+owner route tests. On both branches 336 passed. The private PDF fixture
+was absent. The accepted synthetic PDF, authorization, and 3,220 rotating
+selections give one witness per eligible item per class rank. The original
+first-class domains are the independent comparison. Eighteen of the
+38 weapons can use the current tactical subset. No new property is
+complete solely because a menu displays it.
+
+The first pass settled one opening per strike. One opportunity must
+settle all qualifying openings together. Check Loading per parent action
+and distinct item identity. Independent review caught three additional
+risks. A malformed reply could enlarge the Rogue domain. Restoring an
+Action could reopen a spent follow-up. A paid adjustment could avoid its
+die debit. Verify the entire eligible domain against the sealed training
+source. Persist a zero-cost turn occurrence and separate payment, so
+Undo restores the die and the openings. Verify 2–4 regular strikes,
+Vex into Sap, a Precision Attack on the follow-up, same-turn restoration,
+next turn and Undo.
+
+[Serving 10377](https://github.com/Drakosfire/DungeonMindBuddy/pull/10377)
+[activated 2c25b84576d3](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52848936730).
+Readiness was 200. The first signed-in attempt returned 409 on the
+shared inventory read. Players reported “World changed. Refresh
+inventory.” During independent read-only checks, the World revision
+and source epoch advanced between observations. A changed World
+must invalidate a read. The sampling does not establish which concurrent
+change caused each conflict. Do not weaken the authorization or revision
+checks to hide this. Recheck during sustained publication separately.
+
+After five consecutive samples of the same epoch, reopen the isolated
+Automatic binding encounter at revision 16. Rowan had Mace · Sap,
+Dagger · Nick and Handaxe · Vex in Combat and Players. Pip had
+Dagger · Nick and Shortbow · Vex in Combat. Off turn, the melee
+entries offered Opportunity and the ordinary bow attack was disabled.
+The first pass still had three pending equipment reads. The next
+twelve switches took 14–18 ms with zero later changes at sampling
+and no loading or equipment errors. This checks warm projection only.
+The later attempt to open the level-six sheet retained the previous
+sheet with an alert. Higher-rank positive qualification and spending
+remain isolated tests. No encounter or revision edits in this check.
