@@ -19,6 +19,7 @@ class SavedPages:
     storage_owners: tuple[str | None, ...]
     campaign: str | None
     authorize_world: Callable[[str, str], None]
+    expected_sessions: tuple[int | None, ...] = ()
 
     def covers(self, source):
         pins = (source.selection, *(pin for pin, _ in source.companions))
@@ -67,6 +68,11 @@ class SavedPages:
             ):
                 raise ValueError("Saved source admission changed")
             record = snapshot.record
+            if self.expected_sessions and (
+                len(self.expected_sessions) != len(self.pages)
+                or record.recap_session != self.expected_sessions[len(snapshots)]
+            ):
+                raise ValueError("Source session differs from selected evidence")
             if owner not in (None, record.world_id, self.campaign):
                 raise ValueError("Source belongs to a different campaign")
             if record.recap_session is not None or record.recap_campaign_id is not None:
@@ -97,7 +103,12 @@ class SavedPages:
 
 
 def register(repo, fence: SavedPages, groups):
-    """Register in order, then verify all intervals at the final head before preparing."""
+    context, groups = register_ordered(repo, fence, groups)
+    return context, frozenset(ref for group in groups for ref in group)
+
+
+def register_ordered(repo, fence: SavedPages, groups):
+    """Reopen in selection order so earlier and current evidence cannot trade roles."""
     pages = fence.pages
     if (
         not pages
@@ -134,6 +145,7 @@ def register(repo, fence: SavedPages, groups):
             registered.append(refs)
         companions = []
         support = set()
+        ordered = []
         for page, spans, expected in zip(pages, groups, registered, strict=True):
             pin = document._selection(page, head)
             used, missing = document._resolve(
@@ -153,6 +165,7 @@ def register(repo, fence: SavedPages, groups):
             else:
                 context["document_selection"] = asdict(pin)
             support.update(expected)
+            ordered.append(tuple(used[span.client_ref] for span in spans))
         if companions:
             context["companion_documents"] = companions
-        return context, frozenset(support)
+        return context, tuple(ordered)

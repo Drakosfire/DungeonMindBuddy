@@ -40,6 +40,18 @@ existing manual edits, campaign isolation, held proposals and historical reads.
    unresolved packet for reconciliation in that case. The
    [two-store regression](../../tests/test_automatic_record_document.py) covers
    edits between preparation and commit, missing pages and lost replies.
+   [Claim preparation](../../apps/live_control_server/services/corpus_claim_writer.py)
+   takes the admitted finding and its cited pages. It checks each line
+   against the immutable input, then uses the actual registered evidence IDs
+   to distinguish current and earlier support. The GM-visible statement
+   carries its typed fields in the summary’s World context. The unmodified
+   response, question answers and blocked links stay with the reader.
+   A report records what the source reports. Hypotheses and proposals use
+   belief and plan modes. Only observed events get an occurrence anchor.
+   A history claim is separate from the events it compares. Approved local
+   reference links remain scoped to the source. They are not durable entity
+   IDs. Claim preparation neither resolves identities nor places events on
+   a timeline. The caller must journal the exact packet before dispatch.
    This support alone does not switch the live worker.
 3. **Existing World cutover.** Reconcile saved pages, duplicate recaps,
    existing identities, manual relationships and source visibility on an
