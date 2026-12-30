@@ -5,9 +5,7 @@ import json
 
 from application_state.errors import ApplicationStateConflictError
 from . import attack_worker, training_grants, score_history
-from . import starting_skills
-from .action_economy import ranks_for
-from .progression import _ATTRIBUTES, compare_path
+from .progression import _ATTRIBUTES
 
 _PROGRAM = "e49fcd25b4f98c9573ed1cef3ca575ec9fcd7eee673756396fbd79c07003b472"
 _REVIEW = "Review feats for this class, level, subclass, species and background."
@@ -28,27 +26,9 @@ def _profile():
 
 
 def _context(sheet):
-    path = getattr(sheet, "class_path", None)
-    ranks = ranks_for(dict(classes=sheet.classes, level=sheet.level))
-    if path is None:
-        if len(ranks) > 1:
-            raise ValueError(
-                "Record the level order in Class choices before choosing feats."
-            )
-        return training_grants.menu(sheet), None, None
-    if path.order[0] != sheet.starting_class:
-        raise ValueError("Review the starting class and level order.")
-    timeline = compare_path(sheet.classes, sheet.level, path)
-    owner = sheet.starting_class
-    _, _, domain = starting_skills.context_for(owner, sheet.background)
-    # Mixed training still needs its own qualification.
-    menu = dict(owner=owner, domain=domain, electives={})
-    route = dict(
-        ranks=sorted(ranks.items()),
-        order=path.order,
-        branches=sorted(sheet.subclasses.items()),
-    )
-    return menu, route, timeline
+    (_, owner, domain), path, timeline = training_grants.context(sheet)
+    menu = dict(owner=owner, domain=domain, electives=training_grants.electives())
+    return menu, path, timeline
 
 
 def _label(award, rank, steps):

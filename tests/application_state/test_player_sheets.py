@@ -433,6 +433,30 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
     assert latest["advancement"]["entries"][0]["met"] is False
     assert latest["class_path"]["entries"][0]["met"] is None
 
+    # Only decisions are stored. A fixed tool is restored by the worker on replay.
+    from apps.live_control_server.services import training_grants
+    joining=dict(sheet,level=3,classes="Wizard 2 / Rogue 1",starting_class="wizard",
+        class_path=dict(order=["wizard","rogue","wizard"]),species="Gnome",background="Sage",
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10))
+    menu=training_grants.menu(Sheet(**joining))
+    picks=dict(program=menu["program"],owner=menu["owner"],domain=menu["domain"],
+        selected=["skill_arcana","skill_insight"],grants=dict(program=menu["grants"],awards=[
+            dict(source="rogue_multiclass/skill",rank=2,witness="",selected=["skill_stealth"]),
+            dict(source="rogue_expertise",rank=2,witness="",selected=["skill_stealth","skill_insight"]),
+            dict(source="wizard_scholar",rank=3,witness="",selected=["skill_arcana"])]))
+    write=dict(request,expected=8,operation_id=str(uuid4()),sheet=dict(joining,starting_skills=picks))
+    saved=save(write)
+    assert saved.revision==9 and save(write)==saved
+    moved=dict(request,expected=9,operation_id=str(uuid4()),sheet=dict(
+        write["sheet"],class_path=dict(order=["wizard","wizard","rogue"])))
+    with pytest.raises(players.HTTPException) as rejected:
+        save(moved)
+    assert rejected.value.status_code==422
+    pages=players.compare_progression(history(scope,"pilot"))
+    assert len(pages)==9 and "training_awards" not in pages[1]["progression"]
+    assert pages[0]["progression"]["training_awards"][1]["items"]==["Thieves' Tools"]
+    assert pages[0]["progression"]["core_skills"]["Stealth"]["value"]==6
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os

@@ -2056,3 +2056,79 @@ def test_mixed_history_rejects_wrong_binding_or_local_die():
         _growth(data,[10],["fighter","wizard"])
     with pytest.raises(ValueError):
         _growth(dict(data,pools={"6":2}),[4],["fighter","wizard"])
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_first_entry_training_follows_earned_order(monkeypatch, tmp_path):
+    from apps.live_control_server.services import training_grants as grants
+    from apps.live_control_server.routes.players import SkillRequest
+
+    facts = dict(native_world_id="test", binding_version=1, classes="Wizard 2 / Rogue 1",
+        starting_class="wizard", level=3, species="Gnome", background="Sage",
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10),
+        class_path=dict(order=["wizard","rogue","wizard"]))
+    menu = grants.menu(SkillRequest(**facts))
+    assert menu["owner"]=="wizard" and menu["count"]==2 and menu["grants"]==grants._JOINING
+    awards = []
+    def request(**overrides):
+        selection=dict(skill_assignment(), grants=dict(program=menu["grants"],awards=awards))
+        return SkillRequest(**{**facts,"starting_skills":selection,**overrides})
+
+    def pick(source,at,*items):
+        awards.append(dict(source=source,rank=at,witness="",selected=items))
+
+    first=grants.inspect(request(),[])["next"]
+    assert first["label"]=="Rogue · Skill" and first["id"]==["rogue_multiclass/skill",2,""]
+    assert "skill_stealth" in first["allowed"] and "skill_arcana" not in first["allowed"]
+    pick("rogue_multiclass/skill",2,"skill_stealth")
+    upgrade=grants.inspect(request(),[])["next"]
+    assert upgrade["label"]=="Rogue · Expertise" and "skill_stealth" in upgrade["allowed"]
+    pick("rogue_expertise",2,"skill_stealth","skill_insight")
+    assert grants.inspect(request(),[])["next"]["id"]==["wizard_scholar",3,""]
+    pick("wizard_scholar",3,"skill_arcana")
+    view=grants.inspect(request(),[])["complete"]
+    assert view==grants.comparison(request())
+    assert [a["label"] for a in view["training_awards"]]==[
+        "Rogue · Skill","Rogue · Tools","Rogue · Expertise","Wizard · Scholar"]
+    assert view["training_awards"][1]["items"]==["Thieves' Tools"]
+    assert view["core_skills"]["Stealth"]==dict(value=6,sources=["Rogue · Skill","Rogue · Expertise"])
+    assert len(request().starting_skills.grants.awards)==3
+    for fields in [dict(class_path=None),dict(starting_class="rogue"),
+                   dict(class_path=dict(order=["wizard","wizard","rogue"])),
+                   dict(subclasses={"rogue":"thief"}),
+                   dict(starting_skills=dict(skill_assignment(), grants=dict(program=grants._PROGRAM,awards=awards)))]:
+        with pytest.raises(ValueError):
+            grants.comparison(request(**fields))
+    pick("rogue_multiclass/tools",2,"equipment_tool_thieves_tools")
+    with pytest.raises(ValueError):
+        grants.inspect(request(),[])
+    awards.clear()
+    for track,key in [("bard","bard_multiclass/instrument"),("ranger","ranger_multiclass/skill")]:
+        step=grants.inspect(request(classes=f"Wizard 2 / {track} 1",
+            class_path=dict(order=["wizard",track,"wizard"])),[])["next"]
+        assert step["id"]==[key,2,""]
+    import shutil
+    for filename in ["training_grants.json","starting_skills.json","starting_scores.json"]:
+        shutil.copy(attack_worker.BUNDLE/filename,tmp_path)
+    initial=grants.context(request())
+    port=grants._profile()
+    monkeypatch.setattr(grants,"context",lambda sheet:initial)
+    monkeypatch.setattr(grants,"_profile",lambda:port)
+    monkeypatch.setattr(attack_worker,"BUNDLE",tmp_path)
+    for broken in [False,True]:
+        if broken:
+            (tmp_path/"joining.json").write_text("{}")
+        with pytest.raises(ValueError,match="Training choices unavailable"):
+            grants.menu(request())
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_origin_training_is_bound_to_election_witness():
+    from apps.live_control_server.services import elective_choices as feats
+    facts=dict(name="Test",extraction="manual",classes="Wizard 1 / Ranger 1",level=2,starting_class="wizard",
+        class_path=dict(order=["wizard","ranger"]),background="Sage",species="Human")
+    first=feats.begin(Sheet(**facts),None)
+    source=first["next"]["source"]
+    record=dict(**first["identity"],choices=[dict(source=source,rank=0,choice="feat_skilled")])
+    sheet=Sheet(**facts,elective_choices=record)
+    assert feats.inspect(sheet)["electives"]==[["feat_skilled",0,source+"@0"]]

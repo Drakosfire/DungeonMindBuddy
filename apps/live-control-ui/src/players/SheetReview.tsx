@@ -271,7 +271,6 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
         </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={building||selecting||electing||gaining}><ClassChoices ordering={ordering} markOrder={markOrder} world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
-          {draft.class_path&&<small className="pc-wide">For multiple classes, enter training in Skill values.</small>}
           {!!draft.level&&
             <fieldset className="pc-wide" disabled={ordering||selecting||electing||gaining}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
@@ -285,9 +284,9 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               set={gains=>setDraft(current=>current?.elective_choices?
                 {...current,elective_choices:{...current.elective_choices,gains}}:current)}/>
           </fieldset>}
-          {!!draft.level&&!draft.class_path&&<fieldset className="pc-wide" disabled={ordering||building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.elective_choices])}/></fieldset>}</>}/>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.starting_class,draft.class_path,draft.elective_choices])}/></fieldset>}</>}/>}
         {prior?.sheet.class_path&&(levelFree||!draft.class_path)&&<p>Level order removed from this revision.</p>}
         {prior?.sheet.elective_choices?.gains&&(levelFree||!draft.elective_choices?.gains)&&<p>HP gains removed from this revision.</p>}
         {!levelFree&&prior?.sheet.elective_choices&&!draft.elective_choices&&<p>Feat choices removed. Choose again or keep only printed values.</p>}
