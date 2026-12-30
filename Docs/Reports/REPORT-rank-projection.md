@@ -503,3 +503,23 @@ values agreed. A separate level-six Sorcerer showed +6 for Constitution
 and Charisma in Players. No new revision, resource or combat mutation.
 This checks the contribution display. Conditional bonuses, optional
 rerolls and the actual save outcome are separate.
+
+## Class resource limits
+
+Use [the existing progression port](https://github.com/Drakosfire/RulesEngine/pull/116)
+and [the measured resource columns](https://github.com/Drakosfire/RulesIngestion/pull/473).
+The executable and program pin must move together. Keep the previous
+image available. This read introduces no stored format change.
+
+In Players and Combat, expand Class progression. Show the maximum
+below its class name, inside the existing disclosure. Two sources with
+the same heading remain separate. The earlier ranks show no maximum
+until the underlying class rule applies. The source keys survive on
+the revision-bound response. No browser fetch on expansion or switch.
+
+Check the installed worker with test_rank_release.py. Include a mixed
+Cleric and Paladin and an earlier revision, a Fighter and Barbarian,
+a malformed limit and a repeated read after mutating the view. Exercise
+both sheet contexts in PlayersPage.test.tsx. Check the test roster on
+the deployed reader and measure warm switches. Remaining uses, action
+authority and rest decisions continue through their own paths.

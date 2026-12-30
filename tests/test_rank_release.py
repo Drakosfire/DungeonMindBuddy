@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "e6a99904b8da18e1cf6fb9f1a75e4e1d1f359f0bd69f7017029ad50dc715a352"
+        == "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d"
     )
 
 
@@ -52,6 +52,7 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 
 @pytest.fixture(autouse=True)
 def release():
+    progression._limits.cache_clear()
     progression._domains.cache_clear()
     progression._milestones.cache_clear()
     progression._bonus.cache_clear()
@@ -59,6 +60,7 @@ def release():
     progression._selection.cache_clear()
     progression._capacity.cache_clear()
     yield
+    progression._limits.cache_clear()
     progression._domains.cache_clear()
     progression._windows.cache_clear()
     progression._milestones.cache_clear()
@@ -859,3 +861,70 @@ def test_save_training_survives_unsupported_growth(monkeypatch):
     (view,) = progression.compare_progression([snap])
     assert "growth" not in view["progression"]
     assert view["progression"]["training"]["values"]["wis"]["value"] == 4
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_limits_preserve_owner_and_local_rank():
+    records = [
+        snapshot("Cleric 6 / Paladin 3", 9),
+        snapshot("Cleric 1 / Paladin 2", 3),
+        snapshot("Fighter 10 / Barbarian 2", 12),
+    ]
+    one, early, mixed = [
+        r["progression"]["milestones"] for r in progression.compare_progression(records)
+    ]
+    assert one["cleric"]["limits"] == {
+        "cleric_channel_uses": dict(column="Channel Divinity", capacity=3)
+    }
+    assert one["paladin"]["limits"] == {
+        "paladin_channel_uses": dict(column="Channel Divinity", capacity=2)
+    }
+    assert all("limits" not in row for row in early.values())
+    assert mixed["fighter"]["limits"] == {
+        "fighter_second_wind_uses": dict(column="Second Wind", capacity=4)
+    }
+    assert mixed["barbarian"]["limits"] == {
+        "rage_uses": dict(column="Rages", capacity=2)
+    }
+    mixed["fighter"]["limits"].clear()
+    assert progression.compare_progression(records[2:])[0]["progression"]["milestones"][
+        "fighter"
+    ]["limits"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(owner="other"),
+        dict(column=" "),
+        dict(capacity=True),
+        dict(capacity=0),
+        dict(left=2),
+    ],
+)
+def test_limits_never_cache_a_bad_reply(monkeypatch, change):
+    valid = dict(owner="pilot", column="Fuel", capacity=2)
+    answers = iter([{"cell": valid | change}, {"cell": valid}])
+    monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
+    ranks = (("pilot", 2),)
+    with pytest.raises(progression._Unsupported):
+        progression._limits(ranks, 2)
+    assert progression._limits(ranks, 2)[0][1].capacity == 2
+    assert progression._limits(ranks, 2)[0][0] == "cell"
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_limit_outage_keeps_verified_saves(monkeypatch):
+    worker = attack_worker.ask
+
+    def ask(data):
+        if "allowances" in data["rank_lookup"]:
+            raise ApplicationStateConflictError("worker unavailable")
+        return worker(data)
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    item = snapshot("Fighter 6")
+    item.sheet.abilities = {"str": 14}
+    view = progression.compare_progression([item])[0]["progression"]
+    assert view["training"]["values"]["str"]["value"] == 5
+    assert "limits" not in view["milestones"]["fighter"]

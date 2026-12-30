@@ -21,6 +21,7 @@ export type ClassGrowth={pools:Record<string,number>} & (
 export type ClassTraining={hold:"initial_source";values?:never}|
   {hold?:never;values:Record<string,{value:number|null;sources:Record<string,string>}>};
 export interface ClassSchedule {
+  limits?:Record<string,{column:string;capacity:number}>;
   level:number; pending:boolean; selected?:string; starting?:boolean;
   entries:{level:number;title:string;repeat:boolean}[];
 }
