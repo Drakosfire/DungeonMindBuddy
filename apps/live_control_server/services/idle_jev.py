@@ -1,4 +1,4 @@
-"""One hosted Build and Adventure routing connection, owned by its event loop."""
+"""Hosted Jev transports with explicit event-loop ownership."""
 import asyncio
 from contextvars import Context, copy_context
 import logging
@@ -7,8 +7,104 @@ from threading import Lock
 import httpx2
 
 
-class IdleJev:
+KEEPALIVE_SECONDS = 30
+
+
+class WorldJevTransport(httpx2.AsyncBaseTransport):
+    """Lend raw Jev HTTP exchanges to the hosted app's event loop."""
+
     def __init__(self):
+        self._loop = asyncio.get_running_loop()
+        self._closed = False
+        self._opening = set()
+        self._transport = httpx2.AsyncHTTPTransport(
+            retries=0,
+            limits=httpx2.Limits(max_connections=None, max_keepalive_connections=1,
+                                 keepalive_expiry=KEEPALIVE_SECONDS),
+        )
+
+    async def _on_host_loop(self, operation):
+        if asyncio.get_running_loop() is self._loop:
+            return await operation
+        try:
+            if not self._loop.is_running():
+                raise RuntimeError("Hosted Jev event loop is stopped")
+            future = asyncio.run_coroutine_threadsafe(operation, self._loop)
+        except RuntimeError:
+            operation.close()
+            raise
+        return await asyncio.wrap_future(future)
+
+    async def handle_async_request(self, request):
+        response = None
+        abandoned = False
+
+        async def open_response():
+            nonlocal response
+            if self._closed:
+                raise httpx2.ConnectError("Hosted Jev transport is closed", request=request)
+            task = asyncio.current_task()
+            self._opening.add(task)
+            try:
+                response = await self._transport.handle_async_request(request)
+            finally:
+                self._opening.discard(task)
+            if abandoned:
+                await response.aclose()
+                raise asyncio.CancelledError
+            return httpx2.Response(
+                response.status_code, headers=response.headers,
+                stream=_WorldJevStream(response, self._on_host_loop),
+                extensions={key: response.extensions[key] for key in ("http_version", "reason_phrase")
+                            if key in response.extensions},
+            )
+
+        async def abandon():
+            nonlocal abandoned
+            abandoned = True
+            if response is not None:
+                await response.aclose()
+
+        try:
+            return await self._on_host_loop(open_response())
+        except asyncio.CancelledError:
+            # Cancellation may race with delivery of the headers to the turn loop.
+            await self._on_host_loop(abandon())
+            raise
+
+    async def shutdown(self):
+        # SDK clients borrow this transport. Only the host closes the pool.
+        self._closed = True
+        opening = tuple(self._opening)
+        for task in opening:
+            task.cancel()
+        await asyncio.gather(*opening, return_exceptions=True)
+        await self._transport.aclose()
+
+
+class _WorldJevStream(httpx2.AsyncByteStream):
+    def __init__(self, response, on_host_loop):
+        self._response = response
+        self._iterator = aiter(response.stream)
+        self._on_host_loop = on_host_loop
+
+    async def _next(self):
+        return await anext(self._iterator)
+
+    async def __aiter__(self):
+        while True:
+            try:
+                yield await self._on_host_loop(self._next())
+            except StopAsyncIteration:
+                return
+
+    async def aclose(self):
+        await self._on_host_loop(self._response.aclose())
+
+
+class IdleJev:
+    def __init__(self, *, world_transport=None):
+        self.world_transport = world_transport
         self._lock = Lock()
         self._closed = False
         self._runner = self._transport = None
@@ -25,7 +121,7 @@ class IdleJev:
                 self._runner = asyncio.Runner(loop_factory=asyncio.new_event_loop)
                 Context().run(self._runner.get_loop)
                 self._transport = httpx2.AsyncHTTPTransport(
-                    retries=0, limits=httpx2.Limits(max_keepalive_connections=1, keepalive_expiry=30))
+                    retries=0, limits=httpx2.Limits(max_keepalive_connections=1, keepalive_expiry=KEEPALIVE_SECONDS))
             # The SDK and gate are recreated and closed by each decision.
             # Only the underlying transport survives their aclose().
             result = self._runner.run(decide(_Borrowed(self._transport)), context=copy_context())

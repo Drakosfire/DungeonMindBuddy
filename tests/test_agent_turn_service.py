@@ -84,15 +84,22 @@ def test_world_runtime_selection(monkeypatch, origin, native):
     def forbidden(*args):
         pytest.fail("World selection reached a work adapter or a second runtime")
 
-    def select(runtime=None, factory=None):
+    from apps.live_control_server.services.idle_jev import IdleJev
+
+    transport = object()
+    hosted = IdleJev(world_transport=transport)
+
+    def select(runtime=None, factory=None, slot=None):
         return service._select_turn_runtime(
             request, runtime=runtime, runtime_factory=factory, build_runtime_factory=None,
-            idle_jev=None, native_surface_sources=native, policy_bootstrap=None,
+            idle_jev=slot, native_surface_sources=native, policy_bootstrap=None,
         )
 
     monkeypatch.setattr(service, "_governed_build_turn", forbidden)
     monkeypatch.setattr(service, "SavedDiscussion", forbidden)
-    assert type(select(factory=lambda: None)) is play.WorldPiRuntime
+    local = select(factory=lambda: None)
+    assert type(local) is play.WorldPiRuntime and local.hosted_jev_transport is None
+    assert select(slot=hosted).hosted_jev_transport is transport
     injected = object()
     assert select(injected, forbidden) is injected
     assert select(factory=lambda: injected) is injected

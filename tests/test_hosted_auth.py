@@ -1638,6 +1638,9 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
                 assert slot is app.state.idle_turn_connection
                 routing_close = Mock(wraps=app.state.idle_jev.close)
                 monkeypatch.setattr(app.state.idle_jev, "close", routing_close)
+                world_transport = app.state.idle_jev.world_transport
+                world_shutdown = AsyncMock(wraps=world_transport.shutdown)
+                monkeypatch.setattr(world_transport, "shutdown", world_shutdown)
                 history = app.state.idle_history_connection
                 assert isinstance(history, service.IdleTurnConnection)
                 assert history is not slot
@@ -1657,6 +1660,7 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
             close.assert_called_once_with()
             history_close.assert_called_once_with()
             routing_close.assert_called_once_with()
+            world_shutdown.assert_awaited_once_with()
         assert getattr(app.state, "idle_jev", None) is None
         assert admission.call_count == int(hosted)
         assert getattr(app.state, "idle_history_connection", None) is None

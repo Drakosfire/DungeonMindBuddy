@@ -36,6 +36,12 @@ Apply the same rules to local operator exercise of the personal host.
    telemetry. See the [handoff requirements](../Roadmaps/ROADMAP-conversation-first.md#working-agreement-with-think-with-me).
    These are requirements. Acceptance still needs independent evidence.
 
+Hosted World turns borrow the app's Jev HTTP transport for the wire exchange.
+The SDK, authorization, lifecycle writes and Pi invocation belong to the
+original turn. The hosted event loop owns connections and response streams.
+Overlapping exchanges can open independent connections, and idle connections
+expire after 30 seconds.
+
 ### Reversible tool decisions
 
 Apply the [reversible work decision](DESIGN-unified-world-conversation.md#reversible-work)
