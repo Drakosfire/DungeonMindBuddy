@@ -66,7 +66,7 @@ def test_world_jev_socket_reuse_expiry_and_overlap(monkeypatch):
 
         def do_GET(self):
             seen[self.path] = self.client_address, self.headers.get("Cookie")
-            if self.path == "/held":
+            if self.path in {"/held", "/held-again"}:
                 held.set()
                 assert release.wait(5)
             self.send_response(200)
@@ -97,15 +97,22 @@ def test_world_jev_socket_reuse_expiry_and_overlap(monkeypatch):
                     await asyncio.sleep(0.6)
                     await from_turn("/expired")
                     assert seen["/expired"][0] != seen["/warm"][0]
-                    first = asyncio.create_task(from_turn("/held"))
-                    try:
-                        assert await asyncio.to_thread(held.wait, 5)
-                        await asyncio.wait_for(from_turn("/parallel"), timeout=3)
-                        assert seen["/held"][0] == seen["/expired"][0]
-                        assert seen["/parallel"][0] != seen["/held"][0]
-                    finally:
-                        release.set()
-                        await first
+                    async def overlap(left, right):
+                        held.clear()
+                        release.clear()
+                        first = asyncio.create_task(from_turn(left))
+                        try:
+                            assert await asyncio.to_thread(held.wait, 5)
+                            await asyncio.wait_for(from_turn(right), timeout=3)
+                            assert seen[left][0] != seen[right][0]
+                            return {seen[left][0], seen[right][0]}
+                        finally:
+                            release.set()
+                            await first
+
+                    sockets = await overlap("/held", "/parallel")
+                    assert seen["/held"][0] == seen["/expired"][0]
+                    assert await overlap("/held-again", "/parallel-again") == sockets
                     assert all(cookie is None for _, cookie in seen.values())
                 finally:
                     await transport.shutdown()
