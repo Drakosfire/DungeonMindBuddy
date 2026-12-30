@@ -424,6 +424,60 @@ def validate_choices(sheet):
         ) from exc
 
 
+class _SaveAxis(BaseModel, strict=True, extra="forbid"):
+    value: int | None
+    sources: dict[str, str]
+
+
+class _Training(BaseModel, strict=True, extra="forbid"):
+    values: dict[str, _SaveAxis]
+
+
+def _training(ranks, total, sheet):
+    first = ranks[0][0] if len(ranks) == 1 else sheet.starting_class
+    scores = {
+        _ATTRIBUTES[k]: v
+        for k, v in sheet.abilities.items()
+        if type(v) is int and 1 <= v <= 30
+    }
+    data = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "training": {"first": first, "scores": scores},
+            }
+        }
+    )
+    if first is None:
+        if data != {"hold": "initial_source"}:
+            raise _Unsupported
+        return data
+    if first not in dict(ranks):
+        raise _Unsupported
+    try:
+        axes = _Training.model_validate(data).values
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if axes.keys() != set(_ATTRIBUTES.values()):
+        raise _Unsupported
+    owners = {}
+    result = {}
+    for short, key in _ATTRIBUTES.items():
+        row = axes[key]
+        if (key in scores) != (row.value is not None):
+            raise _Unsupported
+        for source, owner in row.sources.items():
+            if (
+                not source.strip()
+                or owner not in dict(ranks)
+                or owners.setdefault(source, owner) != owner
+            ):
+                raise _Unsupported
+        result[short] = row.model_dump()
+    return {"values": result}
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -462,9 +516,13 @@ def compare_progression(snapshots):
                         visible[key]["change"] = rule.copy()
             except _Unsupported:
                 pass
-            view["progression"]["growth"] = _growth(
-                keys, level, record.sheet.abilities, record.sheet.starting_class
-            )
+            try:
+                view["progression"]["growth"] = _growth(
+                    keys, level, record.sheet.abilities, record.sheet.starting_class
+                )
+            except _Unsupported:
+                pass
+            view["progression"]["training"] = _training(keys, level, record.sheet)
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

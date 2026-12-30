@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {ClassGrowth,ClassSchedule,EntryCheck} from "./api";
+import type {ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
 
@@ -40,6 +40,24 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
+function SavingThrows({sheet,training}:{sheet:Sheet;training?:ClassTraining}){
+  const values=training?.values;
+  const keys=Array.from(new Set([...Object.keys(sheet.saves),...Object.keys(values??{})]));
+  return <>
+    {training?.hold&&<small>Starting class unknown. Showing sheet saves only.</small>}
+    {values&&<small>Class saves before other bonuses. Sheet values stay unchanged.</small>}
+    {keys.map(k=>{
+      const row=values?.[k],saved=sheet.saves[k];
+      const owners=[...new Set(Object.values(row?.sources??{}))];
+      return <div className="pc-line" key={k}>
+        <span>{k.toUpperCase()}{owners.length>0&&<small> · {owners.map(owner=>owner.charAt(0).toUpperCase()+owner.slice(1)).join(" + ")}</small>}</span>
+        <b>{!row?signed(saved):row.value==null?<>{saved!=null&&"Sheet "}{signed(saved)}</>:
+          saved===row.value?signed(saved):<>{saved!=null&&`Sheet ${signed(saved)} · `}Class {signed(row.value)}</>}</b>
+      </div>;
+    })}
+  </>;
+}
+
 function EarnedDice({growth}:{growth:ClassGrowth}){
   const dice=Object.entries(growth.pools).map(([faces,count])=>count+"d"+faces);
   const reason=growth.hold==="initial_source"?"Starting class unknown.":
@@ -164,8 +182,10 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
     {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
-    <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
-      <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
+    <details><summary>Saving throws & skills</summary>
+      <SavingThrows sheet={p} training={progression?.training}/>
+      {Object.entries(p.skills).map(([k,v])=>
+      <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>)}</details>
     </div>}
     <div>
     {pending&&p.level!=null&&<details open>
