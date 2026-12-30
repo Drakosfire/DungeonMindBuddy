@@ -81,7 +81,9 @@ it("discards a suspended frame and skips replies arriving in the background",()=
   const view=render(row("Starting"));
   hidden.mockReturnValue(true);
   document.dispatchEvent(new Event("visibilitychange"));
+  hidden.mockReturnValue(false);
   vi.advanceTimersByTime(16);
+  hidden.mockReturnValue(true);
   view.rerender(row("Saved",true));
   hidden.mockReturnValue(false);
   vi.advanceTimersByTime(16);
