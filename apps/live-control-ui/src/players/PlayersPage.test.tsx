@@ -1290,3 +1290,20 @@ it.each([false,true])("retains printed skills and discards stale class compariso
   expect(section.parentElement).not.toHaveTextContent("Core +4");
   expect(section.parentElement).toHaveTextContent("+6");
 });
+
+it("detaches skill choices if the background changed while temporarily hiding levels",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const prior={...records[0],sheet:{...records[0].sheet,level:1,background:"Soldier",classes:"Fighter 1",
+    starting_skills:{program:"a".repeat(64),owner:"fighter",domain:"soldier",selected:["skill_athletics","skill_insight"]}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  await screen.findByText("Starting skills · recorded");
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  fireEvent.click(screen.getByText("Other saved fields"));
+  fireEvent.change(screen.getByLabelText("Background"),{target:{value:"Sage"}});
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  expect(screen.queryByText("Starting skills · recorded")).toBeNull();
+  expect(screen.getByLabelText("Background")).toHaveValue("Sage");
+});

@@ -1236,3 +1236,38 @@ def test_skill_comparison_uses_only_valid_exact_observations():
     assert (
         "core_skills" not in progression.compare_progression([sample])[0]["progression"]
     )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_skill_outage_preserves_limits_and_later_sheets(monkeypatch):
+    trained, other = (snapshot("Fighter 1", 1) for _ in range(2))
+    trained.sheet = Sheet.model_validate(
+        dict(
+            trained.sheet.model_dump(),
+            background="Sage",
+            abilities=dict(str=15, dex=14, con=13, int=8, wis=12, cha=10),
+            starting_skills=dict(
+                skill_assignment(),
+                owner="fighter",
+                selected=["skill_athletics", "skill_insight"],
+            ),
+        )
+    )
+    records = [trained, other, trained]
+    expected = progression.compare_progression(records)
+    assert expected[0]["progression"].pop("core_skills")
+    assert expected[2]["progression"].pop("core_skills")
+    assert expected[0]["progression"]["milestones"]["fighter"]["limits"]
+    assert expected[1]["progression"]["bonus"] == 2
+    calls = []
+    ask = attack_worker.ask
+
+    def fail_skills(data):
+        if "starting_skills" in data:
+            calls.append(data)
+            raise ApplicationStateConflictError("worker unavailable")
+        return ask(data)
+
+    monkeypatch.setattr(attack_worker, "ask", fail_skills)
+    assert progression.compare_progression(iter(records)) == expected
+    assert len(calls) == 1
