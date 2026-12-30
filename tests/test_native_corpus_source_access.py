@@ -17,6 +17,7 @@ from graph_memory.vnext.domain_runtime import (
     dungeonbuddy_world_domain_contract,
     dungeonbuddy_dnd5e_custom_predicate_profile,
 )
+from apps.live_control_server.integrations.dungeonmind import native_corpus_source as source_owner
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
     capture_native_sources, prepare_native_source_context,
 )
@@ -1874,3 +1875,58 @@ def test_turn_identity_scope_isolated_across_nested_and_failed_writes(lane):
     assert member._identity is None
     with service.reuse_turn_connection():
         assert member._identity is None
+
+
+
+@pytest.mark.parametrize(("fresh_epoch", "proof", "record_db", "expected"), [
+    (5, False, True, True),
+    (6, True, True, True),
+    (6, False, True, False),
+    (4, True, True, False),
+    (6, True, False, False),
+])
+def test_record_release_uses_world_proof_only_after_epoch_advances(
+    monkeypatch, fresh_epoch, proof, record_db, expected,
+):
+    database = object() if record_db else None
+    context = SimpleNamespace(
+        record_catalog=True,
+        repository=SimpleNamespace(record_database=database),
+        access=object(),
+        authority=SimpleNamespace(acquisition_epoch=5, native_world_id="world:pinned"),
+    )
+    outcome = SimpleNamespace(source_view=SimpleNamespace(epoch=fresh_epoch))
+    refreshes = []
+    checks = []
+
+    def refresh(*, repository, context):
+        refreshes.append((repository, context))
+        return outcome
+
+    def prove_release(connection, *, space_id, acquired_epoch):
+        checks.append((connection, space_id, acquired_epoch))
+        return proof
+
+    monkeypatch.setattr(source_owner, "refresh_native_text_source_access_context", refresh)
+    monkeypatch.setattr(source_owner, "record_source_release_is_current", prove_release)
+    if expected:
+        source_owner.check_record_source_release(context)
+    else:
+        with pytest.raises(ValueError, match="Selected source authority changed"):
+            source_owner.check_record_source_release(context)
+    assert refreshes == [(context.repository, context.access)]
+    assert checks == ([(database, "world:pinned", 5)] if fresh_epoch > 5 and record_db else [])
+
+
+def test_record_release_refuses_before_proof_when_current_access_is_denied(monkeypatch):
+    def deny(**_):
+        raise PermissionError("Source access revoked")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("A release proof cannot replace current access")
+
+    monkeypatch.setattr(source_owner, "refresh_native_text_source_access_context", deny)
+    monkeypatch.setattr(source_owner, "record_source_release_is_current", unexpected)
+    context = SimpleNamespace(record_catalog=True, repository=object(), access=object())
+    with pytest.raises(ValueError, match="Selected source authority is unavailable"):
+        source_owner.check_record_source_release(context)
