@@ -689,3 +689,63 @@ Athletics and Insight disabled saving until applied. The draft showed
 one change, then zero after clearing. Closed without saving. No live
 skill choice was persisted. This checks the interaction and existing
 revisions. The isolated database checks cover the write path.
+
+## Live additional training
+
+The [Gold relationships](https://github.com/Drakosfire/RulesIngestion/pull/493),
+[worker](https://github.com/Drakosfire/RulesEngine/pull/122) and
+[replay](https://github.com/Drakosfire/RulesIngestion/pull/495) cover
+ten sources and twelve award occurrences. The replay covered 240
+class and level positions and all 26,235 Skilled triples with one
+fixed Fighter example. It treats elective ownership and acquisition
+rank as observations. A proposed feat, including the Human suggestion,
+never establishes ownership. Check the award order and qualification
+for an upgrade before calculating the contribution. Preserve both
+sources on overlap and number repeated grants independently. A tool
+selection records proficiency only.
+
+In Players, edit one ranked class with a background and six scores.
+Expand Starting skills. Report a known feat and when it was earned
+under Other training. Continue through the eligible selections.
+Check Saving throws & skills on the shared sheet. Printed values
+remain authoritative for play. A missing subclass can leave additional
+training pending. Rechoose training after changing the class, level,
+subclass, background or species. Multiclass award order remains open.
+
+Main #10278 and serving #10279 installed the rollback reader at
+db80b261c4a7 in run 52762958900. This preserves the new records
+and refuses new writes. The signed-in Fighter still offered the
+Soldier grants. In the twelve-character test encounter rev 16,
+24 Combat switches took 15–21 ms. Ash had one later change on
+the first pass. The second pass had none at sampling.
+
+Main #10280 added the read-only decision endpoint. Main #10281
+uses it during editing and rechecks the complete sequence before
+reservation. The final response updates only the training field.
+Review reproduced lost inventory edits with a delayed response.
+The regression changes HP during that request and checks the
+saved payload. Re-review checked both fields. Preserve the old
+comparison when reading a revision without grant selections.
+
+Repeat the commands under Live starting scores with the release
+worker. Both heads passed 123 backend checks. Main passed 102 UI
+checks and typecheck. Desktop and 360 px checks covered the list
+and feat chooser. Five isolated PostgreSQL tests exercised retries,
+history and a Human Wizard advancing from 1 to 2. Omitting Scholar
+was refused before reservation. The corrected request preserved
+earlier skill choices and printed values. A separate worker test
+requires Lore training only with its subclass selected.
+
+Serving #10282 and run 52764917460 activated 6088f771ae66 with
+readiness 200. In signed-in Players on the disposable Fighter,
+choose Athletics and Insight, report Skilled at origin, select
+Dice, History and Nature, then Perception for Human. Save stayed
+disabled during selections. Three changes appeared in the draft.
+Clear restored zero changes. Close without saving. No production
+record was written. In Combat with #sheet-timing the same twelve
+subjects took 14–21 ms on pass one. Rowan and Pip each had one
+later change. Pass two took 15–18 ms with zero later changes.
+Ash took 16 ms both times with zero later changes. The earlier
+change was not specific to Ash. Inspect first-pass readiness
+before claiming no visible pop-in. No new live save or combat
+bonus application was tested in this release.

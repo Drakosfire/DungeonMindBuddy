@@ -89,11 +89,18 @@ Keep Expertise and other sources separate.
 covered the level-one editor and 24 warm switches in Combat.
 
 [Additional grants](https://github.com/Drakosfire/RulesIngestion/pull/493)
-cover ten sources and twelve award occurrences in the offline program.
-[Verify the worker](https://github.com/Drakosfire/RulesIngestion/pull/494)
-before offering these in Players. Preserve rank, source and the
-difference between a tool and a skill. Check training before offering
-upgrades.
+cover ten sources and twelve award occurrences.
+[Live checks](../Reports/REPORT-rank-projection.md#live-additional-training)
+verified the mixed Skilled and Human draft in Players. Compare
+the earned training alongside printed values on the shared sheet.
+Tested one class at a time. Preserve earlier revisions and hold
+mixed-class chronology. Repeat switches took 15–18 ms with no
+later changes. Two first-pass sheets changed again.
+
+**Feat eligibility** · [Check all seventeen definitions](https://github.com/Drakosfire/RulesIngestion/pull/496).
+Require the award source, prerequisites and earlier choices at
+acquisition. Keep explicitly reported selections separate from
+verified eligibility. Never infer a feat from a recommendation.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
