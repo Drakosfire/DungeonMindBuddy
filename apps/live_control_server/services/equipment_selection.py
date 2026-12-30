@@ -1,33 +1,20 @@
 """Bind an accepted selection to independent, ready inventory instances."""
 
-from functools import lru_cache
 import re
 from application_state import player_sheets
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_actor_snapshot import digest
-from . import character_storage, attack_worker
+from . import character_storage, ranked_selection
 from .action_economy import ranks_for
 from .character_binding import Gap, _Fields
 from .player_inventory import capabilities, recognition
-
-
-@lru_cache(maxsize=128)
-def qualify(ranks, selected, proficiency):
-    # Only immutable rule decisions are shared. Never cache evidence or stock.
-    return attack_worker.ask(
-        dict(
-            binding=dict(
-                classes=dict(ranks), selected=list(selected), proficiency=proficiency
-            )
-        )
-    )
 
 
 def selection(pair, stats):
     if (
         not pair
         or pair[1].interpretation.review != "accepted"
-        or stats.get("level") != 1
+        or type(stats.get("level")) is not int
     ):
         return {}
     ranks = ranks_for(stats)
@@ -52,14 +39,11 @@ def selection(pair, stats):
                 keys.append(weapons[recognition.canonical(field(name))])
         if not keys:
             return {}
-        result = qualify(
-            tuple(ranks.items()), tuple(sorted(keys)), stats["proficiency"]
+        return ranked_selection.qualify(
+            ranks, stats["level"], keys, stats["proficiency"]
         )
     except (Gap, ValueError, KeyError, TypeError):
         return {}
-    if result.get("status") != "qualified":
-        return {}
-    return result["choices"]
 
 
 def traits(key):
@@ -97,9 +81,16 @@ def read(scope, principal, sheet, items, *, conn=None):
     if (
         not getattr(principal, "subject", None)
         or not isinstance(sheet, player_sheets.Snapshot)
-        or sheet.sheet.level != 1
+        or sheet.sheet.level is None
     ):
         return None
+    # Keep the original version pin for all level-one sheets.
+    if sheet.sheet.level != 1:
+        try:
+            if not ranked_selection.single_source(ranks_for(vars(sheet.sheet))):
+                return None
+        except ranked_selection.Unverified:
+            return None
     pin = character_storage.Pin(
         **scope.model_dump(),
         pc_id=sheet.pc_id,
@@ -131,20 +122,38 @@ def light(item):
     return None
 
 
-def follow(turn, item):
+def used(turn):
+    return any(
+        r.turn == turn.windows["turn"] and r.operation == "light_followup"
+        for r in turn.receipts
+    )
+
+
+def settle(turn, debit, draft):
+    from application_state.combat_encounters.types import Expenditure
+
+    # Save independent costs (including an adjustment) and the worker's
+    # turn marker. A restored action does not refund this occurrence.
+    draft.expenditures.extend(turn.prior)
+    draft.expenditures.append(
+        Expenditure(
+            actor=turn.actor,
+            event=turn.event,
+            pool=debit.pool,
+            operation="light_followup",
+            units=0,
+            parent=debit.parent,
+            window=turn.windows["turn"],
+            turn=turn.windows["turn"],
+            own=turn.windows["own"],
+        )
+    )
+
+
+def _openings(turn):
     from .standard_actions import terms
 
     saved, actor = turn.saved, turn.actor
-    if (
-        turn.blocked
-        or turn.replay
-        or "incapacitated" in turn.features
-        or actor != saved.draft.active_turn_entity_id
-    ):
-        return None
-    free = light(item)
-    if free is None:
-        return None
     for row in terms(saved.draft, actor, "light", source=actor):
         event = row.id.removeprefix("light:")
         debit = next(
@@ -158,7 +167,35 @@ def follow(turn, item):
             ),
             None,
         )
-        if not debit or row.standard.value[1:] == digest(item["key"]):
+        if debit:
+            yield row, debit
+
+
+def openings(turn):
+    return [row.id for row, _ in _openings(turn)]
+
+
+def follow(turn, item):
+    saved, actor = turn.saved, turn.actor
+    if (
+        turn.choices.get("Attack")
+        or used(turn)
+        or turn.blocked
+        or turn.replay
+        or "incapacitated" in turn.features
+        or actor != saved.draft.active_turn_entity_id
+    ):
+        return None
+    free = light(item)
+    if free is None:
+        return None
+    for row, debit in _openings(turn):
+        if row.standard.value[1:] == digest(item["key"]):
+            continue
+        if any(
+            r.resource == item["key"] and r.parent == debit.parent
+            for r in turn.receipts
+        ):
             continue
         if free or row.standard.value[0] == "1":
             return row, debit

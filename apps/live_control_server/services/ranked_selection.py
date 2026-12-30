@@ -7,7 +7,7 @@ import json
 
 from pydantic import BaseModel, ValidationError
 
-from . import attack_worker
+from . import attack_worker, equipment_training
 from .feature_choices import Unverified
 
 
@@ -32,39 +32,110 @@ class _Group(BaseModel, strict=True, extra="forbid"):
     event: str
     source: str
     eligible: list[str]
-    selected: None
+    selected: list[str] | None
+
+
+class _Grant(BaseModel, strict=True, extra="forbid"):
+    sources: list[str]
+    definition: dict[str, str]
 
 
 class _Result(BaseModel, strict=True, extra="forbid"):
     bonus: int
     groups: dict[str, _Group]
-    grants: dict
+    grants: dict[str, _Grant]
     changed: list
+
+
+def _earned(tracks):
+    return {
+        k: g
+        for k, g in definition()["groups"].items()
+        if tracks.get(g["track"], 0) >= g["rank"]
+    }
+
+
+def single_source(tracks):
+    # Current PDF widgets carry no grant owner, starting order or branch.
+    # Never assign a mixed sheet by field order.
+    if len(tracks) == 1:
+        earned = _earned(tracks)
+        if len(earned) == 1:
+            return next(iter(earned))
+    return None
+
+
+def _query(ranks, total, training, selections):
+    reply = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "ranked_selection": {"training": training, "selections": selections},
+            }
+        }
+    )
+    try:
+        return _Result.model_validate(reply)
+    except ValidationError as exc:
+        raise Unverified from exc
+
+
+def _matches(row, grant, ix, trained):
+    return (
+        row.track == grant["track"]
+        and row.limit == grant["limits"][ix]
+        and row.maximum == grant["changes"][ix]
+        and row.source == grant["source"]
+        and row.event == grant["event"]
+        and row.eligible
+        == [k for k in grant["items"] if not grant["requires_training"] or k in trained]
+    )
+
+
+def qualify(tracks, total, selected, bonus):
+    source = single_source(tracks)
+    if source is None:
+        return {}
+    port = definition()
+    grant = port["groups"][source]
+    track = grant["track"]
+    ix = tracks[track] - 1
+    items = sorted(selected)
+    if len(items) != len(set(items)) or not items:
+        return {}
+    answer = _query(
+        tuple(tracks.items()),
+        total,
+        dict(first=track, branches=[], picks=[]),
+        [(source, items)],
+    )
+    row = answer.groups.get(source)
+    if (
+        answer.changed
+        or answer.bonus != bonus
+        or answer.groups.keys() != {source}
+        or not _matches(row, grant, ix, equipment_training.initial(track))
+        or len(items) != row.limit
+        or row.selected != items
+        or not set(items) <= set(row.eligible)
+        or answer.grants.keys() != set(items)
+        or any(
+            item.sources != [source] or item.definition != port["options"][key]
+            for key, item in answer.grants.items()
+        )
+    ):
+        raise Unverified
+    return {key: item.definition for key, item in answer.grants.items()}
 
 
 def project(ranks, current, training, trained):
     port = definition()
     tracks = dict(ranks)
-    earned = {
-        k: g
-        for k, g in port["groups"].items()
-        if tracks.get(g["track"], 0) >= g["rank"]
-    }
+    earned = _earned(tracks)
     if not earned:
         return []
-    reply = attack_worker.ask(
-        {
-            "rank_lookup": {
-                "ranks": ranks,
-                "total": current["total"],
-                "ranked_selection": {"training": training, "selections": []},
-            }
-        }
-    )
-    try:
-        answer = _Result.model_validate(reply)
-    except ValidationError as exc:
-        raise Unverified from exc
+    answer = _query(ranks, current["total"], training, [])
     if (
         answer.bonus != current["bonus"]
         or answer.groups.keys() != earned.keys()
@@ -88,13 +159,8 @@ def project(ranks, current, training, trained):
         restricted = grant["requires_training"]
         if (
             len(titles) != 1
-            or row.track != track
-            or row.limit != grant["limits"][rank]
-            or row.maximum != grant["changes"][rank]
-            or row.source != grant["source"]
-            or row.event != grant["event"]
-            or row.eligible
-            != [item for item in grant["items"] if not restricted or item in trained]
+            or row.selected is not None
+            or not _matches(row, grant, rank, trained)
         ):
             raise Unverified
         properties = defaultdict(list)
