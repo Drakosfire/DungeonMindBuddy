@@ -156,6 +156,8 @@ class CheckRank(store.Record):
 
 
 class ElectiveRequest(ClassRanks):
+    class_path: store.ClassPath | None = None
+    starting_class: store.Name | None = None
     starting_scores: store.StartingScores | None = None
     background: store.Text
     species: store.Text

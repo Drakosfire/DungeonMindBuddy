@@ -17,6 +17,10 @@ def _context(classes, level, background, *, ranked=False):
     if level is None or (level != 1 and not ranked) or len(ranks) != 1:
         raise ValueError("Enter one class with its level to choose skills.")
     (owner,) = ranks
+    return context_for(owner, background)
+
+
+def context_for(owner, background):
     try:
         raw = (attack_worker.BUNDLE / "starting_skills.json").read_bytes()
     except OSError:

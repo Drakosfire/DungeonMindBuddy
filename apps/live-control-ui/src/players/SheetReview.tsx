@@ -224,7 +224,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       next={...next};delete next.class_path;
     }
     const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
-      next.species!==draft.species||JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
+      next.species!==draft.species||JSON.stringify(next.class_path?.order)!==JSON.stringify(draft.class_path?.order)||
+      JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
     const revised=draft&&next.level!==1&&next.elective_choices&&
       !sameAssignment(next.starting_scores,draft.starting_scores);
     setDraft(changed||revised?withoutFeats(untrained(next)):next);
@@ -275,7 +276,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
           {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||selecting||gaining}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
               set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
-              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores])}/></fieldset>}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.class_path])}/></fieldset>}
           {draft.elective_choices?.advances&&<fieldset className="pc-wide" disabled={ordering||building||electing||selecting}>
             <GainChoices world={world} catalog={catalog} sheet={draft} mark={markGains}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.starting_scores,

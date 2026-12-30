@@ -1742,3 +1742,36 @@ it("checks just the historical scores, isolates draft edits and clears stale ord
   expect(screen.getByText("Record level order")).toBeEnabled();
   query.mockRestore();write.mockRestore();
 });
+
+it("binds feat requests to the observed order and clears them if the order is removed",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:13}}]};
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Pilot 2 / Scout 1",species:"Human",
+    background:"Yard",starting_class:"pilot",class_path:path}};
+  const identity={program:"d".repeat(64),species:"Human",owner:"pilot",domain:"yard"};
+  const award={label:"Scout 1 · Style",source:"style",rank:2,missing:[],allowed:[{key:"rescue",label:"Rescue",variants:[]}]};
+  const base={identity,origin:false,feats:[{label:"Ready",source:"Yard",rank:0}],electives:[]};
+  const ask=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json({...base,next:award}))
+    .mockResolvedValueOnce(Response.json({...base,feats:[...base.feats,{label:"Rescue",rank:2,source:award.label}]}))
+    .mockResolvedValueOnce(Response.json([{key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}]));
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const open=await screen.findByText("Feats & styles");
+  open.closest("dialog")!.open=true;
+  fireEvent.click(open);
+  const panel=within(open.parentElement!);
+  fireEvent.click(panel.getByText("Choose feats"));
+  expect(await panel.findByText("Scout 1 · Style · Level 2")).toBeVisible();
+  fireEvent.click(panel.getByText("Rescue"));
+  fireEvent.click(await panel.findByText("Apply feats"));
+  expect(JSON.parse(String(ask.mock.calls[1][2]?.body))).toMatchObject({class_path:path,starting_class:"pilot",
+    elective_choices:{...identity,choices:[{source:"style",rank:2,choice:"rescue"}]}});
+  expect(screen.getByText("Feats & styles · recorded")).toBeVisible();
+  fireEvent.click(screen.getByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Clear order"));
+  expect(screen.getByText("Feats & styles")).toBeVisible();
+  expect(screen.queryByText("Clear feats")).toBeNull();
+  ask.mockRestore();
+});
