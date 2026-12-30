@@ -484,3 +484,86 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
         assert managed == selected == space
     fence = support.SavedPages(tmp_path, binding, (latest, first), (campaign, space), campaign, authorize)
     return first, latest, fence, repo
+
+
+def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    from uuid import uuid4
+    from application_state.ingest import processing_operation as ops
+    from apps.live_control_server.services import automatic_markdown_reader as worker_entry
+    from apps.live_control_server.services import corpus_worker, document_readiness, recap_ingest_context
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from apps.live_control_server.services import hosted_native_graph_access
+    from tests.test_corpus_reader import response, statement
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, page = _committed_source(tmp_path, markdown="Fin may be a ghost.\n")
+    admission = _admit(tmp_path, page.document_id)
+    space = world.world_id
+    repo = worker.native.repository()
+    convert_lane(repo.record_database, space, admission.published_revision_id)
+    binding = resolve_managed_world_binding(space)
+    monkeypatch.setattr(hosted_native_graph_access, "_owned_world", lambda subject, world: None)
+    from application_state.content import pages
+    draft=pages.create_page(world_id=space,title="Fin",campaign_id=space,require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"))
+    doc=str(draft.page.work_object_id)
+    saved,rev=pages.commit_page(doc,"Fin may be a ghost.\n", world_id=space, expected_revision=draft.page.object_revision,
+        expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
+    monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+    job = document_readiness.request_processing(
+        world_id=space, document_id=doc, expected_revision=saved.page.object_revision,
+        expected_content_sha256=rev.content_sha256, kind="worldbuilding",campaign_id=space,
+        request_id=uuid4(),subject="owner",binding_token=recap_ingest_context.recap_binding_token(binding),
+    )
+    assert ops.get_operation(job.work_id)["profile"] == corpus_worker.PROFILE
+    calls=[]
+    def fake(req):
+        calls.append(req)
+        return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W1.1"])]})
+    monkeypatch.setattr(corpus_worker,"respond",fake)
+    with monkeypatch.context() as patch:
+        def lost(*args,**kwargs):
+            raise ConnectionError("lost app response")
+        patch.setattr(corpus_worker.commit,"save_publication_candidate",lost)
+        with pytest.raises(ConnectionError,match="lost app"):
+            worker_entry.read_markdown_import(tmp_path,job)
+    def changed_history(*args):
+        raise ValueError("Corpus history changed")
+    monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
+    assert worker_entry.read_markdown_import(tmp_path,job)
+    assert len(calls)==1
+    assert ops.get_operation(job.work_id)["state"]=="finished"
+    assert read_publication_candidates(job.work_id)["source_observation","claim:A1"].state=="published"
+
+
+def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_worker as corpus
+    from tests.test_corpus_reader import response
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    world = latest.world_id
+    work = SimpleNamespace(world_id=world,campaign_id="voyage",is_recap=True,work_id=73)
+    operation = dict(operation_id=uuid4(),state="queued",subject="owner",binding="token")
+    with pages.page_read_snapshot() as conn:
+        saved=pages.saved_page_in_transaction(conn, latest.document_id, world_id=world)
+    receipts={}
+    monkeypatch.setattr(corpus.journal,"read_publication_assessment",lambda work,key:receipts.get(key))
+    monkeypatch.setattr(corpus.journal,"save_publication_assessment",lambda work,key,data:receipts.setdefault(key,data))
+    monkeypatch.setattr(corpus.operations,"begin",lambda *args:True)
+    replies=iter([response({"needs":[]}),response({"records":[],"decisions":[]})])
+    monkeypatch.setattr(corpus,"respond",lambda req:next(replies))
+    def run():
+        active, earlier, owners, manifest, verify = corpus._manifest(work,saved,operation)
+        assert [p.document for p in earlier] == [str(first.document_id)]
+        return corpus._read(work,operation,active,earlier,lambda:True,manifest,verify)
+    run()
+    operation["state"]="publishing"
+    original=corpus._inputs
+    def expanded(w,s,o,pinned=None):
+        assert pinned==[str(first.document_id)]
+        return original(w,s,o,pinned)
+    monkeypatch.setattr(corpus,"_inputs",expanded)
+    run()
+    assert len(receipts)==3

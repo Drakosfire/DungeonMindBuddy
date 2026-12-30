@@ -57,7 +57,7 @@ def _operation_id(candidate, generation, space):
 
 
 @span("graph_commit")
-def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, binding, source_fence):
+def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, binding, source_fence, recover_only=False):
     """Recover committed packets directly. Hold the saved revision on first commit."""
     if candidate.state != "prepared":
         raise ValueError("Automatic publication requires a durable prepared packet")
@@ -70,7 +70,12 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
         result = document.commit(
             repository, binding, parent, candidate.payload["prepared"], source_fence, PRODUCER,
             _operation_id(candidate, candidate.generation - 1, parent["space_id"]),
+            recover_only=recover_only,
         )
+        if result is None and recover_only:
+            return None
+    elif recover_only:
+        raise ValueError("Only document packets support receipt recovery")
     else:
         result = _commit_snapshot(repository, candidate, parent, source_fence)
     return save_publication_candidate(replace(candidate, state="published", payload={

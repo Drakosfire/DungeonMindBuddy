@@ -56,7 +56,14 @@ existing manual edits, campaign isolation, held proposals and historical reads.
    reference links remain scoped to the source. They are not durable entity
    IDs. Claim preparation neither resolves identities nor places events on
    a timeline. The caller must journal the exact packet before dispatch.
-   This support alone does not switch the live worker.
+   Set `DMB_CORPUS_READER=v1.1` on a compatible record-backed deployment
+   to select Terra for newly requested signed processing. The default retains
+   the previous route. Existing reservations retain their own profile.
+   The worker reads earlier eligible recaps in the same campaign, omitting
+   ambiguous duplicate sessions. Reference pages currently run independently.
+   Each reply is retained before the next stage. A lost provider acknowledgement
+   requires inspection. A lost graph acknowledgement reopens the journal.
+   Anonymous imports, existing pages and the historical migration remain separate.
 3. **Existing World cutover.** Reconcile saved pages, duplicate recaps,
    existing identities, manual relationships and source visibility on an
    isolated copy. Require paired recovery, a verified parent and signed-in

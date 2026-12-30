@@ -193,6 +193,7 @@
       "apps/live-control-ui/src/api/nativeWorldbuildingPublicationApi.test.ts",
       "apps/live-control-ui/src/api/conversationRetryApi.test.ts",
       "apps/live-control-ui/src/api/conversationWorkPlanApi.test.ts",
+      "apps/live-control-ui/src/api/documentReceipts.test.ts",
       "apps/live-control-ui/src/api/exactRunCandidateProjectionApi.test.ts",
       "apps/live-control-ui/src/api/exactRunCorrectionIdentity.test.ts",
       "apps/live-control-ui/src/api/extractPromoteApi.test.ts",
