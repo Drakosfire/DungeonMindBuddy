@@ -1231,3 +1231,79 @@ it("builds from observed dice once, requires applying edits, and detaches manual
   expect(saved.starting_scores).toBeUndefined();
   write.mockRestore();offer.mockRestore();
 });
+
+it("applies explicit skill choices only, including an overlapping background grant",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const ids={program:"a".repeat(64),owner:"fighter",domain:"soldier"};
+  const menu={...ids,allowed:["skill_athletics","skill_insight","skill_perception"],fixed:["skill_athletics"],
+    labels:{skill_athletics:"Athletics",skill_insight:"Insight",skill_perception:"Perception"},count:2};
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json(menu));
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,level:1,background:"Soldier",classes:"Fighter 1"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Starting skills");
+  expect(offer).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  summary.closest("dialog")!.open=true;
+  const panel=within(summary.parentElement!);
+  fireEvent.click(await panel.findByRole("checkbox",{name:"Insight"}));
+  expect(offer.mock.calls[0][1]).toBe("/starting-skills");
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  expect(panel.getByText("Apply skills · 1/2")).toBeDisabled();
+  fireEvent.click(panel.getByText("Discard skills"));
+  expect(screen.getByText("Save new version")).toBeEnabled();
+  fireEvent.click(panel.getByRole("checkbox",{name:"Insight"}));
+  fireEvent.click(panel.getByRole("checkbox",{name:/Athletics.*Soldier/}));
+  expect(panel.getByRole("checkbox",{name:"Perception"})).toBeDisabled();
+  fireEvent.click(panel.getByText("Apply skills · 2/2"));
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.starting_skills).toEqual({...ids,selected:["skill_athletics","skill_insight"]});
+  expect(saved.skills).toEqual(prior.sheet.skills);
+  write.mockRestore();offer.mockRestore();
+});
+
+it.each([false,true])("retains printed skills and discards stale class comparisons (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const sheet={...records[1].sheet,level:1,skills:{Athletics:6},starting_skills:{
+    owner:"fighter",program:"a".repeat(64),domain:"soldier",selected:["skill_athletics","skill_insight"]}};
+  const record={...records[1],sheet,progression:{total:1,bonus:2,
+    core_skills:{Athletics:{value:4,sources:["Fighter","Soldier"]},Insight:{value:3,sources:["Fighter"]}}}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const section=screen.getByText("Saving throws & skills");
+  fireEvent.click(section);
+  expect(section.parentElement).toHaveTextContent("Athletics · Fighter + Soldier");
+  expect(section.parentElement).toHaveTextContent("Sheet +6 · Core +4");
+  expect(section.parentElement).toHaveTextContent("Core +3");
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:2}}} {...props}/>);
+  expect(section.parentElement).toHaveTextContent("Showing recorded skills.");
+  expect(section.parentElement).not.toHaveTextContent("Core +4");
+  expect(section.parentElement).toHaveTextContent("+6");
+});
+
+it("detaches skill choices if the background changed while temporarily hiding levels",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const prior={...records[0],sheet:{...records[0].sheet,level:1,background:"Soldier",classes:"Fighter 1",
+    starting_skills:{program:"a".repeat(64),owner:"fighter",domain:"soldier",selected:["skill_athletics","skill_insight"]}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  await screen.findByText("Starting skills · recorded");
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  fireEvent.click(screen.getByText("Other saved fields"));
+  fireEvent.change(screen.getByLabelText("Background"),{target:{value:"Sage"}});
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  expect(screen.queryByText("Starting skills · recorded")).toBeNull();
+  expect(screen.getByLabelText("Background")).toHaveValue("Sage");
+});

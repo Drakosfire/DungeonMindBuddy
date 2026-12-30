@@ -25,8 +25,9 @@ export interface ClassSchedule {
   level:number; pending:boolean; selected?:string; starting?:boolean;
   entries:{level:number;title:string;repeat:boolean}[];
 }
+export type CoreSkills=Record<string,{sources:string[];value:number}>;
 export interface Snapshot {
-  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
+  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

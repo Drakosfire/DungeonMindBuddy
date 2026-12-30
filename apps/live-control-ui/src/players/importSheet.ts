@@ -11,7 +11,9 @@ export type Assignment={
   program:string;method:keyof typeof scoreMethods;domain:string;
   base:Record<string,number>;delta:Record<string,number>;rolls?:number[][];
 };
+export type TrainingChoice={program:string;owner:string;domain:string;selected:string[]};
 export interface Sheet {
+  starting_skills?:TrainingChoice;
   starting_scores?:Assignment;
   starting_class?:string; subclasses?:Record<string,string>;
   name: string; player: string; level: number | null; classes: string; species: string; background: string;
