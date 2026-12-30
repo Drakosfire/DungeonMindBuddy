@@ -2,6 +2,19 @@
 
 ### H4 and H5 · Every legal first-level configuration
 
+**Verified offline** · [Findings and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/population).
+All 432 class, species and background combinations and 2,177,280 adjusted
+standard arrays checked. Strict reconstruction covered 10,571 distinct
+configurations and every encountered option. Two deterministic runs
+matched. These checks sample interactions across dependent domains.
+No whole character is certified.
+
+Buddy projected 12 standard roots, 24 forms and the expected Dash
+distance in 10,931 isolated checks. All 18 installed payment alternatives
+appeared. Of 211 class spell memberships, 42 passed the attack or save
+screen. Ten were held and 159 were outside those readers. Preserve
+separate eligibility, payment, timing and execution evidence. No deployment.
+
 **Goal** · Given any legal SRD 5.2.1 first-level selection, construct
 its choices, capabilities and obligations from Gold. Verify what the
 engine and Combat can resolve. Keep missing semantics visible in the
