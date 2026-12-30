@@ -303,36 +303,10 @@ def test_two_saved_pages_hold_every_revision(
     from application_state.content import pages
     from apps.live_control_server.services import corpus_support as support
 
-    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
-    world, earlier = _committed_source(tmp_path, markdown="Nera received a token at the harbor.\n")
-    space = world.world_id
-    campaign = "voyage"
-
-    def recap(page, session, owner):
-        saved = pages.snapshot_page(page.document_id, world_id=space)
-        pages.update_page(
-            page.document_id, world_id=space, expected_revision=page.revision,
-            metadata=saved.metadata.model_copy(update={"document_class": "recap"}),
-            recap_campaign_id=campaign, recap_session=session,
-        )
-        selected = native.get_committed_page_snapshot(tmp_path, page.document_id)
-        return native.admit_native_world_source(
-            tmp_path, page.document_id, expected_revision=selected.loaded_revision,
-            expected_body_sha256=selected.content_sha256, expected_campaign_id=owner,
-        )
-
-    first = recap(earlier, 1, space)
-    repo = worker.native.repository()
-    convert_lane(repo.record_database, space, first.published_revision_id)
-    _, active = _committed_source(
-        tmp_path, world=world, provisioned=True, markdown="Nera returned the token she received.\n",
-        campaign_id=campaign,
-    )
-    latest = recap(active, 2, campaign)
-    binding = worker.native.binding(space)
-    def authorize(managed, selected):
-        assert managed == selected == space
-    fence = support.SavedPages(tmp_path, binding, (latest, first), (campaign, space), campaign, authorize)
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    earlier = first
+    active = latest
+    space, campaign, binding = first.world_id, fence.campaign, fence.binding
     groups = tuple(
         (_span(native.get_committed_page_snapshot(tmp_path, page.document_id).markdown.encode(), passage),)
         for page, passage in ((active, b"Nera returned the token"), (earlier, b"Nera received a token"))
@@ -384,3 +358,129 @@ def test_two_saved_pages_hold_every_revision(
     saved = worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=lambda: pytest.fail("retry"))
     assert saved.state == "published"
     assert saved.payload["result"]["child_revision_id"] == document.current(repo, binding).revision_id == saved_head
+
+
+def test_claim_campaign_readback(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch
+):
+    from apps.live_control_server.services import corpus_claim_writer
+    from apps.live_control_server.services.automatic_markdown_commit import PRODUCER
+    from apps.live_control_server.services.automatic_record_identity import select
+    from graph_memory.extraction.corpus_reader import reader
+    from tests.test_corpus_reader import claim, response
+
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    binding = fence.binding
+
+    def source(page, session):
+        snapshot = native.get_committed_page_snapshot(tmp_path, page.document_id)
+        return reader.Source(
+            page.world_id,
+            "voyage",
+            page.document_id,
+            str(page.loaded_revision),
+            page.body_sha256,
+            session,
+            True,
+            snapshot.markdown,
+        )
+
+    def extract(session):
+        outputs = iter(
+            [
+                response({"needs": []}),
+                response(
+                    {
+                        "records": [
+                            claim(
+                                actor="Nera",
+                                predicate="returned",
+                                target="token",
+                                reporter="Sol",
+                                now=[f"{session}.1"],
+                                past=["1.1"],
+                                answers=[],
+                                text="Nera returned the token she received.",
+                                uncertainty="Return location uncertain",
+                            )
+                        ],
+                        "decisions": [],
+                    }
+                ),
+            ]
+        )
+        return reader.read(
+            source(latest, session), [source(first, 1)], respond=lambda _: next(outputs)
+        )
+
+    with pytest.raises(ValueError, match="Source session differs"):
+        corpus_claim_writer.prepare(repo, fence, extract(3), "0", "test:wrong-session")
+    result = extract(2)
+    with pytest.raises(ValueError, match="extra saved document"):
+        corpus_claim_writer.prepare(
+            repo, replace(fence, pages=(latest,)), result, "0", "test:missing"
+        )
+    changed = replace(
+        result,
+        passages={**result.passages, "1.1": replace(result.passages["1.1"], start=3)},
+    )
+    with pytest.raises(ValueError, match="coordinates"):
+        corpus_claim_writer.prepare(repo, fence, changed, "0", "test:stale")
+    context, packet = corpus_claim_writer.prepare(
+        repo, fence, result, "0", "test:statement"
+    )
+    saved = document.commit(
+        repo, binding, context, packet, fence, PRODUCER, "test:statement"
+    )
+    key = saved.object_results[0].durable_object_id
+    _, assertions, _ = select(repo, binding, "voyage")._subject(key)
+    (summary,) = [a for a in assertions if a.predicate == "dnd5e:summary"]
+    assert summary.value.value.startswith("Historical connection · Reported · Sol")
+    structured = summary.metadata.domain_metadata[0].payload
+    assert structured["statement"]["uncertainty"] == "Return location uncertain"
+    assert structured["earlier"] == tuple(
+        context["companion_documents"][0]["evidence_ref_ids"]
+    )
+    assert set(structured["current"] + structured["earlier"]) == set(
+        summary.metadata.evidence_ref_ids
+    )
+    for other in ("other", None):
+        _, assertions, _ = select(repo, binding, other)._subject(key)
+        assert not assertions
+
+
+def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_support as support
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, earlier = _committed_source(tmp_path, markdown="Nera received a token at the harbor.\n")
+    space = world.world_id
+    campaign = "voyage"
+
+    def recap(page, session, owner):
+        saved = pages.snapshot_page(page.document_id, world_id=space)
+        pages.update_page(
+            page.document_id, world_id=space, expected_revision=page.revision,
+            metadata=saved.metadata.model_copy(update={"document_class": "recap"}),
+            recap_campaign_id=campaign, recap_session=session,
+        )
+        selected = native.get_committed_page_snapshot(tmp_path, page.document_id)
+        return native.admit_native_world_source(
+            tmp_path, page.document_id, expected_revision=selected.loaded_revision,
+            expected_body_sha256=selected.content_sha256, expected_campaign_id=owner,
+        )
+
+    first = recap(earlier, 1, space)
+    repo = worker.native.repository()
+    convert_lane(repo.record_database, space, first.published_revision_id)
+    _, active = _committed_source(
+        tmp_path, world=world, provisioned=True, markdown="Nera returned the token she received.\n",
+        campaign_id=campaign,
+    )
+    latest = recap(active, 2, campaign)
+    binding = worker.native.binding(space)
+    def authorize(managed, selected):
+        assert managed == selected == space
+    fence = support.SavedPages(tmp_path, binding, (latest, first), (campaign, space), campaign, authorize)
+    return first, latest, fence, repo
