@@ -935,9 +935,10 @@ it("reconnects the saved Players read but never replays a preview",async()=>{
 
 it.each([false,true])("keeps the printed and derived proficiency on the exact sheet (combat=%s)",combat=>{
   const show=(proficiency:number|null,bonus?:number,total=6)=>{
-    const record={...records[0],sheet:{...records[0].sheet,classes:"Bard 4 / Fighter 2",level:6,proficiency},
+    const record={...records[1],sheet:{...records[1].sheet,classes:"Bard 4 / Fighter 2",level:6,proficiency},
       progression:bonus===undefined?undefined:{bonus,total}};
-    return <CharacterSheet pending world="test" catalog={{...data,sheets:[record]}} record={record}
+    const current={...records[0],sheet:{...record.sheet,classes:"Other 6",proficiency:4}};
+    return <CharacterSheet pending world="test" catalog={{...data,sheets:[current]}} record={record}
       combatSpells={combat?()=>null:undefined}/>;
   };
   const view=render(show(2,3));
