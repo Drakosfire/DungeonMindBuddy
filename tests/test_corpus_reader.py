@@ -143,6 +143,7 @@ def test_one_reference_call_preserves_siblings_and_filters_bad_links():
         return response({"brief": "B", "assertions": items})
 
     r = reader.read(page(2, recap=False), [page(1, recap=False)], respond=respond)
+    assert requests[0]["input"].startswith("Return one JSON object.\n")
     assert len(requests) == 1 and all(
         v not in json.dumps(requests)
         for v in ("page-secret", "rev-secret", "world-secret", "campaign-secret")
