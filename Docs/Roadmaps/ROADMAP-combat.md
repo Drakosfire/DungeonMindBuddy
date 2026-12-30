@@ -1,5 +1,27 @@
 # Combat Tracker
 
+### H4 and H5 · Automatic capability binding
+
+**Goal** · Starting from accepted character facts and supported Gold relationships,
+offer and execute existing mechanics through the same verified grant. Preserve
+the source, each independent price, the exact item and the current revision.
+
+1. Derive eligibility from typed class, ability, list, feature and mastery
+   relationships. Preserve the evidence for every provider.
+2. Qualify against installed actions in RulesEngine. Separate absent mechanics,
+   missing evidence, unavailable resources and ready choices.
+3. Share stable character evidence between Players and Combat. Recheck the
+   locked revision, selection, turn and balances before spending.
+4. Bind selected mastery to equipped instances. Verify Nick, Vex, Sap,
+   independent copies, ammunition, expiry, reload and Undo.
+5. Freeze implementation for the [twelve characters](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/sheets.md).
+   Reconcile 988 rows, 64 spell entries, six class holds and 11 mastery choices.
+   Keep unsupported consequences held. Record the single catalog delta,
+   regressions, warm switching under 50 ms and signed-in release evidence.
+
+Use Ember and Fern for class permissions, Rowan for equipment and the rest
+for transfer. No name dispatch, inferred loadout or unreviewed grant.
+
 ### H4 and H5 · Conditional first-level obligations
 
 **Goal** · Prove the eight conditional [clauses](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/clauses.txt) in the existing isolated service replay.
