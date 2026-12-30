@@ -250,7 +250,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
-          <details><summary>Other saved fields</summary><Fields sheet={draft} set={setDraft} extras/></details>
+          <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
         </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><ClassChoices world={world} catalog={catalog} sheet={draft} set={setDraft}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>
           {draft.level===1&&<>
