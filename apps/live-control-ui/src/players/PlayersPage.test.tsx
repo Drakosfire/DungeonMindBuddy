@@ -3,6 +3,7 @@ import * as live from "../api/liveApi";
 import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Players} from "./PlayersPage";
+import {CharacterSheet} from "./SheetView";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
@@ -930,4 +931,25 @@ it("reconnects the saved Players read but never replays a preview",async()=>{
     expect(await screen.findByText("Preview interrupted")).toBeVisible();
     expect(read.mock.calls.map(call=>call[3])).toEqual([false,false,true]);
   }finally{read.mockRestore();}
+});
+
+it.each([false,true])("keeps the printed and derived proficiency on the exact sheet (combat=%s)",combat=>{
+  const show=(proficiency:number|null,bonus?:number,total=6)=>{
+    const record={...records[0],sheet:{...records[0].sheet,classes:"Bard 4 / Fighter 2",level:6,proficiency},
+      progression:bonus===undefined?undefined:{bonus,total}};
+    return <CharacterSheet pending world="test" catalog={{...data,sheets:[record]}} record={record}
+      combatSpells={combat?()=>null:undefined}/>;
+  };
+  const view=render(show(2,3));
+  const line=()=>screen.getByText("Proficiency bonus");
+  expect(line()).toHaveTextContent("Sheet +2 · SRD +3");
+  view.rerender(show(null,3));
+  expect(line()).toHaveTextContent("Proficiency bonus SRD +3");
+  view.rerender(show(3,3));
+  expect(line()).toHaveTextContent(/^Proficiency bonus \+3$/);
+  expect(screen.getByTitle("SRD 5.2.1 · Level 6")).toHaveTextContent("+3");
+  view.rerender(show(2,3,5));
+  expect(line()).toHaveTextContent(/^Proficiency bonus \+2$/);
+  view.rerender(show(null));
+  expect(line()).toHaveTextContent("Proficiency bonus —");
 });
