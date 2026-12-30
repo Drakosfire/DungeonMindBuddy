@@ -31,17 +31,18 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
   const [current,choose]=useState<string[]>([]),[busy,wait]=useState(false),[problem,warn]=useState("");
   const pending=useRef<AbortController|null>(null);
   const {native_world_id,binding_version}=catalog;
-  const context={starting_scores:sheet.starting_scores,native_world_id,binding_version,classes,level,background,elective_choices};
+  const order=sheet.class_path?{class_path:sheet.class_path,starting_class:sheet.starting_class}:{};
+  const context={...order,starting_scores:sheet.starting_scores,native_world_id,binding_version,classes,level,background,elective_choices};
   useEffect(()=>{
     if(!attempt)return;
     const controller=new AbortController(),signal=controller.signal;
     fail("");
     void api(world,"/starting-skills",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({native_world_id,binding_version,classes,level,background,...(elective_choices?{species:sheet.species,subclasses:sheet.subclasses,elective_choices,starting_scores:sheet.starting_scores}:{})}),signal})
+      body:JSON.stringify({...order,native_world_id,binding_version,classes,level,background,...(elective_choices?{species:sheet.species,subclasses:sheet.subclasses,elective_choices,starting_scores:sheet.starting_scores}:{})}),signal})
       .then(r=>r.json()).then(result=>{if(!signal.aborted)show(result);})
       .catch(e=>{if(!signal.aborted)fail(message(e));});
     return ()=>controller.abort();
-  },[world,native_world_id,binding_version,classes,level,background,attempt,elective_choices,sheet.species,sheet.subclasses,sheet.starting_scores]);
+  },[world,native_world_id,binding_version,classes,level,background,attempt,elective_choices,sheet.species,sheet.subclasses,sheet.starting_scores,sheet.class_path,sheet.starting_class]);
   useEffect(()=>()=>pending.current?.abort(),[]);
   function discard(){
     pending.current?.abort();pending.current=null;wait(false);warn("");offer(undefined);
@@ -100,7 +101,7 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
       <fieldset disabled={busy}>
         {step?<p role="status"><strong>{step.label}</strong> · {step.id[1]?"Level "+step.id[1]:"Origin"} · Choose {step.count}</p>:<>
           <p>{background} grants {menu.fixed.map(k=>menu.labels[k]).join(" and ")}.</p>
-          <small>Choose {menu.count} from {classes}. Overlapping training adds proficiency once.</small>
+          <small>Choose {menu.count} from {sheet.class_path?menu.owner.charAt(0).toUpperCase()+menu.owner.slice(1):classes}. Overlapping training adds proficiency once.</small>
         </>}
         {step?.insufficient?<p>Too few eligible skills. Review earlier choices or keep the printed values.</p>:
         <div className="pc-skill-list">{domain.allowed.map(k=>{
