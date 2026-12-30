@@ -107,10 +107,20 @@ skills used the earned selection directly. Warm repeat switches
 took 14–17 ms with no later changes. Investigate first-pass changes.
 
 **Advancement scores** · [Seven compiled rules](https://github.com/Drakosfire/RulesIngestion/pull/501)
-cover eleven grants. Verify the chronological worker before
-offering an optional history in Players. Show derived scores beside
-printed values on the shared sheet. Keep eligibility separate
-from unrelated feat benefits and temporary changes.
+cover eleven grants. [Live score advancement](../Reports/REPORT-rank-projection.md#live-score-advancement)
+verified on a level-four Fighter draft with split increases and
+training. All 24 warm switches took 15–20 ms with no later changes.
+
+**Gains through advancement** · [Goal](https://github.com/Drakosfire/RulesIngestion/pull/505).
+The growth compiler verifies the attained-level basis. The existing
+worker uses a constant score. Combine the verified assignment and
+earned improvements with the initial gain, fixed gains and observed
+dice. Credit modifier increases at the attained level. A rolled gain
+at the minimum can distinguish this from recalculation at the final
+score. Check Fighter and Wizard, freeze and test ten other classes
+at every level. Preserve legacy queries, ambiguous fixed gains and
+the distinction between derived base HP, sheet HP and live HP.
+Keep multiclass chronology and additional benefits separate.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
