@@ -2337,7 +2337,7 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
     from tests.test_typed_remember import stream
 
     vote = flash.decode(stream(dict(action="read_saved_lineup")))
-    for recorded, swapped in ((old, current), (current, old)):
+    for recorded, swapped in ((old, current), (current, old), (prior, current), (current, prior)):
         vote.validate_menu(recorded, captured=flash.body(recorded))
         with pytest.raises(ValueError, match="Changed Flash request"):
             vote.validate_menu(recorded, captured=flash.body(swapped))
