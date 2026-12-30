@@ -1,8 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
-import {api,type Catalog} from "./api";
+import {api,type Catalog,type SourceChoices} from "./api";
+import {ReplacementRules} from "./Spells";
 import type {Sheet,SpellRoster} from "./importSheet";
 
-type Source={rank:number;book:boolean;cantrips:number;prepared:number;options:{id:string;label:string;tier:number}[]};
+type Source=Pick<SourceChoices,"change"|"cantrip_change">&{rank:number;book:boolean;cantrips:number;prepared:number;options:{id:string;label:string;tier:number}[]};
 type Menu={program:string;sources:Record<string,Source>};
 const title=(owner:string)=>owner.charAt(0).toUpperCase()+owner.slice(1);
 
@@ -22,6 +23,7 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
     if(event.key==="Escape"){event.preventDefault();event.stopPropagation();cancel();}
   }}>
     <strong>{title(owner)} · {menu.rank}</strong>
+    <ReplacementRules label={title(owner)} source={menu}/>
     <div className="pc-row" aria-live="polite">
       {!!menu.cantrips&&<>Cantrips {cantrips.length}/{menu.cantrips} · </>}
       Prepared {prepared.length}/{menu.prepared}
@@ -54,8 +56,56 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
   </div>;
 }
 
+type Budget={within_limit:boolean;removed:number;allowance:number;growth:number};
+
+function CheckChange({world,catalog,sheet,owner,before,after}:{
+  world:string;catalog:Catalog;sheet:Sheet;owner:string;before:SpellRoster;after:SpellRoster;
+}){
+  const [result,show]=useState<{prepared:Budget;cantrips?:Budget}>();
+  const [busy,work]=useState(false);
+  const [error,fail]=useState("");
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  const moment=before.rank===after.rank?"refresh":"advance";
+
+  async function compare(){
+    const controller=new AbortController();
+    pending.current=controller;
+    const {signal}=controller;
+    fail("");work(true);
+    try{
+      const response=await api(world,"/class-options",{method:"POST",signal,headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
+          classes:sheet.classes,level:sheet.level,view:"compare_spells",owner,moment,before,after})});
+      const data=await response.json();
+      const valid=(row:Budget)=>row&&typeof row.within_limit==="boolean"&&
+        [row.allowance,row.removed,row.growth].every(n=>Number.isInteger(n)&&n>=0);
+      if(!valid(data?.prepared)||(after.cantrips.length?!valid(data.cantrips):data.cantrips!==undefined))
+        throw Error("Spell comparison unavailable. Retry.");
+      if(!signal.aborted)show(data);
+    }catch(e){
+      if(!signal.aborted)fail(e instanceof Error?e.message:"Couldn’t compare these lists.");
+    }finally{if(!signal.aborted)work(false);}
+  }
+  const describe=(name:string,row:Budget)=><div role={row.within_limit?"status":"alert"}>
+    {name} · {row.removed} replaced, {row.allowance} allowed{row.growth?" · "+row.growth+" new":""}
+    {!row.within_limit&&" · Over limit"}
+  </div>;
+  const event=moment==="refresh"?"Long Rest":title(owner)+" level gain";
+  return result?<div>
+    <small>{event} · Compared with saved list</small>
+    {result.cantrips&&describe("Cantrips",result.cantrips)}
+    {describe("Prepared",result.prepared)}
+    {(!result.prepared.within_limit||result.cantrips?.within_limit===false)&&"Edit your choices or keep this as a sheet correction."}
+  </div>:<>
+    <button type="button" disabled={busy} onClick={compare}>{busy?"Checking…":"Check "+event}</button>
+    {error&&<small role="alert">{error}</small>}
+  </>;
+}
+
 // One draft per class. Remount when class levels or the World binding change.
-export function SpellChoices({world,catalog,sheet,set,mark}:{
+export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
+  baseline?:Sheet["spell_rosters"];
   world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;mark:(v:boolean)=>void;
 }){
   const [attempt,load]=useState(0);
@@ -105,10 +155,15 @@ export function SpellChoices({world,catalog,sheet,set,mark}:{
     {owner&&menu?<Picker owner={owner} menu={menu.sources[owner]} program={menu.program}
       saved={saved?.[owner]} apply={list=>record(owner,list)} cancel={()=>choose("")}/>:
       owners.map(key=>{
-        const source=menu?.sources[key], prior=saved?.[key];
+        const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
           {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
+          {original&&prior&&source&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
+            original.program===menu.program&&[0,1].includes(prior.rank-original.rank)&&
+            JSON.stringify(original)!==JSON.stringify(prior)&&
+            <CheckChange key={JSON.stringify([original,prior])} before={original} after={prior}
+              owner={key} world={world} catalog={catalog} sheet={sheet}/>}
           {prior&&<button type="button" onClick={()=>record(key)}>Clear {title(key)} list</button>}
         </div>;
       })}
