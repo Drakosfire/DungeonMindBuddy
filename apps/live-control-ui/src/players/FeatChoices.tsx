@@ -83,6 +83,7 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
     <summary>Feats & styles{view?" · choosing":prior?" · recorded":""}</summary>
     {!view&&!busy&&<>
       <small>Check earned choices against one class and its background. Printed values stay as entered.</small>
+      {prior?.gains&&<small>Clearing feats also clears HP gains.</small>}
       <div className="pc-row"><button type="button" onClick={()=>ask([])}>{prior?"Choose again":"Choose feats"}</button>
         {prior&&<button type="button" onClick={()=>{discard();set(s=>withoutFeats(previous.length?untrained(s):s));}}>
           {previous.length?"Clear feats and training":"Clear feats"}</button>}</div>
@@ -117,8 +118,9 @@ export function FeatChoices({world,catalog,sheet,set,mark}:{
       </>:view.pending_branch?<p>Choose a subclass to check level {view.pending_branch}.</p>:<>
         {reset&&<p>This changes your training. Choose skills again after applying.</p>}
         {!!view.electives.length&&<p>Choose the granted proficiencies in Starting skills.</p>}
+        {view.advancement&&<small>After applying, record fixed or rolled HP in HP gains.</small>}
         <button type="button" onClick={()=>{
-          set(s=>({...reset?untrained(s):s,elective_choices:{...view.identity,choices:picks}}));discard();
+          set(s=>({...reset?untrained(s):s,elective_choices:{...view.identity,choices:picks,...(prior?.gains?{gains:prior.gains}:{})}}));discard();
         }}>Apply feats</button>
       </>}
       {!allocation&&!!picks.length&&<button type="button" onClick={()=>ask(picks.slice(0,-1))}>Back</button>}

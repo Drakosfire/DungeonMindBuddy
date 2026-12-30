@@ -8,6 +8,7 @@ import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {SkillChoices,untrained} from "./SkillChoices";
 import {ScoreBuilder,manual,sameAssignment} from "./ScoreBuilder";
 import {FeatChoices,withoutFeats} from "./FeatChoices";
+import {GainChoices} from "./GainChoices";
 import {Changes,labels} from "./SheetView";
 
 export type Mode="add"|"update"|"source"|"correct";
@@ -128,7 +129,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [building,mark]=useState(false),[selecting,markSkills]=useState(false);
   const [electing,markFeats]=useState(false);
-  const choosing=building||selecting||electing;
+  const [gaining,markGains]=useState(false);
+  const choosing=building||selecting||electing||gaining;
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
@@ -257,17 +259,25 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
-        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting||electing}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
+        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={selecting||electing||gaining}><ClassChoices world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
           {!!draft.level&&
-            <fieldset className="pc-wide" disabled={selecting||electing}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
+            <fieldset className="pc-wide" disabled={selecting||electing||gaining}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={building||selecting}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building||selecting||gaining}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
               set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores])}/></fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={building||electing}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+          {draft.elective_choices?.advances&&<fieldset className="pc-wide" disabled={building||electing||selecting}>
+            <GainChoices world={world} catalog={catalog} sheet={draft} mark={markGains}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.starting_scores,
+                draft.level,draft.classes,draft.background,draft.species,draft.subclasses,draft.elective_choices.choices])}
+              set={gains=>setDraft(current=>current?.elective_choices?
+                {...current,elective_choices:{...current.elective_choices,gains}}:current)}/>
+          </fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.elective_choices])}/></fieldset>}</>}/>}
+        {prior?.sheet.elective_choices?.gains&&(levelFree||!draft.elective_choices?.gains)&&<p>HP gains removed from this revision.</p>}
         {!levelFree&&prior?.sheet.elective_choices&&!draft.elective_choices&&<p>Feat choices removed. Choose again or keep only printed values.</p>}
         {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
         {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),level:null}:draft}/>}
@@ -275,6 +285,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}
       {building&&<p role="status">Apply or discard your starting scores to save.</p>}
+      {gaining&&<p role="status">Apply or discard HP gains to save.</p>}
       {electing&&<p role="status">Apply or discard your feats to save.</p>}
       {selecting&&<p role="status">Apply or discard your starting skills to save.</p>}
       <button className="pc-gold" disabled={choosing||!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
