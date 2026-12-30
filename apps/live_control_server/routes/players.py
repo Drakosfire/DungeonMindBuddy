@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
-from apps.live_control_server.services.progression import compare_progression
+from apps.live_control_server.services.progression import class_options, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
@@ -123,6 +123,25 @@ def roster(
         return {**catalog(scope, version, principal), "sheets": sheets}
 
 
+class ClassRanks(store.Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0, strict=True)
+    classes: store.Text
+    level: int = Field(ge=1, le=20, strict=True)
+
+
+@router.post("/class-options")
+def options(request: Request, response: Response, world_id: str, body: ClassRanks):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            return class_options(body.classes, body.level)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
 @router.get("/source")
 def source(request: Request, world_id: str, pc_id: str, revision: int):
     with authorized(request, world_id) as (_, scope, _version):
@@ -207,9 +226,6 @@ def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
             body, pdf = decode_sheet(raw, binary)
-            # Reader-first rollout. A prior release cannot read new JSON keys.
-            if body.sheet.starting_class is not None or body.sheet.subclasses:
-                raise ValueError("Class choice editing is not enabled")
             if (body.sheet.level is None) != body.level_free:
                 raise ValueError("Confirm whether this sheet uses a level")
         except (ValidationError, ValueError):
@@ -219,6 +235,10 @@ def save(request, world_id, raw, binary=False):
             version,
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            validate_choices(body.sheet)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         validate_pdf(pdf)
         canonical = json.dumps(
             [

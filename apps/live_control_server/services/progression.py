@@ -325,11 +325,12 @@ def _schedule(ranks, total, selected, domains):
     return schedules
 
 
-def _observed(ranks, total, sheet):
+def _observed(ranks, total, sheet, *, saving=False):
     if sheet.starting_class is not None and sheet.starting_class not in dict(ranks):
         raise _Unsupported
-    if sheet.subclasses:
-        result = _schedule(ranks, total, sheet.subclasses, _domains(ranks, total))
+    if saving or sheet.subclasses:
+        # A cached public menu alone cannot validate a new revision.
+        result = _schedule(ranks, total, sheet.subclasses or {}, _domains(ranks, total))
     else:
         result = deepcopy(_milestones(ranks, total))
     if sheet.starting_class is not None:
@@ -386,6 +387,41 @@ def _growth(ranks, total, abilities, first=None):
     ):
         raise _Unsupported
     return data
+
+
+def class_options(classes, level):
+    ranks = ranks_for({"classes": classes, "level": level})
+    if not ranks or level is None:
+        raise ValueError(
+            "Enter each class and its level. The levels must add up to the character level."
+        )
+    keys = tuple(sorted(ranks.items()))
+    try:
+        options = _domains(keys, level)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Class choices unavailable for these ranks. Check the class names and levels."
+        ) from exc
+    return [dict(key=k, level=n, options=options.get(k, {}).copy()) for k, n in keys]
+
+
+def validate_choices(sheet):
+    if sheet.starting_class is None and not sheet.subclasses:
+        return
+    try:
+        rows = class_options(sheet.classes, sheet.level)
+        ranks = tuple((row["key"], row["level"]) for row in rows)
+        if sheet.starting_class is not None and len(rows) < 2:
+            raise ValueError("Only multiclass sheets need a starting class.")
+        _observed(ranks, sheet.level, sheet, saving=True)
+    except ApplicationStateConflictError as exc:
+        raise ValueError(
+            "Couldn’t verify class choices. Try again or clear them to save without them."
+        ) from exc
+    except _Unsupported as exc:
+        raise ValueError(
+            "Review Class choices. A selection does not apply to these classes or levels."
+        ) from exc
 
 
 def compare_progression(snapshots):

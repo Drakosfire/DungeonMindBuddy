@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {ReadingView,type Preview as UploadPreview} from "./Reading";
-import {acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
+import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {Changes,labels} from "./SheetView";
 
@@ -31,7 +31,73 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
     <button type="button" disabled={page===pdf.numPages} onClick={()=>setPage(page+1)} aria-label="Next page">→</button>
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
-function Fields({sheet:p,set,extras=false}:{sheet:Sheet;extras?:boolean;set:(s:Sheet)=>void}) {
+type ClassRow={key:string;level:number;options:Record<string,string>};
+
+function withoutChoices(sheet:Sheet){
+  const next={...sheet};
+  delete next.starting_class;
+  delete next.subclasses;
+  return next;
+}
+
+// Keyed by World binding and rank fields. A response for an old draft
+// must never offer choices for a new one.
+function ClassChoices({world,catalog,sheet,set}:{
+  world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void
+}){
+  const [rows,show]=useState<ClassRow[]>(),[error,fail]=useState("");
+  const [attempt,load]=useState(0);
+  const {native_world_id,binding_version}=catalog;
+  const {classes,level,starting_class,subclasses}=sheet;
+  const recorded=!!starting_class||!!Object.keys(subclasses??{}).length;
+  useEffect(()=>{
+    if(!attempt)return;
+    const controller=new AbortController();
+    const signal=controller.signal;
+    fail("");
+    void api(world,"/class-options",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({native_world_id,binding_version,classes,level}),signal})
+      .then(r=>r.json()).then(data=>{if(!signal.aborted)show(data);})
+      .catch(e=>{if(!signal.aborted)fail(message(e));});
+    return ()=>controller.abort();
+  },[attempt,world,native_world_id,binding_version,classes,level]);
+  if(!recorded&&(!classes.trim()||!level))return null;
+  const unavailable=rows&&((starting_class&&(rows.length<2||!rows.some(r=>r.key===starting_class)))||
+    Object.entries(subclasses??{}).some(([k,v])=>!rows.some(r=>r.key===k&&Object.hasOwn(r.options,v))));
+  const change=(owner:string,value:string)=>{
+    const next={...sheet}, picks={...subclasses};
+    if(value)picks[owner]=value;
+    else delete picks[owner];
+    if(Object.keys(picks).length)next.subclasses=picks;
+    else delete next.subclasses;
+    set(next);
+  };
+  const title=(key:string)=>key.charAt(0).toUpperCase()+key.slice(1);
+  return <details className="pc-choices" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
+    <summary>Class choices{recorded?" · recorded":""}</summary>
+    {error?<div>{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
+      !rows?<small>Checking class levels…</small>:<>
+        {unavailable&&<p role="alert">The recorded choices don’t fit these levels. Restore the previous levels or clear the choices.</p>}
+        {rows.length>1&&<label>Starting class
+          <select value={starting_class??""} onChange={e=>{
+            const next={...sheet};
+            if(e.target.value)next.starting_class=e.target.value;
+            else delete next.starting_class;
+            set(next);
+          }}>
+            <option value="">Unknown</option>
+            {rows.map(r=><option key={r.key} value={r.key}>{title(r.key)}</option>)}
+          </select></label>}
+        {rows.map(({key,options})=>Object.entries(options).map(([value,label])=>
+          <label key={value}><input type="checkbox" checked={subclasses?.[key]===value}
+            onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
+        {rows.length===1&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
+      </>}
+    {recorded&&<button type="button" onClick={()=>set(withoutChoices(sheet))}>Clear class choices</button>}
+  </details>;
+}
+
+function Fields({sheet:p,set,extras=false,choices}:{sheet:Sheet;set:(s:Sheet)=>void;extras?:boolean;choices?:React.ReactNode}) {
   const numbers=["level","ac","max_hp","current_hp","initiative","proficiency","gold"];
   return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].filter(k=>!extras||!["name","player","level"].includes(k)).map(k=>{
     const number=numbers.includes(k);
@@ -41,6 +107,7 @@ function Fields({sheet:p,set,extras=false}:{sheet:Sheet;extras?:boolean;set:(s:S
         max={k==="level"?20:undefined} placeholder={k==="player"?"Optional":"Unknown"}
         value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...p,[k]:number?numeric(e.target.value):e.target.value})}/></label>;
   })}
+  {choices}
   {(["abilities","saves","senses","skills"] as const).map(k=><details key={k}><summary>{labels[k]} values</summary>
     <div className="pc-fields">{Object.entries(p[k]).map(([field,n])=><label key={field}>{field}
       <input type="number" value={n??""} onChange={e=>set({...p,[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
@@ -125,7 +192,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     if(!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:levelFree?{...draft,level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...withoutChoices(draft),level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -136,7 +203,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         catch{notice="Reading unconfirmed. Check Actions & features on this revision. Do not upload again.";}
       }
       done(saved,notice);
-    }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
+    }catch(e){if(!retry&&e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
@@ -168,13 +235,15 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           This sheet has no level</label>
         {levelFree?<div className="pc-fields">
           <p>Keep the PDF and its reading. History will use revision numbers.</p>
+          {(draft.starting_class||draft.subclasses)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
           <label>Character *<input required maxLength={256} value={draft.name}
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={setDraft} extras/></details>
-        </div>:<Fields sheet={draft} set={setDraft}/>}
-        {prior&&<Changes before={prior.sheet} after={levelFree?{...draft,level:null}:draft}/>}
+        </div>:<Fields sheet={draft} set={setDraft} choices={<ClassChoices world={world} catalog={catalog} sheet={draft} set={setDraft}
+          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>}/>}
+        {prior&&<Changes before={prior.sheet} after={levelFree?{...withoutChoices(draft),level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}

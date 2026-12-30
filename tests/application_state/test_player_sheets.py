@@ -293,3 +293,71 @@ def test_player_cleanup_rechecks_authority(application_state_dsn, change):
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
     assert source(scope, "scout", 1) == b"%PDF-same"
+
+def test_class_choice_revisions(application_state_dsn, monkeypatch):
+    import os
+    import json
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from apps.live_control_server.routes import players
+
+    import shutil
+
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed release")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    scope = Scope(world_id="test", native_world_id="one")
+    owner = SimpleNamespace(subject="example")
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((owner, scope, 1))
+    )
+    monkeypatch.setattr(players, "check", lambda *_: None)
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(
+        players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]}
+    )
+
+    def save(request):
+        return players.save(
+            None, "test", json.dumps(request).encode() + b"\n%PDF-test", True
+        )
+
+    sheet = dict(
+        name="Example",
+        level=6,
+        classes="Fighter 3 / Wizard 3",
+        extraction="manual",
+        abilities={"con": 14},
+    )
+    request = dict(
+        native_world_id="one",
+        binding_version=1,
+        graph_revision="r",
+        operation_id=str(uuid4()),
+        expected=0,
+        pc_id="pilot",
+        sheet=sheet,
+    )
+    original = save(request)
+    changed = dict(
+        sheet,
+        starting_class="wizard",
+        subclasses={"wizard": "evoker", "fighter": "champion"},
+    )
+    next_request = dict(request, operation_id=str(uuid4()), expected=1, sheet=changed)
+    current = save(next_request)
+    assert (
+        current.revision == 2
+        and save(next_request) == current
+        and save(request) == original
+    )
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(next_request, sheet=dict(changed, starting_class="fighter")))
+    assert history(scope, "pilot") == [current, original]
+    now, then = players.compare_progression(history(scope, "pilot"))
+    assert now["progression"]["growth"]["base"] == 44
+    assert then["progression"]["growth"]["hold"] == "initial_source"
+    for k in ("wizard", "fighter"):
+        assert now["progression"]["milestones"][k]["selected"]
+        assert then["progression"]["milestones"][k]["pending"]
