@@ -92,7 +92,8 @@ def test_distinct_light_strike():
     op = next_attack(1)
     result, _, _, linkage = resolve((updated, sheet, op, items), [15], [2])
     assert result.entities[1].hp == 10
-    assert len(result.expenditures) == len(draft.expenditures)
+    assert result.expenditures[:-1] == draft.expenditures
+    assert result.expenditures[-1].units == 0
     assert not result.effects.active
     final = advance(updated, result)
     with pytest.raises(c.Conflict):
@@ -255,13 +256,15 @@ def test_one_light_followup_across_all_regular_attacks(level):
     assert linkage.startswith("followup:light:")
     assert extra.entities[1].hp == 9
     assert not terms(extra, x.actor, "light")
-    assert extra.expenditures == saved.draft.expenditures
+    assert extra.expenditures[:-1] == saved.draft.expenditures
+    assert extra.expenditures[-1].units == 0
     final = advance(saved, extra)
     with pytest.raises(c.Conflict):
         c.resolve(final, sheet, strike(final, 0), items, [])
     prior = cast_commit.undo(final, op.cast)
     assert prior.effects == saved.draft.effects
-    assert prior.expenditures == saved.draft.expenditures
+    assert prior.expenditures[:-1] == saved.draft.expenditures
+    assert prior.expenditures[-1].voided
     assert prior.entities == saved.draft.entities
 
 
@@ -284,13 +287,31 @@ def test_ranked_form_matches_only_complete_single_source(monkeypatch):
     assert not selected(s, ["Shortbow", "Dagger"])
     s.level = 12
     ask = attack_worker.ask
-    for fault in ("extra", "property", "source", "count", "selected"):
+    for fault in (
+        "extra",
+        "property",
+        "source",
+        "count",
+        "selected",
+        "expanded",
+        "event",
+        "maximum",
+        "window",
+    ):
 
         def corrupt(data):
             reply = ask(data)
             if "ranked_selection" in data.get("rank_lookup", {}):
                 row = next(iter(reply["groups"].values()))
                 item = reply["grants"]["equipment_weapon_dagger"]
+                if fault == "expanded":
+                    row["eligible"] = sorted(
+                        [*row["eligible"], "equipment_weapon_longsword"]
+                    )
+                if fault in ("event", "maximum"):
+                    row[fault] = 9 if fault == "maximum" else "other"
+                if fault == "window":
+                    row["source"] = "other"
                 if fault == "extra":
                     reply["grants"]["foreign"] = item
                 if fault == "property":
@@ -431,3 +452,103 @@ def test_single_class_rotation_against_previous_independent_item_domains():
                 trials += 1
     assert trials == 3220
     assert len(projected) == 18
+
+
+def test_an_ordinary_continuation_can_consume_and_replace_a_roll_window():
+    saved, sheet, x, items = printed(
+        "Handaxe\nMace", "Handaxe · +6 · 1d6+3 Slashing\nMace · +6 · 1d6+3 Bludgeoning"
+    )
+    s = sheet.sheet
+    s.classes, s.level, s.proficiency = "Fighter 5", 5, 3
+    s.abilities = dict(str=17, dex=14)
+    rec.recognize(items, sheet, [])
+    m.apply(items, selected(s, ["Dagger", "Handaxe", "Mace", "Longsword"]))
+    x = x.model_copy(update=dict(mode="melee", ammunition=None, feet=5))
+    first, *_ = resolve((saved, sheet, x, items), [17], [1])
+    saved = advance(saved, first)
+    assert [e.standard.kind for e in first.effects.active] == ["against"]
+    second = x.model_copy(
+        update=dict(
+            item=items[1]["key"], revision=saved.revision, answers=[], cast=uuid4()
+        )
+    )
+    after, *_ = resolve((saved, sheet, second, items), [4, 18], [1])
+    assert after.entities[1].hp == 4
+    assert [e.standard.kind for e in after.effects.active] == ["outgoing"]
+    assert cast_commit.undo(advance(saved, after), second.cast).effects == first.effects
+
+
+def test_followup_spends_independent_die_and_cannot_reopen_on_restore():
+    from apps.live_control_server.services import interventions
+
+    saved, sheet, x, items = turn()
+    s = sheet.sheet
+    s.classes, s.level, s.proficiency = "Fighter 6", 6, 3
+    s.attacks = s.attacks.replace("+5 ·", "+6 ·")
+    for item in items:
+        item.pop("recognition")
+    rec.recognize(items, sheet, [])
+    m.apply(items, selected(s, ["Mace", "Dagger", "Handaxe", "Club"]))
+
+    def op(index):
+        return x.model_copy(
+            update=dict(
+                item=items[index]["key"],
+                cast=uuid4(),
+                revision=saved.revision,
+                answers=[],
+            )
+        )
+
+    def ordinary():
+        return advance(saved, resolve((saved, sheet, op(0), items), [1])[0])
+
+    (key,) = interventions.profiles()
+
+    def inspect(now):
+        return c.economy.Turn(now, x.actor, vars(s), [], uuid4(), granted=["maneuver"])
+
+    saved = ordinary()
+    saved = ordinary()
+    extra = op(1)
+
+    def decide():
+        return c.resolve(saved, sheet, extra, items, [], adjustment=key)
+
+    for value in ([4], [1, 5], [2]):
+        reply = decide()
+        extra.answers.append(c.Answer(request=reply["request"], value=value))
+    final = advance(saved, decide()[0])
+    assert final.draft.entities[1].hp == 10
+    assert interventions.quote(inspect(final), key)["remaining"] == 3
+    assert m.used(inspect(final))
+    undone = advance(final, cast_commit.undo(final, extra.cast))
+    assert interventions.quote(inspect(undone), key)["remaining"] == 4
+    assert m.follow(inspect(undone), items[1])
+    assert not m.used(inspect(undone))
+
+    account = inspect(final)
+    decision = c.economy.Decision(
+        actor=x.actor,
+        revision=final.revision,
+        cast=account.event,
+        adjust="action",
+        spend=False,
+        reason="Correction",
+        commit=True,
+    )
+    saved = advance(final, account.adjudicate(decision))
+    assert m.used(inspect(saved))
+    saved = ordinary()
+    saved = ordinary()
+    assert not m.openings(inspect(saved))
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, sheet, op(1), items, [])
+    ticks = saved.draft.effects.history.ticks
+    ticks.append(
+        ticks[-1].model_copy(update=dict(kind="turn.start", actor=x.actor, id="later"))
+    )
+    assert not m.used(inspect(saved))
+    saved = ordinary()
+    saved = ordinary()
+    assert m.follow(inspect(saved), items[1])

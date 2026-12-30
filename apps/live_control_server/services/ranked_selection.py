@@ -7,7 +7,7 @@ import json
 
 from pydantic import BaseModel, ValidationError
 
-from . import attack_worker
+from . import attack_worker, equipment_training
 from .feature_choices import Unverified
 
 
@@ -81,6 +81,18 @@ def _query(ranks, total, training, selections):
         raise Unverified from exc
 
 
+def _matches(row, grant, ix, trained):
+    return (
+        row.track == grant["track"]
+        and row.limit == grant["limits"][ix]
+        and row.maximum == grant["changes"][ix]
+        and row.source == grant["source"]
+        and row.event == grant["event"]
+        and row.eligible
+        == [k for k in grant["items"] if not grant["requires_training"] or k in trained]
+    )
+
+
 def qualify(tracks, total, selected, bonus):
     source = single_source(tracks)
     if source is None:
@@ -103,12 +115,10 @@ def qualify(tracks, total, selected, bonus):
         answer.changed
         or answer.bonus != bonus
         or answer.groups.keys() != {source}
-        or row.track != track
-        or row.limit != grant["limits"][ix]
+        or not _matches(row, grant, ix, equipment_training.initial(track))
         or len(items) != row.limit
         or row.selected != items
         or not set(items) <= set(row.eligible)
-        or not set(items) <= set(grant["items"])
         or answer.grants.keys() != set(items)
         or any(
             item.sources != [source] or item.definition != port["options"][key]
@@ -149,14 +159,8 @@ def project(ranks, current, training, trained):
         restricted = grant["requires_training"]
         if (
             len(titles) != 1
-            or row.track != track
             or row.selected is not None
-            or row.limit != grant["limits"][rank]
-            or row.maximum != grant["changes"][rank]
-            or row.source != grant["source"]
-            or row.event != grant["event"]
-            or row.eligible
-            != [item for item in grant["items"] if not restricted or item in trained]
+            or not _matches(row, grant, rank, trained)
         ):
             raise Unverified
         properties = defaultdict(list)

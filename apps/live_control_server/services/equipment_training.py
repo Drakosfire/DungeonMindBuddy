@@ -32,6 +32,16 @@ def _definition():
     return json.loads(raw)["ports"]["equipment_training"]
 
 
+def initial(track):
+    """Only unconditional starting grants for an unbranched single track."""
+    return {
+        item
+        for scope in _definition()["scopes"].values()
+        if scope["phase"] == "initial" and scope["track"] == track
+        for item in scope["items"]
+    }
+
+
 def project(ranks, total, sheet, decisions):
     """Check the returned sources against the sealed program and validated decisions."""
     port = _definition()
