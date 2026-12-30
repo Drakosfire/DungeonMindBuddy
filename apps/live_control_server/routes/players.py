@@ -325,9 +325,6 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            awards = body.sheet.elective_choices
-            if awards and (awards.advances or any(a.increase for a in awards.choices)):
-                raise ValueError("Score advancement is unavailable during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)

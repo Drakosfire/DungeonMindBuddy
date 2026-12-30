@@ -31,17 +31,17 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
   const [current,choose]=useState<string[]>([]),[busy,wait]=useState(false),[problem,warn]=useState("");
   const pending=useRef<AbortController|null>(null);
   const {native_world_id,binding_version}=catalog;
-  const context={native_world_id,binding_version,classes,level,background,elective_choices};
+  const context={starting_scores:sheet.starting_scores,native_world_id,binding_version,classes,level,background,elective_choices};
   useEffect(()=>{
     if(!attempt)return;
     const controller=new AbortController(),signal=controller.signal;
     fail("");
     void api(world,"/starting-skills",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({native_world_id,binding_version,classes,level,background,...(elective_choices?{species:sheet.species,subclasses:sheet.subclasses,elective_choices}:{})}),signal})
+      body:JSON.stringify({native_world_id,binding_version,classes,level,background,...(elective_choices?{species:sheet.species,subclasses:sheet.subclasses,elective_choices,starting_scores:sheet.starting_scores}:{})}),signal})
       .then(r=>r.json()).then(result=>{if(!signal.aborted)show(result);})
       .catch(e=>{if(!signal.aborted)fail(message(e));});
     return ()=>controller.abort();
-  },[world,native_world_id,binding_version,classes,level,background,attempt,elective_choices,sheet.species,sheet.subclasses]);
+  },[world,native_world_id,binding_version,classes,level,background,attempt,elective_choices,sheet.species,sheet.subclasses,sheet.starting_scores]);
   useEffect(()=>()=>pending.current?.abort(),[]);
   function discard(){
     pending.current?.abort();pending.current=null;wait(false);warn("");offer(undefined);

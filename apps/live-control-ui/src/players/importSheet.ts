@@ -14,8 +14,8 @@ export type Assignment={
 export type TrainingAward={source:string;rank:number;witness:string;selected:string[]};
 export type TrainingChoice={program:string;owner:string;domain:string;selected:string[];
   grants?:{program:string;awards:TrainingAward[]}};
-export type PickAward={source:string;rank:number;choice:string;variant?:string;scores?:Record<string,number>};
-export type Election={program:string;owner:string;domain:string;species:string;choices:PickAward[]};
+export type PickAward={source:string;rank:number;choice:string;variant?:string;increase?:Record<string,number>;scores?:Record<string,number>};
+export type Election={program:string;advances?:string;owner:string;domain:string;species:string;choices:PickAward[]};
 export interface Sheet {
   elective_choices?:Election;
   starting_skills?:TrainingChoice;
