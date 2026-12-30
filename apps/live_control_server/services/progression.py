@@ -344,6 +344,77 @@ def _schedule(ranks, total, selected, domains):
     return schedules
 
 
+class _Gain(BaseModel, extra="forbid", strict=True):
+    rank: PositiveInt
+    source: str
+    collection: str
+    owner: str
+    title: str
+    ceiling: PositiveInt
+    count: PositiveInt
+    optional: bool
+    unresolved: bool
+    eligible: list[str]
+    chosen: None
+
+
+class _Gains(BaseModel, extra="forbid", strict=True):
+    pending: bool
+    windows: list[_Gain] = Field(min_length=1)
+
+
+def _book_gains(ranks, total, key, sheet, scope, menu):
+    selected = sheet.subclasses or {}
+    raw = attack_worker.ask({"rank_lookup": {
+        "ranks": ranks, "total": total,
+        "collection": {"source": key, "branches": sorted(selected.items())},
+    }})
+    try:
+        row = _Gains.model_validate(raw)
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if row.pending != scope["pending"]:
+        raise _Unsupported
+    # Intern repeated lists per tier. The worker decides eligibility.
+    groups = {}
+    gains = []
+    seen = set()
+    identities = {}
+    for gain in row.windows:
+        occurrence = (gain.rank, gain.source, gain.unresolved)
+        identity = (gain.owner, gain.title, gain.collection)
+        if (
+            occurrence in seen
+            or gain.rank > scope["level"]
+            or gain.ceiling > menu["ceiling"]
+            or gain.owner not in (key, selected.get(key))
+            or not all(s.strip() for s in (*identity, gain.source))
+            or identities.setdefault(gain.source, identity) != identity
+            or not any(e["level"] <= gain.rank and e["title"] == gain.title for e in scope["entries"])
+            or len(gain.eligible) != len(set(gain.eligible))
+            or (gain.unresolved and (gain.eligible or not gain.optional))
+            or (not gain.unresolved and len(gain.eligible) < gain.count)
+        ):
+            raise _Unsupported
+        seen.add(occurrence)
+        by_tier = {}
+        for uid in gain.eligible:
+            if uid not in menu["identified"]:
+                raise _Unsupported
+            name, tier, status = menu["identified"][uid]
+            if status != "collection" or tier > gain.ceiling:
+                raise _Unsupported
+            by_tier.setdefault(tier, []).append(name)
+        indices = [
+            groups.setdefault((tier, tuple(sorted(names))), len(groups))
+            for tier, names in sorted(by_tier.items())
+        ]
+        gains.append(dict(level=gain.rank, title=gain.title, count=gain.count,
+                          optional=gain.optional, unresolved=gain.unresolved, groups=indices))
+    return dict(level=scope["level"], pending=row.pending, gains=gains,
+                groups=[dict(tier=tier, names=list(names)) for tier, names in groups])
+
+
 class _Addition(BaseModel, extra="forbid", strict=True):
     source: str = Field(min_length=1)
     title: str = Field(min_length=1)
@@ -770,6 +841,18 @@ def compare_progression(snapshots):
                         current["fixed_lists"] = groups
                 except _Unsupported:
                     continue
+            for current, keys, sheet in additions:
+                visible = current.get("selection", {})
+                for key, source in visible.items():
+                    if not any(g["state"] == "collection" for g in source["options"]):
+                        continue
+                    try:
+                        menu = _selection(keys, current["total"], frozenset(visible))[key]
+                        source["book"] = _book_gains(
+                            keys, current["total"], key, sheet, current["milestones"][key], menu
+                        )
+                    except _Unsupported:
+                        continue
         except ApplicationStateConflictError:
             pass
     return result
