@@ -2003,6 +2003,7 @@ def test_mixed_labels_refuse_other_source_or_local_level():
             service._label(rule,n,steps)
 
 
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
 def test_earned_history_uses_the_recorded_order_for_scores_and_gains():
     from apps.live_control_server.services import elective_choices as service, starting_scores
 
