@@ -66,3 +66,52 @@ def test_server_only_transition(application_state_dsn):
     assert restored.draft.entities[1].hp == 7
     with pytest.raises(m.Conflict):
         run(after, 2, key="t2")
+
+
+def test_protect_mechanical_changes(application_state_dsn):
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+    from application_state.errors import ApplicationStateValidationError
+
+    saved = encounter()
+
+    def write(value):
+        with checked_unit_of_work() as conn:
+            return m.settle(
+                conn,
+                saved,
+                actor="a",
+                subject="b",
+                source="x",
+                operation="order",
+                pin="q",
+                occurrence="turn1",
+                facts={"value": value},
+                authorize=lambda: None,
+                resolve=lambda *_: dict(
+                    fields={"init": value}, result={"count": 1}, proof="a" * 64
+                ),
+            )
+
+    with pytest.raises(m.Conflict):
+        write("1")
+    current = write(1)
+    for delete in (True, False):
+        draft = current.draft.model_copy(deep=True)
+        if delete:
+            draft.mechanical_changes.clear()
+        else:
+            draft.mechanical_changes[0].result["count"] = True
+        with pytest.raises(
+            ApplicationStateValidationError, match="mechanical receipts"
+        ):
+            save_encounter(
+                world_id=current.world_id,
+                encounter_id=current.encounter_id,
+                request=SaveCombatEncounterRequest(
+                    expected_revision=current.revision, draft=draft
+                ),
+            )
+    with checked_unit_of_work() as conn:
+        restored = m.undo(conn, current, "turn1", lambda: None)
+        assert restored.draft.entities[1].init == saved.draft.entities[1].init

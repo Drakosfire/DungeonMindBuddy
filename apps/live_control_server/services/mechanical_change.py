@@ -91,6 +91,13 @@ def settle(
         check(not row.temp_expires or fields["temp_hp"] <= row.temp_hp)
         if not fields["temp_hp"]:
             fields["temp_expires"] = None
+    candidate = type(row).model_validate({**row.model_dump(mode="python"), **fields})
+    check(
+        all(
+            type(getattr(candidate, k)) is type(v) and getattr(candidate, k) == v
+            for k, v in fields.items()
+        )
+    )
     before = {k: getattr(row, k) for k in fields}
     event = MechanicalChange(
         occurrence=occurrence,
