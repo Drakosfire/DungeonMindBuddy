@@ -360,3 +360,168 @@ def test_owned_temporary_points_expire_once_and_undo():
         .temp_hp
         == 1
     )
+
+
+def ranked(classes, level, origin="Human", left=1):
+    saved, stats, state = fixture("Fighter", origin, left=left)
+    stats.update(classes=classes, level=level, speed="30 ft.")
+    grants = f.sources(stats)
+    stock = {k: (7, left) for grant in grants.values() for k in grant["accounts"]}
+    return saved, stats, (grants, state[1], stock)
+
+
+def test_local_level_and_aggregate_cannot_cross_pay_or_share_effect_values():
+    save, stats, state = ranked("Wizard 10 / Fighter 4", 14, "Orc")
+    heal = "fighter_second_wind_uses"
+    rush = "orc_adrenaline_rush"
+    view = f.project(*state)
+    assert set(view["accounts"]) == {heal, rush}
+    assert view["accounts"][heal]["capacity"] == 3
+    assert view["accounts"][rush]["capacity"] == 5
+    routes = {r["pool"]: r["effect"] for r in view["routes"]}
+    assert routes[heal]["add"] == 4
+    assert (
+        next(e for e in routes[rush]["effects"] if e["kind"] == "temporary")["amount"]
+        == 5
+    )
+    after = apply(save, stats, state, pool=heal, face=2)
+    assert after.draft.entities[0].hp == 18
+    assert [(r.pool, r.starting, r.remaining) for r in after.draft.pools] == [
+        (heal, 1, 0)
+    ]
+    assert f.cast_commit.undo(after, after.draft.last_cast.cast).entities[0].hp == 12
+    after = apply(save, stats, state, pool=rush, facts={})
+    assert after.draft.entities[0].temp_hp == 5
+    assert [(r.pool, r.remaining) for r in after.draft.pools] == [(rush, 0)]
+    low = f.project(*fixture("Fighter", "Orc")[2])
+    assert next(r for r in low["routes"] if r["pool"] == heal)["effect"]["add"] == 1
+    assert low["accounts"][rush]["capacity"] == 2
+
+
+def test_higher_rank_recovery_and_revision_change():
+    pool = "orc_adrenaline_rush"
+    saved, stats, state = ranked("Rogue 17", 17, "Orc", left=6)
+    view = f.project(*state)
+    assert view["accounts"][pool]["left"] == 6
+    lower = ranked("Rogue 9", 9, "Orc", left=6)[2]
+    updated = f.project(*lower)
+    assert updated["accounts"][pool]["left"] is None
+    assert updated["accounts"][pool]["capacity"] == 4
+    assert not updated["routes"][0]["ready"]
+    assert view["token"] != updated["token"]
+    with pytest.raises(Conflict):
+        apply(
+            saved, stats, state, token=updated["token"], occurrence="finish_long_rest"
+        )
+    rest = apply(
+        saved, stats, (*state[:2], {pool: (8, 0)}), occurrence="finish_short_rest"
+    )
+    assert rest.draft.pools[0].remaining == 6
+
+
+def test_activation_dependencies_and_unknown_balances():
+    pool = "fighter_second_wind_uses"
+    saved, stats, state = ranked("Fighter 4", 4, left=None)
+    assert f.project(*state)["accounts"][pool]["left"] is None
+    with pytest.raises(Conflict):
+        apply(saved, stats, state, pool=pool, face=1)
+    with pytest.raises(Conflict):
+        apply(saved, stats, state, occurrence="finish_short_rest")
+    assert (
+        apply(saved, stats, state, occurrence="finish_long_rest")
+        .draft.pools[0]
+        .remaining
+        == 3
+    )
+    assert not ranked("Fighter 5", 5)[2][0]
+    assert not ranked("Fighter 4", 5)[2][0]
+    assert not ranked("Ranger 5", 5)[2][0]
+    assert not ranked("Barbarian 5", 5)[2][0]
+    assert not ranked("Unknown 8", 8, "Orc")[2][0]
+    assert not ranked("Rogue 2", 2, "Half-Orc")[2][0]
+    assert set(ranked("Fighter 5", 5, "Orc")[2][0]) == {"orc_adrenaline_rush"}
+
+
+@pytest.mark.parametrize(
+    "classes,origin,pools",
+    [
+        ("Artificer 1", "Orc", set()),
+        ("Unknown 1", "Forest Gnome", set()),
+        ("Fighter 4", "Human", {"fighter_second_wind_uses"}),
+        ("Rogue 1", "Orc", {"orc_adrenaline_rush"}),
+    ],
+)
+def test_unrecognized_track_preserves_both_sheet_surfaces(
+    monkeypatch, classes, origin, pools
+):
+    from contextlib import nullcontext
+    from datetime import datetime, timezone
+    from types import SimpleNamespace as NS
+    from application_state import player_sheets as sheets
+    from apps.live_control_server.services import immediate as i
+    from apps.live_control_server.services.player_inventory import (
+        display,
+        service as inv,
+    )
+
+    saved = fixture()[0]
+    row = saved.draft.entities[0]
+    scope = sheets.Scope(world_id=saved.world_id, native_world_id="n")
+    principal = NS(subject="owner")
+    sheet = sheets.Snapshot(
+        pc_id="pc",
+        revision=1,
+        operation_id=row.player_sheet.operation_id,
+        digest="b" * 64,
+        created_at=datetime.now(timezone.utc),
+        sheet=sheets.Sheet(
+            name="Actor",
+            classes=classes,
+            level=int(classes.split()[-1]),
+            species=origin,
+            inventory="Dagger",
+            extraction="manual",
+            speed="30 ft.",
+        ),
+    )
+    reading = NS(
+        interpretation=NS(
+            review="accepted", version="a" * 64, entries=[], unresolved=[]
+        ),
+        evidence=NS(spans=[]),
+    )
+    pair = NS(original=NS(reading=reading)), reading
+    monkeypatch.setattr(f, "checked_unit_of_work", lambda: nullcontext(None))
+    monkeypatch.setattr(f.character_storage, "_history", lambda *_: pair)
+    monkeypatch.setattr(f.live_pool, "latest_balance", lambda *_: (1, 1))
+    monkeypatch.setattr(sheets, "history", lambda *_: [sheet])
+    monkeypatch.setattr(display, "sheet_facts", lambda *_: ("g", [], ["c"]))
+    monkeypatch.setattr(inv.db, "campaigns", lambda *_: set())
+    monkeypatch.setattr(inv.db, "history", lambda *_: [])
+    monkeypatch.setattr(i, "_features", lambda *_: ([], None, None, []))
+    monkeypatch.setattr(i.activations, "printed", lambda *_: [])
+    monkeypatch.setattr(i.combat_inventory, "reviews", lambda *_: ([], None))
+
+    players = inv.read(scope, 1, principal, "pc", "n", 1, 1, "c")
+    combat = i._player_options(scope, 1, saved, row, principal)
+    assert players["items"] and combat["menu"]["status"] == "standard"
+    for view in (players, combat):
+        if pools:
+            assert set(view["funding"]["accounts"]) == pools
+        else:
+            assert view["funding"] is None
+
+    ask = f.attack_worker.ask
+
+    def unavailable(request):
+        if "funding_sources" in request or "funding" in request:
+            raise Conflict("RulesEngine unavailable")
+        return ask(request)
+
+    monkeypatch.setattr(f.attack_worker, "ask", unavailable)
+    players = inv.read(scope, 1, principal, "pc", "n", 1, 1, "c")
+    combat = i._player_options(scope, 1, saved, row, principal)
+    assert players["items"] and players["funding"] is None
+    assert combat["menu"]["status"] == "standard" and combat["funding"] is None
+    with pytest.raises(Conflict, match="unavailable"):
+        f.bind(None, scope, sheet, principal.subject)
