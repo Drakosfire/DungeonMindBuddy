@@ -143,8 +143,12 @@ function FeaturePicks({world,catalog,rows,sheet,set,disabled}:{
   </div>;
 }
 
-function equipmentContext(s:Sheet){
-  return JSON.stringify([s.classes,s.level,s.starting_class,s.subclasses,s.feature_choices]);
+export function equipmentContext(s:Sheet){
+  const branches=s.subclasses??{};
+  const picks=s.feature_choices?.picks??{};
+  return JSON.stringify([s.classes,s.level,s.starting_class,
+    Object.keys(branches).sort().map(key=>[key,branches[key]]),
+    s.feature_choices?.program,Object.keys(picks).sort().map(key=>[key,[...picks[key]].sort()])]);
 }
 
 function EquipmentChange({world,body,menus,before,after}:{
