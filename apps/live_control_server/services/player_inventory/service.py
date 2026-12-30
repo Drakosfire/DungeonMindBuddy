@@ -95,7 +95,7 @@ def read(
         recognize(items, sheet, reviews, scope=scope, valid=valid)
         if valid:
             from .. import equipment_selection
-            equipment_selection.read(scope, principal, sheet, items)
+            equipment_selection.read(scope, principal, sheet, items, display_only=True)
     if correction:
         if (
             not valid

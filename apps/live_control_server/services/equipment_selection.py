@@ -10,6 +10,49 @@ from .character_binding import Gap, _Fields
 from .player_inventory import capabilities, recognition
 
 
+def _printed(pair, stats):
+    fields = _Fields(*pair)
+
+    def field(k):
+        return fields.field(k).text.strip()
+
+    if (
+        field("CLASS  LEVEL") != stats["classes"].strip()
+        or int(field("ProfBonus")) != stats["proficiency"]
+    ):
+        raise Gap("profile")
+    weapons = recognition.catalog()[0]
+    keys = []
+    for span in fields.spans:
+        name = span.locator.field or ""
+        if re.fullmatch(r"weaponMastery[0-9]+", name):
+            keys.append(weapons[recognition.canonical(field(name))])
+    return keys
+
+
+def _recorded(pair, sheet):
+    from .progression import recorded_equipment
+
+    if pair is None:
+        # A manual revision supplies explicit choices without relying on
+        # unreviewed document fields. An import still needs its own reading.
+        if sheet.extraction != "manual":
+            return {}
+    else:
+        if pair[1].interpretation.review != "accepted":
+            return {}
+        try:
+            printed = _printed(pair, vars(sheet))
+        except (Gap, ValueError, KeyError, TypeError):
+            return {}
+        # A printed list may show a weapon once or once per grant. Never
+        # assign sources from field order or silently override a conflict.
+        selected = [k for picks in sheet.equipment_choices.picks.values() for k in picks]
+        if printed and sorted(printed) not in (sorted(selected), sorted(set(selected))):
+            return {}
+    return recorded_equipment(sheet)
+
+
 def selection(pair, stats):
     if (
         not pair
@@ -20,23 +63,8 @@ def selection(pair, stats):
     ranks = ranks_for(stats)
     if len(ranks) != 1:
         return {}
-    fields = _Fields(*pair)
     try:
-
-        def field(k):
-            return fields.field(k).text.strip()
-
-        if (
-            field("CLASS  LEVEL") != stats["classes"].strip()
-            or int(field("ProfBonus")) != stats["proficiency"]
-        ):
-            return {}
-        weapons = recognition.catalog()[0]
-        keys = []
-        for span in fields.spans:
-            name = span.locator.field or ""
-            if re.fullmatch(r"weaponMastery[0-9]+", name):
-                keys.append(weapons[recognition.canonical(field(name))])
+        keys = _printed(pair, stats)
         if not keys:
             return {}
         return ranked_selection.qualify(
@@ -77,7 +105,7 @@ def apply(items, selected):
             found["mastery"] = selected[key]["property"]
 
 
-def read(scope, principal, sheet, items, *, conn=None):
+def read(scope, principal, sheet, items, *, conn=None, display_only=False):
     if (
         not getattr(principal, "subject", None)
         or not isinstance(sheet, player_sheets.Snapshot)
@@ -85,7 +113,8 @@ def read(scope, principal, sheet, items, *, conn=None):
     ):
         return None
     # Keep the original version pin for all level-one sheets.
-    if sheet.sheet.level != 1:
+    record = sheet.sheet.equipment_choices
+    if record is None and sheet.sheet.level != 1:
         try:
             if not ranked_selection.single_source(ranks_for(vars(sheet.sheet))):
                 return None
@@ -102,9 +131,28 @@ def read(scope, principal, sheet, items, *, conn=None):
         if conn is not None
         else character_storage.load(pin)
     )
+    try:
+        choices = (
+            _recorded(pair, sheet.sheet) if record is not None
+            else selection(pair, vars(sheet.sheet))
+        )
+    except Conflict:
+        # The roster can still show admitted inventory without optional
+        # properties. Combat quotes and transaction checks require the worker.
+        if display_only and conn is None:
+            return None
+        raise
+    if record is not None:
+        if not choices:
+            return None
+        apply(items, choices)
+        version = pair[1].interpretation.version if pair else None
+        return digest([
+            sheet.digest, sheet.pc_id, sheet.revision, str(sheet.operation_id),
+            version, record.model_dump(), choices,
+        ])
     if not pair or pair[1].interpretation.review != "accepted":
         return None
-    choices = selection(pair, vars(sheet.sheet))
     apply(items, choices)
     return digest([sheet.digest, pair[1].interpretation.version, choices])
 
