@@ -32,39 +32,100 @@ class _Group(BaseModel, strict=True, extra="forbid"):
     event: str
     source: str
     eligible: list[str]
-    selected: None
+    selected: list[str] | None
+
+
+class _Grant(BaseModel, strict=True, extra="forbid"):
+    sources: list[str]
+    definition: dict[str, str]
 
 
 class _Result(BaseModel, strict=True, extra="forbid"):
     bonus: int
     groups: dict[str, _Group]
-    grants: dict
+    grants: dict[str, _Grant]
     changed: list
+
+
+def _earned(tracks):
+    return {
+        k: g
+        for k, g in definition()["groups"].items()
+        if tracks.get(g["track"], 0) >= g["rank"]
+    }
+
+
+def single_source(tracks):
+    # Current PDF widgets carry no grant owner, starting order or branch.
+    # Never assign a mixed sheet by field order.
+    if len(tracks) == 1:
+        earned = _earned(tracks)
+        if len(earned) == 1:
+            return next(iter(earned))
+    return None
+
+
+def _query(ranks, total, training, selections):
+    reply = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "ranked_selection": {"training": training, "selections": selections},
+            }
+        }
+    )
+    try:
+        return _Result.model_validate(reply)
+    except ValidationError as exc:
+        raise Unverified from exc
+
+
+def qualify(tracks, total, selected, bonus):
+    source = single_source(tracks)
+    if source is None:
+        return {}
+    port = definition()
+    grant = port["groups"][source]
+    track = grant["track"]
+    ix = tracks[track] - 1
+    items = sorted(selected)
+    if len(items) != len(set(items)) or not items:
+        return {}
+    answer = _query(
+        tuple(tracks.items()),
+        total,
+        dict(first=track, branches=[], picks=[]),
+        [(source, items)],
+    )
+    row = answer.groups.get(source)
+    if (
+        answer.changed
+        or answer.bonus != bonus
+        or answer.groups.keys() != {source}
+        or row.track != track
+        or row.limit != grant["limits"][ix]
+        or len(items) != row.limit
+        or row.selected != items
+        or not set(items) <= set(row.eligible)
+        or not set(items) <= set(grant["items"])
+        or answer.grants.keys() != set(items)
+        or any(
+            item.sources != [source] or item.definition != port["options"][key]
+            for key, item in answer.grants.items()
+        )
+    ):
+        raise Unverified
+    return {key: item.definition for key, item in answer.grants.items()}
 
 
 def project(ranks, current, training, trained):
     port = definition()
     tracks = dict(ranks)
-    earned = {
-        k: g
-        for k, g in port["groups"].items()
-        if tracks.get(g["track"], 0) >= g["rank"]
-    }
+    earned = _earned(tracks)
     if not earned:
         return []
-    reply = attack_worker.ask(
-        {
-            "rank_lookup": {
-                "ranks": ranks,
-                "total": current["total"],
-                "ranked_selection": {"training": training, "selections": []},
-            }
-        }
-    )
-    try:
-        answer = _Result.model_validate(reply)
-    except ValidationError as exc:
-        raise Unverified from exc
+    answer = _query(ranks, current["total"], training, [])
     if (
         answer.bonus != current["bonus"]
         or answer.groups.keys() != earned.keys()
@@ -89,6 +150,7 @@ def project(ranks, current, training, trained):
         if (
             len(titles) != 1
             or row.track != track
+            or row.selected is not None
             or row.limit != grant["limits"][rank]
             or row.maximum != grant["changes"][rank]
             or row.source != grant["source"]
