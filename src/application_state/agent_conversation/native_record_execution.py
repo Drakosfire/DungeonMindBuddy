@@ -125,6 +125,7 @@ def _advance(state, query, events, *, execution=None):
                     or execution is None or witness(execution) != event.first_read):
                 raise ValueError("Native record continuation requires the original writer tool call")
             writer = False
+            provider, response_received, selection = None, False, None
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             selection = _Selection.capture(event)
             if isinstance(query, NativeGraphQueryV4):

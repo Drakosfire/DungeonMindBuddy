@@ -594,3 +594,10 @@ def test_writer_tool_receipt_reopens_only_its_selected_record_continuation():
         for validate in (records.validate, prefix.validate):
             with pytest.raises(ValueError):
                 validate(q, turn([*invalid, *ledger.events]))
+
+    # The writer's response authorizes research, not selection on Jev's behalf.
+    _, _, choice, grant, _ = ledger.events
+    reused = grant.model_copy(update={"provider_attempt_id": attempt})
+    for validate in (records.validate, prefix.validate):
+        with pytest.raises(ValueError, match="current controller/query grant"):
+            validate(q, turn([*before, start, choice, reused]))
