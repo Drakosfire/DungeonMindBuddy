@@ -1136,7 +1136,7 @@ def test_skill_program_shares_one_contribution():
     assert rows["skill_athletics"]["value"] == -1
 
 
-def test_starting_skills_reader_blocks_new_writes(monkeypatch):
+def test_invalid_starting_skills_cannot_reserve(monkeypatch):
     from contextlib import nullcontext
     import json
     from fastapi import HTTPException
@@ -1163,6 +1163,76 @@ def test_starting_skills_reader_blocks_new_writes(monkeypatch):
         expected=0,
         sheet=data,
     )
-    with pytest.raises(HTTPException) as exc:
-        players.save(None, "example", json.dumps(request).encode() + b"\n%PDF", True)
-    assert exc.value.status_code == 422 and "unavailable" in exc.value.detail
+
+    def refused(**fields):
+        bad = dict(request, sheet=dict(data, **fields))
+        with pytest.raises(HTTPException) as exc:
+            players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
+        assert exc.value.status_code == 422
+
+    for change in [
+        dict(abilities={}),
+        dict(classes="Wizard 2", level=2),
+        dict(classes="Fighter 1"),
+        dict(background="Soldier"),
+        dict(background="Unknown"),
+        dict(starting_skills=dict(skill_assignment(), program="0" * 64)),
+    ]:
+        refused(**change)
+    for response in [None, {"baseline": {}}, {"status": "invalid"}]:
+        monkeypatch.setattr(attack_worker, "ask", lambda _: response)
+        refused()
+
+    def outage(_):
+        raise ApplicationStateConflictError("offline")
+
+    monkeypatch.setattr(attack_worker, "ask", outage)
+    refused()
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_skill_comparison_uses_only_valid_exact_observations():
+    from apps.live_control_server.services import starting_skills
+    import json
+
+    program = json.loads((attack_worker.BUNDLE / "starting_skills.json").read_bytes())[
+        "ports"
+    ]["skills"]
+    sample = snapshot("Wizard 1", 1)
+    sheet = sample.sheet
+    sheet.background = "Sage"
+    sheet.abilities = dict(str=8, dex=14, con=13, int=15, wis=12, cha=10)
+    sheet.skills = {"Arcana": 9}
+    assert (
+        "core_skills" not in progression.compare_progression([sample])[0]["progression"]
+    )
+    for owner in program["choices"]:
+        cls = owner.title() + " 1"
+        opts = starting_skills.options(cls, 1, "Sage")
+        record = Sheet.model_validate(
+            dict(
+                sheet.model_dump(),
+                classes=cls,
+                starting_skills=dict(
+                    program=opts["program"],
+                    owner=owner,
+                    domain=opts["domain"],
+                    selected=opts["allowed"][: opts["count"]],
+                ),
+            )
+        )
+        assert len(starting_skills.baseline(record)) == 18
+    sample.sheet = Sheet.model_validate(
+        dict(sheet.model_dump(), starting_skills=skill_assignment())
+    )
+    current = progression.compare_progression([sample])[0]
+    assert current["progression"]["core_skills"]["Arcana"] == dict(
+        value=4, sources=["Sage", "Wizard"]
+    )
+    assert current["sheet"]["skills"] == {"Arcana": 9}
+    sample.sheet.starting_skills.selected = ["skill_arcana"] * 2
+    with pytest.raises(ValueError):
+        starting_skills.validate(sample.sheet)
+    assert (
+        "core_skills" not in progression.compare_progression([sample])[0]["progression"]
+    )

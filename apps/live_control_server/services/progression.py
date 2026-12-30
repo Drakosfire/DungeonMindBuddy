@@ -515,6 +515,8 @@ def _limits(ranks, total):
 
 
 def compare_progression(snapshots):
+    from .starting_skills import baseline
+
     result = []
     available = True
     for record in snapshots:
@@ -562,6 +564,11 @@ def compare_progression(snapshots):
                 view["progression"]["training"] = _training(keys, level, record.sheet)
             except _Unsupported:
                 pass
+            if record.sheet.starting_skills is not None:
+                try:
+                    view["progression"]["core_skills"] = baseline(record.sheet)
+                except ValueError:
+                    pass
             if "milestones" in view["progression"]:
                 try:
                     limits = _limits(keys, level)

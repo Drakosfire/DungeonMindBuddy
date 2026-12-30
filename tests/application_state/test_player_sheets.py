@@ -432,3 +432,33 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert after.sheet.starting_scores != before.sheet.starting_scores
     with pytest.raises(ApplicationStateConflictError):
         save(dict(second, sheet=first["sheet"]))
+
+    from apps.live_control_server.services.starting_skills import options as training
+
+    menu = training("Wizard 1", 1, "Acolyte")
+    third = revision(1, 2)
+    third["sheet"].update(
+        skills={"Insight": 7},
+        starting_skills=dict(
+            program=menu["program"], owner=menu["owner"], domain=menu["domain"],
+            selected=["skill_arcana", "skill_insight"],
+        ),
+    )
+    trained = save(third)
+    fourth = revision(1, 3)
+    fourth["sheet"].update(
+        skills={"Insight": 7},
+        starting_skills=dict(
+            third["sheet"]["starting_skills"], selected=["skill_arcana", "skill_history"]
+        ),
+    )
+    corrected = save(fourth)
+    assert save(fourth) == corrected and save(third) == trained
+    assert save(first) == before
+    latest, earlier, *rest = players.compare_progression(history(scope, "pilot"))
+    assert earlier["progression"]["core_skills"]["Insight"]["sources"] == ["Acolyte", "Wizard"]
+    assert latest["progression"]["core_skills"]["Insight"]["sources"] == ["Acolyte"]
+    assert latest["sheet"]["skills"] == earlier["sheet"]["skills"] == {"Insight": 7}
+    assert all("core_skills" not in row["progression"] for row in rest)
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(fourth, sheet=third["sheet"]))
