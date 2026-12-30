@@ -150,6 +150,7 @@ class CheckRank(store.Record):
 
 
 class ElectiveRequest(ClassRanks):
+    starting_scores: store.StartingScores | None = None
     background: store.Text
     species: store.Text
     subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
@@ -172,6 +173,7 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
 
 
 class SkillRequest(ClassRanks):
+    starting_scores: store.StartingScores | None = None
     elective_choices: store.ElectiveChoices | None = None
     background: store.Text
     species: store.Text = ""
