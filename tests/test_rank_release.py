@@ -1043,6 +1043,15 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         assert exc.value.status_code == 422
         if "classes" in fields:
             assert "Remove the starting assignment" in exc.value.detail
+    for binary in (True, False):
+        sheet = dict(snapshot("Fighter 1 / Wizard 1", 2).sheet.model_dump(mode="json"),
+                     starting_class="wizard", class_path=dict(order=["wizard", "fighter"]))
+        payload = dict(request, sheet=sheet)
+        if not binary:
+            payload["pdf"] = "JVBERg=="
+        with pytest.raises(HTTPException) as exc:
+            players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
+        assert exc.value.status_code == 422 and "upgrade" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1852,3 +1861,66 @@ def test_gain_reply_boundary():
     ):
         with pytest.raises(ValueError):
             _growth(bad, [1, 2])
+
+
+def test_acquisition_order_is_optional_and_bounded():
+    from application_state.player_sheets import ClassPath
+
+    record = snapshot("Fighter 1 / Wizard 1", 2)
+    original = record.sheet.model_dump(mode="json")
+    assert "class_path" not in original
+    assert Sheet.model_validate(original).model_dump(mode="json") == original
+    value = dict(order=["wizard", "fighter"], observations=[dict(rank=2, scores={"int": 13})])
+    assert ClassPath.model_validate(value).model_dump(mode="json") == value
+    for invalid in (
+        dict(order=["fighter"]), dict(order=["fighter"]*21),
+        dict(value, observations=[dict(rank=2, scores={"int":True})]),
+        dict(value, observations=[dict(rank=1, scores={"dex":12})]),
+        dict(value, observations=[dict(rank=2, scores={"strength":15})]),
+        dict(value, observations=[dict(rank=2, scores={})]),
+        dict(value, permission=True),
+    ):
+        with pytest.raises(ValueError):
+            ClassPath.model_validate(invalid)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_chronology_uses_only_the_observations_before_each_entry(monkeypatch):
+    from application_state.player_sheets import ClassPath
+
+    record = snapshot("Fighter 2 / Wizard 1 / Monk 1", 4)
+    record.sheet.starting_class = "fighter"
+    record.sheet.abilities = {"int": 20, "wis": 18, "dex": 16}
+    path = ["fighter", "wizard", "fighter", "monk"]
+
+    def observe(order=path, rows=()):
+        record.sheet.class_path = ClassPath(
+            order=order, observations=[dict(rank=rank,scores=row) for rank,row in rows]
+        )
+        return progression.compare_progression([record])[0]["progression"]
+
+    assert "class_path" not in progression.compare_progression([record])[0]["progression"]
+    unknown = observe()["class_path"]
+    assert [r["met"] for r in unknown["entries"]] == [None, None]
+    assert unknown["steps"][2] == [3, "fighter", 2, 2]
+    first = (2, dict(dex=13, int=12))
+    second = (4, dict(dex=13, int=13, wis=13))
+    now = observe(rows=[first,second])["class_path"]
+    assert [r["met"] for r in now["entries"]] == [False,True]
+    assert now["entries"][0]["checks"]["wizard"]["met"] is False
+    assert record.sheet.abilities["int"] == 20
+    for order, rows in (
+        (path, [first,first]), (path, [(3,dict(int=12))]), (path, [(2,dict(cha=13))]),
+        (path, [(2,dict(int=31))]), (path[:3], []), (list(reversed(path)), []),
+    ):
+        assert "class_path" not in observe(order, rows)
+    record.sheet.class_path = ClassPath(order=path)
+    original = attack_worker.ask
+    def malformed(query):
+        reply = original(query)
+        if "path" in query.get("rank_lookup", {}):
+            reply["entries"][0]["level"] = 3
+        return reply
+    monkeypatch.setattr(attack_worker,"ask",malformed)
+    comparison = observe()
+    assert "class_path" not in comparison and comparison["bonus"] == 2
