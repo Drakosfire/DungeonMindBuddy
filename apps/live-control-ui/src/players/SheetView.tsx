@@ -142,7 +142,7 @@ function EarnedDice({growth}:{growth:ClassGrowth}){
 }
 
 function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth}){
-  return <details>
+  return <details className="pc-progression">
     <summary>Class progression</summary>
     {growth&&<EarnedDice growth={growth}/>}
     {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}

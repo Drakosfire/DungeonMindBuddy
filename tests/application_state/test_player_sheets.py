@@ -457,6 +457,34 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
     assert pages[0]["progression"]["training_awards"][1]["items"]==["Thieves' Tools"]
     assert pages[0]["progression"]["core_skills"]["Stealth"]["value"]==6
 
+    # Both classes can use the same label. An upgrade follows the exact observed source.
+    from apps.live_control_server.services.feature_choices import PROGRAM
+
+    def feature_write(expected, classes, picks):
+        return dict(request, expected=expected, operation_id=str(uuid4()), sheet=dict(
+            sheet, level=14, classes=classes, feature_choices=dict(program=PROGRAM, picks=picks)))
+
+    one = {"cleric_blessed_strikes": ["cleric_potent_spellcasting"]}
+    both = dict(one, druid_elemental_fury=["druid_potent_spellcasting"])
+    start = feature_write(9, "Druid 7 / Cleric 7", both)
+    pair = save(start)
+    assert save(start) == pair and pair.revision == 10
+    with pytest.raises(players.HTTPException) as stale:
+        save(feature_write(10, "Cleric 14", both))
+    assert stale.value.status_code == 422
+    correction = feature_write(10, "Cleric 14", one)
+    single = save(correction)
+    assert save(correction) == single and single.revision == 11
+    pages = players.compare_progression(history(scope, "pilot"))
+    assert len(pages) == 11
+    assert [p["sheet"]["feature_choices"]["picks"] for p in pages[:2]] == [one, both]
+    assert all("feature_choices" not in p["sheet"] for p in pages[2:])
+    def improvements(page):
+        return [e["improvements"] for row in page["progression"]["milestones"].values()
+                for e in row["entries"] if "improvements" in e]
+    assert improvements(pages[0]) == [["Potent Spellcasting"]]
+    assert improvements(pages[1]) == []
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os

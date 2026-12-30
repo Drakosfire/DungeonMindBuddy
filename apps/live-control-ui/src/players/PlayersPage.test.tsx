@@ -2113,3 +2113,59 @@ it.each([false,true])("keeps feature observations on their own class and revisio
   expect(screen.getByText(/Recorded feature choices couldn’t be verified/)).toBeInTheDocument();
   expect(screen.queryByText(/Read charts/)).toBeNull();
 });
+
+
+it("saves only explicit feature choices and separates matching labels by owner",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="a".repeat(64);
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:3,options:{},features:[{program,key:"post",rank:2,title:"Duty",count:1,options:{a:"Lookout",b:"Helm"}}]},
+    {key:"scout",level:2,options:{},features:[{program,key:"station",rank:1,title:"Duty",count:2,options:{c:"Lookout",d:"Tracks",e:"Charts"}}]}
+  ]));
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 3 / Scout 2"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices"));
+  const [a,c]=await screen.findAllByLabelText("Lookout");
+  expect(a).not.toBeChecked();
+  expect(c).not.toBeChecked();
+  fireEvent.click(a);fireEvent.click(c);
+  fireEvent.click(screen.getByLabelText("Helm"));
+  expect(a).not.toBeChecked();
+  expect(c).toBeChecked();
+  fireEvent.click(screen.getByLabelText("Charts"));
+  expect(screen.getByLabelText("Tracks")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Helm"));
+  expect(screen.getByLabelText("Helm")).not.toBeChecked();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  expect(JSON.parse(body.split("\n")[0]).sheet.feature_choices).toEqual({program,picks:{station:["c","e"]}});
+  expect(offer).toHaveBeenCalledTimes(1);
+  write.mockRestore();offer.mockRestore();
+});
+
+it("keeps stale choices out of a new program until cleared without erasing the subclass",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:5,options:{blue:"Blue wing"},features:[{program:"b".repeat(64),key:"post",rank:2,title:"Duty",count:1,options:{a:"Lookout",b:"Helm"}}]}
+  ]));
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 5",subclasses:{pilot:"blue"},
+    feature_choices:{program:"a".repeat(64),picks:{post:["a"]}}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Clear feature choices"));
+  expect(screen.getByLabelText("Lookout")).not.toBeChecked();
+  expect(screen.getByLabelText("Blue wing")).toBeChecked();
+  offer.mockRestore();
+});
