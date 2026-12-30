@@ -1105,6 +1105,55 @@ it.each([false,true])("reads explicit choices only from this revision (combat=%s
   expect(screen.queryByText("Blue wing")).toBeNull();
 });
 
+it("records a complete class list with explicit spellbook evidence and preserves printed text",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="8".repeat(64);
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json({program,sources:{
+    pilot:{rank:2,book:true,cantrips:1,prepared:1,options:[
+      {id:"a",label:"Anchor",tier:0},{id:"b",label:"Beam",tier:1},{id:"c",label:"Current",tier:1}
+    ]},scout:{rank:3,book:false,cantrips:0,prepared:1,options:[{id:"b",label:"Beam",tier:1}]}
+  }}));
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 2 / Scout 3",spellcasting:"Known text"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Spell lists");
+  const press=(text:string)=>fireEvent.click(screen.getByText(text));
+  expect(offer).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  fireEvent.click(await screen.findByText("Choose Pilot spells"));
+  expect(JSON.parse(String(offer.mock.calls[0][2]?.body))).toMatchObject({view:"spells",level:5,classes:prior.sheet.classes});
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  const pick=(name:RegExp)=>fireEvent.click(screen.getByLabelText(name,{selector:'input[type="checkbox"]'}));
+  pick(/^Anchor/);pick(/^Beam/);
+  press("Selected");
+  expect(screen.queryByLabelText(/^Current/,{selector:'input[type="checkbox"]'})).toBeNull();
+  press("Show all");
+  expect(screen.getByText("Use list")).toBeDisabled();
+  pick(/These prepared/);
+  pick(/^Beam/);pick(/^Current/);
+  expect(screen.getByText("Use list")).toBeDisabled();
+  pick(/These prepared/);
+  press("Use list");press("Choose Scout spells");pick(/^Beam/);press("Use list");
+  press("Edit Pilot spells");press("Cancel");
+  press("Save new version");
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const sheet=JSON.parse(body.split("\n")[0]).sheet;
+  expect(sheet.spellcasting).toBe("Known text");
+  expect(sheet.spell_rosters).toEqual({
+    pilot:{rank:2,program,prepared:["c"],collection:["c"],cantrips:["a"]},
+    scout:{rank:3,program,prepared:["b"],cantrips:[]}
+  });
+  write.mockRestore();offer.mockRestore();
+});
+
 it("offers authorized choices on demand and saves only explicit observations",async()=>{
   const api=await import("./api");
   const {SheetReview}=await import("./SheetReview");
