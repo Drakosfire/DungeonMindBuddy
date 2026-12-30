@@ -27,6 +27,12 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="feature_choices"){
+      const readable=(s:string)=>s.replaceAll("_"," ");
+      for(const [key,values] of Object.entries(p.feature_choices?.picks??{}))
+        fields.set("Feature · "+readable(key),values.map(readable).sort().join(", "));
+      continue;
+    }
     if(k==="spell_rosters"){
       for(const [owner,choice] of Object.entries(p.spell_rosters??{})){
         const label=owner.charAt(0).toUpperCase()+owner.slice(1)+" "+choice.rank;
@@ -142,9 +148,10 @@ function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule
     {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
     {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
-      for(const {level,title,repeat} of source.entries){
+      for(const {level,title,repeat,choices,improvements} of source.entries){
         const labels=levels.get(level)??[];
-        labels.push(repeat?title+" (again)":title);
+        const detail=choices===null?"choice unrecorded":(choices??improvements)?.join(", ");
+        labels.push(detail?title+" — "+detail:repeat?title+" (again)":title);
         levels.set(level,labels);
       }
       return <div key={key}>
@@ -268,6 +275,8 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
         <small>Recorded HP gains unavailable for comparison.</small>}
       {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
     </>}
+    {p.feature_choices&&!Object.values(progression?.milestones??{}).some(s=>s.entries.some(e=>e.choices?.length))&&
+      <small>Recorded feature choices couldn’t be verified for this revision.</small>}
     {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
     {p.elective_choices&&<details><summary>Feats & styles</summary>
       {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>

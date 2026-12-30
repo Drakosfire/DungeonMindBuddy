@@ -2477,3 +2477,125 @@ def test_more_recorded_than_prepared(monkeypatch):
         sheet.spell_rosters["wizard"] = pick.model_copy(update=dict(collection=bad))
         with pytest.raises(ValueError):
             spell_rosters.validate(sheet)
+
+
+def test_earned_decisions_preserve_unobserved_retries():
+    from apps.live_control_server.services import feature_choices as fc
+
+    assert "feature_choices" not in snapshot().sheet.model_dump()
+    assert (
+        sha256((attack_worker.BUNDLE / "alternatives.json").read_bytes()).hexdigest()
+        == fc.PROGRAM
+    )
+    for picks in [{}, {"a": []}, {"a": [""]}]:
+        with pytest.raises(ValueError):
+            Sheet.model_validate(
+                dict(
+                    snapshot().sheet.model_dump(),
+                    feature_choices=dict(program=fc.PROGRAM, picks=picks),
+                )
+            )
+
+
+def observed_features(classes, level, picks, program=None):
+    from apps.live_control_server.services import feature_choices as fc
+    from application_state.player_sheets import FeatureChoices
+
+    record = snapshot(classes, level)
+    record.sheet.feature_choices = FeatureChoices(
+        program=program or fc.PROGRAM, picks=picks
+    )
+    return record
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_decisions_and_local_upgrades():
+    a = {"cleric_blessed_strikes": ["cleric_potent_spellcasting"]}
+    b = {"druid_elemental_fury": ["druid_potent_spellcasting"]}
+    for track, other, threshold, own, foreign in [
+        ("Cleric", "Druid", 14, a, b),
+        ("Druid", "Cleric", 15, b, a),
+    ]:
+        for rank in range(7, 21):
+            classes = f"{track} {rank} / {other} 1" if rank < 20 else f"{track} 20"
+            total = min(20, rank + 1)
+            record = observed_features(classes, total, own)
+            progression.validate_choices(record.sheet)
+            saved, blank = progression.compare_progression(
+                [record, snapshot(classes, total)]
+            )
+            for view in [saved, blank]:
+                scopes = view["progression"]["milestones"]
+                entries = scopes[track.lower()]["entries"]
+                assert [e["choices"] for e in entries if "choices" in e] == [
+                    None,
+                    ["Potent Spellcasting"] if view is saved else None,
+                ]
+                assert [e["level"] for e in entries if "improvements" in e] == (
+                    [threshold] if view is saved and rank >= threshold else []
+                )
+                assert all("_anchor" not in e and "_owner" not in e for e in entries)
+            with pytest.raises(ValueError, match="feature choices"):
+                progression.validate_choices(
+                    observed_features(classes, total, foreign).sheet
+                )
+    mixed = observed_features("Druid 7 / Cleric 7", 14, {**a, **b})
+    progression.validate_choices(mixed.sheet)
+    for bad in [
+        {"cleric_blessed_strikes": b["druid_elemental_fury"]},
+        {"cleric_divine_order": ["cleric_protector"] * 2},
+        {"other": ["other"]},
+    ]:
+        with pytest.raises(ValueError, match="feature choices"):
+            progression.validate_choices(
+                observed_features("Druid 7 / Cleric 7", 14, bad).sheet
+            )
+    with pytest.raises(ValueError, match="feature choices"):
+        progression.validate_choices(
+            observed_features("Cleric 7", 7, a, "0" * 64).sheet
+        )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+@pytest.mark.parametrize(
+    "fault",
+    ["cross", "choice", "extra", "missing", "omitted", "rank", "duplicate", "wrong"],
+)
+def test_malformed_earned_choices_fail_locally(monkeypatch, fault):
+    record = observed_features(
+        "Druid 15", 15, {"druid_elemental_fury": ["druid_primal_strike"]}
+    )
+    actual = attack_worker.ask
+
+    def ask(query):
+        data = actual(query)
+        if "alternatives" in query["rank_lookup"]:
+            target = data["druid_elemental_fury"]
+            if fault == "cross":
+                target["track"] = "cleric"
+            if fault == "choice":
+                target["selected"] = None
+            if fault == "extra":
+                target["options"]["other"] = "Other"
+            if fault == "missing":
+                target["qualified"].clear()
+            if fault == "omitted":
+                del data["druid_primal_order"]
+            if fault == "rank":
+                data["druid_primal_order"]["rank"] = True
+            if fault == "duplicate":
+                target["selected"] *= 2
+            if fault == "wrong":
+                next(iter(target["qualified"].values()))["option"] = (
+                    "druid_potent_spellcasting"
+                )
+        return data
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    with pytest.raises(ValueError, match="feature choices"):
+        progression.validate_choices(record.sheet)
+    view = progression.compare_progression([record])[0]["progression"]
+    assert all(
+        "choices" not in e and "improvements" not in e
+        for e in view["milestones"]["druid"]["entries"]
+    )
