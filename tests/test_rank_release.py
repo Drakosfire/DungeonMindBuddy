@@ -928,3 +928,106 @@ def test_limit_outage_keeps_verified_saves(monkeypatch):
     view = progression.compare_progression([item])[0]["progression"]
     assert view["training"]["values"]["str"]["value"] == 5
     assert "limits" not in view["milestones"]["fighter"]
+
+
+def starting_assignment():
+    return dict(
+        program="4b2f46aa7e9de9463e34b7be0a52e77bf93f0fd06b44823206976fb56e660a90",
+        method="array",
+        domain="background_acolyte",
+        base=dict(
+            strength=8,
+            dexterity=14,
+            constitution=13,
+            intelligence=15,
+            wisdom=12,
+            charisma=10,
+        ),
+        delta=dict(
+            strength=0,
+            dexterity=0,
+            constitution=0,
+            intelligence=2,
+            wisdom=1,
+            charisma=0,
+        ),
+    )
+
+
+def test_score_observation_keeps_existing_records_identical():
+    import json
+
+    data = snapshot("Wizard 1", 1).model_dump(mode="json")
+    assert "starting_scores" not in data["sheet"]
+    assert Snapshot.model_validate(data).model_dump(mode="json") == data
+    data["sheet"].update(
+        starting_scores=starting_assignment(),
+        background="Acolyte",
+        abilities=dict(str=8, dex=14, con=13, int=17, wis=13, cha=10),
+    )
+    assert (
+        Snapshot.model_validate_json(json.dumps(data)).model_dump(mode="json") == data
+    )
+    assert (
+        sha256((attack_worker.BUNDLE / "starting_scores.json").read_bytes()).hexdigest()
+        == starting_assignment()["program"]
+    )
+    for change in [
+        dict(base={"test": True}),
+        dict(method="random"),
+        dict(program=""),
+        dict(rolls=[[]]),
+        dict(unknown=True),
+    ]:
+        with pytest.raises(ValueError):
+            Sheet.model_validate(
+                dict(
+                    data["sheet"], starting_scores=dict(starting_assignment(), **change)
+                )
+            )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_installed_starting_scores():
+    assignment = starting_assignment()
+    del assignment["program"]
+    result = attack_worker.ask(dict(starting_scores=assignment))
+    assert (
+        result["scores"]["intelligence"] == 17
+        and result["modifiers"]["intelligence"] == 3
+    )
+    assert result["scores"]["wisdom"] == 13 and result["remaining"] is None
+    assignment["domain"] = "background_soldier"
+    assert attack_worker.ask(dict(starting_scores=assignment)) == {"status": "invalid"}
+
+
+def test_assignment_reader_cannot_write_until_rollback_ready(monkeypatch):
+    import json
+    from contextlib import nullcontext
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import players
+    from application_state.player_sheets import Scope
+
+    scope = Scope(world_id="example", native_world_id="test")
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, scope, 1)))
+    monkeypatch.setattr(
+        players, "validate_pdf", lambda _: pytest.fail("late validation")
+    )
+    monkeypatch.setattr(players.store, "reserve", lambda *_: pytest.fail("reservation"))
+    data = snapshot("Wizard 1", 1).sheet.model_dump(mode="json")
+    data.update(
+        starting_scores=starting_assignment(),
+        background="Acolyte",
+        abilities=dict(str=8, dex=14, con=13, int=17, wis=13, cha=10),
+    )
+    request = dict(
+        native_world_id="test",
+        binding_version=1,
+        graph_revision="g",
+        operation_id=str(uuid4()),
+        expected=0,
+        sheet=data,
+    )
+    with pytest.raises(HTTPException) as exc:
+        players.save(None, "example", json.dumps(request).encode() + b"\n%PDF", True)
+    assert exc.value.status_code == 422 and "available" in exc.value.detail
