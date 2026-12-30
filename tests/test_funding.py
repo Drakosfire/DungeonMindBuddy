@@ -510,3 +510,18 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
             assert set(view["funding"]["accounts"]) == pools
         else:
             assert view["funding"] is None
+
+    ask = f.attack_worker.ask
+
+    def unavailable(request):
+        if "funding_sources" in request or "funding" in request:
+            raise Conflict("RulesEngine unavailable")
+        return ask(request)
+
+    monkeypatch.setattr(f.attack_worker, "ask", unavailable)
+    players = inv.read(scope, 1, principal, "pc", "n", 1, 1, "c")
+    combat = i._player_options(scope, 1, saved, row, principal)
+    assert players["items"] and players["funding"] is None
+    assert combat["menu"]["status"] == "standard" and combat["funding"] is None
+    with pytest.raises(Conflict, match="unavailable"):
+        f.bind(None, scope, sheet, principal.subject)
