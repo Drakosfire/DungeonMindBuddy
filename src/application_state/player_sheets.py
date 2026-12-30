@@ -67,11 +67,29 @@ class StartingSkills(Record):
     grants: TrainingGrants | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class ElectivePick(Record):
+    source: Name
+    rank: Count
+    choice: Name
+    variant: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Only observations made at this award can establish its prerequisites.
+    scores: dict[Ability, Count] = Field(default_factory=dict, exclude_if=lambda v: not v)
+
+
+class ElectiveChoices(Record):
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    owner: Name
+    domain: Name
+    species: Name
+    choices: list[ElectivePick] = Field(max_length=80)
+
+
 class Sheet(Record):
     name: Name
     player: Text = ""
     classes: Text = ""
     # Omitted observations must preserve pre-existing serialized retries.
+    elective_choices: ElectiveChoices | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_skills: StartingSkills | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_scores: StartingScores | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_class: Name | None = Field(default=None, exclude_if=lambda v: v is None)

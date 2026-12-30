@@ -285,6 +285,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.elective_choices is not None:
+                raise ValueError("Feat changes are unavailable during the upgrade.")
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
             validate_choices(body.sheet)
