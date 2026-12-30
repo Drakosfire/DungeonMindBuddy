@@ -2,6 +2,16 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Progression** · [The joint graph replay](https://github.com/Drakosfire/RulesIngestion/pull/426)
+recovers the original 174 program bodies, including six partial rows.
+The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/427)
+records the joint hash separately from earlier proofs. The twelve-sheet
+and 71 provider controls use the installed host in isolation. Live
+permissions and existing resource balances stay unchanged.
+Test every single and paired class rank through total level 20.
+Keep the reported level, class ranks, build eligibility and combined
+caster progression distinct. A class list alone cannot grant a spell.
+
 **Spell proof** · [The installed route audit](https://github.com/Drakosfire/RulesIngestion/pull/413)
 replayed the twelve accepted sheets unchanged. The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/414)
 separates 45 shared spells from the other 120 constructed offline. Five
