@@ -58,6 +58,13 @@ separate across classes. An earned limit cannot reset an observed
 balance. Verify the shared sheet, unavailable ranks, transfer and
 warm switching. Gate live spending separately on the complete
 grant, payment, recovery and effect relationships.
+[Live checks](../Reports/REPORT-rank-projection.md#live-resource-limits)
+matched all twelve paired sheets. Repeat switches took 16–17 ms.
+Investigate the first two opens and faint notes on parchment.
+[Payment quantities](https://github.com/Drakosfire/RulesIngestion/pull/476)
+have independent local and total sources. Require worker replay and
+complete grant checks before extending eligibility. Keep remaining
+uses bound to observed receipts across revisions.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

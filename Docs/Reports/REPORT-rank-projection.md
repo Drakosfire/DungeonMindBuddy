@@ -523,3 +523,26 @@ a malformed limit and a repeated read after mutating the view. Exercise
 both sheet contexts in PlayersPage.test.tsx. Check the test roster on
 the deployed reader and measure warm switches. Remaining uses, action
 authority and rest decisions continue through their own paths.
+
+## Live resource limits
+
+[Main #10258](https://github.com/Drakosfire/DungeonMindBuddy/pull/10258)
+and [serving #10259](https://github.com/Drakosfire/DungeonMindBuddy/pull/10259)
+shipped in [run 52741366435](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52741366435).
+The live receipt matched 53db9019154e and readiness returned 200.
+
+In the twelve-class binding encounter, open each sheet twice in
+initiative order with `#sheet-timing` before interacting with it.
+First open took 18 ms with two later changes at sampling. Second
+took 14 ms with one change. The other ten took 14–17 ms without
+later changes. Repeat switches took 16–17 ms with zero later changes.
+Check what changes during initial load separately.
+
+Expand Class progression on each and compare the same character in
+Players. All twelve sections agreed. Second Wind, Rages and Favored
+Enemy each showed Max 2. The other nine showed no maximum. Two
+level-six Players records showed Second Wind Max 3 and Sorcery Points
+Max 6. The resource line fit the side panel and a 390 px Players
+viewport. Explanatory notes were faint against parchment. Keep
+contrast and switching issues open. No changes to characters,
+resource balances or encounters.
