@@ -2703,7 +2703,8 @@ def test_earned_branch_menus_and_revision_compatibility():
 
 
 @pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
-def test_compare_earned_options_is_a_read_only_proposal(monkeypatch):
+@pytest.mark.parametrize("fault", ["missing", "boolean"])
+def test_compare_earned_options_is_a_read_only_proposal(monkeypatch, fault):
     from apps.live_control_server.routes.players import FeatureChangeRequest
     from apps.live_control_server.services import feature_choices as fc
 
@@ -2740,7 +2741,10 @@ def test_compare_earned_options_is_a_read_only_proposal(monkeypatch):
     def corrupt(data):
         result = ask(data)
         if "changed" in result:
-            del result["changed"]["hunter_defensive_tactics"]
+            if fault == "missing":
+                del result["changed"]["hunter_defensive_tactics"]
+            else:
+                result["decisions"]["hunter_prey_choice"]["count"] = True
         return result
     monkeypatch.setattr(attack_worker,"ask",corrupt)
     with pytest.raises(ValueError):

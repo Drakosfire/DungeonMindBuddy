@@ -210,6 +210,14 @@ def compare(ranks, total, branches, milestones, event, before, after):
             )
         }
     )
+    # Python compares True equal to 1. Check types again on the comparison reply.
+    if not isinstance(result, dict) or not isinstance(result.get("decisions"), dict):
+        raise Unverified
+    try:
+        for row in result["decisions"].values():
+            _Decision.model_validate(row)
+    except ValidationError as exc:
+        raise Unverified from exc
     expected = {k: v.model_dump(exclude_unset=True) for k, v in new.items()}
     if result != dict(event=event, changed=changed, decisions=expected):
         raise Unverified
