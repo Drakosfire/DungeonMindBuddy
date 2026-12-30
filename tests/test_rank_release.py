@@ -1043,6 +1043,15 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         assert exc.value.status_code == 422
         if "classes" in fields:
             assert "Remove the starting assignment" in exc.value.detail
+    for binary in (False, True):
+        awards = dict(program="a" * 64, advances="b" * 64, owner="wizard",
+                      domain="background_acolyte", species="Gnome", choices=[], gains=[1, "fixed", 1])
+        payload = dict(request, sheet=dict(data, elective_choices=awards))
+        if not binary:
+            payload["pdf"] = "JVBERg=="
+        with pytest.raises(HTTPException) as exc:
+            players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
+        assert exc.value.status_code == 422 and "upgrade" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1712,6 +1721,13 @@ def test_advancement_reader_preserves_earlier_choices():
     record["advances"] = "c" * 64
     record["choices"][0]["increase"] = {"int": 2}
     assert Sheet.model_validate(data).model_dump(mode="json") == data
+    record["gains"] = ["fixed", 1, 3]
+    assert Sheet.model_validate(data).model_dump(mode="json") == data
+    for bad in ([], [True], [0], [1.5], ["1"], ["roll"], [1]*20):
+        record["gains"] = bad
+        with pytest.raises(ValueError):
+            Sheet.model_validate(data)
+    del record["gains"]
     record["choices"][0]["increase"] = {"missing": 1}
     with pytest.raises(ValueError):
         Sheet.model_validate(data)
@@ -1782,6 +1798,8 @@ def test_earned_increases_come_from_the_assignment():
             }
         )
 
+    with pytest.raises(ValueError):
+        service.inspect(record(gains=[1]*7))
     eligible = service.inspect(record())
     assert any(o["label"] == "Grappler" for o in eligible["next"]["allowed"])
     assert eligible["advancement"]["scores"]["str"] == 13
@@ -1798,6 +1816,21 @@ def test_earned_increases_come_from_the_assignment():
     assert result["advancement"]["modifiers"]["dex"] == -1
     assert result["advancement"]["changes"][-1]["label"] == "Grappler"
     assert record().abilities == {"str": 19}
+    assert "growth" not in result["advancement"]
+    observed = service.comparison(record(gains=["fixed", 1, 6, 1, 2, 1, 1]))
+    growth = observed["advancement"].pop("growth")
+    assert observed == result
+    assert growth["pools"] == {"6": 8}
+    assert growth["history"][0] == [2, 5, 0, 12]
+    assert growth["history"][-1] == [8, 2, 0, growth["base"]]
+    for gains in ([1]*6, [7]*7, [1]*8):
+        with pytest.raises(ValueError):
+            service.validate(record(gains=gains))
+    no_history = record(gains=[1]*7, advances=None)
+    no_history.starting_scores = None
+    no_history.elective_choices.choices = []
+    with pytest.raises(ValueError):
+        service.validate(no_history)
     with pytest.raises(ValueError):
         service.validate(record(advances="0" * 64))
     picks[0]["increase"] = {"dex": 2}
@@ -1810,3 +1843,21 @@ def test_earned_increases_come_from_the_assignment():
     mixed.starting_scores = None
     with pytest.raises(ValueError):
         service.validate(mixed)
+
+
+def test_gain_reply_boundary():
+    from apps.live_control_server.services.score_history import _growth
+
+    data = dict(pools={"6": 3}, base=12, history=[[2, 2, 0, 9], [3, 3, 0, 12]])
+    held = dict(pools={"6": 3}, base=None, hold="fixed_below_minimum")
+    assert _growth(held, ["fixed", 1]) == held
+    assert _growth(data, [1, 2]) == data
+    for bad in (
+        held, dict(data, base=11), dict(data, pools={"6": True}),
+        dict(data, pools={"1": 3}), dict(data, pools={"6": 2}), dict(data, extra=True),
+        dict(data, history=[[2, 2, 0, 9]]),
+        dict(data, history=[[2, 2, 0, 9], [3, 2, 0, 12]]),
+        dict(data, history=[[2, 2, 0, 9], [4, 3, 0, 12]]),
+    ):
+        with pytest.raises(ValueError):
+            _growth(bad, [1, 2])
