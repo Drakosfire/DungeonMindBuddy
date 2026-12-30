@@ -410,6 +410,29 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
             for v in views[:2]]==[(4,"Defense"),(2,"Archery")]
     assert all("feats" not in v["progression"] for v in views[2:])
 
+    # Earned comparisons and an observed roll belong to this revision.
+    assignment=dict(program="4b2f46aa7e9de9463e34b7be0a52e77bf93f0fd06b44823206976fb56e660a90",
+        method="array",domain="background_criminal",
+        base=dict(strength=12,dexterity=8,constitution=15,intelligence=14,wisdom=10,charisma=13),
+        delta=dict(strength=0,dexterity=0,constitution=2,intelligence=1,wisdom=0,charisma=0))
+    earned=dict(fresh["sheet"],starting_scores=assignment)
+    ident=players.elective_choices.begin(Sheet(**{**earned,"elective_choices":None}),None)["identity"]
+    def revision(roll):
+        record=dict(**ident,choices=earned["elective_choices"]["choices"],gains=["fixed",roll,10,1,1])
+        return dict(fresh,expected=7,operation_id=str(uuid4()),sheet=dict(earned,elective_choices=record))
+    with pytest.raises(players.HTTPException) as wrong_die:
+        save(revision(7))
+    assert wrong_die.value.status_code==422
+    trial=revision(6)
+    saved=save(trial)
+    assert saved.revision==8 and save(trial)==saved
+    views=players.compare_progression(history(scope,"pilot"))
+    assert len(views)==8 and all("advancement" not in v["progression"] for v in views[1:])
+    latest=views[0]["progression"]
+    assert latest["advancement"]["growth"]["pools"]=={"6":3,"10":3}
+    assert latest["advancement"]["entries"][0]["met"] is False
+    assert latest["class_path"]["entries"][0]["met"] is None
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os

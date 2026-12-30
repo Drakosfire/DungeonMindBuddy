@@ -28,10 +28,20 @@ function Checks({result,path,edit,stale}:{result:Timeline;path:Path;stale?:boole
   })}</>;
 }
 
-export function LevelOrder({path,result}:{path:Path;result?:Timeline}){
+export function EarnedEntries({entries,path}:{entries?:Timeline["entries"];path?:Path}){
+  if(!entries||!path)return null;
+  return <div>{entries.map(row=><div key={row.level}>
+    <small>Level {row.level} · {title(path.order[row.level-1])} entry from advancement · {state(row.met)}</small>
+    {!row.met&&Object.entries(row.checks).filter(([,c])=>c.met===false).map(([k,c])=>
+      <div key={k}><small>{title(k)} needs {c.fields.map(a=>a.slice(0,3).toUpperCase()).join(c.mode==="any"?" or ":" and ")}</small></div>)}
+  </div>)}</div>;
+}
+
+export function LevelOrder({path,result,earned}:{path:Path;result?:Timeline;earned?:Timeline["entries"]}){
   return <details>
     <summary>Level order</summary>
     {result?<><div>{result.steps.map(([,key,n])=>title(key)+" "+n).join(" → ")}</div>
+      {earned&&<><EarnedEntries entries={earned} path={path}/><small>Reported entry scores</small></>}
       <Checks result={result} path={path}/></>:<>
       <div>{sequence(path.order)}</div><small>Entry comparisons unavailable.</small>
     </>}

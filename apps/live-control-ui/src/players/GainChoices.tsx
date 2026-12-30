@@ -2,13 +2,18 @@ import {useEffect,useRef,useState} from "react";
 import {api,message,type Catalog,type EarnedGrowth} from "./api";
 import type {Gain,Sheet} from "./importSheet";
 
-export function GainHistory({growth,gains}:{growth:EarnedGrowth;gains:Gain[]}){
+function source(order:string[]|undefined,level:number){
+  const key=order?.[level-1];
+  return key?" · "+key.charAt(0).toUpperCase()+key.slice(1):"";
+}
+
+export function GainHistory({growth,gains,order}:{growth:EarnedGrowth;gains:Gain[];order?:string[]}){
   return <details>
     <summary>Base HP by level · {growth.base??"Unresolved"}</summary>
     {growth.base==null?<small>A fixed gain falls below the supported minimum.</small>:<>
       <small>Gains include the modifier at that level. Credit covers earlier levels and the current one.</small>
       {growth.history.map(([rank,added,credit,total])=><div key={rank} className="pc-line">
-        <span>Level {rank} · {gains[rank-2]==="fixed"?"fixed":"roll "+gains[rank-2]}</span>
+        <span>Level {rank}{source(order,rank)} · {gains[rank-2]==="fixed"?"fixed":"roll "+gains[rank-2]}</span>
         <b>+{added}{credit?" · +"+credit+" credit":""} → {total}</b>
       </div>)}
     </>}
@@ -44,6 +49,7 @@ export function GainChoices({world,catalog,sheet,set,mark}:{
       const response=await api(world,"/elective-choices",{method:"POST",signal:controller.signal,
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({native_world_id,binding_version,classes,level,species,background,
+          ...(sheet.class_path?{class_path:sheet.class_path,starting_class:sheet.starting_class}:{}),
           subclasses,starting_scores,elective_choices:{...record,gains}})});
       const {advancement}=await response.json();
       if(controller.signal.aborted)return;
@@ -58,7 +64,7 @@ export function GainChoices({world,catalog,sheet,set,mark}:{
     <summary>HP gains{dirty?" · editing":prior?" · recorded":""}</summary>
     <small>Enter rolls before modifiers. Blank levels use fixed gains when you apply. Printed and current HP stay unchanged.</small>
     <fieldset disabled={busy}>
-      <div className="pc-score-grid">{values.map((v,i)=><label key={i}>Level {i+2}
+      <div className="pc-score-grid">{values.map((v,i)=><label key={i}>Level {i+2}{source(sheet.class_path?.order,i+2)}
         <input aria-label={"Level "+(i+2)+" HP roll"} type="text" inputMode="numeric" placeholder="Fixed"
           value={v} onChange={e=>{
             const next=e.target.value;
@@ -75,6 +81,6 @@ export function GainChoices({world,catalog,sheet,set,mark}:{
     {error&&<p role="alert">{error}</p>}
     {busy&&<small role="status">Checking gains…</small>}
     {dirty&&<button type="button" onClick={reset}>Discard gain edits</button>}
-    {checked&&prior&&<GainHistory growth={checked} gains={prior}/>}
+    {checked&&prior&&<GainHistory growth={checked} gains={prior} order={sheet.class_path?.order}/>}
   </details>;
 }

@@ -34,7 +34,7 @@ type Values=Record<string,number>;
 export type EarnedGrowth={pools:Record<string,number>} & (
   {base:number;history:[number,number,number,number][]}|{base:null;hold:"fixed_below_minimum"}
 );
-export type Advancement={growth?:EarnedGrowth;scores:Values;modifiers:Values;
+export type Advancement={entries?:Timeline["entries"];growth?:EarnedGrowth;scores:Values;modifiers:Values;
   changes:{label:string;rank:number;increase:Values;scores:Values}[]};
 export type FeatRow={label:string;rank:number;source:string;variant:string|null};
 export type CoreSkills=Record<string,{sources:string[];value:number}>;
