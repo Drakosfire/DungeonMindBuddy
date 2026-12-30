@@ -166,8 +166,25 @@ def replay(test, pin, ask):
             assert (loaded, current) == (after, paid)
             event = loaded.draft.mechanical_changes[-1]
             assert event.occurrence == tick
-            for k, v in event.after.items():
-                assert v == getattr(loaded.draft.entities[1], k)
+            expected = {k: event.result[v] for k, v in q.get("patch", {}).items()}
+            if "effects" in q:
+                expected["conditions"] = [
+                    k for k, v in q["effects"].items() if event.result[v]
+                ]
+            if expected.get("temp_hp") == 0:
+                expected["temp_expires"] = None
+            row = loaded.draft.entities[1]
+            assert row.id == "b"
+            assert (
+                json.dumps(expected, sort_keys=True)
+                == json.dumps(event.after, sort_keys=True)
+                == json.dumps({k: getattr(row, k) for k in expected}, sort_keys=True)
+            )
+            wanted = {p.pool: p.remaining for p in account.draft.pools}
+            wanted.update({k: event.result[v] for k, v in q.get("write", {}).items()})
+            assert json.dumps(balances(conn, current), sort_keys=True) == json.dumps(
+                wanted, sort_keys=True
+            )
             trace.append(
                 dict(
                     result=event.result,
