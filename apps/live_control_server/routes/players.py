@@ -236,6 +236,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.starting_scores is not None:
+                raise ValueError("Starting score construction is not yet available.")
             validate_choices(body.sheet)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None

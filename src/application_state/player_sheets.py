@@ -32,11 +32,25 @@ class Record(BaseModel):
     )
 
 
+class StartingScores(Record):
+    """Private observations tied to one assignment program and sheet revision."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    method: Literal["array", "budget", "roll"]
+    domain: Name
+    base: dict[Name, Count] = Field(min_length=1, max_length=40)
+    delta: dict[Name, Count] = Field(min_length=1, max_length=40)
+    rolls: list[Annotated[list[Count], Field(min_length=1, max_length=100)]] | None = Field(
+        default=None, min_length=1, max_length=40, exclude_if=lambda v: v is None
+    )
+
+
 class Sheet(Record):
     name: Name
     player: Text = ""
     classes: Text = ""
     # Omitted observations must preserve pre-existing serialized retries.
+    starting_scores: StartingScores | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_class: Name | None = Field(default=None, exclude_if=lambda v: v is None)
     subclasses: dict[Name, Name] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     level: Annotated[int, Field(strict=True, ge=1, le=20)] | None
