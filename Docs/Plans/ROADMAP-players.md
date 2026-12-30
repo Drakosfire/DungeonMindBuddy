@@ -2,6 +2,19 @@
 
 ### H4 and H5 · Every legal first-level configuration
 
+**Verified offline** · [Findings and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundations/population).
+All 432 class, species and background combinations and 2,177,280 adjusted
+standard arrays checked. Strict reconstruction covered 10,571 distinct
+configurations and every encountered option. Two deterministic runs
+matched. These checks sample interactions across dependent domains.
+No whole character is certified.
+
+The twelve earlier characters round-tripped. The 36 installed Magic
+Initiate combinations retained their payment choices across every species.
+A sheet must preserve the list, chosen spells, ability and source even
+when two grants share one action. Projection used synthetic accepted-field
+fixtures. Live ingestion and sheet acceptance remain separate checks.
+
 **Goal** · Given any legal SRD 5.2.1 first-level selection, construct
 its choices, capabilities and obligations from Gold. Verify what the
 engine and Combat can resolve. Keep missing semantics visible in the
