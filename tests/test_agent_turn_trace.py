@@ -1386,3 +1386,87 @@ def test_cumulative_host_work_counts_failures_and_keeps_nested_totals_inclusive(
     retained = module.retained_trace_payload({"spans": trace.spans})
     assert retained["spans"][1]["attributes"] == outer["attributes"]
     assert "private diagnostic detail" not in json.dumps(retained)
+
+
+def test_writer_receive_time_excludes_consumer_and_stops_at_first_answer(monkeypatch):
+    import asyncio
+    import httpx
+    from apps.live_control_server.services import agent_turn_trace as trace_module, plan_jev_writer as writer
+
+    clock = [0.0]
+    closed, logs = [], []
+    monkeypatch.setattr(writer, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(trace_module, "emit_baseline_trace_log",
+        lambda value: logs.append(trace_module.retained_trace_payload(value)))
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for delay, chunk in [(0.010, b"meta"), (0.025, b"answer"), (0.050, b"end")]:
+                clock[0] += delay
+                yield chunk
+
+        async def aclose(self):
+            closed.append(True)
+
+    async def run():
+        trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+            runtime="test", backend="test", mode="graph")
+        binding = dict(attempt_id="attempt", authorization_id="grant", streaming=True)
+        trace.observe_writer_timing("ready", **binding)
+        wire = writer._ObservedWriterTransport(
+            httpx.MockTransport(lambda _: httpx.Response(200, stream=Body())),
+            lambda mark: trace.observe_writer_timing(mark, **binding), streaming=True)
+        async with httpx.AsyncClient(transport=wire) as client:
+            async with client.stream("POST", "https://example.invalid") as response:
+                chunks = []
+                async for chunk in response.aiter_raw():
+                    chunks.append(chunk)
+                    clock[0] += 0.4
+                    if chunk == b"answer":
+                        trace.observe_writer_timing("first_answer_delta", receive_ms=999,
+                            **(binding | {"authorization_id": "foreign"}))
+                        trace.observe_writer_timing("first_answer_delta", receive_ms=wire.receive.elapsed_ms, **binding)
+                trace.observe_writer_timing("first_answer_delta", receive_ms=wire.receive.elapsed_ms, **binding)
+        assert chunks == [b"meta", b"answer", b"end"]
+        assert closed == [True]
+        assert "writer_timing" not in trace.finalize_and_log(status="ok")
+        assert logs[0]["writer_timing"]["receive_to_first_delta_ms"] == 35
+
+    asyncio.run(run())
+
+
+def test_writer_receive_cancellation_closes_original_and_buffered_response_has_no_sample():
+    import asyncio
+    import httpx
+    from apps.live_control_server.services.plan_jev_writer import _ObservedWriterTransport
+
+    async def run():
+        waiting, closed = asyncio.Event(), []
+
+        class Body(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                waiting.set()
+                await asyncio.Event().wait()
+                yield b"unreachable"
+
+            async def aclose(self):
+                closed.append(True)
+
+        wire = _ObservedWriterTransport(httpx.MockTransport(lambda _: httpx.Response(200, stream=Body())),
+            lambda _: None, streaming=True)
+        async with httpx.AsyncClient(transport=wire) as client:
+            async with client.stream("POST", "https://example.invalid") as response:
+                task = asyncio.create_task(anext(response.aiter_raw()))
+                await asyncio.wait_for(waiting.wait(), 2)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                assert wire.receive.elapsed_ms == 0
+        assert closed == [True]
+        buffered = _ObservedWriterTransport(httpx.MockTransport(lambda _: httpx.Response(200, content=b"ready")),
+            lambda _: None, streaming=True)
+        async with httpx.AsyncClient(transport=buffered) as client:
+            assert (await client.get("https://example.invalid")).content == b"ready"
+            assert buffered.receive is None
+
+    asyncio.run(run())
