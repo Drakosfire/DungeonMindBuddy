@@ -37,18 +37,67 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
     <button type="button" disabled={page===pdf.numPages} onClick={()=>setPage(page+1)} aria-label="Next page">→</button>
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
-type Feature={program:string;key:string;rank:number;title:string;count:number;options:Record<string,string>};
+type Feature={program:string;branch?:string;previous?:string;replace?:Record<string,string>;key:string;rank:number;title:string;count:number;options:Record<string,string>};
 type ClassRow={key:string;level:number;options:Record<string,string>;features?:Feature[]};
 
-function FeaturePicks({rows,sheet,set,disabled}:{
+function FeatureComparison({world,body,groups}:{
+  world:string;body:Pick<Catalog,'native_world_id'|'binding_version'>&{
+    classes:string;level:Sheet['level'];branches:Record<string,string>;before:NonNullable<Sheet['feature_choices']>
+  };groups:Feature[]
+}){
+  const [ids,pick]=useState<string[]>([]);
+  const [busy,checking]=useState(false),[result,show]=useState("");
+  const active=useRef<AbortController|null>(null);
+  useEffect(()=>()=>active.current?.abort(),[]);
+  const {before,...input}=body;
+  const selected=groups.filter(g=>ids.includes(g.key));
+  const available=Object.entries(selected[0]?.replace??{}).filter(([event])=>
+    selected.every(g=>g.replace&&Object.hasOwn(g.replace,event)));
+  const other=(g:Feature)=>Object.keys(g.options).find(k=>!before.picks[g.key].includes(k))!;
+  async function compare(event:string,label:string){
+    const after={...before,picks:{...before.picks}};
+    for(const group of selected)after.picks[group.key]=[other(group)];
+    active.current?.abort();
+    const controller=new AbortController();
+    active.current=controller;
+    checking(true);show("");
+    try{
+      const response=await api(world,"/class-options",{method:"POST",signal:controller.signal,
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...input,view:"compare_features",event,before,after})});
+      const data=await response.json();
+      if(data.event!==event||JSON.stringify(data.changed)!==JSON.stringify([...ids].sort()))
+        throw Error("Couldn’t verify this change.");
+      if(!controller.signal.aborted)show("Allowed after "+label+". The sheet is unchanged.");
+    }catch(error){if(!controller.signal.aborted)show(message(error));}
+    finally{if(!controller.signal.aborted)checking(false);}
+  }
+  return <details>
+    <summary>Check a swap</summary>
+    <small>Try a different choice without recording a rest or editing this draft.</small>
+    {groups.map(g=><label key={g.key}><input type="checkbox" disabled={busy}
+      checked={ids.includes(g.key)} onChange={e=>{
+        show("");pick(e.target.checked?[...ids,g.key]:ids.filter(k=>k!==g.key));
+      }}/> {g.options[before.picks[g.key][0]]} → {g.options[other(g)]}</label>)}
+    {available.map(([event,source])=><button key={event} type="button" disabled={busy}
+      onClick={()=>compare(event,source.replaceAll("_"," "))}>After {source.replaceAll("_"," ")}</button>)}
+    {ids.length>0&&!available.length&&<small>No shared time for those changes.</small>}
+    <div role="status">{busy?"Checking…":result}</div>
+  </details>;
+}
+
+function FeaturePicks({world,catalog,rows,sheet,set,disabled}:{
+  world:string;catalog:Catalog;
   rows:ClassRow[];sheet:Sheet;set:(sheet:Sheet)=>void;disabled:boolean
 }){
   const saved=sheet.feature_choices;
-  const entries=rows.flatMap(row=>(row.features??[]).map(group=>({owner:row.key,group})));
+  const entries=rows.flatMap(row=>(row.features??[])
+    .filter(g=>!g.branch||sheet.subclasses?.[row.key]===g.branch)
+    .map(group=>({owner:row.key,group})));
   if(!entries.length&&!saved)return null;
   const picks=saved?.picks??{};
   const stale=saved&&Object.entries(picks).some(([id,values])=>!entries.some(({group})=>
-    group.key===id&&saved.program===group.program&&values.length<=group.count&&
+    group.key===id&&(saved.program===group.program||saved.program===group.previous)&&values.length<=group.count&&
     values.every(value=>Object.hasOwn(group.options,value))));
   function update(program:string,next:Record<string,string[]>){
     const copy={...sheet};
@@ -60,6 +109,15 @@ function FeaturePicks({rows,sheet,set,disabled}:{
     Restore the levels or <button type="button" disabled={disabled}
       onClick={()=>update(saved.program,{})}>Clear feature choices</button>
   </div>;
+  const current=entries[0]?.group.program;
+  if(saved&&current&&current!==saved.program)return <div>
+    These choices still match. <button type="button" disabled={disabled}
+      onClick={()=>update(current,picks)}>Use current rules in draft</button>
+  </div>;
+  const swaps=entries.map(e=>e.group).filter(g=>g.replace&&g.count===1&&
+    Object.keys(g.options).length===2&&picks[g.key]?.length===1);
+  const body={native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
+    classes:sheet.classes,level:sheet.level,branches:sheet.subclasses??{},before:saved};
   return <div className="pc-feature-picks">
     {entries.map(({owner,group})=>{
       const selected=picks[group.key]??[];
@@ -81,6 +139,7 @@ function FeaturePicks({rows,sheet,set,disabled}:{
       </fieldset>;
     })}
     <small>Records choices only. Leave unknown choices blank.</small>
+    {saved&&swaps.length>0&&!disabled&&<FeatureComparison key={JSON.stringify(body)} body={{...body,before:saved}} groups={swaps} world={world}/>}
   </div>;
 }
 
@@ -147,7 +206,7 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
         {rows.map(({key,options})=>Object.entries(options).map(([value,label])=>
           <label key={value} className="pc-subclass-pick"><input type="checkbox" disabled={ordering} checked={subclasses?.[key]===value}
             onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
-        <FeaturePicks rows={rows} sheet={sheet} set={set} disabled={ordering}/>
+        <FeaturePicks world={world} catalog={catalog} rows={rows} sheet={sheet} set={set} disabled={ordering}/>
         {rows.length===1&&!rows[0].features?.length&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
       </>}
     {recorded&&<button type="button" disabled={ordering} onClick={()=>set(withoutChoices(sheet))}>Clear class choices</button>}

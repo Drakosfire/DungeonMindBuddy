@@ -602,6 +602,12 @@ def class_options(classes, level):
     try:
         schedule = _milestones(ranks, level)
         decisions = feature_choices.resolve(ranks, level, {}, schedule)
+        # Expose conditional menus on the original request without choosing a branch.
+        for track, branch in feature_choices.branch_menus(ranks):
+            selected = {track: branch}
+            hypothetical = _schedule(ranks, level, selected, _domains(ranks, level))
+            offers = feature_choices.resolve(ranks, level, selected, hypothetical)
+            decisions.update({k:d for k,d in offers.items() if d.owner == branch})
         for row in rows:
             groups = sorted(
                 ((key, d) for key, d in decisions.items() if d.track == row["key"]),
@@ -610,7 +616,9 @@ def class_options(classes, level):
             if groups:
                 row["features"] = [
                     dict(program=feature_choices.PROGRAM, key=key, rank=d.rank,
-                         title=d.title, count=d.count, options=d.options)
+                         title=d.title, count=d.count, options=d.options,
+                         **({"branch":d.owner} if d.track != d.owner else {}),
+                         **({"replace":d.replace} if d.replace else {"previous":feature_choices.PREVIOUS}))
                     for key, d in groups
                 ]
     except (_Unsupported, feature_choices.Unverified) as exc:
@@ -632,6 +640,16 @@ def _class_rows(classes, level):
             "Class choices unavailable for these ranks. Check the class names and levels."
         ) from exc
     return [dict(key=k, level=n, options=options.get(k, {}).copy()) for k, n in keys]
+
+
+def compare_features(body):
+    rows = _class_rows(body.classes, body.level)
+    ranks = tuple((r["key"], r["level"]) for r in rows)
+    try:
+        schedule = _schedule(ranks, body.level, body.branches, _domains(ranks,body.level))
+        return feature_choices.compare(ranks,body.level,body.branches,schedule,body.event,body.before,body.after)
+    except (_Unsupported, feature_choices.Unverified) as exc:
+        raise ValueError("Couldn’t verify this change. Check the selected features and timing.") from exc
 
 
 def compare_path(classes, level, path):
