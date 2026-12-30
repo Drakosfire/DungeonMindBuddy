@@ -132,6 +132,7 @@ from apps.live_control_server.routes import players
 _alembic_head()
 PYTHON
 RUN node --permission --allow-fs-read=/app/apps/pi-worker/dist/worker.mjs /app/apps/pi-worker/dist/worker.mjs < /dev/null
+ENV DMB_CORPUS_READER=v1.1
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "/app/scripts/probe_buddy_health.py", "live", "3"]

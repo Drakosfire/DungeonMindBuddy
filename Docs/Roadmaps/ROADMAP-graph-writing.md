@@ -56,9 +56,10 @@ existing manual edits, campaign isolation, held proposals and historical reads.
    reference links remain scoped to the source. They are not durable entity
    IDs. Claim preparation neither resolves identities nor places events on
    a timeline. The caller must journal the exact packet before dispatch.
-   Set `DMB_CORPUS_READER=v1.1` on a compatible record-backed deployment
-   to select Terra for newly requested signed processing. The default retains
-   the previous route. Existing reservations retain their own profile.
+   Production defaults to Terra for newly requested signed processing on
+   record-backed Worlds. Set `DMB_CORPUS_READER=legacy` to roll back new
+   requests. Snapshot Worlds retain the previous route and retries retain
+   the original reservation, including after rollback.
    The worker reads earlier eligible recaps in the same campaign, omitting
    ambiguous duplicate sessions. Reference pages currently run independently.
    Each reply is retained before the next stage. A lost provider acknowledgement
