@@ -88,8 +88,8 @@ export interface OngoingEffect extends EffectLinks {
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
   capability?: {choice:string;kind:"link"|"armor"|"light"|"skill";expires:number;value?:number|null;detail?:string|null};
-  standard?: {kind:"nonprovoking"|"extra_movement"|"evasion"|"assist_attack"|"assist_roll"|"hidden"|"held"|"retry"|"grappled"|"prone"|"stable";
-    until:"turn_end"|"next_start"|"removed"|"elapsed";value:number|string|null;choice:string|null;
+  standard?: {kind:"nonprovoking"|"extra_movement"|"evasion"|"assist_attack"|"assist_roll"|"hidden"|"held"|"retry"|"grappled"|"prone"|"stable"|"against"|"outgoing"|"light";
+    until:"turn_end"|"next_start"|"removed"|"elapsed"|"next_end";value:number|string|null;choice:string|null;
     trigger:string|null;spell:string|null;intent:string|null};
   activation?: {grant:string;event:string;proof:string;kind:"nonprovoking"|"armor";until:"turn_end"|"next_start";value:number|null};
   roll_grant?: {armor?:"maintained"|"elapsed";retry?:{ability:string;condition:string;dc:number;bonuses:Record<string,number>};action:string;program:string;remaining_cycles:number;awaiting_source:boolean};
@@ -213,13 +213,13 @@ export function priorTurn(draft: {effects?: EncounterEffects|null; active_turn_e
 // Influence waits on GM-observed elapsed hours. Advancing initiative alone
 // is not evidence that the wait passed. End it in Effects when time has passed.
 function validStandard(t:NonNullable<OngoingEffect["standard"]>) {
-  const expected=["extra_movement","nonprovoking"].includes(t.kind)?"turn_end":
-    ["assist_roll","assist_attack","held","evasion"].includes(t.kind)?"next_start":
+  const expected=t.kind==="against"?"next_end":["light","extra_movement","nonprovoking"].includes(t.kind)?"turn_end":
+    ["assist_roll","assist_attack","held","evasion","outgoing"].includes(t.kind)?"next_start":
     t.kind==="retry"?"elapsed":"removed";
   if(t.until!==expected||(t.kind==="held"?!(t.trigger&&t.choice):!!(t.trigger||t.choice))||
       !!t.spell!==(t.choice==="cast")||!!t.intent!==(t.kind==="retry"))return false;
   if(["evasion","extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";
-  return t.kind==="assist_roll"?typeof t.value==="string":t.value===null;
+  return t.kind==="assist_roll"||t.kind==="light"?typeof t.value==="string":t.value===null;
 }
 
 export function validEffectState(draft: {schema?: string; effects?: EncounterEffects | null; entities: {id: string}[]}) {

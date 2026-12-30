@@ -126,7 +126,7 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
       {open&&<>
       {single&&!last&&<div className="spell-prose">{reportText(single)}</div>}
       {item.recognition?.attack&&<div className="inv-attack">
-        <b>{item.recognition.attack}</b>
+        <b>{[item.recognition.attack,item.recognition.mastery].filter(Boolean).join(" · ")}</b>
         {item.recognition.ammo&&<small>Uses {item.recognition.ammo.toLowerCase()}s</small>}
       </div>}
       {item.hold&&<small>{item.hold}</small>}
