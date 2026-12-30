@@ -5,7 +5,7 @@ from hashlib import sha256
 from application_state.errors import ApplicationStateConflictError
 from . import attack_worker
 from .action_economy import ranks_for
-from .progression import _Unsupported, _selection, _capacity
+from .progression import _Unsupported, _selection, _capacity, _project_windows
 
 _PROGRAM = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d"
 
@@ -114,6 +114,7 @@ def menu(classes, level):
             book=any(row[2] == "collection" for row in options["identified"].values()),
             options=sorted(available, key=lambda item: (item["tier"], item["label"])),
         )
+    _project_windows(keys, level, sources_by_owner)
     return dict(program=_PROGRAM, sources=sources_by_owner)
 
 
@@ -124,3 +125,59 @@ def validate(sheet):
         raise ValueError(
             "Spell lists unavailable. Retry or clear the choices."
         ) from None
+
+
+def compare_change(request):
+    """Read-only comparison. Both observations and the event are explicit."""
+    owner = request.owner
+    keys, choices = sources(request.classes, request.level)
+    current = dict(keys).get(owner)
+    old, new = request.before, request.after
+    if (
+        owner not in choices
+        or old.program != _PROGRAM
+        or new.program != _PROGRAM
+        or new.rank != current
+        or old.rank != current - int(request.moment == "advance")
+    ):
+        raise ValueError("Compare one class at the same level or one level higher.")
+
+    def prepared(pick):
+        observed = {"selected": pick.prepared}
+        if pick.collection is not None:
+            if sorted(pick.collection) != sorted(pick.prepared):
+                raise ValueError("Confirm spellbook evidence for these spells only.")
+            observed["collection"] = pick.collection
+        return observed
+
+    def compare(field, before, after):
+        query = dict(source=owner, moment=request.moment, before=before, after=after)
+        answer = attack_worker.ask(
+            dict(rank_lookup={"ranks": keys, "total": request.level, field: query})
+        )
+        if answer == {"status": "invalid"}:
+            raise ValueError("Check both spell lists and their class levels.")
+        removed = len(set(before["selected"]) - set(after["selected"]))
+        growth = len(after["selected"]) - len(before["selected"])
+        if (
+            not isinstance(answer, dict)
+            or set(answer) != {"removed", "growth", "allowance", "within_limit"}
+            or any(
+                type(answer[k]) is not int or answer[k] < 0
+                for k in ("removed", "growth", "allowance")
+            )
+            or answer["removed"] != removed
+            or answer["growth"] != growth
+            or answer["within_limit"] is not (removed <= answer["allowance"])
+        ):
+            raise ValueError("Spell comparison unavailable. Retry.")
+        return answer
+
+    result = {"prepared": compare("proposal", prepared(old), prepared(new))}
+    if choices[owner]["cantrips"]:
+        result["cantrips"] = compare(
+            "free_proposal", {"selected": old.cantrips}, {"selected": new.cantrips}
+        )
+    elif old.cantrips or new.cantrips:
+        raise ValueError("Leave separate cantrip grants out of the class list.")
+    return result
