@@ -2304,6 +2304,21 @@ it("loads equipment on demand and records the same pick for two owners",async()=
   write.mockRestore();offer.mockRestore();
 });
 
+it("recognizes restored equipment training independently of entry and pick order",async()=>{
+  const {equipmentContext}=await import("./SheetReview");
+  const prior={...records[0].sheet,subclasses:{pilot:"air",sailor:"sea"},
+    feature_choices:{program:"p",picks:{nav:["b","a"],tech:["c"]}}};
+  const restored={...prior,subclasses:{sailor:"sea",pilot:"air"},
+    feature_choices:{program:"p",picks:{tech:["c"],nav:["a","b"]}}};
+  expect(equipmentContext(restored)).toBe(equipmentContext(prior));
+  expect(prior.feature_choices.picks.nav).toEqual(["b","a"]);
+  restored.subclasses.pilot="ground";
+  expect(equipmentContext(restored)).not.toBe(equipmentContext(prior));
+  restored.subclasses.pilot="air";
+  restored.feature_choices.picks.nav=["a","c"];
+  expect(equipmentContext(restored)).not.toBe(equipmentContext(prior));
+});
+
 it("checks equipment exchanges from a saved source without saving the sheet or a rest",async()=>{
   const api=await import("./api");
   const {SheetReview}=await import("./SheetReview");
