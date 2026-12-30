@@ -136,11 +136,10 @@ uses the recorded class order to grant each entry once. A skill
 earned on entry can supply Expertise at that same level. Keep
 printed scores and manual skills separate.
 
-**Class spell lists** · [Live replacement rules](../Reports/REPORT-rank-projection.md#independent-class-replacement-limits)
-separate cantrips and prepared spells. H59 sheets opened in 14–22 ms
-but showed later changes. Check cache reuse before claiming a steady
-first frame. Project [earned fixed additions](https://github.com/Drakosfire/RulesIngestion/pull/522)
-separately from ordinary choices and casting authority.
+**Class spell lists** · [Earned spells and preload verification](../Reports/REPORT-rank-projection.md#earned-spell-grants-and-warm-sheets)
+are live in Players and Combat. Preserve independent grants. Next,
+show [collection gains](https://github.com/Drakosfire/RulesIngestion/pull/524)
+by local rank and earned specialization. Leave unrecorded picks unknown.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
