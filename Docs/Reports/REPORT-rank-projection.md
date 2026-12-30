@@ -235,3 +235,28 @@ SRD 5.2.1 citation on page 107 with no Cast control. A level-six
 Sorcerer showed five cantrips and ten prepared as base limits, with
 21, 24 and 21 ordinary choices at levels one through three. No
 live mutations, multiclass verification or preparation claims.
+
+## Ordinary replacements
+
+Expand a class in Spells on a saved sheet. The line below the
+limits describes a general rule. It does not report an event.
+A Ranger can swap one prepared spell after a Long Rest. A Wizard
+can swap any number after a Long Rest, subject to the book.
+A Sorcerer can swap one when gaining a Sorcerer level. Even when
+all three share slots, the source clock and counts remain local.
+
+[Gold evidence](https://github.com/Drakosfire/RulesIngestion/pull/450)
+joins each class rule with the printed summary. [RulesEngine #111](https://github.com/Drakosfire/RulesEngine/pull/111)
+consumes the new policy in progression.json
+`09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166`.
+[Process replay](https://github.com/Drakosfire/RulesIngestion/pull/452)
+covered 312 change windows, eight starting lists and 11,188 leveled
+option coordinates in proposed sets. Growth does not count as removal.
+
+Buddy reads only the public policy. The worker can compare a proposed
+pair but the sheet has no complete owned roster or acquisition ledger.
+No rest inference, character mutation, cantrip changes or extra grants.
+Missing policy leaves options and balances alone. Re-run the prior
+rank suite and UI checks with the new worker. Main passed 34 backend,
+two isolated database and 81 UI checks plus typecheck. A synthetic
+switch at 340 px and wide Player view both fit the new text.
