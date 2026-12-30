@@ -98,6 +98,10 @@ def _inputs(work, saved, operation, pinned=None):
                 page = pages.saved_page_in_transaction(conn, key, world_id=world)
                 number = page.metadata.recap_session
                 item = source(page, number)
+                if not any(
+                    line.strip() for line in reader.corpus_source_lines(item.markdown)
+                ):
+                    continue
                 if number in prior and prior[number].digest != item.digest:
                     ambiguous.add(number)
                 prior[number] = item
@@ -177,12 +181,24 @@ def process(root, work, saved, operation, current):
     repo = native.repository()
     if document.current(repo, binding) is None:
         raise ValueError("Corpus worker requires record storage")
-    active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
-    result = _read(work, operation, active, earlier, current, manifest, verify)
     run = str(operation["operation_id"])
     version = binding["binding_version"]
-    operations.transition(work.work_id, "publishing", run)
     rows = journal.read_publication_candidates(work.work_id, binding_version=version)
+    for key, row in rows.items():
+        if row.run_id != run:
+            raise ValueError("Unexpected corpus run")
+        if row.state == "prepared":
+            try:
+                recovered = commit.commit_automatic_candidate(
+                    repo, row, binding=binding, source_fence=None, recover_only=True
+                )
+            except commit.AutomaticPublicationPinChanged:
+                recovered = None
+            if recovered is not None:
+                rows[key] = recovered
+    active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
+    result = _read(work, operation, active, earlier, current, manifest, verify)
+    operations.transition(work.work_id, "publishing", run)
 
     def authorize(world, space=None):
         if (
@@ -220,7 +236,7 @@ def process(root, work, saved, operation, current):
         row = candidate("claim:" + finding.local_id)
         if row.state in ("published", "rejected"):
             continue
-        if len(finding.current) + len(finding.earlier) > MAX_NATIVE_TEXT_SPANS:
+        if len(set(finding.current + finding.earlier)) > MAX_NATIVE_TEXT_SPANS:
             journal.save_publication_candidate(
                 replace(row, state="rejected", payload={"reason": "evidence_limit"})
             )
