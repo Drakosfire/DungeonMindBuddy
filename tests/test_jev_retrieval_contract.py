@@ -2229,6 +2229,7 @@ def test_world_build_focus_selects_core_without_app_text(work, scope, flash):
     else:
         vote = result(answers=dict(requested_work=ChoiceDecisionAnswer(selected=work),
                                    source_scope=ChoiceDecisionAnswer(selected="exclude")))
+    assert contract.selected_world_read(current, vote) == (None if work == "discuss" else work)
     assert contract.selected_saved_origin(prior, vote) == ("build" if scope else None)
     assert contract.selected_saved_origin(current, vote) is None
     assert contract.selected_core_focus(prior, vote) is None

@@ -872,6 +872,16 @@ def _selected_context(request, result, origin, options):
     return origin
 
 
+def selected_world_read(request, result):
+    """Carry the opening read verb to the answer, independent of later navigation."""
+    if type(request) is not NativeRetrievalDecisionInputV2 or not _world_opening(request):
+        return None
+    from .surface_action_catalog import DRAFT_ONLY, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_ONLY, SAVED_WITH_SOURCE
+    choice = result.answers["requested_work"].selected
+    reads = ("read_source", GRAPH_LOOKUP, DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE)
+    return _selected_context(request, result, choice, reads)
+
+
 def selected_draft_origin(request, result):
     """A verified context request carries no authority to edit or publish."""
     from .surface_action_catalog import DRAFT_ONLY, DRAFT_WITH_SOURCE

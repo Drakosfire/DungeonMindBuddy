@@ -1760,6 +1760,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if experiment is not None:
                 experiment[1].append(req.content)
             packet = json.loads(req.content)
+            if (packet["text"]["format"]["name"] != "world_evidence_review"
+                    and (first_read or read_choice in ("read_saved_work", "read_saved_work_and_source")
+                         or (surface == "workspace" and evidence == "source"))):
+                work = json.loads(packet["input"][0]["content"])
+                assert work["requested_work"] == ("discuss" if first_read else read_choice or "read_source")
             if first_read and not optional_calls:
                 assert [t["name"] for t in packet["tools"]] == ["read_source"]
                 optional_calls.append(packet)

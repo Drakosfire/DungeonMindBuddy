@@ -69,6 +69,10 @@ class WorldInventory(BaseModel):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    # Provider-proven description of work, never an authorization to read.
+    selected_read: Literal["read_source", "inspect_relationship", "read_current_draft",
+                           "read_draft_and_source", "read_saved_work", "read_saved_work_and_source"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     evidence_target: EvidenceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_query: InventoryQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -670,7 +674,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     from .jev_retrieval_contract import optional_research
     if event.optional_research != optional_research(parent, result):
         raise ValueError("Optional research differs from the opening scope")
-    from .jev_retrieval_contract import selected_core_focus
+    from .jev_retrieval_contract import selected_core_focus, selected_world_read
+    if getattr(event, "selected_read", None) != selected_world_read(parent, result):
+        raise ValueError("Writer read differs from the controller choice")
     if getattr(event, "core_focus", None) != selected_core_focus(parent, result):
         raise ValueError("Core Page scope differs from the controller choice")
     if event.saved_origin != selected_saved_origin(parent, result):

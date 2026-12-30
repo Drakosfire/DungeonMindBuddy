@@ -396,7 +396,10 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 or not isinstance(work_proof["dialogue"], (tuple, list))):
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
-        frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        from .native_retrieval import NativeRetrievalSelectedV1
+        read = next((e.selected_read for e in execution.events
+                     if type(e) is NativeRetrievalSelectedV1 and e.selected_read), None)
+        frame = dict(schema="dmb_world_discussion_v1", requested_work=read or "discuss", dialogue_reference=dialogue)
         from .hybrid_action import resolved_target
         if target := resolved_target(execution.events):
             frame["resolved_request"] = target.model_dump()
