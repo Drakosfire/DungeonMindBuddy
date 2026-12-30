@@ -232,3 +232,6 @@
 .pc .pc-feature-picks fieldset>div{display:flex;flex-wrap:wrap;gap:0 14px}
 .pc dialog label.pc-subclass-pick,.pc dialog .pc-feature-picks label{display:flex;align-items:center;gap:5px;min-height:28px;margin:0;color:inherit;cursor:pointer}
 .pc dialog .pc-subclass-pick input[type=checkbox],.pc dialog .pc-feature-picks input[type=checkbox]{width:16px;height:16px}
+
+.pc dialog .pc-fields .pc-choices>details.pc-feature-picks>summary{color:var(--gold)}
+.pc dialog details.pc-feature-picks fieldset>div{max-height:12rem;overflow:auto}
