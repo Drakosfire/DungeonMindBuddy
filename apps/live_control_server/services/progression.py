@@ -389,6 +389,64 @@ def _growth(ranks, total, abilities, first=None):
     return data
 
 
+class _AtEntry(BaseModel, strict=True, extra="forbid"):
+    level: int
+    met: bool | None
+    checks: dict[str, _Group]
+
+
+class _Timeline(BaseModel, strict=True, extra="forbid"):
+    minimum: int
+    steps: list[list[str | int]]
+    entries: list[_AtEntry]
+
+
+def _timeline(ranks, total, path):
+    from collections import Counter
+
+    if len(ranks) < 2 or Counter(path.order) != dict(ranks) or len(path.order) != total:
+        raise _Unsupported
+    facts = [
+        [o.rank, {_ATTRIBUTES[k]: v for k, v in o.scores.items()}]
+        for o in path.observations
+    ]
+    response = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "path": {"order": path.order, "observations": facts},
+            }
+        }
+    )
+    try:
+        reply = _Timeline.model_validate(response)
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if len(reply.steps) != total or len(reply.entries) != len(ranks) - 1:
+        raise _Unsupported
+    # Check the returned level and owner bindings. Never calculate permission here.
+    encountered = Counter()
+    for rank, (owner, step) in enumerate(zip(path.order, reply.steps, strict=True), 1):
+        encountered[owner] += 1
+        if (
+            len(step) != 4
+            or step[:3] != [rank, owner, encountered[owner]]
+            or type(step[3]) is not int
+        ):
+            raise _Unsupported
+        if rank > 1 and encountered[owner] == 1:
+            at = reply.entries[len(encountered) - 2]
+            if at.level != rank or at.checks.keys() != encountered.keys():
+                raise _Unsupported
+            for rule in at.checks.values():
+                if not set(rule.fields) <= set(_ATTRIBUTES.values()) or len(
+                    set(rule.fields)
+                ) != len(rule.fields):
+                    raise _Unsupported
+    return reply.model_dump()
+
+
 def class_options(classes, level):
     ranks = ranks_for({"classes": classes, "level": level})
     if not ranks or level is None:
@@ -521,6 +579,7 @@ def compare_progression(snapshots):
     result = []
     comparisons = []
     elections = []
+    histories = []
     available = True
     for record in snapshots:
         view = record.model_dump(mode="json")
@@ -567,6 +626,9 @@ def compare_progression(snapshots):
                 view["progression"]["training"] = _training(keys, level, record.sheet)
             except _Unsupported:
                 pass
+            path = record.sheet.class_path
+            if path is not None and path.order[0] == record.sheet.starting_class:
+                histories.append((view["progression"], keys, path))
             if record.sheet.elective_choices is not None:
                 elections.append((view["progression"], record.sheet))
             if record.sheet.starting_skills is not None:
@@ -596,6 +658,11 @@ def compare_progression(snapshots):
                         current.update(check(sheet))
                     except ValueError:
                         continue
+            for current, keys, path in histories:
+                try:
+                    current["class_path"] = _timeline(keys, current["total"], path)
+                except _Unsupported:
+                    continue
         except ApplicationStateConflictError:
             pass
     return result
