@@ -1027,3 +1027,27 @@ on Grants A revision 13, four passes over Fern, Rowan and Tor took
 14–17 ms per opening. All twelve samples had progression visible
 and zero later changes. Grant choices was locked in another editor.
 No live encounters or resources were edited.
+
+## Independent class replacement limits
+
+[Separate clocks](https://github.com/Drakosfire/RulesIngestion/pull/521)
+ship with API #10332, shared sheet and editor #10333, serving #10334.
+Run 52813907314 activated 8c6ef510d1de over 36f632eb4e7c.
+All twelve serving files matched main. Both heads passed 146 backend
+checks. The smaller worker-absent run passed 79 and skipped 65.
+Typecheck and 127 UI tests passed, including late responses.
+The isolated fixture compared one cantrip change against zero allowed
+and one prepared change against five allowed at desktop and 360px.
+
+In a disposable, unsaved Wizard 1 / Cleric 2 draft, Wizard showed
+three cantrips, four prepared and both replacement windows on a Long
+Rest. Cleric showed three and five with separate advance and rest
+windows. Closing left revision 1 unchanged. Combat showed Druid limits
+of two and four and the Warlock advance rule for both groups. A sheet
+correction never asserts that a rest or class advance occurred.
+
+Grants B opened Fern in 18 ms with no later changes. The H59 Wizard
+and Warlock alternated 12 times in 14–22 ms. Every switch recorded
+one or two subsequent changes and one exposed a loading message.
+Measure settling separately from first display. This misses the
+no-pop-in requirement. Leave locked test encounters alone.

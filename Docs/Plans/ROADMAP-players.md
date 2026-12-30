@@ -136,11 +136,11 @@ uses the recorded class order to grant each entry once. A skill
 earned on entry can supply Expertise at that same level. Keep
 printed scores and manual skills separate.
 
-**Class spell lists** · [Live verification](../Reports/REPORT-rank-projection.md#live-class-spell-lists)
-covered a two-class draft and independent book evidence. Next,
-show the [separate cantrip rules](https://github.com/Drakosfire/RulesIngestion/pull/520)
-beside prepared limits. Compare choices only against an explicit
-event and a known prior list. Retain the cold opening caveat.
+**Class spell lists** · [Live replacement rules](../Reports/REPORT-rank-projection.md#independent-class-replacement-limits)
+separate cantrips and prepared spells. H59 sheets opened in 14–22 ms
+but showed later changes. Check cache reuse before claiming a steady
+first frame. Project [earned fixed additions](https://github.com/Drakosfire/RulesIngestion/pull/522)
+separately from ordinary choices and casting authority.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
