@@ -10,9 +10,9 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | [Combat and rules graph](ROADMAP-combat.md#h5-resume) | See the Combat owner for live casting status, verified scope and remaining acceptance. |
 | [World deletion and shared object management](ROADMAP-world-management.md) | Complete. Permanent World removal and recoverable batches verified in production. |
 | [Conversation first](ROADMAP-conversation-first.md) | Slice 8 deployed. Independent tuning and assessment verified. Physical phone check and test chat cleanup remain. |
-| [Agent intelligence](ROADMAP-agent-intelligence.md) | Deliver document creation, editing and persistent Undo from any page. Verify in Elderwyld against the existing authoring benchmarks. [Overnight results](../Reports/REPORT-agent-intelligence-campaign-evidence.md#overnight-results--december-23-2026) |
+| [Agent intelligence and creative partnership](ROADMAP-agent-intelligence.md#creative-partnership) | Core search, Domain → Action and document workflows shipped. Conversation continuity and creative usefulness remain open. [Benchmark evidence](ROADMAP-agent-intelligence.md#think-with-me-acceptance) |
 | [Conversation latency](ROADMAP-conversation-latency.md) | Active. Restore trace inspection and measure desktop Send through visible preparation and reply delivery. |
-| [Adventure conversation parity](ROADMAP-adventure-conversation.md) | Start with composer and answer parity. Verify live before retrieval, authoring and session continuity. |
+| [Adventure conversation parity](ROADMAP-adventure-conversation.md) | [Signed-in continuity, draft editing and citation reopening verified](../Reports/REPORT-conversation-slice-eight.md#signed-in-observations-on-the-repaired-build). Full session and authoring parity remain open. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |
 | [Jev-first Pi](ROADMAP-jev-first-pi.md) | J01 closed. [J01.5](ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) must prove direct action, visible changes and Undo for Graph Connect and saved-passage edits before a decision on J02. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
@@ -36,7 +36,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Domain references
 
-[Think with me](ROADMAP-think-with-me.md) covers creative session preparation, paired experiments and transfer checks. See the [recorded results](../../evals/think_with_me/results-2026-12-19.md).
+[Think With Me](ROADMAP-think-with-me.md) preserves the original evaluation plan. [Agent Intelligence](ROADMAP-agent-intelligence.md#creative-partnership) now owns creative partnership delivery and acceptance.
 
 - [World architecture](../Design/ARCHITECTURE-campaign-supergraph.md) defines World Supergraph authority. The [continuity spine record](../Design/STATUS-world-graph-continuity-spine.md) preserves the earlier read/write sequence.
 - [Application-state architecture](../Design/ARCHITECTURE-application-state-layer.md) defines recovery and storage boundaries. The [application-state roadmap](ROADMAP-application-state.md) records its initial delivery sequence.
