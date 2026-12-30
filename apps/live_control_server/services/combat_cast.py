@@ -402,6 +402,12 @@ def bind(pair, sheet, attempt):
             if fields.field(prepared, span.page).text.strip().lower() not in {"yes", "true", "1", "prepared", "on"}:
                 raise Gap("Preparation")
         if supplemental:
+            if profile["pact"] or sheet["proficiency"] != profile["proficiency"]:
+                raise Gap("Check class progression")
+            if "slots" in spec:
+                caps = paid_slots.capacities(fields, span.page, {"slots": range(1, 10)})
+                if {str(k): v for k, v in caps.items()} != profile["capacities"]:
+                    raise Gap("Check slots against class progression")
             if not 1 <= sheet["abilities"][ability] <= 30 or int(fields.field("ProfBonus").text) != sheet["proficiency"]:
                 raise Gap("Check printed statistics")
             if spec.get("roll_grant") or "save" in spec:

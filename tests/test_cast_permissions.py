@@ -433,6 +433,23 @@ def test_first_level_transfer(monkeypatch, source, name, page):
         )
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
+    prof = next(s for s in fields if s.id == "ProfBonus")
+    sheet["proficiency"], prof.text = 8, "+8"
+    with pytest.raises(c.Conflict):
+        run()
+    sheet["proficiency"], prof.text = 2, "2"
+    if not attack:
+        header = next(s for s in fields if s.id == "spellSlotHeader1")
+        header.locator = Widget(field="spellSlotHeader9", occurrence=1)
+        assert c.sheet_status(pair, sheet) == {a.occurrence: "inspection"}
+        with pytest.raises(c.Conflict):
+            run()
+        header.locator = Widget(field=header.id, occurrence=1)
+        header.text = "4 Slots OOOO"
+        with pytest.raises(c.Conflict):
+            run()
+        header.text = "2 Slots OO"
+        assert latest(None, None, None, None, "slot:9") == (0, None)
     assert run(offers(a))["rows"] == [
         dict(occurrence=a.occurrence, name=name, paid=not attack)
     ]
@@ -488,3 +505,34 @@ def test_first_level_transfer(monkeypatch, source, name, page):
     pair[1].interpretation.version = "d" * 64
     with pytest.raises(c.Conflict):
         run()
+
+
+def test_players_inspects_current_accepted_revision_only(monkeypatch):
+    from apps.live_control_server.routes import players
+    from contextlib import nullcontext
+    from fastapi import Response
+
+    _, a, pair, sheet = actor("Thunderwave", 334, None)
+    sheet.update(level=1)
+    pair[0].original.base = "b" * 64
+    pair[0].original.exceptions = []
+    pair[0].decisions = []
+    scope = players.store.Scope(world_id="m", native_world_id="w")
+    current = NS(revision=1, sheet=NS(**sheet))
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((NS(subject="owner"), scope, 1))
+    )
+    monkeypatch.setattr(players.store, "history", lambda *_: [current])
+    monkeypatch.setattr(players.readings, "load", lambda *args, **kw: pair)
+
+    def read():
+        return players.reading(
+            None, Response(), "m", "p", 1, "w", 1, inspect_class=True
+        )
+
+    assert read()["capabilities"] == {a.occurrence: "inspection"}
+    current.revision = 2
+    assert "capabilities" not in read()
+    current.revision = 1
+    pair[1].interpretation.review = "pending"
+    assert "capabilities" not in read()
