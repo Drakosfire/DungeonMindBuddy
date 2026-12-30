@@ -17,3 +17,23 @@ https://creativecommons.org/licenses/by/4.0/legalcode.
 
 The advancement tables were converted to data. Absent values are null.
 A rank alone grants no capability.
+
+## Comparing a saved revision
+
+Players and the Combat pin read the same authorized roster. Each
+revision keeps its own class ranks and total. The optional response
+adds only the total and the worker's comparison bonus. It does not
+change the printed sheet, digest, accepted reading, offers or resources.
+Reuse only successful public rank lookups in the immutable process.
+Recheck access and binding even on a cache hit. Skip the comparison
+for ambiguous, missing or unsupported ranks. Stop querying on a worker
+outage for the rest of that read and retry on the next read.
+
+Open Ability scores. A matching printed bonus stays compact with an SRD
+level title. A missing value shows the SRD source. A disagreement shows
+both values. In the local Chromium fixture with a four plus two split,
+the discrepancy fit one line at 1150 and 340 CSS pixels and the missing
+value fit at 360. Dark ink remained legible on the sheet background.
+No extra request, panel or interactive control. These are component
+checks. Roster history, access changes, unsupported inputs, read failures
+and the installed worker are covered separately in test_rank_release.py.

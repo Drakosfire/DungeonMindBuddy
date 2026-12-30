@@ -12,6 +12,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
+from apps.live_control_server.services.progression import compare_progression
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
@@ -113,7 +114,7 @@ def roster(
 ):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (principal, scope, version):
-        sheets = store.history(scope, pc_id)
+        sheets = compare_progression(store.history(scope, pc_id))
         # Saved sheets are scoped by both World IDs. Only editing and empty
         # World onboarding require discovery of the current graph capabilities.
         if view == "sheets" and (sheets or pc_id is not None):
