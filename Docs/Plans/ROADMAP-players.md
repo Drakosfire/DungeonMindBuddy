@@ -35,13 +35,17 @@ fixed base of 44. No balances were changed.
 **Starting class and subclass** · [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
 offers the [twelve verified options](https://github.com/Drakosfire/RulesIngestion/pull/464).
 Keep the starting class explicit for mixed builds. Preserve multiple
-features at a single table position. First deliver the shared reader,
-including old snapshots and retry compatibility. Then allow the GM to
-record those choices when reviewing a revision in Players. Validate
-each against this revision before any write. Show the same observations
-on the pinned Combat sheet. No inferred choice or automatic grant.
-Test Fighter and Wizard in both orders, all eligible local ranks,
-partial and stale observations, retry, history and warm switches.
+features at a single table position. [Live reader and editor](../Reports/REPORT-rank-projection.md#live-class-choices)
+verified on existing sheets and an unsaved split draft. Save and
+retry verified in isolation. No inferred choice or automatic grant.
+Twelve switches took 14–20 ms. Recheck two later changes.
+
+**Class saving throws** · Use [the Gold sources](https://github.com/Drakosfire/RulesIngestion/pull/466)
+and [worker replay](https://github.com/Drakosfire/DungeonOverMind/pull/734)
+to compare the class contribution under Saving throws & skills.
+Preserve recorded values on the exact revision and surface missing
+starting order. Verify single and split characters, overlapping
+proficiencies and missing scores. No new sheet fetch during a switch.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

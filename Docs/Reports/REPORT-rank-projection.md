@@ -422,3 +422,39 @@ reject changed observations under the same operation ID, and reread
 the original revision with the starting class still unknown. Validate
 both the hosted route policy and private handler. Registering just a
 handler leaves the menu inaccessible in hosted mode.
+
+## Live class choices
+
+Reader #10246 and #10247 shipped in [52731378395](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52731378395).
+Both surfaces matched for all twelve test sheets. Combat reported
+15–20 ms and zero later changes at sampling. The level-six Sorcerer
+had 6d6, 44 base HP and an unresolved subclass.
+
+Editor #10248 and #10250 published in [52733753580](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52733753580).
+The connection timed out before staging. The host still ran the
+healthy reader matching its live receipt and lacked the candidate
+image. The protected receipt file was inaccessible to the operator.
+[52734472016](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52734472016)
+activated the same digest without rebuilding. Staged and live image
+IDs matched. Ready 200, signed-out 401. Retain the reader as rollback.
+
+In Players, Edit sheet offered Draconic Sorcery unselected on the
+sixth-level Sorcerer. A disposable Fighter at level one had no
+eligible branch. Changing its draft to Fighter 3 / Wizard 3 gave an
+unknown starting class, both classes as options, and independent
+Champion and Evoker checkboxes. Choosing Wizard and both branches
+changed the draft difference count from two to five. Clear restored
+two. Discarding left revision one untouched. Real persistence was
+tested in isolated Postgres with the worker, including replays.
+
+All twelve Combat sheets showed progression in 14–20 ms. Two of
+those samples recorded one later change each. The opt-in probe
+counts visible text, control geometry and disabled-state changes.
+It cannot identify which one changed. Do not claim zero staged
+changes for the editor run. Repeat on warm switches.
+
+Review found that a cached menu could let a starting-only choice
+through during a worker outage. Always validate a fresh schedule
+before reservation. A first rejection leaves the draft editable.
+If an earlier attempt had an uncertain outcome, retain the identical
+request even if a subsequent validation fails.
