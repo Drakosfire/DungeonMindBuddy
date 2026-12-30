@@ -440,3 +440,73 @@ def test_activation_dependencies_and_unknown_balances():
     assert not ranked("Unknown 8", 8, "Orc")[2][0]
     assert not ranked("Rogue 2", 2, "Half-Orc")[2][0]
     assert set(ranked("Fighter 5", 5, "Orc")[2][0]) == {"orc_adrenaline_rush"}
+
+
+@pytest.mark.parametrize(
+    "classes,origin,pools",
+    [
+        ("Artificer 1", "Orc", set()),
+        ("Unknown 1", "Forest Gnome", set()),
+        ("Fighter 4", "Human", {"fighter_second_wind_uses"}),
+        ("Rogue 1", "Orc", {"orc_adrenaline_rush"}),
+    ],
+)
+def test_unrecognized_track_preserves_both_sheet_surfaces(
+    monkeypatch, classes, origin, pools
+):
+    from contextlib import nullcontext
+    from datetime import datetime, timezone
+    from types import SimpleNamespace as NS
+    from application_state import player_sheets as sheets
+    from apps.live_control_server.services import immediate as i
+    from apps.live_control_server.services.player_inventory import (
+        display,
+        service as inv,
+    )
+
+    saved = fixture()[0]
+    row = saved.draft.entities[0]
+    scope = sheets.Scope(world_id=saved.world_id, native_world_id="n")
+    principal = NS(subject="owner")
+    sheet = sheets.Snapshot(
+        pc_id="pc",
+        revision=1,
+        operation_id=row.player_sheet.operation_id,
+        digest="b" * 64,
+        created_at=datetime.now(timezone.utc),
+        sheet=sheets.Sheet(
+            name="Actor",
+            classes=classes,
+            level=int(classes.split()[-1]),
+            species=origin,
+            inventory="Dagger",
+            extraction="manual",
+            speed="30 ft.",
+        ),
+    )
+    reading = NS(
+        interpretation=NS(
+            review="accepted", version="a" * 64, entries=[], unresolved=[]
+        ),
+        evidence=NS(spans=[]),
+    )
+    pair = NS(original=NS(reading=reading)), reading
+    monkeypatch.setattr(f, "checked_unit_of_work", lambda: nullcontext(None))
+    monkeypatch.setattr(f.character_storage, "_history", lambda *_: pair)
+    monkeypatch.setattr(f.live_pool, "latest_balance", lambda *_: (1, 1))
+    monkeypatch.setattr(sheets, "history", lambda *_: [sheet])
+    monkeypatch.setattr(display, "sheet_facts", lambda *_: ("g", [], ["c"]))
+    monkeypatch.setattr(inv.db, "campaigns", lambda *_: set())
+    monkeypatch.setattr(inv.db, "history", lambda *_: [])
+    monkeypatch.setattr(i, "_features", lambda *_: ([], None, None, []))
+    monkeypatch.setattr(i.activations, "printed", lambda *_: [])
+    monkeypatch.setattr(i.combat_inventory, "reviews", lambda *_: ([], None))
+
+    players = inv.read(scope, 1, principal, "pc", "n", 1, 1, "c")
+    combat = i._player_options(scope, 1, saved, row, principal)
+    assert players["items"] and combat["menu"]["status"] == "standard"
+    for view in (players, combat):
+        if pools:
+            assert set(view["funding"]["accounts"]) == pools
+        else:
+            assert view["funding"] is None
