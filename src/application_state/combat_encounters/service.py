@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -285,6 +286,10 @@ def save_encounter(
                         raise ApplicationStateValidationError("Only a funded grant sets temporary HP lifetime")
                     if not row.temp_hp or row.temp_hp>prior_row.temp_hp:
                         row.temp_expires=None
+        def mechanical_bytes(draft):
+            return json.dumps([e.model_dump(mode="json") for e in draft.mechanical_changes], sort_keys=True)
+        if not manual and mechanical_bytes(request.draft) != mechanical_bytes(before.draft):
+            raise ApplicationStateValidationError("Only the server can write mechanical receipts")
         if not manual and request.draft.funding_history != before.draft.funding_history:
             raise ApplicationStateValidationError("Funding receipts belong to the encounter server")
         if not manual and request.draft.expenditures != before.draft.expenditures:
