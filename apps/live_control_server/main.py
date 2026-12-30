@@ -486,6 +486,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/inventory"): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH + "/inventory"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH + "/starting-skills"): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH + "/starting-scores"): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH + "/class-options"): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/reading"): resolve_hosted_build_pdf_world,

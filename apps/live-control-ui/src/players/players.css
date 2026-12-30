@@ -204,3 +204,8 @@
 .pc-score-origin{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .pc-score :is(select,input){width:100%;padding:7px}
 .pc .pc-score-source{color:#674220;font-size:13px}
+
+.pc-skill-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:4px 8px;margin:8px 0}
+.pc dialog .pc-skill-list label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ui-text-primary);min-height:32px;cursor:pointer}
+.pc dialog .pc-skill-list input{width:auto}
+.pc dialog .pc-skill-list label:has(input:disabled){cursor:default;color:var(--quiet)}

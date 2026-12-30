@@ -9170,6 +9170,13 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
     def scores(version):
         return hosted.client.request("POST", path + "/starting-scores", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version))
+    def skills(version):
+        return hosted.client.request("POST", path + "/starting-skills", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version, classes="Wizard 1", level=1, background="Sage"))
+    training = skills(1)
+    assert training.status_code == expected
+    if expected == 200:
+        assert training.headers["cache-control"] == "no-store"
+        assert skills(2).status_code == 409
     result = scores(1)
     assert result.status_code == expected
     if expected == 200:

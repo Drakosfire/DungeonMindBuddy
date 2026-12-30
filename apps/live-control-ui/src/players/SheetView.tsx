@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
+import type {CoreSkills,ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities,scoreMethods, type Sheet} from "./importSheet";
 
@@ -25,6 +25,10 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="starting_skills"&&p.starting_skills){
+      fields.set("Starting skills",p.starting_skills.selected.map(key=>key.replace(/^skill_/,"").replaceAll("_"," ")).join(", "));
+      continue;
+    }
     if(k==="starting_scores"&&p.starting_scores){
       const entry=p.starting_scores;
       fields.set("Starting scores",scoreMethods[entry.method]);
@@ -49,6 +53,22 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
+function SkillRows({sheet,rows}:{sheet:Sheet;rows?:CoreSkills}){
+  const keys=new Set([...Object.keys(sheet.skills),...Object.keys(rows??{})]);
+  return <>
+    {rows&&<p className="pc-score-source">Core skills include class and background training. Other bonuses may change the sheet values.</p>}
+    {sheet.starting_skills&&!rows&&<span className="pc-score-source">Core skills unavailable. Showing recorded skills.</span>}
+    {[...keys].map(k=>{
+      const row=rows&&Object.hasOwn(rows,k)?rows[k]:undefined;
+      const saved=sheet.skills[k];
+      return <div className="pc-line" key={k}>
+        <span>{k.length===3?k.toUpperCase():k}{!!row?.sources.length&&<span className="pc-score-source"> · {row.sources.join(" + ")}</span>}</span>
+        <b>{!row||row.value===saved?signed(saved):<>{saved!=null&&"Sheet "+signed(saved)+" · "}Core {signed(row.value)}</>}</b>
+      </div>;
+    })}
+  </>;
+}
+
 function SavingThrows({sheet,training}:{sheet:Sheet;training?:ClassTraining}){
   const values=training?.values;
   const keys=Array.from(new Set([...Object.keys(sheet.saves),...Object.keys(values??{})]));
@@ -196,8 +216,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
     <details><summary>Saving throws & skills</summary>
       <SavingThrows sheet={p} training={progression?.training}/>
-      {Object.entries(p.skills).map(([k,v])=>
-      <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>)}</details>
+      <SkillRows sheet={p} rows={progression?.core_skills}/></details>
     </div>}
     <div>
     {pending&&p.level!=null&&<details open>
