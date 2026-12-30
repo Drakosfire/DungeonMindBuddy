@@ -1673,7 +1673,8 @@ class ToolArgumentOwnership(unittest.TestCase):
     def test_adventure_construction_uses_typed_cards_and_host_owned_ids(self):
         from apps.live_control_server.services.adventure_from_outline import Adventure, Scene
         from apps.live_control_server.services.conversation_document import _schema
-        self.assertLessEqual({"adventure_previous", "adventure_named"}, set(_schema()["properties"]["mode"]["enum"]))
+        self.assertIn("from_outline", _schema()["properties"]["mode"]["enum"])
+        self.assertIn("outline_title", _schema()["required"])
         self.assertEqual(set(Adventure.model_fields), {"scenes"})
         self.assertEqual(set(Scene.model_fields), {"title", "prose"})
         with self.assertRaises(ValueError):

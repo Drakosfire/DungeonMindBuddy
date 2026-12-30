@@ -229,3 +229,37 @@ def test_complete_passage_correction_survives_clarification(pending):
     assert proposal(restored).correction == correction
     assert [(p.earlier_request, p.earlier_reply) for p in restored.correction.completed_exchanges] == [
         (dialogue[i]["content"], dialogue[i + 1]["content"]) for i in range(1, 13, 2)]
+
+
+@pytest.mark.parametrize("name", ["create_document", "create_adventure"])
+def test_outline_request_matches_provider_schema(monkeypatch, name):
+    from apps.live_control_server.services.conversation_document import _schema
+    from apps.live_control_server.services.adventure_from_outline import Adventure
+
+    schema = _schema() if name == "create_document" else Adventure.model_json_schema()
+    provider = plan_jev_writer.PlanWriterProvider
+    action = SimpleNamespace(renew=lambda: None, calls=[], trace=None, observe=None)
+    answer = (dict(mode="from_outline", title="Crossing", outline_title=None, kind="adventure",
+                   session=None, session_literal=None, background_campaigns=[], campaign=None, markdown="")
+              if name == "create_document" else dict(scenes=[dict(title="Gate", prose="The gate opens.")]))
+
+    def respond(request):
+        wire = json.loads(request.content)
+        assert "max_output_tokens" not in wire
+        assert wire["text"]["format"]["name"] == name
+        assert wire["text"]["format"]["schema"] == schema
+        return httpx.Response(200, json=dict(
+            id="resp_test", object="response", created_at=1, status="completed", model=action_arguments.MODEL,
+            output=[dict(type="message", id="msg_test", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(answer), annotations=[])])],
+            usage=dict(input_tokens=60, output_tokens=3600, total_tokens=3660,
+                       input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
+
+    monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                        lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
+    result = asyncio.run(action_arguments.resolve_arguments(
+        action, {"user_utterance": "Make an Adventure."}, instructions="Prepare the Adventure.",
+        document_writer=dict(provider="openai", model=action_arguments.MODEL, api_mode="responses"),
+        schema=schema, name=name, effort="low", validate=lambda value: (value, {})))
+    assert result == answer
+    assert len(action.calls) == 1 and action.calls[0]["usage"]["output_tokens"] == 3600

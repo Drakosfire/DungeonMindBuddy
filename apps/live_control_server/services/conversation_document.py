@@ -34,8 +34,9 @@ _QUESTIONS = {
 
 class Creation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    mode: Literal["adventure_previous", "adventure_named", "compose", "copy_reply", "blank", "need_notes", "need_selection", "need_subject"]
+    mode: Literal["from_outline", "compose", "copy_reply", "blank", "need_notes", "need_selection", "need_subject"]
     title: str
+    outline_title: str | None = None
     kind: Literal["adventure", "recap", "lore", "document"]
     session: int | None
     session_literal: str | None
@@ -47,6 +48,8 @@ class Creation(BaseModel):
 def _schema():
     # Use the exact nullable form dispatched by GenerationEngine.
     schema = Creation.model_json_schema()
+    schema["properties"]["outline_title"] = {"type": ["string", "null"]}
+    schema["required"] = list(schema["properties"])
     schema["properties"]["session"] = {"type": ["integer", "null"]}
     schema["properties"]["session_literal"] = {"type": ["string", "null"]}
     schema["properties"]["campaign"] = {"type": ["string", "null"]}
@@ -56,7 +59,9 @@ def _schema():
 _INSTRUCTIONS = (
     "The selected action is write_document. Prepare one new Build document or playable Adventure. "
     "For a new playable Adventure with scene cards from a saved outline, use kind adventure and its new title. "
-    "Use mode adventure_named for a source outline named in this request, adventure_previous for the previous save. "
+    "Use mode from_outline. title is the NEW Adventure. outline_title is the existing Build source. "
+    "Copy its exact title if specified, otherwise use null for the previous save. A clarification does not "
+    "replace a saved document. Never put the new title in outline_title. For other operations use null. "
     "Return empty markdown, null session, session_literal and campaign, and empty background_campaigns. "
     "Buddy will load the saved outline. An ordinary preparation outline is a Build document. "
     "Resolve the requested content from user_utterance and completed_exchanges, including "
@@ -187,8 +192,8 @@ def _describe_creation(data):
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
-    if output.kind == "adventure" or output.mode in ("adventure_named", "adventure_previous"):
-        if (output.kind != "adventure" or output.mode not in ("adventure_named", "adventure_previous")
+    if output.kind == "adventure" or output.mode == "from_outline":
+        if (output.kind != "adventure" or output.mode != "from_outline"
                 or not output.title.strip() or output.markdown or output.session is not None
                 or output.campaign is not None or output.session_literal is not None or output.background_campaigns):
             raise ValueError("Adventure needs an outline and a title only")

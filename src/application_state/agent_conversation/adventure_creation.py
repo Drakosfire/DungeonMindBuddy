@@ -63,12 +63,17 @@ def exists(conn, target):
                for _, title, _ in repository.list_world_plan_options(conn, world_id=target.world_id))
 
 
+def resolve_outline(conn, turn, actor, observed, *, previous):
+    from .document_destination import _resolve
+    return _resolve(conn, turn, actor, observed, selector="previous" if previous else None,
+                    undo=False, outline=True)
+
+
 def create(conn, turn, actor, target, markdown):
-    from .document_destination import locate
 
     if (target.title != target.title.strip() or any(ord(c) < 32 for c in target.title)
             or target.world_id != turn.world_id or exists(conn, target)
-            or locate(conn, turn, actor, target.observed, selector=target.selector) != (target.selector, target.source)):
+            or resolve_outline(conn, turn, actor, target.observed, previous=target.selector == "previous")[:2] != (target.selector, target.source)):
         raise Conflict("Adventure destination or source changed")
     scene = check_cards(turn.turn_id, markdown)
     ident = document_id(turn.turn_id, target.source)

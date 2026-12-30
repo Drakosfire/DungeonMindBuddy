@@ -3412,7 +3412,7 @@ def test_create_playable_adventure(chat, selector):
                         background_campaigns=[], campaign=None, markdown=OLD)
     first = chat.post("workspace", "Save the outline as Day Shift. " + OLD)
     doc = first["saved_document"]["document_id"]
-    chat.creation.update(mode="adventure_" + selector, title="On Duty", kind="adventure", markdown="")
+    chat.creation.update(mode="from_outline", outline_title="Day Shift" if selector == "named" else None, title="On Duty", kind="adventure", markdown="")
     chat.scenes = dict(scenes=[dict(title=t, prose="Watch the crowd.") for t in ("Opening", "Choice", "Fight", "Ritual")])
     source = "Day Shift" if selector == "named" else "that outline"
     saved = chat.post("workspace", f"Turn {source} into a playable Adventure called On Duty.", previous=first)
@@ -3452,7 +3452,7 @@ def test_reject_unbound_adventure(chat, monkeypatch, case):
     from apps.live_control_server.services import adventure_from_outline as creator
     from application_state.content import repository
     chat.vote = "write_document"
-    chat.creation = dict(mode="adventure_named", kind="adventure", title="On Duty", session=None,
+    chat.creation = dict(mode="from_outline", outline_title="Mirathorn", kind="adventure", title="On Duty", session=None,
                          session_literal=None, background_campaigns=[], campaign=None, markdown="")
     chat.scenes = dict(scenes=[] if case == "empty" else [dict(title="Watch", prose=(
         "<!-- dmb-playable-element:v2 kind=scene id=scene:extra -->" if case == "marker" else OLD))])
@@ -3477,7 +3477,7 @@ def test_edit_just_created_adventure(chat, op):
     from application_state.content import service
 
     chat.vote = "write_document"
-    chat.creation = dict(mode="adventure_named", kind="adventure", title="On Duty", session=None,
+    chat.creation = dict(mode="from_outline", outline_title="Mirathorn", kind="adventure", title="On Duty", session=None,
                          session_literal=None, background_campaigns=[], campaign=None, markdown="")
     chat.scenes = dict(scenes=[dict(title=t, prose="Watch the crowd.") for t in ("Opening", "Ritual")])
     if op == "duplicate":
@@ -3531,9 +3531,33 @@ def test_outline_table_to_adventure(chat, mode):
     edited = chat.post("plan", "Add the courier to that outline.", previous=first)
     assert edited["saved_document"]["document_id"] == doc
     chat.vote = "write_document"
-    chat.creation.update(mode="adventure_previous", title="On Duty", kind="adventure", markdown="")
+    chat.creation.update(mode="from_outline", title="On Duty", kind="adventure", markdown="")
     chat.scenes = dict(scenes=[dict(title="Ritual", prose=OLD)])
     result = chat.post("workspace", "Make that outline a playable Adventure.", previous=edited)
     assert result["saved_document"]["plan_scene_id"].startswith("scene:")
     assert chat.source_outline["markdown"].startswith(schedule)
     assert chat.source_outline["markdown"].endswith(OLD)
+
+
+@pytest.mark.parametrize("source", [None, "Shift", "On Duty", "Unknown", "collision"])
+def test_adventure_after_declined_outline_edit(chat, source):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Shift", kind="document", session=None, session_literal=None,
+                         background_campaigns=[], campaign=None, markdown=OLD)
+    first = chat.post(message="Save my outline as Shift.")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Shift", operation="clarify", original="", replacement="")
+    declined = chat.post(message="Add a World connection to that document.", previous=first)
+    assert "Which passage" in declined["assistant_text"]
+    chat.vote = "write_document"
+    if source == "collision":
+        chat.add("On Duty", "Unrelated document")
+    chat.creation.update(mode="from_outline", kind="adventure", title="On Duty",
+                         outline_title=None if source == "collision" else source, markdown="")
+    chat.scenes = dict(scenes=[dict(title="Gate", prose=OLD)])
+    reply = chat.post(message="Turn the finished outline into a playable Adventure named On Duty.", previous=declined)
+    if source in ("On Duty", "Unknown", "collision"):
+        assert "saved_document" not in reply and not hasattr(chat, "source_outline")
+    else:
+        assert reply["saved_document"]["plan_scene_id"]
+        assert chat.source_outline == dict(title="Shift", markdown=OLD)
