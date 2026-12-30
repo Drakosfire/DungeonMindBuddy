@@ -471,7 +471,7 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         interventions.charge(account, data["intervention"], result["intervention"])
     if not follow:
         account.commit(changed,operation)
-    return changed, debit, units, activation
+    return changed, debit, units, ("followup:" + marker.id if follow else activation)
 
 
 def handle(scope, version, principal, encounter_id, x, authorize):

@@ -90,14 +90,39 @@ def test_distinct_light_strike():
     with pytest.raises(c.Conflict):
         c.resolve(updated, sheet, next_attack(0), items, [])
     op = next_attack(1)
-    result, *_ = resolve((updated, sheet, op, items), [15], [2])
+    result, _, _, linkage = resolve((updated, sheet, op, items), [15], [2])
     assert result.entities[1].hp == 10
     assert len(result.expenditures) == len(draft.expenditures)
     assert not result.effects.active
     final = advance(updated, result)
     with pytest.raises(c.Conflict):
         c.resolve(final, sheet, next_attack(0), items, [])
-    assert cast_commit.undo(final, op.cast).effects == draft.effects
+    assert linkage == "followup:light:" + str(x.cast)
+    rows = [
+        dict(
+            version=n,
+            operation=str(cast),
+            stock_event=dict(
+                encounter=str(saved.encounter_id),
+                activation=activation,
+                turn=final.draft.round,
+                units=0,
+            ),
+        )
+        for n, (cast, activation) in enumerate(
+            [(x.cast, "Action"), (op.cast, linkage)], 1
+        )
+    ]
+    windows = dict(turn="new", own="new")
+    assert c.economy.legacy(final, "a", rows, windows) == []
+    undone = cast_commit.undo(final, op.cast)
+    assert undone.effects == draft.effects
+    assert (
+        c.economy.legacy(
+            final.model_copy(update=dict(draft=undone)), "a", rows, windows
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize("i,kind", [(2, "outgoing"), (3, "against")])

@@ -804,12 +804,14 @@ it("expires an outgoing penalty at the source start and a targeted advantage at 
   const term={choice:null,trigger:null,spell:null,intent:null,value:null};
   const active:OngoingEffect[]=[
     {...shared,id:"out",standard:{...term,kind:"outgoing",until:"next_start"}},
-    {...shared,id:"hit",standard:{...term,kind:"against",until:"next_end"}},
+    {...shared,id:"hit",standard:{...term,kind:"against",until:"next_end",value:"initial"}},
   ];
   const start=beginEffect(beginEffect(encounter(),active[0]),active[1]);
   const away=step(start);
   expect(away.effects?.active.map(e=>e.id)).toEqual(["out","hit"]);
   const back=step(step(JSON.parse(JSON.stringify(away))));
   expect(back.effects?.active.map(e=>e.id)).toEqual(["hit"]);
+  expect(step(checkpoint(back)).effects?.active).toEqual([]);
+  expect(step(step(step(checkpoint(away)))).effects?.active).toEqual([]);
   expect(step(back).effects?.active).toEqual([]);
 });

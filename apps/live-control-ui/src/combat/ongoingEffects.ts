@@ -219,7 +219,7 @@ function validStandard(t:NonNullable<OngoingEffect["standard"]>) {
   if(t.until!==expected||(t.kind==="held"?!(t.trigger&&t.choice):!!(t.trigger||t.choice))||
       !!t.spell!==(t.choice==="cast")||!!t.intent!==(t.kind==="retry"))return false;
   if(["evasion","extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";
-  return t.kind==="assist_roll"||t.kind==="light"?typeof t.value==="string":t.value===null;
+  return t.kind==="assist_roll"||t.kind==="light"||t.kind==="against"?typeof t.value==="string":t.value===null;
 }
 
 export function validEffectState(draft: {schema?: string; effects?: EncounterEffects | null; entities: {id: string}[]}) {
