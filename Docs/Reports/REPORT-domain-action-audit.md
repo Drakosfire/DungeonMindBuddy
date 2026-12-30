@@ -52,6 +52,31 @@ In the signed-in test World, a fresh Build question about a linked fact returned
 
 **Open page scope issue.** [Hosted startup](../../apps/live_control_server/hosted_worker.py) enables Flash for configured production workers unless explicitly disabled. An absent container setting was previously misread as disabled. The trace showed Jev Remember and DeepSeek Flash selecting `read_saved_work_and_source` despite an explicit restriction to this page. The trace showed three retrieval batches and a partial retrieval warning. The correct answer does not establish that the broader choice was necessary. Keep Flash enrolled per the [release decision](../Roadmaps/ROADMAP-agent-intelligence.md). Check selected scope separately from actual reads.
 
+## Read identity and campaign links
+
+Rows 13–14. [#10130](https://github.com/Drakosfire/DungeonMindBuddy/pull/10130) preserves a provider-verified read verb through navigation. The writer receives that verb and the typed target. Neither grants access. Discussion can still offer optional research without changing the original request. [#10134](https://github.com/Drakosfire/DungeonMindBuddy/pull/10134) uses local equality links in recap evidence. Presentation order cannot establish a campaign number. Preserve the [standalone writer hold](https://github.com/Drakosfire/DungeonOverMind/pull/656) and [single-question diagnostic](https://github.com/Drakosfire/DungeonOverMind/pull/657) separately.
+
+[Comparison #658](https://github.com/Drakosfire/DungeonOverMind/pull/658) used populated isolated copies with simulated owner access and the same inputs and settings. Two independent reviewers graded opposite orders. Disagreements earned no credit. All 210 replies saved and reopened with matching rendered prose and no observed campaign writes. Loading and citation controls changed on 24 and 17 displays respectively. Trace exports marked 83 and 82 interrupted streams despite completed delivery. Retain those flags separately from browser and saved outcomes.
+
+| Measure | Serving eb82f1a75 | Combined 1ca0c3e7e |
+|---|---:|---:|
+| Original and expanded cases | 62/75 and 23/30 | 65/75 and 27/30 |
+| Overall | 85/105 | 92/105 |
+| Catalog | 20/20 | 20/20 |
+| Source reads labeled correctly at writer | 0/83 | 82/82 |
+| First visible median / p95 ms | 4066 / 5823 | 4009 / 5918 |
+| Saved median / p95 ms | 4650 / 6342 | 4443 / 6348 |
+| Browser completion median / p95 ms | 4846 / 6365 | 4845 / 6836 |
+| Calls | 543 | 539 |
+| Input / output tokens | 2883764 / 408761 | 2876914 / 391271 |
+| Estimated USD | 0.265990 | 0.279355 |
+
+The candidate carried 74 Flash and eight Jev source reads. The other 23 answers used catalog or lineup operations. Request bytes first differed at call one on 30 pairs including changed follow-up histories, call three on 52, and call five on one. All requests matched on 22. Do not attribute the aggregate to either correction alone.
+
+Thirteen gains included four expanded cases and improved recall across surfaces. Six losses included missing uncertainty about prior use in three R04 answers, two split judgments on basement evidence, and one historical roster answered from the present encounter. Seven common misses include X09, where the outing evidence names a different character without establishing identity. Keep the original denominator. The owner accepted these tradeoffs and directed a separate roster fix.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52648521540) shipped the exact combined tree as 7077781fa after an earlier image with the wrong serving parent failed staging before activation. In the isolated signed-in World, Build showed Remember, Flash Action and a 6.7-second trace with the selected read and resolved page in Luna's actual request. A pronoun follow-up correctly identified the guard. Both answers survived reload and the follow-up reopened the original passage. Both displayed partial retrieval. This read-only journey required no Undo.
+
 ## Historical preparation
 
 [#10116](https://github.com/Drakosfire/DungeonMindBuddy/pull/10116) and [serving #10118](https://github.com/Drakosfire/DungeonMindBuddy/pull/10118) distinguish historical preparation from a currently linked lineup. Existing Right Action cases included two current questions and three historical turns. [Jev #651](https://github.com/Drakosfire/DungeonOverMind/pull/651) and [Flash #652](https://github.com/Drakosfire/DungeonOverMind/pull/652) each moved from 4/5 to 5/5. R02 switched to read_source. Action HTTP median/p95 in ms went from 292/722 to 278/317 for Jev and 698/802 to 721/743 for Flash. Estimated five-call costs went from $0.000206 to $0.000213 and $0.000101 to $0.000242 respectively. These are routing measurements only.
