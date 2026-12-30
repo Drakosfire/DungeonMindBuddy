@@ -1336,6 +1336,43 @@ def test_background_publication_fences_an_existing_read(
     check_record_source_release(current)
 
 
+def test_search_metadata_borrows_transport_only(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from psycopg.pq import TransactionStatus
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    scope = dict(managed_world_id=world.world_id,
+                 principal=NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator"))
+    context = prepare_native_source_context(**scope)
+    assert context.record_catalog and context.source_presentation
+    database = context.access.source_view._database
+    connect = database.connect
+    opened = []
+
+    def observe():
+        conn = connect()
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(database, "connect", observe)
+    with context.repository.reuse_native_source_read_connection(), context.repository.record_database.reuse_record_read_connection():
+        assert len(opened) == 2
+        for expected in (["Indigo arrived."], []):
+            result = reader.capture_native_sources(**scope, prepared=context, user_text="Indigo")
+            assert [excerpt.text for _, excerpt in result.published_recaps] == expected
+            assert len(opened) == 2
+            assert all(conn.info.transaction_status == TransactionStatus.IDLE for conn in opened)
+            if expected:
+                pages.update_page(page.document_id, world_id=world.world_id,
+                                  expected_revision=page.revision, status="discarded")
+    assert all(conn.closed for conn in opened)
+    assert not reader.capture_native_sources(**scope, prepared=context, user_text="Indigo").published_recaps
+
+
 def test_search_drops_removed_page_even_with_open_context(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from uuid import UUID
 
