@@ -5,6 +5,7 @@ import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {ReadingView,type Preview as UploadPreview} from "./Reading";
 import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
+import {ScoreBuilder,manual} from "./ScoreBuilder";
 import {Changes,labels} from "./SheetView";
 
 export type Mode="add"|"update"|"source"|"correct";
@@ -97,20 +98,20 @@ function ClassChoices({world,catalog,sheet,set}:{
   </details>;
 }
 
-function Fields({sheet:p,set,extras=false,choices}:{sheet:Sheet;set:(s:Sheet)=>void;extras?:boolean;choices?:React.ReactNode}) {
+function Fields({sheet:p,set,extras=false,choices,building}:{sheet:Sheet;building?:boolean;set:(s:Sheet)=>void;extras?:boolean;choices?:React.ReactNode}) {
   const numbers=["level","ac","max_hp","current_hp","initiative","proficiency","gold"];
   return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].filter(k=>!extras||!["name","player","level"].includes(k)).map(k=>{
     const number=numbers.includes(k);
     return <label key={k}>{labels[k]}{["name","level"].includes(k)?" *":""}
-      <input type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
+      <input disabled={building&&(k==="level"||k==="background")} type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
         min={k==="level"?1:number && !["initiative","proficiency"].includes(k)?0:undefined}
         max={k==="level"?20:undefined} placeholder={k==="player"?"Optional":"Unknown"}
-        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...p,[k]:number?numeric(e.target.value):e.target.value})}/></label>;
+        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...((k==="level"||k==="background")?manual(p):p),[k]:number?numeric(e.target.value):e.target.value})}/></label>;
   })}
   {choices}
   {(["abilities","saves","senses","skills"] as const).map(k=><details key={k}><summary>{labels[k]} values</summary>
     <div className="pc-fields">{Object.entries(p[k]).map(([field,n])=><label key={field}>{field}
-      <input type="number" value={n??""} onChange={e=>set({...p,[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
+      <input type="number" disabled={building&&k==="abilities"} value={n??""} onChange={e=>set({...(k==="abilities"?manual(p):p),[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
   </details>)}
   {(["attacks","spellcasting","inventory"] as const).map(k=><label className="pc-wide" key={k}>{labels[k]}
     <textarea rows={3} maxLength={k==="spellcasting"?16000:8000} value={p[k]} onChange={e=>set({...p,[k]:e.target.value})}/></label>)}</div>;
@@ -123,6 +124,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const [trace,inspect]=useOperationTrace(world);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
+  const [building,mark]=useState(false);
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
@@ -189,10 +191,10 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     catch(e){fail(message(e));}finally{work("");}
   }
   async function submit(){
-    if(!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
+    if(building||!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:levelFree?{...withoutChoices(draft),level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...manual(withoutChoices(draft)),level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -211,7 +213,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){inspect(undefined);chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
+      <input disabled={!!busy||retry||building} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){inspect(undefined);chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     {trace?.world_id===world&&<OperationDiagnostics trace={trace}/>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
@@ -222,7 +224,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           {choices.map(c=><option key={c.id} value={c.id}>{c.name} · {c.id.slice(-8)}</option>)}</select></label>}
         <p>{draft.extraction==="manual"?"No recognized fields. Enter values or use Luna.":"Check the values against the PDF. Blank means unknown."}</p>
         <details><summary>Read with Luna</summary><p>Send all visible pages to OpenAI for extraction. This replaces your edits except the player label.</p>
-          <button type="button" onClick={scan}>Send pages to Luna</button></details>
+          <button type="button" disabled={building} onClick={scan}>Send pages to Luna</button></details>
         {!preview?<button type="button" onClick={previewReading}>Preview actions &amp; features</button>:
           <section className="pc-paper upload-reading">
             <h3>Printed actions &amp; features</h3>
@@ -231,23 +233,27 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               <label><input type="checkbox" checked={approve} onChange={e=>confirmReading(e.target.checked)}/>
                 Accept this reading when saving the sheet</label>}
           </section>}
-        <label><input type="checkbox" checked={levelFree} onChange={e=>chooseProfile(e.target.checked)}/>
+        <label><input type="checkbox" disabled={building} checked={levelFree} onChange={e=>chooseProfile(e.target.checked)}/>
           This sheet has no level</label>
         {levelFree?<div className="pc-fields">
           <p>Keep the PDF and its reading. History will use revision numbers.</p>
+          {draft.starting_scores&&<p>Starting scores will become manual values.</p>}
           {(draft.starting_class||draft.subclasses)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
           <label>Character *<input required maxLength={256} value={draft.name}
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={setDraft} extras/></details>
-        </div>:<Fields sheet={draft} set={setDraft} choices={<ClassChoices world={world} catalog={catalog} sheet={draft} set={setDraft}
-          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>}/>}
-        {prior&&<Changes before={prior.sheet} after={levelFree?{...withoutChoices(draft),level:null}:draft}/>}
+        </div>:<Fields sheet={draft} set={setDraft} building={building} choices={<><ClassChoices world={world} catalog={catalog} sheet={draft} set={setDraft}
+          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>
+          {draft.level===1&&<ScoreBuilder world={world} catalog={catalog} sheet={draft} set={setDraft} mark={mark}
+            key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/>}</>}/>}
+        {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(withoutChoices(draft)),level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}
-      <button className="pc-gold" disabled={!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
+      {building&&<p role="status">Apply or discard your starting scores to save.</p>}
+      <button className="pc-gold" disabled={building||!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
         {retry?"Retry save":prior?"Save new version":"Save to roster"}</button>
     </form>}</div>
   </dialog>;

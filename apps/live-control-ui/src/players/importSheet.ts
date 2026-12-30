@@ -6,7 +6,13 @@ export const skills = ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "
   "Persuasion", "Religion", "Sleight of Hand", "Stealth", "Survival"];
 export const senses = ["Perception", "Insight", "Investigation"];
 export type Stats = Record<string, number | null>;
+export const scoreMethods={array:"Standard array",budget:"Point buy",roll:"Rolled"};
+export type Assignment={
+  program:string;method:keyof typeof scoreMethods;domain:string;
+  base:Record<string,number>;delta:Record<string,number>;rolls?:number[][];
+};
 export interface Sheet {
+  starting_scores?:Assignment;
   starting_class?:string; subclasses?:Record<string,string>;
   name: string; player: string; level: number | null; classes: string; species: string; background: string;
   ac: number | null; max_hp: number | null; current_hp: number | null; initiative: number | null;

@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
 import type {ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
-import {abilities, type Sheet} from "./importSheet";
+import {abilities,scoreMethods, type Sheet} from "./importSheet";
 
 const art:Record<string,string>={
  fighter:"M12 2l8 3v7q-1 6-8 10-7-4-8-10V5zM12 5v13M7 9h10",
@@ -25,6 +25,15 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="starting_scores"&&p.starting_scores){
+      const entry=p.starting_scores;
+      fields.set("Starting scores",scoreMethods[entry.method]);
+      abilities.forEach((name,i)=>{
+        const axis=name.toLowerCase(),dice=entry.rolls?.[i];
+        fields.set("Starting "+name,(dice?dice.join(", ")+" → ":"")+entry.base[axis]+" + "+entry.delta[axis]);
+      });
+      continue;
+    }
     if(v && typeof v==="object") {
       for(const [name,value] of Object.entries(v)) if(value!=null) fields.set(labels[k]+" · "+name,String(value));
     } else if(v!=null && v!=="") fields.set(labels[k],String(v));
@@ -171,6 +180,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.level!=null&&<div>
     {!combat&&stats}
     <details open><summary>Ability scores</summary>
+    {p.starting_scores&&<span className="pc-score-source">{scoreMethods[p.starting_scores.method]} · {p.background} increases included</span>}
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
       return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
