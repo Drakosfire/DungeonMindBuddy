@@ -51,7 +51,7 @@ function SavingThrows({sheet,training}:{sheet:Sheet;training?:ClassTraining}){
       const owners=[...new Set(Object.values(row?.sources??{}))];
       return <div className="pc-line" key={k}>
         <span>{k.toUpperCase()}{owners.length>0&&<small> · {owners.map(owner=>owner.charAt(0).toUpperCase()+owner.slice(1)).join(" + ")}</small>}</span>
-        <b>{row?.value==null?signed(saved):
+        <b>{!row?signed(saved):row.value==null?<>{saved!=null&&"Sheet "}{signed(saved)}</>:
           saved===row.value?signed(saved):<>{saved!=null&&`Sheet ${signed(saved)} · `}Class {signed(row.value)}</>}</b>
       </div>;
     })}
