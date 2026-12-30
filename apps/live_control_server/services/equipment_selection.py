@@ -1,0 +1,204 @@
+"""Bind an accepted selection to independent, ready inventory instances."""
+
+from functools import lru_cache
+import re
+from application_state import player_sheets
+from application_state.errors import ApplicationStateConflictError as Conflict
+from scripts.combat_actor_snapshot import digest
+from . import character_storage, attack_worker
+from .action_economy import ranks_for
+from .character_binding import Gap, _Fields
+from .player_inventory import capabilities, recognition
+
+
+@lru_cache(maxsize=128)
+def qualify(ranks, selected, proficiency):
+    # Only immutable rule decisions are shared. Never cache evidence or stock.
+    return attack_worker.ask(
+        dict(
+            binding=dict(
+                classes=dict(ranks), selected=list(selected), proficiency=proficiency
+            )
+        )
+    )
+
+
+def selection(pair, stats):
+    if (
+        not pair
+        or pair[1].interpretation.review != "accepted"
+        or stats.get("level") != 1
+    ):
+        return {}
+    ranks = ranks_for(stats)
+    if len(ranks) != 1:
+        return {}
+    fields = _Fields(*pair)
+    try:
+
+        def field(k):
+            return fields.field(k).text.strip()
+
+        if (
+            field("CLASS  LEVEL") != stats["classes"].strip()
+            or int(field("ProfBonus")) != stats["proficiency"]
+        ):
+            return {}
+        weapons = recognition.catalog()[0]
+        keys = []
+        for span in fields.spans:
+            name = span.locator.field or ""
+            if re.fullmatch(r"weaponMastery[0-9]+", name):
+                keys.append(weapons[recognition.canonical(field(name))])
+        if not keys:
+            return {}
+        result = qualify(
+            tuple(ranks.items()), tuple(sorted(keys)), stats["proficiency"]
+        )
+    except (Gap, ValueError, KeyError, TypeError):
+        return {}
+    if result.get("status") != "qualified":
+        return {}
+    return result["choices"]
+
+
+def traits(key):
+    data = capabilities.bundle()
+    b = data["bindings"][key]
+    table = data["programs"][b["program"]]["ports"]["offer"]
+    weapon = table["weapons"][b["weapon"]]
+    return "Light" in weapon["traits"], table["effects"][weapon["mastery"]]
+
+
+def apply(items, selected):
+    for item in items:
+        found = item.get("recognition") or {}
+        choice = found.get("binding") or {}
+        key = choice.get("definition")
+        if not (
+            key in selected
+            and choice["ready"]
+            and choice["trained"]
+            and item.get("quantity") != 0
+            and not item.get("uncertain")
+            and not item.get("stale")
+            and not item.get("reviews")
+        ):
+            continue
+        _, rule = traits(key)
+        if rule.get("requires_light_extra_attack") or (
+            rule.get("maximum_rolls") == 1
+            and rule.get("mode") in ("advantage", "disadvantage")
+        ):
+            found["mastery"] = selected[key]["property"]
+
+
+def read(scope, principal, sheet, items, *, conn=None):
+    if (
+        not getattr(principal, "subject", None)
+        or not isinstance(sheet, player_sheets.Snapshot)
+        or sheet.sheet.level != 1
+    ):
+        return None
+    pin = character_storage.Pin(
+        **scope.model_dump(),
+        pc_id=sheet.pc_id,
+        revision=sheet.revision,
+        owner_id=principal.subject,
+    )
+    pair = (
+        character_storage._history(conn, pin)
+        if conn is not None
+        else character_storage.load(pin)
+    )
+    if not pair or pair[1].interpretation.review != "accepted":
+        return None
+    choices = selection(pair, vars(sheet.sheet))
+    apply(items, choices)
+    return digest([sheet.digest, pair[1].interpretation.version, choices])
+
+
+def light(item):
+    binding = item.get("recognition", {}).get("binding")
+    if not binding:
+        return None
+    trait, rule = traits(binding["definition"])
+    if trait and binding["ready"] and item.get("quantity") != 0:
+        return bool(
+            item["recognition"].get("mastery")
+            and rule.get("requires_light_extra_attack")
+        )
+    return None
+
+
+def follow(turn, item):
+    from .standard_actions import terms
+
+    saved, actor = turn.saved, turn.actor
+    if (
+        turn.blocked
+        or turn.replay
+        or "incapacitated" in turn.features
+        or actor != saved.draft.active_turn_entity_id
+    ):
+        return None
+    free = light(item)
+    if free is None:
+        return None
+    for row in terms(saved.draft, actor, "light", source=actor):
+        event = row.id.removeprefix("light:")
+        debit = next(
+            (
+                r
+                for r in turn.receipts
+                if r.event == event
+                and r.operation == "Attack"
+                and r.turn == turn.windows["turn"]
+                and r.own == turn.windows["own"]
+            ),
+            None,
+        )
+        if not debit or row.standard.value[1:] == digest(item["key"]):
+            continue
+        if free or row.standard.value[0] == "1":
+            return row, debit
+    return None
+
+
+def consequences(result, item, x, ended, draft, opened):
+    from .standard_actions import terms
+
+    updates = []
+
+    def add(kind, label, target, until, value=None):
+        updates.append(
+            dict(
+                name=label,
+                targets=[target],
+                standard=dict(kind=kind, until=until, value=value),
+            )
+        )
+
+    if opened:
+        row = opened[x.actor]
+        add(
+            "light",
+            "Light attack",
+            x.actor,
+            "turn_end",
+            str(int(row["free"])) + digest(x.item),
+        )
+    for effect in result["ledger"].get("effects", []):
+        rule = {
+            ("advantage", "end_of_attackers_next_turn"): ("against", "next_end"),
+            ("disadvantage", "start_of_attackers_next_turn"): (
+                "outgoing",
+                "next_start",
+            ),
+        }.get((effect["mode"], effect["expiry"]))
+        if not rule or effect["source"] != x.actor or effect["target"] != x.target:
+            raise Conflict("Check the weapon effect.")
+        kind, until = rule
+        ended.extend(e.id for e in terms(draft, x.target, kind, source=x.actor))
+        add(kind, item["recognition"]["mastery"], x.target, until)
+    return updates

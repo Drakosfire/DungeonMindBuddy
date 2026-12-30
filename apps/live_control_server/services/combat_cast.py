@@ -912,13 +912,16 @@ def evaluate(saved, attempt, binding):
         for k in targets:
             ruling=attempt.rulings[k]
             _,dis,links=standard_actions.attack_modifiers(saved.draft,rows[actor],rows[k],
-                ruling.sees_attacker,None if ruling.distance_ft is None else ruling.distance_ft<=5)
+                ruling.sees_attacker,None if ruling.distance_ft is None else ruling.distance_ft<=5,sequential=True)
             flags[k]["disadvantage"] |= dis
             if standard_actions.terms(saved.draft,k,"prone") and ruling.distance_ft<=5:
                 flags[k]["advantage"]=True
             for link in links:
                 effect=next(e for e in state.active if e.id==link)
-                once[link]=actor if effect.standard.kind=="hidden" else k
+                if not effect.standard:
+                    continue
+                once[link]=({"outgoing":actor,"mode":"disadvantage"} if effect.standard.kind=="outgoing"
+                            else actor if effect.standard.kind=="hidden" else k)
         if once:
             snap["review"]["once"]=dict(once)
     if next_attacks:
@@ -1023,7 +1026,7 @@ def evaluate(saved, attempt, binding):
                 == (actor if e.next_attack.role == "attacker" else event["target"])
             }
             for link,who in list(once.items()):
-                if who in (actor,event["target"]):
+                if isinstance(who,dict) or who in (actor,event["target"]):
                     due.add(link)
                     del once[link]
             if event.get("consumed", []) != sorted(due):

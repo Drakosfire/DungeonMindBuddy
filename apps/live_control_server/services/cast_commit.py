@@ -372,6 +372,9 @@ def change(saved, attempt, result, payment=None):
                 "source_turn_started": False,
             },
         )
+    for effect in result.get("equipment_effects", ()):
+        old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
+        _timed(data, effect["standard"]["kind"] + ":" + str(attempt.cast), caster=attempt.actor, **effect)
     if consequence := result.get("standard"):
         old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
         _timed(data, "standard:" + str(attempt.cast), caster=attempt.actor, **consequence)
