@@ -235,6 +235,9 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     assert core.reopen_published_recap_passages(context, **reopen) == (excerpt.text,)
     assert len(requested) == before
 
+    if registered:
+        _check_recap_record_scope(monkeypatch, context, reopen, excerpt.text)
+
     # A refreshed source epoch cannot reuse the captured bytes.
     from dataclasses import replace
     refresh = core._refresh_native_context
@@ -251,6 +254,52 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     # Citation reopening is a separate user action with its original proof.
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
+
+
+def _check_recap_record_scope(monkeypatch, context, reopen, expected):
+    from contextlib import contextmanager
+    from dataclasses import replace
+
+    context = replace(context, record_catalog=True)
+    events = []
+
+    @contextmanager
+    def connection():
+        events.append('open')
+        try:
+            yield
+        finally:
+            events.append('close')
+
+    refresh = core.refresh_native_text_source_access_context
+
+    def release(**kwargs):
+        events.append('release')
+        return refresh(**kwargs)
+
+    with monkeypatch.context() as patch:
+        db = SimpleNamespace(reuse_record_read_connection=connection)
+        patch.setattr(type(context.repository), 'record_database', db, raising=False)
+        patch.setattr(core, 'refresh_native_text_source_access_context', release)
+        assert core.reopen_published_recap_passages(context, **reopen) == (expected,)
+        assert events == ['open', 'release', 'close']
+
+        def withdrawn(**kwargs):
+            events.append('withdrawn')
+            raise PermissionError('source withdrawn')
+
+        patch.setattr(core, 'refresh_native_text_source_access_context', withdrawn)
+        with pytest.raises(ValueError, match='Selected source authority is unavailable'):
+            core.reopen_published_recap_passages(context, **reopen)
+        assert events[-3:] == ['open', 'withdrawn', 'close']
+
+        def unavailable():
+            raise core.PersistenceUnavailableError('connection setup failed')
+
+        db.reuse_record_read_connection = unavailable
+        patch.setattr(core, 'refresh_native_text_source_access_context', release)
+        assert core.reopen_published_recap_passages(context, **reopen) == (expected,)
+        assert events[-1] == 'release'
 
 
 def test_adjacent_prefix_late_match(monkeypatch):

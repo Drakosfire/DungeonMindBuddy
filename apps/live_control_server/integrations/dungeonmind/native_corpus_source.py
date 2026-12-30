@@ -2064,6 +2064,19 @@ class _DirectSourceGroup:
     deferred_slots: frozenset[int] = frozenset()
 
 
+def _reuse_record_checks(prepared, scope: ExitStack) -> None:
+    database = getattr(prepared.repository, "record_database", None)
+    if prepared.record_catalog and database is not None:
+        # Catalog revalidation uses a separate read-only connection. Each
+        # grant and release still gets a fresh authorized record snapshot.
+        try:
+            scope.enter_context(database.reuse_record_read_connection())
+        except PersistenceUnavailableError:
+            # Only setup is optional. Let each check open its own connection
+            # inside the existing ordered read and recovery path.
+            pass
+
+
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants against the admitted source catalog."""
 
@@ -2085,16 +2098,7 @@ class DirectNativeSourceBatch:
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
-        database = getattr(prepared.repository, "record_database", None)
-        if prepared.record_catalog and database is not None:
-            # Catalog revalidation uses a separate read-only connection. Each
-            # grant and release still gets a fresh authorized record snapshot.
-            try:
-                scope.enter_context(database.reuse_record_read_connection())
-            except PersistenceUnavailableError:
-                # Only setup is optional. Let each check open its own connection
-                # inside the existing ordered read and recovery path.
-                pass
+        _reuse_record_checks(prepared, scope)
         self.fresh_epoch = None
 
     def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
@@ -2318,6 +2322,7 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
                                   captured_passages=None):
     """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
+        _reuse_record_checks(prepared, scope)
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
         allowed = _accessible_recap_refs(fresh, catalogs)
         texts = [None] * len(catalogs)
