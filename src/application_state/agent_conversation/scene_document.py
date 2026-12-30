@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 from application_state.content import repository
 from application_state.errors import ApplicationStateConflictError as Conflict
 from .action_change import MarkerScene
+from .adventure_creation import Created
 from .document_receipt import PlanChange, PlanVersion
 from .revision_destination import mentioned_pages
 
@@ -42,7 +43,7 @@ def previous(conn, turn, actor, observed):
     from .document_destination import _resolve
 
     saved = _resolve(conn, turn, actor, observed, selector="previous", undo=False, prior_change=True)
-    if not isinstance(saved, SceneChange):
+    if not isinstance(saved, (SceneChange, Created)):
         raise Conflict("No current Adventure card")
     return saved
 
@@ -77,7 +78,7 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
 
         if selector == "previous":
             saved = previous(conn, turn, actor, observed)
-            if saved.after != target or saved.plan_scene_id != edit.scene:
+            if saved.after != target or (not isinstance(saved, Created) and saved.plan_scene_id != edit.scene):
                 raise Conflict("Previous card changed")
         elif selector != "named" or named_plans(conn, turn) != {target.document_id}:
             raise Conflict("Adventure title changed")
@@ -103,8 +104,12 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
         if layout is not None:
             raise Conflict("Card edit requires layout-aware placement")
         return edit.scene, replace_field(source.markdown, edit.scene, title=edit.title, value=edit.value)
-    if selector == "named" and isinstance(edit, Insert):
-        if named_plans(conn, turn) != {target.document_id}:
+    if selector in ("named", "previous") and isinstance(edit, Insert):
+        if selector == "previous":
+            saved = previous(conn, turn, actor, observed)
+            if not isinstance(saved, Created) or saved.after != target:
+                raise Conflict("Expected the Adventure just created")
+        elif named_plans(conn, turn) != {target.document_id}:
             raise Conflict("Adventure title changed")
         current = PlanVersion.locked(conn, turn.world_id, target.document_id)
         if current != target:

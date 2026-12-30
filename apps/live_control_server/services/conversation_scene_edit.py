@@ -37,10 +37,17 @@ class Offer:
     positions: dict
     previous: str | None
     movable: bool
+    created: bool = False
 
     def instructions(self):
         if self.previous:
             return INSTRUCTIONS + _MOVE if self.movable else INSTRUCTIONS
+        if self.created:
+            return INSTRUCTIONS + (
+                " The previous save created this entire Adventure. Use target previous and identify the requested "
+                "scene by its position alias. For insert_card select the parent alias with parent null, "
+                "supply card_title and scene prose in replacement. Never assume the first scene."
+            )
         return INSTRUCTIONS + _INSERT
 
     def display(self):
@@ -73,7 +80,7 @@ class Offer:
             return None
         args = CardArguments.model_validate(data)
         if (destination != "adventure" or args.title != self.target.title
-                or args.target != ("previous" if self.previous else "named")
+                or args.target != ("previous" if self.previous or self.created else "named")
                 or args.background_campaigns or not isinstance(title, str)):
             raise ValueError("Incompatible Adventure destination")
         card = self.positions.get(position)
@@ -105,7 +112,7 @@ class Offer:
         return cards.Insert(card.identity, title, prose)
 
     def command(self, turn, actor, observed, edit):
-        selector = "previous" if self.previous else "named"
+        selector = "previous" if self.previous or self.created else "named"
         with checked_unit_of_work() as conn:
             _, body = cards.resolve(conn, turn, actor, observed, selector, self.target, edit)
         return document_journal.answer(self.target.title), (
@@ -142,6 +149,9 @@ def offer(conn, turn, actor, observed, context, *, page=None):
         # Retain the competing title without offering an unsafe card or
         # silently converting an Adventure edit into a Build save.
         positions = {}
+    if isinstance(previous, cards.Created):
+        return Offer(target, repository.get_working_copy_revision(conn, target.document_id),
+                     positions, None, False, created=True)
     last = next((k for k, c in positions.items() if previous and c.identity == previous.plan_scene_id), None)
     if previous and not last:
         raise Conflict("Missing previous card")

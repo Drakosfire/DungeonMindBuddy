@@ -14,7 +14,7 @@ DRAFT_DESCRIPTION = (" Also use for changing an existing numbered chat draft in 
                      "the previous edit in that draft. Keep the change in the requested destination.")
 
 
-def describe_change(action, *, placement=False, direct_caret=False, draft_action=False, drafts=False, play_fields=False, combat_notes=False):
+def describe_change(action, *, adventure=False, placement=False, direct_caret=False, draft_action=False, drafts=False, play_fields=False, combat_notes=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
@@ -66,6 +66,11 @@ def describe_change(action, *, placement=False, direct_caret=False, draft_action
             " Use for a direct request to edit a named participant’s notes in a named prepared encounter, "
             "or to correct the last such edit after navigating away. This only changes note text. "
             "Exclude running encounters, changes to HP, conditions, effects or turn order, and requests for ideas."
+        )
+    if adventure:
+        descriptions["edit_document"] += (
+            " Also save a scene insertion, scene title or body change in a named Adventure or one just created. "
+            "Move a just-inserted scene before a sibling. Requests for review alone stay proposals."
         )
     revised = work.model_copy(update={
         "question": INSTRUCTIONS,

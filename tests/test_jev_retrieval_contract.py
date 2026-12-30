@@ -2284,6 +2284,9 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     if domain == "make":
         assert "Adventure with scene cards" in adventure.questions[0].option_descriptions["write_document"]
         assert "Adventure with scene cards" not in reply.questions[0].option_descriptions["write_document"]
+    elif domain == "change":
+        assert "scene insertion" in adventure.questions[0].option_descriptions["edit_document"]
+        assert "scene insertion" not in reply.questions[0].option_descriptions["edit_document"]
     else:
         assert adventure == reply
     if domain != "make":
