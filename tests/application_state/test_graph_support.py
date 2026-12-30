@@ -1,5 +1,6 @@
 """A cached native graph must not outlive APP document and map support."""
 
+from contextlib import contextmanager
 from uuid import uuid4
 
 import psycopg
@@ -151,10 +152,12 @@ def test_document_policy_reuses_send_session_but_observes_each_commit(catalog, m
     seen = []
     original = turns._turn_write
 
+    @contextmanager
     def track(*args, **kwargs):
-        if kwargs.get("catalog_read"):
-            seen.append(True)
-        return original(*args, **kwargs)
+        with original(*args, **kwargs) as conn:
+            if kwargs.get("catalog_read"):
+                seen.append(conn)
+            yield conn
 
     def policy():
         return current_document_support_policy("native:harbor", [item])
@@ -185,6 +188,8 @@ def test_document_policy_reuses_send_session_but_observes_each_commit(catalog, m
             assert policy() == {}
             assert session.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
             assert len(seen) == 6
+            assert seen[4] is not session
+            assert all(conn is session for conn in seen[:4] + seen[5:])
     finally:
         idle.close()
     assert policy() == {}
