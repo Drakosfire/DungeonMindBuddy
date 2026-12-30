@@ -122,16 +122,21 @@ now compares reported order and historical entry scores. Verify
 the exact revision before using its local and total levels.
 
 **Mixed-class awards** · [Verified worker](https://github.com/Drakosfire/RulesIngestion/pull/510).
-Map class and subclass awards to the total level at which their
-local rank was acquired. Check feat level against the attained
-total and prerequisite features against the prefix of all held
-tracks. Preserve earlier choices, alternatives, repeat limits and
-pending branches. Never borrow a later feature. Start with Fighter
-and Wizard, then freeze and exercise every ordered pair, all
-seventeen feat roots and the represented awards. Keep historical
-eligibility separate from advancement permission and benefits.
-Use the existing Feats & styles flow, preserve class context on
-each revision and keep mixed training and score totals separate.
+[Live checks](../Reports/REPORT-rank-projection.md#live-mixed-class-awards)
+confirmed the earlier style was excluded at the later Wizard choice.
+Warm switches took 12–25 ms without later changes.
+
+**Mixed-class history** · [Verified replay](https://github.com/Drakosfire/RulesIngestion/pull/512).
+Replay the starting assignment and earned increases in the
+recorded class order. Compare each new track against the scores
+held immediately before entry. Keep reported observations separate.
+Use the source earned at each step for fixed and rolled gains,
+preserving floors, retroactive credits and pools by die size.
+Try Fighter and Wizard first, then freeze and exercise all
+25,080 ordered rank splits, returns and third-track entry.
+No inferred order, unconditional advancement or current HP edits.
+Show the earned comparison alongside any reported observations.
+Keep training separate and test reordering, stale choices and retry.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
