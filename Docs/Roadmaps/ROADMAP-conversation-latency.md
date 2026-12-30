@@ -2306,3 +2306,18 @@ Verify recovery and withdrawal on disposable PostgreSQL. Check streamed
 and reopened replies on hosted Adventure, including overlapping Sends.
 Measure terminal delivery separately from first text, which precedes
 the changed read. Browser impact remains unverified.
+
+### Read document support on the existing Send connection
+
+Three direct Page reads in a synthetic Adventure opening opened ten App
+connections for current document support. Two alternating hosted read-only
+replays each improved all six pairs by borrowing the World read transaction
+factory. The second series reduced the median for the three reads from
+340 to 186 ms with ten policy checks and six release checks in both arms.
+This isolates direct reads, excluding the wider search and generation.
+
+Keep each visibility, digest and recap floor query in its own transaction.
+Use independent reads when a write is open. Preserve the standalone path
+and leave reconciliation writes unchanged. Verify committed edits, hidden
+and discarded sources, nested writes, and saved Page citations. Check the
+effect on hosted first text and saved delivery separately after release.

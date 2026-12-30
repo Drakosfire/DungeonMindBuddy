@@ -138,6 +138,59 @@ def test_page_support_is_transactional_and_world_scoped(catalog):
     assert _read("hill") == other
 
 
+def test_document_policy_reuses_send_session_but_observes_each_commit(catalog, monkeypatch):
+    from application_state.agent_conversation import service as turns
+
+    page = pages.create_page(world_id="harbor", title="Beacon").page
+    item = page.work_object_id
+    snapshot = pages.snapshot_page(str(item), world_id="harbor")
+    pages.commit_page(
+        str(item), "Beacon", world_id="harbor", expected_revision=page.object_revision,
+        expected_working_copy_revision=snapshot.working_copy_revision,
+    )
+    seen = []
+    original = turns._turn_write
+
+    def track(*args, **kwargs):
+        if kwargs.get("catalog_read"):
+            seen.append(True)
+        return original(*args, **kwargs)
+
+    def policy():
+        return current_document_support_policy("native:harbor", [item])
+
+    monkeypatch.setattr(turns, "_turn_write", track)
+    idle = turns.IdleTurnConnection(retain_catalog=True)
+    try:
+        with turns.reuse_turn_connection(idle=idle), psycopg.connect(catalog) as writer:
+            with original() as session:
+                session.row_factory = psycopg.rows.dict_row
+            before = policy()
+            (key, value), = before.items()
+            assert value.visibility == "internal"
+            writer.execute("UPDATE content.page_metadata SET visibility_state='player_safe' "
+                           "WHERE work_object_id=%s", (item,))
+            assert policy() == before
+            writer.commit()
+            assert policy()[key].visibility == "player_safe"
+            writer.execute("UPDATE content.work_revision SET content_sha256=repeat('b',64) "
+                           "WHERE work_object_id=%s", (item,))
+            writer.commit()
+            assert set(policy()) == {(item, "b" * 64)}
+            with original() as nested:
+                assert nested is session
+                nested.execute("UPDATE content.work_object SET status='discarded' WHERE work_object_id=%s",
+                               (item,))
+                assert set(policy()) == {(item, "b" * 64)}
+            assert policy() == {}
+            assert session.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            assert len(seen) == 6
+    finally:
+        idle.close()
+    assert policy() == {}
+    assert len(seen) == 6
+
+
 def test_visibility_write_straddling_registration_invalidates_shared_support(catalog):
     # Seed a pre-catalog page. Normal creation requires a registered World.
     item, revision = uuid4(), uuid4()
