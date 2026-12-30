@@ -146,6 +146,8 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
     else delete next.spell_rosters;
     set(next);choose("");
   }
+  if(Object.values(saved??{}).some(p=>p.collection&&p.collection.length>p.prepared.length))
+    return <p role="alert">This sheet has unprepared spells in its spellbook. Saving with this book is unavailable until spellbook editing returns.</p>;
   const owners=[...new Set([...Object.keys(menu?.sources??{}),...Object.keys(saved??{})])];
   return <details className="pc-choices" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
     <summary>Spell lists{saved?" · recorded":""}</summary>
@@ -156,8 +158,6 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
       saved={saved?.[owner]} apply={list=>record(owner,list)} cancel={()=>choose("")}/>:
       owners.map(key=>{
         const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
-        if(prior?.collection&&prior.collection.length>prior.prepared.length)
-          return <small key={key}>{title(key)} spellbook is read-only in this release.</small>;
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
           {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}

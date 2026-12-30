@@ -2053,11 +2053,10 @@ it("prevents an older picker from silently dropping saved book evidence",async()
   const program="1".repeat(64);
   const saved={program,rank:2,cantrips:[],prepared:["b"],collection:["b","c"]};
   const sheet={...records[0].sheet,classes:"Pilot 2",level:2,spell_rosters:{pilot:saved}};
-  const read=vi.spyOn(client,"api").mockClear().mockResolvedValueOnce(Response.json({program,
-    sources:{pilot:{rank:2,cantrips:0,prepared:1,book:true,options:[]}}}));
+  const read=vi.spyOn(client,"api").mockClear();
   render(<SpellChoices world="test" sheet={sheet} set={vi.fn()} mark={vi.fn()} catalog={data}/>);
-  fireEvent.click(screen.getByText(/Spell lists/));
-  expect(await screen.findByText(/Pilot spellbook is read-only/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Saving with this book is unavailable");
+  expect(read).not.toHaveBeenCalled();
   expect(screen.queryByText("Edit Pilot spells")).toBeNull();
   read.mockRestore();
 });

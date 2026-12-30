@@ -2451,13 +2451,25 @@ def test_more_recorded_than_prepared(monkeypatch):
                        prepared=options[:menu["prepared"]], collection=options)
     sheet.spell_rosters = {"wizard": pick}
     assert len(options) > 64
-    with pytest.raises(ValueError, match="selected spells only"):
+    with pytest.raises(ValueError, match="Saving with this spellbook"):
         spell_rosters.validate(sheet)
     view = progression.compare_progression([record])[0]["progression"]["spell_rosters"]["wizard"]
     assert not set(view["unprepared"]) & set(view["prepared"])
     assert sorted(view["unprepared"] + view["prepared"]) == sorted(
         o["label"] for o in menu["options"] if o["tier"]
     )
+    from apps.live_control_server.routes.players import SpellChangeRequest
+    revised = pick.model_copy(update={"prepared": options[1:1+len(pick.prepared)]})
+    request = SpellChangeRequest(
+        native_world_id="test", binding_version=1, classes=sheet.classes, level=sheet.level,
+        view="compare_spells", owner="wizard", moment="refresh", before=pick, after=revised,
+    )
+    result = spell_rosters.compare_change(request)["prepared"]
+    assert result["removed"] == 1 and result["growth"] == 0 and result["within_limit"]
+    for side in ("before", "after"):
+        invalid = getattr(request, side).model_copy(update={"collection": options + ["unknown"]})
+        with pytest.raises(ValueError, match="Check both spell lists"):
+            spell_rosters.compare_change(request.model_copy(update={side: invalid}))
     # Even a worker falsely accepting an invalid set cannot supply membership.
     answer = attack_worker.ask(dict(rank_lookup=dict(ranks=[["wizard", 5], ["cleric", 4]], total=9,
         roster=dict(source="wizard", cantrips=pick.cantrips, prepared=dict(selected=pick.prepared, collection=options)))))
