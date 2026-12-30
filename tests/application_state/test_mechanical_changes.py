@@ -115,3 +115,44 @@ def test_protect_mechanical_changes(application_state_dsn):
     with checked_unit_of_work() as conn:
         restored = m.undo(conn, current, "turn1", lambda: None)
         assert restored.draft.entities[1].init == saved.draft.entities[1].init
+
+
+def test_expiring_buffer(application_state_dsn):
+    saved = encounter()
+    with checked_unit_of_work() as conn:
+        draft = saved.draft.model_copy(deep=True)
+        row = draft.entities[1]
+        row.temp_hp = 5
+        row.temp_expires = "finish_long_rest"
+        start = m.CombatEncounterRecord.model_validate(
+            m.save(conn, saved, draft, lambda: None)["record"]
+        )
+
+    def update(s, **fields):
+        with checked_unit_of_work() as conn:
+            return m.settle(
+                conn,
+                s,
+                actor="a",
+                subject="b",
+                source="effect",
+                occurrence=str(s.revision),
+                operation="test",
+                facts=fields,
+                pin="p",
+                authorize=lambda: None,
+                resolve=lambda *_: dict(proof="a" * 64, fields=fields, result={}),
+            )
+
+    with pytest.raises(m.Conflict):
+        update(start, temp_expires=None)
+    with pytest.raises(m.Conflict):
+        update(start, temp_hp=3, temp_expires=None)
+    partial = update(start, temp_hp=3)
+    assert partial.draft.entities[1].temp_expires == "finish_long_rest"
+    exhausted = update(partial, temp_hp=0)
+    assert exhausted.draft.entities[1].temp_expires is None
+    with checked_unit_of_work() as conn:
+        restored = m.undo(conn, exhausted, str(partial.revision), lambda: None)
+        assert restored.draft.entities[1].temp_expires == "finish_long_rest"
+        assert restored.draft.entities[1].temp_hp == 3

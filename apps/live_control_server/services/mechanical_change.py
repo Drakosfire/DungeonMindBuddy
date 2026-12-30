@@ -19,7 +19,6 @@ FIELDS = {
     "init",
     "ac",
     "conditions",
-    "temp_expires",
 }
 
 
