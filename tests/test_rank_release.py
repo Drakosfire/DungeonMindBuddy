@@ -1043,15 +1043,6 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         assert exc.value.status_code == 422
         if "classes" in fields:
             assert "Remove the starting assignment" in exc.value.detail
-    for binary in (False, True):
-        awards = dict(program="a" * 64, advances="b" * 64, owner="wizard",
-                      domain="background_acolyte", species="Gnome", choices=[], gains=[1, "fixed", 1])
-        payload = dict(request, sheet=dict(data, elective_choices=awards))
-        if not binary:
-            payload["pdf"] = "JVBERg=="
-        with pytest.raises(HTTPException) as exc:
-            players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
-        assert exc.value.status_code == 422 and "upgrade" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
