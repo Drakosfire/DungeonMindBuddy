@@ -1670,6 +1670,15 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_adventure_construction_uses_typed_cards_and_host_owned_ids(self):
+        from apps.live_control_server.services.adventure_from_outline import Adventure, Scene
+        from apps.live_control_server.services.conversation_document import _schema
+        self.assertLessEqual({"adventure_previous", "adventure_named"}, set(_schema()["properties"]["mode"]["enum"]))
+        self.assertEqual(set(Adventure.model_fields), {"scenes"})
+        self.assertEqual(set(Scene.model_fields), {"title", "prose"})
+        with self.assertRaises(ValueError):
+            Adventure.model_validate({"scenes": [{"title": "Gate", "prose": "Open", "id": "scene:other"}]})
+
     def test_build_replacement_binds_literals_without_model_page_ids(self):
         from apps.live_control_server.services.conversation_caret import BuildArguments, build_schema
         from apps.live_control_server.services.conversation_document_edit import _schema

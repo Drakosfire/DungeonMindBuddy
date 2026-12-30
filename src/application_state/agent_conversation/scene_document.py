@@ -103,6 +103,13 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
         source, layout = target.history(conn)
         if layout is not None:
             raise Conflict("Card edit requires layout-aware placement")
+        if selector == "previous" and isinstance(saved, Created):
+            from apps.live_control_server.services.plan_scene_location import outline
+            # Check literal referents only. The typed choice still supplies the target.
+            titles = {c.identity: c.title for c in outline(source.markdown) if c.parent}
+            named = mentioned_pages(turn.user_text, titles)
+            if named and named != {edit.scene}:
+                raise Conflict("Requested card differs from selected position")
         return edit.scene, replace_field(source.markdown, edit.scene, title=edit.title, value=edit.value)
     if selector in ("named", "previous") and isinstance(edit, Insert):
         if selector == "previous":
