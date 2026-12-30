@@ -20,7 +20,7 @@ export function Emblem({sheet}:{sheet:Sheet}) {
 }
 const signed=(n:number|null)=>n==null?"—":n>=0?"+"+n:String(n);
 export const title=(p:Sheet)=>p.level==null?(p.classes||"Character sheet"):p.classes.replace(/\s+\d+$/,"")+" · Level "+p.level;
-export const labels:Record<string,string>={name:"Character",classes:"Class & level",level:"Level",player:"Player",species:"Species",background:"Background",ac:"Armor class",max_hp:"Max HP",current_hp:"Current HP",initiative:"Initiative",speed:"Speed",proficiency:"Proficiency",attacks:"Attacks",spellcasting:"Spellcasting",inventory:"Inventory",gold:"Gold",abilities:"Ability",saves:"Save",skills:"Skill",senses:"Passive"};
+export const labels:Record<string,string>={name:"Character",classes:"Class & level",starting_class:"Starting class",subclasses:"Subclass",level:"Level",player:"Player",species:"Species",background:"Background",ac:"Armor class",max_hp:"Max HP",current_hp:"Current HP",initiative:"Initiative",speed:"Speed",proficiency:"Proficiency",attacks:"Attacks",spellcasting:"Spellcasting",inventory:"Inventory",gold:"Gold",abilities:"Ability",saves:"Save",skills:"Skill",senses:"Passive"};
 function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
@@ -65,7 +65,8 @@ function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule
         levels.set(level,labels);
       }
       return <div key={key}>
-        <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>
+        <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>{source.starting&&<small> · Starting class</small>}
+        {source.selected&&<div><b>{source.selected}</b></div>}
         {Array.from(levels,([level,names])=><div key={level}>
           <b>Level {level}</b> · {names.join(" · ")}
         </div>)}
