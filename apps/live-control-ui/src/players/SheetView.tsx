@@ -26,6 +26,12 @@ function flatten(p:Sheet) {
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
     if(k==="starting_skills"&&p.starting_skills){
+      const trainingName=(key:string)=>key.replace(/^(equipment_tool_|skill_|feat_)/,"").replaceAll("_"," ").replaceAll("/"," · ");
+      p.starting_skills.grants?.awards.forEach((award,i)=>{
+        const source=trainingName(award.source);
+        fields.set("Training "+(i+1)+" · "+source+" · "+(award.rank?"Level "+award.rank:"Origin"),
+          award.selected.map(trainingName).join(", "));
+      });
       fields.set("Starting skills",p.starting_skills.selected.map(key=>key.replace(/^skill_/,"").replaceAll("_"," ")).join(", "));
       continue;
     }
@@ -56,7 +62,7 @@ type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boo
 function SkillRows({sheet,rows}:{sheet:Sheet;rows?:CoreSkills}){
   const keys=new Set([...Object.keys(sheet.skills),...Object.keys(rows??{})]);
   return <>
-    {rows&&<p className="pc-score-source">Core skills include class and background training. Other bonuses may change the sheet values.</p>}
+    {rows&&<p className="pc-score-source">Core skills include recorded training. Other bonuses may change the sheet values.</p>}
     {sheet.starting_skills&&!rows&&<span className="pc-score-source">Core skills unavailable. Showing recorded skills.</span>}
     {[...keys].map(k=>{
       const row=rows&&Object.hasOwn(rows,k)?rows[k]:undefined;
@@ -216,6 +222,11 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
     <details><summary>Saving throws & skills</summary>
       <SavingThrows sheet={p} training={progression?.training}/>
+      {progression?.training_pending&&<small>Subclass training awaits a choice in Players.</small>}
+      {!!progression?.training_awards?.length&&<details><summary>Additional training</summary>
+        {progression.training_awards.map(({label,rank,items},i)=><p key={i}>
+          <b>{label}</b> · {rank?"Level "+rank:"Origin"} · {items.join(", ")}
+        </p>)}</details>}
       <SkillRows sheet={p} rows={progression?.core_skills}/></details>
     </div>}
     <div>

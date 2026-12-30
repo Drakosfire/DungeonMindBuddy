@@ -96,9 +96,13 @@ def _complete(sheet, core, port, chosen, response):
         raise ValueError(_REVIEW)
     rows = base.project(sheet, core, response["baseline"])
     labels = []
+    occurrences = {}
     for (key, rank, witness), values in chosen:
         offer = port["offers"][key]
         label = offer["label"]
+        if sum(source == key for (source, _, _), _ in chosen) > 1:
+            occurrences[key] = occurrences.get(key, 0) + 1
+            label = f"{label} · {occurrences[key]}"
         items = []
         for k in values:
             if k not in offer["allowed"]:
