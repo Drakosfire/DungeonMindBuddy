@@ -363,6 +363,15 @@ def save(request, world_id, raw, binary=False):
             version,
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
+        # Reader-first release. Keep both new records and existing observations
+        # read-only during a recovery to this version. Never reserve a write.
+        if body.sheet.equipment_choices is not None or (
+            body.pc_id and body.expected and any(
+                row.sheet.equipment_choices is not None and row.revision == body.expected
+                for row in store.history(scope, body.pc_id)
+            )
+        ):
+            raise HTTPException(409, "Equipment choices are read-only on this release.")
         try:
             spell_rosters.validate(body.sheet)
             elective_choices.validate(body.sheet)
