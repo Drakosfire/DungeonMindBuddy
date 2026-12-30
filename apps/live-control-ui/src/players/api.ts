@@ -2,6 +2,7 @@ import {authenticatedApiFetch} from "../api/liveApi";
 import type {Sheet} from "./importSheet";
 
 export interface Snapshot {
+  progression?:{total:number; bonus:number};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

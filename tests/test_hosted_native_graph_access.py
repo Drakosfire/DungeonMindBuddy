@@ -9164,13 +9164,23 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
                       operation_id="12345678-1234-1234-1234-123456789000", name="Gem", observation=dict(session=1, state="carried", note="GM"))
     assert hosted.client.request("POST", inventory_path, session=session, origin=FRONTEND_ORIGIN, json=correction).status_code == expected
     monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
-    monkeypatch.setattr(players.store, "history", lambda scope, pc: [{"pc_id": pc or "test"}])
+    record = players.store.Snapshot(
+        pc_id="test", revision=1, operation_id=uuid4(), digest="a" * 64,
+        created_at="2026-01-01T00:00:00Z",
+        sheet=players.store.Sheet(name="Sample", classes="Bard 4 / Fighter 2",
+                                  level=6, proficiency=2, extraction="manual"),
+    )
+    monkeypatch.setattr(players.store, "history", lambda scope, pc: [record])
+    from apps.live_control_server.services import attack_worker
+    monkeypatch.setattr(attack_worker, "ask", lambda _: {"total": 6, "bonus": 3})
     for suffix in ("?view=sheets", "?pc_id=test&view=sheets"):
         fast = hosted.client.request("GET", path + suffix, session=session)
         assert fast.status_code == expected
         if expected == 200:
             assert fast.json()["graph_revision"] is None
-            assert fast.json()["sheets"] == [{"pc_id": "test"}]
+            assert fast.json()["sheets"] == [
+                {**record.model_dump(mode="json"), "progression": {"total": 6, "bonus": 3}}
+            ]
     binary = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
                                    headers={"Content-Type": players.SHEET_MEDIA_TYPE}, content=b"{}\n%PDF-test")
     assert binary.status_code == (422 if expected == 200 else 403)
