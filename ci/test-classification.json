@@ -997,6 +997,7 @@
       "tests/application_state/test_funding_postgres.py",
       "tests/application_state/test_mechanical_changes.py",
       "tests/application_state/test_shared_controls.py",
+      "tests/application_state/test_conditional.py",
       "tests/application_state/test_manual_combat_postgres.py",
       "tests/application_state/test_combat_mechanics_adoption_postgres.py",
       "tests/application_state/test_combat_scene_templates_postgres.py",
