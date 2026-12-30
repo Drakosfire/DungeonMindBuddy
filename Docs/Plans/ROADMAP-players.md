@@ -136,12 +136,13 @@ uses the recorded class order to grant each entry once. A skill
 earned on entry can supply Expertise at that same level. Keep
 printed scores and manual skills separate.
 
-**Class spell lists** · [Earned spells and preload verification](../Reports/REPORT-rank-projection.md#earned-spell-grants-and-warm-sheets)
-and [collection choices](https://github.com/Drakosfire/DungeonMindBuddy/pull/10345)
-separate eligibility and preparation. [Registered comparison](https://github.com/Drakosfire/DungeonOverMind/pull/805)
-covers previously unprepared book entries. First deploy a compatible
-reader, then enable editing. Unknown membership, past choices and
-book access stay unknown.
+**Class spell lists** · [Spellbook verification](../Reports/REPORT-rank-projection.md#spellbook-gains-and-observations)
+covers ranked gains, recording and changing preparation. Cold
+loading remains open. [Earned alternatives](https://github.com/Drakosfire/RulesIngestion/pull/527)
+are next. Derive choices from the earned features, keep unobserved
+choices open and gate later improvements on the exact prior choice.
+Check Cleric and Druid together, including the shared display name.
+Do not infer the benefits of choosing an option.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
