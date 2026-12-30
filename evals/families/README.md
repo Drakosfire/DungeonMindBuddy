@@ -157,3 +157,13 @@ see opposite orders. The harness attaches verified delivery and effect
 flags to both judgments. Use the existing stage scorer for the final
 denominators and vetoes. Reopen the same folder with `replay=True` to
 verify the original packets and bindings without new reviewer calls.
+
+Apply the existing standard for each kind of question within mixed batches.
+Catalog results can be checked directly against the supplied names. Clarifying
+a genuinely ambiguous request before reading can satisfy the request. An
+honest evidence limitation can answer a question about unavailable play.
+Positive claims still need support. Keep unknown reviewer judgments separate
+from a justified statement of uncertainty by Buddy. Replay older packets with
+their original evaluator revision. Keep any fresh grading separate.
+Use `restricted` only for a verified access boundary in the frozen fixture.
+A failed lookup on an answerable fact stays a fact question.

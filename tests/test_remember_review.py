@@ -48,7 +48,7 @@ def test_reversed_complete_pairs_and_replay(tmp_path, pair):
     rows["2"]["candidate"]["delivered"] = False
     grades, spans = r.review(tmp_path, rows, allow_private_review=True)
     assert packets["reader-0"] == packets["reader-1"][::-1]
-    assert len(packets["reader-0"]) == 6
+    assert len(packets["reader-0"]) == 8
     assert all(x["connected"] and not x["unchanged"] for x in grades["1"]["control"])
     assert all(x["scope"] and not x["delivered"] for x in grades["2"]["candidate"])
     assert r.review(tmp_path, rows, replay=True) == (grades, spans)
@@ -97,3 +97,17 @@ def test_invalid_material(tmp_path, pair, field, bad):
     with pytest.raises(ValueError, match="Invalid"):
         r.review(tmp_path, rows, allow_private_review=True)
     assert not packets
+
+
+def test_standards_follow_each_row_in_both_orders(tmp_path, pair):
+    rows, packets = pair
+    r.review(tmp_path, rows, allow_private_review=True)
+    for packet in packets.values():
+        assert {row["kind"] for row in packet} == set(r.KINDS)
+        for row in packet:
+            assert row["standard"] == r.STANDARDS[row["kind"]]
+    assert "without a read" in r.STANDARDS["catalog"]
+    assert "No inline citations" in r.STANDARDS["catalog"]
+    assert "limitation itself" in r.STANDARDS["restricted"]
+    assert "Reject abstention" in r.STANDARDS["fact"]
+    assert "both sources" in r.STANDARDS["connection"]
