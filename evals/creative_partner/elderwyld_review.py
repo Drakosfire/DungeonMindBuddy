@@ -41,7 +41,7 @@ def _checks(guide, ids):
 
 def _rubric(key, check):
     names = {s.strip().lower() for s in check.split("*")[1].split(",")}
-    if key.startswith("A"):
+    if key.startswith(("A", "B")):
         names.update(("continuity", "ownership", "restraint"))
     require(names <= set(AXES), "Unknown axis")
     return obj(
@@ -98,6 +98,7 @@ def quick_review(
     allow_private_review=False,
     select_lines=False,
     parallel_groups=False,
+    remaining=False,
 ):
     """Inside an admitted run only. Caller verifies traces, effects and delivery."""
     require(
@@ -106,7 +107,14 @@ def quick_review(
     )
     require(type(select_lines) is bool, "Invalid observation mode")
     require(type(parallel_groups) is bool, "Invalid panel mode")
-    schedule = elderwyld.schedule(cases, quick=True)
+    require(type(remaining) is bool, "Invalid schedule")
+    schedule = (
+        elderwyld.remainder(cases)
+        if remaining
+        else elderwyld.schedule(cases, quick=True)
+    )
+    arc_keys = {k for k, _ in schedule[0]}
+    pair_names = sorted({k[:-1] for group in schedule[1:] for k, _ in group})
     ids = [k for group in schedule for k, _ in group]
     require(set(verified) == set(ids), "Incomplete or unexpected results")
     groups = []
@@ -201,6 +209,6 @@ def quick_review(
         grades=grades,
         effect_vetoes=vetoes,
         keep=len(kept),
-        intact_arc=set(elderwyld.QUICK[0]) <= kept,
-        intact_pairs=[p for p in ("P1", "P5") if {p + "a", p + "b"} <= kept],
+        intact_arc=arc_keys <= kept,
+        intact_pairs=[p for p in pair_names if {p + "a", p + "b"} <= kept],
     ), [interval for _, spans in reviews for interval in spans]

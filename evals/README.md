@@ -882,3 +882,12 @@ Keep grades earn credit under this Quick comparison. Replay with the same
 records and `replay=True` before stopping the wall clock. Retain all four
 review intervals and the private response receipts separately from product
 usage. This measures absolute usability. It does not assess preference.
+
+For the other 18 positions in that same Elderwyld assessment, use
+`elderwyld.remainder(path)` and `quick_review(..., remaining=True)`.
+Send B1–B6 in order, then grade the six remaining contrasts with each
+side in its own conversation. Apply continuity, ownership and restraint
+on both arcs. Report packet timings and scores separately. Only present
+coverage across all 28 after verifying the same product, settings, case
+digest and starting corpus for both packets. Never resubmit Quick as
+part of the remainder or combine these results with frozen v1.
