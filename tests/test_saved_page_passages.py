@@ -1552,14 +1552,16 @@ def test_incompatible_recap_does_not_extend(
     assert pending_document_search_work(world_id=world.world_id) == [work]
 
 
-def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
-    from contextlib import ExitStack
+@pytest.mark.parametrize("final", [True, False])
+def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, final):
+    from threading import RLock
     from types import SimpleNamespace
     from uuid import uuid4
     from psycopg.pq import TransactionStatus
     from application_state.content import pages
-    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import DirectNativeSourceBatch, NativeRecapTransferBudget
-    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _direct_transport
+    from application_state.agent_conversation.native_corpus import native_corpus_search_handle, native_direct_source_handle
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services import corpus_source_navigation as navigation
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -1579,24 +1581,46 @@ def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, applicat
 
     monkeypatch.setattr(database, "connect", observe)
     turn = SimpleNamespace(user_text="Indigo", graph_context_execution=None, graph_context_receipt=None)
-    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
-    nav.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
-    captured = []
-    monkeypatch.setattr(nav, "_commit", lambda method, **kw: captured.append(kw["capture"]))
+    turn.world_id = world.world_id
+    view = SimpleNamespace(turn=turn, authority=context.authority)
+    monkeypatch.setattr(navigation, "_navigation_view", lambda *args, **kw: view)
+    renewer = SimpleNamespace(_lock=RLock(), _turn=turn, _session=None)
     budget = NativeRecapTransferBudget(lambda: context.access)
-    with ExitStack() as selection:
-        with _direct_transport(selection, retain_for_search=True) as direct:
-            batch = DirectNativeSourceBatch(context, context.authority, direct,
-                                            reserve_transfer=budget, transfer_budget=budget)
-            assert batch.read(source_artifact_id=key[0], source_revision_id=key[1],
-                              content_sha256=key[2], user_text="Indigo") is not None
-        assert len(opened) == 2 and all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
-        for expected in (["Indigo arrived."], []):
-            grant = SimpleNamespace(event_id=uuid4(), query_sha256=sha256(b"Indigo").hexdigest())
-            nav._capture_search(grant, world.world_id, context)
-            assert [excerpt.text for _, excerpt in captured[-1].published_recaps] == expected
-            assert len(opened) == 2 and all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
-            if expected:
-                pages.update_page(page.document_id, world_id=world.world_id,
-                                  expected_revision=page.revision, status="discarded")
-    assert all(c.closed for c in opened)
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn, renewer=renewer),
+                              native_corpus_context=context, reserve_recap_transfer=budget,
+                              recap_transfer_budget=budget)
+    nav = navigation.NativeBodyNavigation(adapter, view=view)
+    direct = native_direct_source_handle(context.authority, *key, passage_only=True)
+    digest = sha256(b"Indigo").hexdigest()
+    handles = [direct, native_corpus_search_handle(digest)]
+    if not final:
+        handles.append("native-body:later")
+    monkeypatch.setattr(nav, "offered", lambda **kw: [SimpleNamespace(handle=h) for h in handles])
+    monkeypatch.setattr(nav, "_source_choices", lambda: {direct: (key[:2], key[2], None)})
+    captured = []
+
+    def commit(method, **fields):
+        if method == "authorize_native_direct_sources":
+            return [SimpleNamespace(authority=context.authority, **fields["grants"][0])]
+        if method == "observe_native_direct_sources":
+            assert fields["authorize_following_search"] and fields["reads"][0]["result"] is not None
+            assert len(opened) == 2
+            if not final:
+                assert all(c.closed for c in opened)
+                raise RuntimeError("grant refused")
+            assert all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
+            pages.update_page(page.document_id, world_id=world.world_id,
+                              expected_revision=page.revision, status="discarded")
+            return [SimpleNamespace(event_id=uuid4(), query_sha256=digest)]
+        assert method == "observe_native_body_search"
+        captured.append(fields["capture"])
+
+    monkeypatch.setattr(nav, "_commit", commit)
+    if final:
+        nav.select(handles)
+        assert len(captured) == 1 and not captured[0].published_recaps
+    else:
+        with pytest.raises(RuntimeError, match="grant refused"):
+            nav.select(handles)
+        assert not captured
+    assert len(opened) == 2 and all(c.closed for c in opened)
