@@ -1,5 +1,15 @@
 # What can change a decision after Action?
 
+## Delivery verdict
+
+**Shipped across seven domains.** Jev chooses Domain. Flash resolves eligible Remember actions and arguments. Jev chooses Action elsewhere. The [17 dispositions](#which-downstream-decisions-remain-justified) and [execution checks](#execution-evidence-after-the-writer-handoff) account for the downstream decisions. No unresolved second intent choice was identified in these paths. Main `fb75296a3` and the healthy serving image `ef9fcd38a` matched for the Pi worker, agent conversation package, conversation services and Jev dispatcher.
+
+The [writer handoff comparison](#read-identity-and-campaign-links) used populated Elderwyld copies. A separate recount matched all 105 pairs by question, 210 distinct completed trace IDs and 1,082 calls by model order. Both blind graders had to pass an answer. Of 105 pairs, 79 passed both builds, 13 improved, six regressed and seven failed both. The candidate delivered the selected read to the writer in 82 of 82 cases. A model can still select too broad a scope or omit a fact it received. Keep the private Trace Explorer index at `Domain-routing/da-read-link/grading/Elderwyld-release.html`.
+
+The owner accepted the handoff tradeoffs and then approved the focused roster and Build releases. [Signed-in verification](#signed-in-verification-of-historical-rosters-and-build-edits) covers the historical versus current follow-up and the linked-page edit, reload and Undo after #10158. Those fixes have their own results. The 92/105 score belongs to the earlier handoff. For rows 10 and 15, the [two-sheet test](../../tests/application_state/test_conversation_roster_commit.py#L76-L113) verified no early write, rejection of a substituted target and completion on the original scene from another surface. That particular ambiguity check used a controlled fixture. It has no signed-in two-sheet replay.
+
+## Original inventory
+
 Baseline [2bd01d2963b](https://github.com/Drakosfire/DungeonMindBuddy/tree/2bd01d2963b4a26ba113dd4f5da1082501ec5aa3). This is a source inventory and a review of retained evidence. Only the examples below establish observed behavior. A code path alone establishes neither frequency nor reachability for a particular principal.
 
 **First finding.** A successful answer can conceal two competing decisions about what the GM asked for. Fix Action on the negative example before removing the downstream veto. Keep the [execution contract](../Design/DESIGN-domain-action-contract.md) and the [delivery sequence](../Roadmaps/ROADMAP-agent-intelligence.md) together.
