@@ -325,6 +325,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.class_path is not None:
+                raise ValueError("Class history is unavailable during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
