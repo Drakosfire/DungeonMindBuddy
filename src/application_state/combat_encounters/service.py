@@ -267,7 +267,7 @@ def save_encounter(
                     state = request.draft.effects
                     if old.last_start(e.source_id) != e.standard.value or (
                         state.last_start(e.source_id) != e.standard.value
-                        and request.draft.active_turn_entity_id != e.source_id
+                        and state.latest_actor() != e.source_id
                     ):
                         raise ApplicationStateValidationError("Attack modifier expired")
                 if (term := e.activation or e.standard) and term.until in ("turn_end", "next_start"):

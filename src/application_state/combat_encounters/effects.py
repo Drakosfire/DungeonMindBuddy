@@ -489,6 +489,14 @@ class EncounterEffects(_State):
     def replay_locked(self):
         return self.cursor < self.processed and not self.retcon
 
+    def latest_actor(self):
+        # Back can select an older actor before the forward ticks autosave.
+        if self.history:
+            for t in reversed(self.history.ticks):
+                if t.kind == "turn.start":
+                    return t.actor
+        return self.anchors[-1].actor if self.anchors else None
+
     def last_start(self, actor):
         if self.history:
             for t in reversed(self.history.ticks):
