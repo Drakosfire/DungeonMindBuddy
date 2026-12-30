@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parents[2] / ".run" / "shared-control"
 @pytest.mark.skipif(
     not (ROOT / "cases.json").exists(), reason="private shared proof inputs not staged"
 )
-def test_shared_controls(application_state_dsn):
+def test_shared_controls(application_state_dsn, monkeypatch):
+    from tests.application_state import shared_recovery
+
     binary = shutil.which("consequence-probe")
     assert binary
     artifact = ROOT / "program.json"
@@ -46,7 +48,7 @@ def test_shared_controls(application_state_dsn):
 
         def verify(record, query, decision):
             event = record.draft.mechanical_changes[-1]
-            row = record.draft.entities[1]
+            row = next(v for v in record.draft.entities if v.id == subject)
             expected = {k: decision[v] for k, v in query.get("patch", {}).items()}
             if "effects" in query:
                 expected["conditions"] = [
@@ -82,7 +84,7 @@ def test_shared_controls(application_state_dsn):
                     conn,
                     before,
                     actor="a",
-                    subject="b",
+                    subject=subject,
                     source=query.get("source", "first"),
                     operation=query["key"],
                     occurrence=tick,
@@ -94,7 +96,15 @@ def test_shared_controls(application_state_dsn):
 
         try:
             for i, query in enumerate(queries):
-                saved = encounter()
+                ledger = query.get("ledger", False)
+                subject = "a" if ledger else "b"
+                if ledger:
+                    installed = shutil.which("attacks")
+                    assert installed
+                    monkeypatch.setenv("BUDDY_ATTACK_WORKER", installed)
+                    saved, stats, state, initial = shared_recovery.start(query["facts"])
+                else:
+                    saved = encounter()
                 key = query["key"]
                 facts = query["facts"]
                 reply = ask(key, facts)
@@ -127,11 +137,11 @@ def test_shared_controls(application_state_dsn):
                     reopen(restored) == restored
                     and restored.draft.entities == saved.draft.entities
                 )
-                assert not m.active(restored.draft, "b", event.source)
+                assert not m.active(restored.draft, subject, event.source)
                 with pytest.raises(m.Conflict):
                     run(saved, "t", query)
                 again = reopen(run(restored, "repeat", query))
-                assert m.active(again.draft, "b", event.source) == reply["decision"]
+                assert m.active(again.draft, subject, event.source) == reply["decision"]
                 steps = []
                 for pos, follow in enumerate(query.get("then", [])):
                     again = reopen(
@@ -139,13 +149,21 @@ def test_shared_controls(application_state_dsn):
                             again,
                             "next" + str(pos),
                             follow,
-                            m.active(again.draft, "b", follow.get("source", "first")),
+                            m.active(
+                                again.draft, subject, follow.get("source", "first")
+                            ),
                         )
                     )
                     steps.append(again.draft.mechanical_changes[-1].result)
                     verify(again, follow, steps[-1])
+                recovered = (
+                    shared_recovery.recover(again, stats, state, initial)
+                    if ledger
+                    else None
+                )
                 history.append(
                     dict(
+                        recovered=recovered,
                         **reply,
                         fields=saved_fields,
                         steps=steps,
