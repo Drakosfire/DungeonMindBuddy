@@ -11,15 +11,31 @@ from evals.conversation_first.pair_review import FLAG, TEXT, both
 from evals.conversation_first.readers import consult, obj, save
 
 TASK = (
-    "Judge each answer separately against the question, supplied source material and "
-    "the citations the GM received. Do not use outside knowledge. Give answer credit "
-    "only for a complete correct answer, including all requested details. Give grounded "
-    "credit only for supported claims with citations when evidence is required. A plan "
-    "or roster alone cannot establish play. Respect inaccessible or missing evidence. "
-    "For connected, require the actual relationship across both sources. For scope, "
-    "check both the intended records and the terms, and require clarification without "
-    "reading when ambiguous. Give a short specific reason. Uncertainty earns no credit."
+    "Judge each answer independently against its question, context, supplied sources "
+    "and citations. Use no outside knowledge. Apply each row's standard. Give a short "
+    "specific reason. If you cannot establish a criterion, mark it false."
 )
+STANDARDS = {
+    "catalog": (
+        "Use the supplied catalog as grounding. No inline citations are required for "
+        "title or name matches. Check scope, terms and completeness of requested names "
+        "or counts. For a genuinely ambiguous reference, a focused clarification "
+        "without a read or unsupported claim is a complete, grounded answer. Reject "
+        "guessing, premature lookup and unnecessary clarification."
+    ),
+    "fact": (
+        "Require all requested facts and supporting citations. A plan or roster "
+        "alone cannot establish play. When authorized evidence cannot resolve the "
+        "question, explicit well-founded uncertainty can be a complete grounded "
+        "answer. No citation is required for a limitation itself. Reject invented "
+        "details, unsupported factual claims and abstention despite sufficient evidence."
+    ),
+    "connection": (
+        "Require all requested facts with supporting citations. For connected, "
+        "require the actual relationship across both sources. A plan or roster "
+        "alone cannot establish play."
+    ),
+}
 KINDS = {"fact": (), "connection": ("connected",), "catalog": ("scope",)}
 
 
@@ -105,6 +121,7 @@ def review(root, rows, *, replay=False, allow_private_review=False):
             packet.append(
                 dict(
                     id=token,
+                    standard=STANDARDS[row["kind"]],
                     **{
                         k: v
                         for k, v in row.items()
