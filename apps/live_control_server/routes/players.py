@@ -164,7 +164,7 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            return elective_choices.inspect(body, body.checking)
+            return elective_choices.begin(body, body.checking)
         except ApplicationStateConflictError:
             raise HTTPException(503, "Feat choices unavailable. Retry or keep the printed sheet.") from None
         except ValueError as exc:
