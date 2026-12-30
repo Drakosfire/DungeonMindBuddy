@@ -652,19 +652,14 @@ def test_distinct_sheet_orders_and_choices():
         dict(starting_class="fighter", subclasses={"fighter": "champion"}),
     ],
 )
-def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(
-    monkeypatch, extra
-):
-    from contextlib import nullcontext
+def test_legacy_sheet_omits_empty_observations_and_round_trips_explicit_choices(extra):
     import json
-    from fastapi import HTTPException
     from apps.live_control_server.routes import players
 
     data = snapshot("Fighter 6").sheet.model_dump(mode="json")
     assert not {"starting_class", "subclasses"} & data.keys()
     populated = dict(data, **extra)
     assert Sheet.model_validate(populated).model_dump(mode="json") == populated
-    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, None, 1)))
     request = dict(
         native_world_id="test",
         binding_version=1,
@@ -675,9 +670,6 @@ def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(
     )
     raw = json.dumps(request).encode() + b"\n%PDF"
     assert players.decode_sheet(raw, True)[0].sheet.model_dump(mode="json") == populated
-    with pytest.raises(HTTPException) as exc:
-        players.save(None, "test", raw, True)
-    assert exc.value.status_code == 422
 
 
 @pytest.mark.parametrize(
@@ -730,3 +722,47 @@ def test_missing_due_domain_retries_while_legitimate_empty_is_cached(monkeypatch
     for _ in range(2):
         assert progression._domains((("fighter", 2),), 2) == {}
     assert seen == [3, 3, 2]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_invalid_picks_never_reserve_or_create(monkeypatch):
+    import json
+    from contextlib import nullcontext
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import players
+    from application_state.player_sheets import Scope
+
+    scope = Scope(world_id="example", native_world_id="test")
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, scope, 1)))
+    monkeypatch.setattr(
+        players, "validate_pdf", lambda _: pytest.fail("late validation")
+    )
+    monkeypatch.setattr(
+        players.store, "reserve", lambda *_: pytest.fail("unexpected reservation")
+    )
+    for classes, extra in [
+        ("Fighter 6", dict(starting_class="fighter")),
+        ("Fighter 6", dict(subclasses={"fighter": "evoker"})),
+        ("Fighter 6", dict(subclasses={"wizard": "evoker"})),
+        ("Fighter 2 / Wizard 4", dict(subclasses={"fighter": "champion"})),
+        ("Fighter 2 / Wizard 4", dict(starting_class="rogue")),
+        ("Fighter 2 / Wizard 3", dict(starting_class="fighter")),
+        (
+            "Fighter 3 / Wizard 3",
+            dict(subclasses={"fighter": "champion", "wizard": "champion"}),
+        ),
+    ]:
+        data = dict(snapshot(classes).sheet.model_dump(mode="json"), **extra)
+        request = dict(
+            native_world_id="test",
+            binding_version=1,
+            graph_revision="r",
+            operation_id=str(uuid4()),
+            expected=0,
+            sheet=data,
+        )
+        with pytest.raises(HTTPException) as exc:
+            players.save(
+                None, "example", json.dumps(request).encode() + b"\n%PDF", True
+            )
+        assert exc.value.status_code == 422

@@ -9158,6 +9158,16 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
     assert hosted.client.request("GET", path, session=session).status_code == expected
     assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    calls = []
+    monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
+    query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)
+    choices = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=query)
+    assert choices.status_code == expected
+    if expected == 200:
+        assert choices.headers["cache-control"] == "no-store"
+        stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
+        assert stale.status_code == 409
+    assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
     inventory_path = path + "/inventory"
     assert hosted.client.request("GET", inventory_path + "?pc_id=test&revision=1&native_world_id=test&binding_version=1", session=session).status_code == expected
     correction = dict(pc_id="test", revision=1, native_world_id="test", binding_version=1, campaign="", graph_revision="r", expected=0,

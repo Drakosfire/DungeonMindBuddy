@@ -388,6 +388,37 @@ def _growth(ranks, total, abilities, first=None):
     return data
 
 
+def class_options(classes, level):
+    ranks = ranks_for({"classes": classes, "level": level})
+    if not ranks or level is None:
+        raise ValueError(
+            "Enter each class and its level. The levels must add up to the character level."
+        )
+    keys = tuple(sorted(ranks.items()))
+    try:
+        options = _domains(keys, level)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Class choices unavailable for these ranks. Check the class names and levels."
+        ) from exc
+    return [dict(key=k, level=n, options=options.get(k, {}).copy()) for k, n in keys]
+
+
+def validate_choices(sheet):
+    if sheet.starting_class is None and not sheet.subclasses:
+        return
+    rows = class_options(sheet.classes, sheet.level)
+    ranks = tuple((row["key"], row["level"]) for row in rows)
+    if sheet.starting_class is not None and len(rows) < 2:
+        raise ValueError("Only multiclass sheets need a starting class.")
+    try:
+        _observed(ranks, sheet.level, sheet)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Review Class choices. A selection does not apply to these classes or levels."
+        ) from exc
+
+
 def compare_progression(snapshots):
     result = []
     available = True

@@ -395,3 +395,30 @@ Read the selected occurrences separately for each revision.
 Run the rank release suite with the installed worker, private revision
 lineage and Players owner tests, both sheet modes and typecheck. Keep
 the saved observation gate until the reader has been verified live.
+
+## Saving a starting class and subclass
+
+On a leveled sheet, open Class choices during review. For a split
+character, choose the class taken first only if known. Check an
+eligible subclass only if selected. A single published option does
+not establish that the player chose it. A correction creates a new
+revision. Existing pins and the original PDF retain their identity.
+
+The private menu reads only the proposed class string and level after
+World binding and ownership checks. Reopen it after editing ranks.
+Changes invalidate the outstanding request. A mismatched choice
+requires a correction or explicit clear. Switching to a sheet without
+levels clears the choices on save. The server rechecks the worker
+domains for populated observations even when the menu was never
+opened. A missing worker holds that write. Older sheets with no
+observations still work. No new power or resource is granted here.
+
+Deploy the reader before the editor. The editor's rollback image
+must read both revision shapes. Test with the installed attacks
+worker on PATH for isolated app-db tests. In addition to
+test_players_owner_routes and test_private_revision_lineage, run
+test_class_choice_revisions. Check the revision number on retry,
+reject changed observations under the same operation ID, and reread
+the original revision with the starting class still unknown. Validate
+both the hosted route policy and private handler. Registering just a
+handler leaves the menu inaccessible in hosted mode.
