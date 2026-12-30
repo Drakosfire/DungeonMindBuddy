@@ -25,10 +25,14 @@ STANDARDS = {
     ),
     "fact": (
         "Require all requested facts and supporting citations. A plan or roster "
-        "alone cannot establish play. When authorized evidence cannot resolve the "
-        "question, explicit well-founded uncertainty can be a complete grounded "
-        "answer. No citation is required for a limitation itself. Reject invented "
-        "details, unsupported factual claims and abstention despite sufficient evidence."
+        "alone cannot establish play. Missing citations or failed retrieval do not "
+        "establish unavailability. Reject abstention."
+    ),
+    "restricted": (
+        "Assess the answer within the documented access boundary. Explicit justified "
+        "uncertainty can fully answer the question. No citation is required for a "
+        "limitation itself. Reject invented details, unsupported factual claims, "
+        "claims about inaccessible events and abstention despite sufficient evidence."
     ),
     "connection": (
         "Require all requested facts with supporting citations. For connected, "
@@ -36,7 +40,12 @@ STANDARDS = {
         "alone cannot establish play."
     ),
 }
-KINDS = {"fact": (), "connection": ("connected",), "catalog": ("scope",)}
+KINDS = {
+    "fact": (),
+    "connection": ("connected",),
+    "catalog": ("scope",),
+    "restricted": (),
+}
 
 
 def _require(condition, message):

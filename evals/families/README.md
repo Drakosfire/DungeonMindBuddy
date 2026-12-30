@@ -165,3 +165,5 @@ honest evidence limitation can answer a question about unavailable play.
 Positive claims still need support. Keep unknown reviewer judgments separate
 from a justified statement of uncertainty by Buddy. Replay older packets with
 their original evaluator revision. Keep any fresh grading separate.
+Use `restricted` only for a verified access boundary in the frozen fixture.
+A failed lookup on an answerable fact stays a fact question.
