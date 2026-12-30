@@ -100,7 +100,6 @@ def construct(entry: StartingScores):
 def validate_starting(sheet):
     if sheet.starting_scores is None:
         return
-    result = construct(sheet.starting_scores)
     if sheet.level != 1:
         # A later printed value may already include temporary or external changes.
         from .starting_skills import options as ranks
@@ -118,6 +117,7 @@ def validate_starting(sheet):
                 "Score history needs a supported class or recorded order and a matching background. "
                 "Remove the starting assignment to save printed values."
             ) from None
+    result = construct(sheet.starting_scores)
     if sheet.background != result["background"] or (
         sheet.level == 1 and sheet.abilities != result["abilities"]
     ):
