@@ -385,6 +385,31 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
     assert all(v["progression"]["growth"]["base"] == 44 for v in views[:4])
     assert save(request) == original
 
+    mixed = dict(changed, species="Gnome",background="Criminal",class_path=path)
+    from application_state.player_sheets import Sheet
+    initial = players.elective_choices.begin(Sheet(**mixed), None)
+    choices = dict(**initial["identity"], choices=[dict(
+        source="fighter_fighting_style", rank=2, choice="feat_archery")])
+    payload = dict(request, expected=5, operation_id=str(uuid4()),
+                   sheet=dict(mixed, elective_choices=choices))
+    selected = save(payload)
+    assert save(payload)==selected and selected.revision==6
+    stale = dict(payload,expected=6,operation_id=str(uuid4()),sheet=dict(
+        payload["sheet"],class_path=dict(order=["wizard"]*3+["fighter"]*3)))
+    with pytest.raises(players.HTTPException) as invalid:
+        save(stale)
+    assert invalid.value.status_code==422
+    fresh = dict(stale, sheet=dict(stale["sheet"], elective_choices=dict(
+        choices,choices=[dict(source="fighter_fighting_style",rank=4,choice="feat_defense")])))
+    corrected=save(fresh)
+    assert corrected.revision==7 and save(fresh)==corrected
+    revisions=history(scope,"pilot")
+    assert revisions==[corrected,selected,*previous]
+    views=players.compare_progression(revisions)
+    assert [(v["progression"]["feats"][-1]["rank"],v["progression"]["feats"][-1]["label"])
+            for v in views[:2]]==[(4,"Defense"),(2,"Archery")]
+    assert all("feats" not in v["progression"] for v in views[2:])
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os
