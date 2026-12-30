@@ -1055,7 +1055,8 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         sheet = dict(data,spell_rosters=dict(wizard=dict(program="a"*64,rank=1,cantrips=[],prepared=["spell_sleep"])))
         with pytest.raises(HTTPException) as exc:
             players.save(None,"example",json.dumps(dict(payload,sheet=sheet)).encode() + (b"\n%PDF" if binary else b""), binary)
-        assert exc.value.status_code == 422 and "read-only" in exc.value.detail
+        assert exc.value.status_code == 422
+        assert any(term in exc.value.detail.lower() for term in ("spell","class lists"))
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -2221,3 +2222,29 @@ def test_roster_reader_is_scoped_and_fail_closed(monkeypatch):
         return result
     monkeypatch.setattr(attack_worker,"ask",broken)
     assert view() is None
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_sheet_roster_transfer_at_every_source_rank():
+    import json
+    from apps.live_control_server.services import spell_rosters
+    from application_state.player_sheets import SpellRoster
+    prog=json.loads((attack_worker.BUNDLE / "progression.json").read_bytes())["ports"]["progression"]
+    counts = []
+    for owner,src in prog["selection"]["sources"].items():
+        for rank in range(1,21):
+            sheet=snapshot(f"{owner.title()} {rank}",rank).sheet
+            choices=spell_rosters.menu(sheet.classes,rank)
+            menu=choices["sources"][owner]
+            assert menu["rank"]==rank and menu["book"]==src["requires_collection"]
+            seen={o["id"] for o in menu["options"]}
+            assert seen.isdisjoint(src["holds"])
+            free=[o["id"] for o in menu["options"] if not o["tier"]]
+            active=[o["id"] for o in menu["options"] if o["tier"]]
+            counts.append((len(free),len(active)))
+            ids=active[-menu["prepared"]:]
+            pick=SpellRoster(program=choices["program"],rank=rank,cantrips=free[:menu["cantrips"]],
+                prepared=ids,collection=ids if menu["book"] else None)
+            sheet.spell_rosters={owner:pick}
+            spell_rosters.validate(sheet)
+            assert len(spell_rosters.comparison(sheet)["spell_rosters"][owner]["prepared"])==menu["prepared"]
+    assert len(counts)==160 and tuple(map(sum,zip(*counts)))==(1320,11188)

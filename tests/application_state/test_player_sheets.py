@@ -659,3 +659,34 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     latest, previous, *_ = players.compare_progression(history(scope, "pilot"))
     assert latest["progression"]["advancement"]["growth"]["history"][-1] == [4, 1, 4, 12]
     assert previous["progression"]["advancement"]["growth"]["base"] == 20
+
+
+    # A complete source list survives retries and remains separate from printed facts.
+    mixed = dict(name="Pilot", level=3, classes="Wizard 1 / Sorcerer 2",
+                 extraction="manual", spellcasting="Printed spell")
+    menus = players.spell_rosters.menu(mixed["classes"], 3)
+    def observation(owner, offset):
+        menu = menus["sources"][owner]
+        spells = [o["id"] for o in menu["options"] if o["tier"]]
+        free = [o["id"] for o in menu["options"] if not o["tier"]]
+        picks = dict(rank=menu["rank"], program=menus["program"],
+                     cantrips=free[:menu["cantrips"]],
+                     prepared=spells[offset:offset+menu["prepared"]])
+        if menu["book"]:
+            picks["collection"] = picks["prepared"]
+        return picks
+
+    lists = dict(wizard=observation("wizard", 0), sorcerer=observation("sorcerer", 0))
+    eleventh = dict(tenth, expected=10, operation_id=str(uuid4()), sheet=dict(mixed, spell_rosters=lists))
+    recorded = save(eleventh)
+    other = dict(lists, wizard=observation("wizard", 1))
+    twelfth = dict(eleventh, expected=11, operation_id=str(uuid4()), sheet=dict(mixed, spell_rosters=other))
+    changed = save(twelfth)
+    assert save(eleventh) == recorded and save(twelfth) == changed
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(eleventh, sheet=twelfth["sheet"]))
+    latest, previous, prior, *_ = players.compare_progression(history(scope, "pilot"))
+    assert "spell_rosters" not in prior["sheet"]
+    assert latest["sheet"]["spellcasting"] == previous["sheet"]["spellcasting"] == "Printed spell"
+    now, then = (r["progression"]["spell_rosters"] for r in (latest, previous))
+    assert now["wizard"] != then["wizard"] and now["sorcerer"] == then["sorcerer"]

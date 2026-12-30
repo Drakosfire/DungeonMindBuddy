@@ -9168,6 +9168,22 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    spell_checks = []
+    monkeypatch.setattr(players.spell_rosters, "menu", lambda *a: spell_checks.append(a) or {"sources": {}})
+    def menus(version, **extra):
+        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+            json=dict(query, view="spells",binding_version=version,**extra))
+    menu = menus(1)
+    assert menu.status_code == expected
+    if expected == 200:
+        assert menu.headers["cache-control"] == "no-store" and menu.json() == {"sources": {}}
+        assert menus(2).status_code == 409
+        assert menus(1,class_path=dict(order=["pilot","scout"])).status_code == 422
+        assert hosted.client.request(
+            "POST",path+"/starting-skills",session=session,origin=FRONTEND_ORIGIN,
+            json=dict(query,view="spells",background="Sage"),
+        ).status_code == 422
+    assert spell_checks == ([("Pilot 3", 3)] if expected == 200 else [])
     paths = []
     monkeypatch.setattr(players, "compare_path", lambda _, level, history: paths.append((level, history.order)) or {})
     def check_order(version):

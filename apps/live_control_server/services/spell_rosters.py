@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from hashlib import sha256
+from application_state.errors import ApplicationStateConflictError
 from . import attack_worker
 from .action_economy import ranks_for
 from .progression import _Unsupported, _selection, _capacity
@@ -95,3 +96,31 @@ def comparison(sheet):
             for field in ("cantrips", "prepared")
         }
     return {"spell_rosters": result}
+
+
+def menu(classes, level):
+    keys, choices = sources(classes, level)
+    sources_by_owner = {}
+    for owner, options in choices.items():
+        available = [
+            dict(id=key, label=label, tier=tier)
+            for key, (label, tier, state) in options["identified"].items()
+            if state in ("cantrip", "ordinary", "collection")
+        ]
+        sources_by_owner[owner] = dict(
+            rank=dict(keys)[owner],
+            cantrips=options["cantrips"],
+            prepared=options["prepared"],
+            book=any(row[2] == "collection" for row in options["identified"].values()),
+            options=sorted(available, key=lambda item: (item["tier"], item["label"])),
+        )
+    return dict(program=_PROGRAM, sources=sources_by_owner)
+
+
+def validate(sheet):
+    try:
+        comparison(sheet)
+    except ApplicationStateConflictError:
+        raise ValueError(
+            "Spell lists unavailable. Retry or clear the choices."
+        ) from None
