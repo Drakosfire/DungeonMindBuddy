@@ -2,6 +2,15 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Spell proof** · [The installed route audit](https://github.com/Drakosfire/RulesIngestion/pull/413)
+replayed the twelve accepted sheets unchanged. The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/414)
+separates 45 shared spells from the other 120 constructed offline. Five
+of those 120 have separate funding entries. All 45 reached an isolated
+save across 54 spell and source pairs. Keep the six embedded roll grants
+when reconciling permissions. These tests use in-memory storage. See the
+[signed-in sample](../Reports/REPORT-automatic-binding.md#release-and-signed-in-check)
+for its distinct production scope.
+
 **Verified source scope** · [Advancement evidence](https://github.com/Drakosfire/RulesIngestion/pull/402)
 covers 12 class tables, total-level XP and combined caster slots. All
 2,720 cells agree. Keep class rank, total level and combined caster level
