@@ -260,3 +260,20 @@ Missing policy leaves options and balances alone. Re-run the prior
 rank suite and UI checks with the new worker. Main passed 34 backend,
 two isolated database and 81 UI checks plus typecheck. A synthetic
 switch at 340 px and wide Player view both fit the new text.
+
+## Live replacement windows
+
+[Main #10226](https://github.com/Drakosfire/DungeonMindBuddy/pull/10226)
+and [serving #10228](https://github.com/Drakosfire/DungeonMindBuddy/pull/10228)
+shipped as cb4f4d850881 over 7b8859a2227a in [run 52720198707](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52720198707).
+The first signed-in visit failed to fetch the Combat module. Reload
+recovered. Cause unknown. Exclude this cold load from warm timings.
+
+In the isolated automatic binding encounter, open all twelve sheets
+twice with the sheet timing fragment. All 24 readings reported
+13–26 ms with zero later changes when sampled. Inspect the class
+under Spells in both Combat and Players. Both showed one replacement
+on advancement for three sources, one after a Long Rest for two and
+any number after a Long Rest for three. Four sheets showed no policy.
+Caelynn at level six showed the Sorcerer rule through spell level
+three in Players. Read only. No roster, encounter or resource edits.
