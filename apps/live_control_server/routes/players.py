@@ -325,6 +325,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.elective_choices and body.sheet.elective_choices.gains is not None:
+                raise ValueError("HP observations are unavailable during the upgrade.")
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)

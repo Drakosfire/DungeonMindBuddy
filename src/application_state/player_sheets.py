@@ -78,6 +78,10 @@ class ElectivePick(Record):
 
 
 class ElectiveChoices(Record):
+    # In acquisition order after the initial level. Never store derived totals.
+    gains: list[Literal["fixed"] | Annotated[int, Field(strict=True, gt=0, le=65535)]] | None = Field(
+        default=None, min_length=1, max_length=19, exclude_if=lambda v: v is None
+    )
     advances: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = Field(default=None, exclude_if=lambda v: v is None)
     program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     owner: Name
