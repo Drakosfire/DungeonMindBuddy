@@ -651,6 +651,7 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
     first, original_refs = lookup(original)
     old_source = current_page_passages(original)[0][first][0]
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Arrival")
+    assert current_page_passages(original, offered_pairs={first}) == ({}, False)
     assert current_page_passages(original) == ({}, False)
     second, _ = lookup(refresh())
     assert first != second
@@ -711,6 +712,7 @@ def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_stat
 
 
 def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from dataclasses import replace
     from apps.live_control_server.integrations.dungeonmind.native_source_coverage import (
         current_page_passages,
     )
@@ -728,7 +730,15 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
     assert complete and len(sources) == 2
     view = type(prepared.access.source_view)
     original = view.get_native_span_metadata
+    snapshot = view.get_native_metadata_snapshot
+    fetches = []
     requested = set()
+
+    def track_snapshot(self, *, artifact_ids, revision_ids):
+        fetches.append((set(artifact_ids), set(revision_ids)))
+        return snapshot(self, artifact_ids=artifact_ids, revision_ids=revision_ids)
+
+    monkeypatch.setattr(view, "get_native_metadata_snapshot", track_snapshot)
 
     def track(self, keys):
         requested.update(key[:2] for key in keys)
@@ -739,6 +749,57 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
         requested.clear()
         assert current_page_passages(prepared, selected_source=source[0]) == ({pair: source}, True)
         assert requested == {pair}
+        assert fetches.pop() == ({pair[0]}, {pair[1]})
+        assert current_page_passages(prepared, offered_pairs={pair}) == ({pair: source}, False)
+        assert fetches.pop() == ({pair[0]}, {pair[1]})
+        # A caller cannot make a partial proof appear complete by omitting references.
+        partial = replace(source[0], evidence_ref_ids=source[0].evidence_ref_ids[:-1])
+        assert current_page_passages(prepared, selected_source=partial) == ({}, False)
+        assert fetches.pop() == ({pair[0]}, {pair[1]})
+
+    assert current_page_passages(prepared, offered_pairs=set()) == ({}, False)
+    assert fetches.pop() == (set(), set())
+    assert current_page_passages(prepared) == (sources, True)
+    assert fetches == [({pair[0] for pair in sources}, {pair[1] for pair in sources})]
+
+
+def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from types import SimpleNamespace
+    from application_state.content import pages
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND,
+    )
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    _, recap = _committed_source(tmp_path, world=world, provisioned=True, markdown="South.\n\nViolet arrived.")
+    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
+                      recap_session=31, recap_campaign_id="river-campaign")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    adapter = SimpleNamespace(fence=None, native_source_authority=context.authority,
+                              native_corpus_context=context, request=SimpleNamespace(message="Find Indigo"))
+    view = type(context.access.source_view)
+    snapshot = view.get_native_metadata_snapshot
+    fetches = []
+
+    def track(self, *, artifact_ids, revision_ids):
+        fetches.append(set(revision_ids))
+        return snapshot(self, artifact_ids=artifact_ids, revision_ids=revision_ids)
+
+    monkeypatch.setattr(view, "get_native_metadata_snapshot", track)
+    kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    assert {DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND} <= kinds
+    page_id, = [item.source_revision.source_revision_id for item in context.admitted_source_metadata
+                if item.origin.object_id == page.document_id]
+    assert len(fetches[0]) == 2 and fetches[1:] == [{page_id}]
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
+    kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    assert DIRECT_PAGE_PASSAGE_KIND not in kinds and DIRECT_RECAP_PASSAGE_KIND in kinds
+    assert fetches[1:] == [{page_id}, {page_id}]
 
 
 def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):

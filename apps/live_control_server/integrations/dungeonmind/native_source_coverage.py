@@ -96,9 +96,18 @@ def _identity(item):
     )
 
 
-def _catalog(access):
+def _catalog(access, *, pairs=None):
     """Use Core's visibility filter first. Counts describe geometry, never query success."""
-    catalog = corpus.list_admitted_native_text_sources(access)
+    if pairs is None:
+        catalog = corpus.list_admitted_native_text_sources(access)
+    else:
+        # Narrow the query, never the proof for a selected revision. Derive
+        # every reference from the pinned membership, not a caller's subset.
+        refs = tuple(
+            ref for ref, evidence in access.parsed.evidence_by_id.items()
+            if (evidence.source_artifact_id, evidence.source_revision_id) in pairs
+        )
+        catalog = corpus.list_admitted_native_text_sources(access, evidence_ref_ids=refs)
     if (catalog.space_id, catalog.revision_id, catalog.source_authority_epoch) != (
         access.space_id, access.revision_id, access.source_view.epoch
     ):
@@ -159,7 +168,7 @@ def admitted_supports(access, sources):
     return result
 
 
-def current_page_passages(prepared, *, selected_source=None):
+def current_page_passages(prepared, *, selected_source=None, offered_pairs=None):
     """Return only proper Core ranges for current ordinary Build revisions.
 
     Missing or stale origins have no eligible ranges. A coverage gap must
@@ -167,8 +176,17 @@ def current_page_passages(prepared, *, selected_source=None):
     """
     authority = prepared.authority
     access = prepared.access
-    catalog = _catalog(access)
-    selected, complete = current_page_sources(prepared, catalog.sources, complete=catalog.complete)
+    pairs = offered_pairs
+    if selected_source is not None:
+        if pairs is not None:
+            raise ValueError("Page selection and offer scopes are mutually exclusive")
+        pairs = {(selected_source.source_artifact.source_artifact_id,
+                  selected_source.source_revision.source_revision_id)}
+    catalog = _catalog(access, pairs=pairs)
+    # Offer eligibility never establishes complete coverage of the World.
+    selected, complete = current_page_sources(
+        prepared, catalog.sources, complete=pairs is None and catalog.complete,
+    )
     if selected_source is not None:
         selected = tuple(item for item in selected if item == selected_source)
         complete = len(selected) == 1
