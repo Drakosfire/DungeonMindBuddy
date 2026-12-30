@@ -183,7 +183,7 @@ class StandardTerm(_State):
             raise ValueError("Invalid readied action")
         if bool(self.intent) != (self.kind == "retry"):
             raise ValueError("Invalid influence intent")
-        expected = int if self.kind in ("evasion","extra_movement","hidden","retry","grappled") else str if self.kind in ("assist_roll","light") else type(None)
+        expected = int if self.kind in ("evasion","extra_movement","hidden","retry","grappled") else str if self.kind in ("assist_roll","light","against") else type(None)
         if type(self.value) is not expected:
             raise ValueError("Invalid action value")
         return self
@@ -488,6 +488,13 @@ class EncounterEffects(_State):
     @property
     def replay_locked(self):
         return self.cursor < self.processed and not self.retcon
+
+    def last_start(self, actor):
+        if self.history:
+            for t in reversed(self.history.ticks):
+                if t.kind == "turn.start" and t.actor == actor:
+                    return "start:" + t.id
+        return next(("start:" + a.id for a in reversed(self.anchors) if a.actor == actor), "initial")
 
     def turn_positions(self):
         """The first recorded departure can predate our first recorded start."""

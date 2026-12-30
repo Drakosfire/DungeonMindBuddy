@@ -200,5 +200,10 @@ def consequences(result, item, x, ended, draft, opened):
             raise Conflict("Check the weapon effect.")
         kind, until = rule
         ended.extend(e.id for e in terms(draft, x.target, kind, source=x.actor))
-        add(kind, item["recognition"]["mastery"], x.target, until)
+        anchor = (
+            (draft.effects.last_start(x.actor) if draft.effects else "initial")
+            if kind == "against"
+            else None
+        )
+        add(kind, item["recognition"]["mastery"], x.target, until, anchor)
     return updates
