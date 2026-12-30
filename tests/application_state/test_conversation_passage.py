@@ -3470,3 +3470,42 @@ def test_reject_unbound_adventure(chat, monkeypatch, case):
     assert "saved_document" not in saved
     with pages.page_read_snapshot() as conn:
         assert not list(repository.list_world_plan_options(conn, world_id=WORLD))
+
+
+@pytest.mark.parametrize("op", ["insert_card", "rename_card", "replace_card_body", "wrong", "duplicate", "named_wrong"])
+def test_edit_just_created_adventure(chat, op):
+    from application_state.content import service
+
+    chat.vote = "write_document"
+    chat.creation = dict(mode="adventure_named", kind="adventure", title="On Duty", session=None,
+                         session_literal=None, background_campaigns=[], campaign=None, markdown="")
+    chat.scenes = dict(scenes=[dict(title=t, prose="Watch the crowd.") for t in ("Opening", "Ritual")])
+    if op == "duplicate":
+        chat.scenes["scenes"][0]["title"] = "Ritual"
+    saved = chat.post("workspace", "Create Adventure On Duty from Mirathorn.")
+    key = saved["saved_document"]["document_id"]
+    before = service.snapshot_plan(key).markdown
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card1" if op == "insert_card" else "card3",
+                     card_title="" if op == "replace_card_body" else "Lanterns", target="previous",
+                     title="On Duty", operation=op, first_id=None, last_id=None,
+                     replacement="" if op == "rename_card" else "The lanterns glow.")
+    request = {"insert_card":"Add a Lanterns scene at the end of that Adventure.",
+               "rename_card":"Rename Ritual to Lanterns in that Adventure.",
+               "replace_card_body":"Replace Ritual in that Adventure with The lanterns glow."}
+    if op in ("wrong", "duplicate", "named_wrong"):
+        chat.edit.update(position="card2", operation="rename_card", replacement="")
+        instruction = request["rename_card"]
+        if op == "named_wrong":
+            chat.edit.update(target="named")
+            instruction = "Rename Ritual to Lanterns in On Duty."
+        rejected = chat.post("build", instruction, previous=saved)
+        assert "saved_document" not in rejected
+        assert service.snapshot_plan(key).markdown == before
+        return
+    edited = chat.post("build", request[op], previous=saved)
+    assert edited["saved_document"]["document_id"] == key
+    after = service.snapshot_plan(key).markdown
+    assert "lanterns" in after.lower() and after.split("### Opening")[1].startswith("\n\nWatch the crowd.")
+    assert chat.undo(edited)
+    assert service.snapshot_plan(key).markdown == before
