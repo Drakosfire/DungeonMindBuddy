@@ -165,6 +165,11 @@ def test_worker_comparison():
     training = c["progression"].pop("training")["values"]
     assert all(item["value"] is None for item in training.values())
     assert {k for k, item in training.items() if item["sources"]} == {"int", "wis"}
+    assert a["progression"].pop("equipment_training") == dict(
+        groups=[], pending=[], missing_first=True
+    )
+    equipment = c["progression"].pop("equipment_training")
+    assert sum(len(g["items"]) for g in equipment["groups"]) == 14
     assert a["progression"] == {"total": 6, "bonus": 3}
     assert "progression" not in b
     assert set(c["progression"].pop("selection")) == {"wizard"}
@@ -1294,6 +1299,9 @@ def test_skill_outage_preserves_limits_and_later_sheets(monkeypatch):
     expected = progression.compare_progression(records)
     assert expected[0]["progression"].pop("core_skills")
     assert expected[2]["progression"].pop("core_skills")
+    # The first outage stops retries for all later optional comparisons.
+    for view in expected:
+        assert view["progression"].pop("equipment_training")["groups"]
     assert expected[0]["progression"]["milestones"]["fighter"]["limits"]
     assert expected[1]["progression"]["bonus"] == 2
     calls = []
@@ -2832,3 +2840,30 @@ def test_training_isolated_from_other_revisions_and_bad_responses(monkeypatch):
         assert result["milestones"] == good["milestones"]
     monkeypatch.setattr(attack_worker, "ask", ask)
     assert progression.compare_progression([row])[0]["progression"] == good
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_equipment_timeout_preserves_all_feature_decisions(monkeypatch):
+    records = [
+        observed_features("Cleric 14", 14, {"cleric_blessed_strikes": ["cleric_potent_spellcasting"]}),
+        observed_features("Druid 15", 15, {"druid_elemental_fury": ["druid_potent_spellcasting"]}),
+    ]
+    expected = progression.compare_progression(records)
+    for view in expected:
+        assert view["progression"].pop("equipment_training")["groups"]
+        for scope in view["progression"]["milestones"].values():
+            assert any(e.get("choices") for e in scope["entries"])
+            assert any(e.get("improvements") for e in scope["entries"])
+            assert all("_owner" not in e and "_anchor" not in e for e in scope["entries"])
+    calls = []
+    ask = attack_worker.ask
+
+    def timeout(data):
+        if "equipment_training" in data.get("rank_lookup", {}):
+            calls.append(data)
+            raise ApplicationStateConflictError("timeout")
+        return ask(data)
+
+    monkeypatch.setattr(attack_worker, "ask", timeout)
+    assert progression.compare_progression(records) == expected
+    assert len(calls) == 1
