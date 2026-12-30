@@ -206,7 +206,7 @@ def _materialize(raw, state):
     else:
         body = output.markdown
     if (bool(body.strip()) != (output.mode != "blank") or (output.mode == "blank" and body)
-            or "\x00" in body or "\r" in body or _unsupported(body) or markdown_lossy_diagnostics(body)
+            or "\x00" in body or "\r" in body or _unsupported(body) or markdown_lossy_diagnostics(body, allow_editor_tables=True)
             or pages.presentation.leading_yaml(body)):
         raise ValueError("Unsafe or missing document content")
     if output.kind != "recap":

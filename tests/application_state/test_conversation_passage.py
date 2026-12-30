@@ -3509,3 +3509,31 @@ def test_edit_just_created_adventure(chat, op):
     assert "lanterns" in after.lower() and after.split("### Opening")[1].startswith("\n\nWatch the crowd.")
     assert chat.undo(edited)
     assert service.snapshot_plan(key).markdown == before
+
+
+@pytest.mark.parametrize("mode", ["supported", "ragged", "aligned"])
+def test_outline_table_to_adventure(chat, mode):
+    schedule = "| Time | Scene |\n|---|---|\n| 0–20 | Opening |\n| 20–180 | Ritual |"
+    if mode == "ragged":
+        schedule += "\n| missing |"
+    if mode == "aligned":
+        schedule = schedule.replace("---", ":---")
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="document", session=None, session_literal=None,
+                         background_campaigns=[], campaign=None, markdown=schedule)
+    first = chat.post(message="Save the outline as River with a schedule.")
+    if mode != "supported":
+        assert not first.get("saved_document")
+        return
+    doc = first["saved_document"]["document_id"]
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="River", operation="append", original="", replacement=OLD)
+    edited = chat.post("plan", "Add the courier to that outline.", previous=first)
+    assert edited["saved_document"]["document_id"] == doc
+    chat.vote = "write_document"
+    chat.creation.update(mode="adventure_previous", title="On Duty", kind="adventure", markdown="")
+    chat.scenes = dict(scenes=[dict(title="Ritual", prose=OLD)])
+    result = chat.post("workspace", "Make that outline a playable Adventure.", previous=edited)
+    assert result["saved_document"]["plan_scene_id"].startswith("scene:")
+    assert chat.source_outline["markdown"].startswith(schedule)
+    assert chat.source_outline["markdown"].endswith(OLD)
