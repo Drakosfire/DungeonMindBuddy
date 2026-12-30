@@ -2300,6 +2300,21 @@ Use a 60-second idle window for the hosted World pool. The separate
 opening runner uses its existing 30-second window. Measure first text
 and saved delivery separately on ordinary Sends that pause between turns.
 
+### Release source reads during unrelated World activity
+
+A synthetic Page read can cross a new Core source epoch while a background
+publication affects a different World. The previous release guard rejected
+the read even when the selected World and all admitted evidence were stable.
+The same guard correctly rejected an overlapping withdrawal of selected
+evidence.
+
+Keep the existing fresh access check. If the epoch advanced, use Core's
+bounded receipt proof to release the original read only when every intervening
+change belongs to another World. A same-World change, missing receipt, or
+unclassified operation still fails the check. A two-World PostgreSQL witness
+preserves the selected bytes and original scope through the unrelated
+publication and rejects the selected withdrawal.
+
 ### Reuse the Send session for saved reply delivery
 
 The terminal reply opens another App connection after the answer commits.
