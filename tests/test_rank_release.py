@@ -1039,6 +1039,19 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
         assert exc.value.status_code == 422
+    for timeline in (False, True):
+        pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
+        awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
+                      domain="background_acolyte", species="Gnome", choices=[pick])
+        if timeline:
+            awards["advances"] = "d" * 64
+        else:
+            pick["increase"] = {"int": 2}
+        wizard = dict(snapshot("Wizard 4", 4).sheet.model_dump(mode="json"),
+                      background="Acolyte", species="Gnome", elective_choices=awards)
+        with pytest.raises(HTTPException) as exc:
+            players.save(None, "example", json.dumps(dict(request, sheet=wizard)).encode() + b"\n%PDF", True)
+        assert exc.value.status_code == 422 and "during the upgrade" in exc.value.detail
     for answer in [None, {}, dict(scores=data["abilities"]), dict(status="invalid")]:
         monkeypatch.setattr(attack_worker, "ask", lambda _: answer)
         with pytest.raises(HTTPException) as exc:
