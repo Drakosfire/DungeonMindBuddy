@@ -2069,6 +2069,10 @@ class DirectNativeSourceBatch:
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
+        if prepared.record_catalog:
+            # Catalog revalidation uses a separate read-only connection. Each
+            # grant and release still gets a fresh authorized record snapshot.
+            scope.enter_context(prepared.repository.record_database.reuse_record_read_connection())
         self.fresh_epoch = None
 
     def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
