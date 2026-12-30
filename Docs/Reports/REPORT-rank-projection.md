@@ -968,3 +968,28 @@ Cause undetermined. Two passes through the six disposable Grant
 choices sheets in revision 15 with #sheet-timing took 14–18 and
 15–17 ms with zero later changes at sampling. These timings describe
 warm openings only. Mixed skill and tool training is still separate.
+
+## Live earned training
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/516)
+compared 26,775 paths, including 481 with insufficient choices.
+Buddy #10318 and #10319 brought RulesEngine #131 to production
+at 5df68f451def in run 52802012019. The first publication failed
+registry lookup before activation. The second passed both stages.
+The 12 changed files matched across the two reviewed heads.
+Each passed 142 backend tests. Five isolated database tests covered
+nine revisions. Typecheck, 122 UI tests and desktop and 360px checks
+passed. Without a worker 68 passed and 41 skipped.
+
+In Players, edit the disposable Rowan Bind Fighter at level three.
+Record Wizard → Rogue → Wizard. Select Arcana and Insight from
+Wizard, then History from Human. Take Stealth at Rogue entry. It
+was immediately eligible for Expertise. Select Insight and Stealth
+there, then Arcana for Wizard Scholar. The revision comparison
+showed Rogue skill and Expertise at level two, Scholar at three.
+The four training picks excluded fixed grants. The test closed
+without saving. Existing values and current resources stayed intact.
+
+Two passes through the six Grant choices test sheets at revision
+15 with #sheet-timing took 25 ms on the first opening and 14–17 ms
+on eleven switches. Every sample reported zero later changes.
