@@ -473,8 +473,6 @@ def compare_path(classes, level, path):
         raise ValueError(
             "Check level order and scores. Only enter relevant scores before a new class."
         ) from exc
-    except ApplicationStateConflictError as exc:
-        raise ValueError("Couldn’t check level order. Try again.") from exc
 
 
 def validate_choices(sheet):
