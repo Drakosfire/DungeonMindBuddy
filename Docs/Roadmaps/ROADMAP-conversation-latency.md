@@ -2288,6 +2288,18 @@ upload on the same hosted pairs and measure first text and completion
 separately. The library follow-up repeated a prior scene answer on both
 previous revisions, so keep it in the comparison.
 
+### Keep World Jev sockets through a short pause
+
+Four matched anonymous probes from hosted Buddy used the existing Jev
+gateway route. After 35 or 55 idle seconds, the 30-second pool reopened
+its TCP and TLS connection every time. A longer-lived pool reused the
+socket in all four pairs. Median dispatch-to-request-send saving was
+87 ms. The probes measured transport and used no model inference.
+
+Use a 60-second idle window for the hosted World pool. The separate
+opening runner uses its existing 30-second window. Measure first text
+and saved delivery separately on ordinary Sends that pause between turns.
+
 ### Reuse the Send session for saved reply delivery
 
 The terminal reply opens another App connection after the answer commits.

@@ -8,6 +8,7 @@ import httpx2
 
 
 KEEPALIVE_SECONDS = 30
+WORLD_KEEPALIVE_SECONDS = 60
 
 
 class WorldJevTransport(httpx2.AsyncBaseTransport):
@@ -20,7 +21,7 @@ class WorldJevTransport(httpx2.AsyncBaseTransport):
         self._transport = httpx2.AsyncHTTPTransport(
             retries=0,
             limits=httpx2.Limits(max_connections=None, max_keepalive_connections=2,
-                                 keepalive_expiry=KEEPALIVE_SECONDS),
+                                 keepalive_expiry=WORLD_KEEPALIVE_SECONDS),
         )
 
     async def _on_host_loop(self, operation):

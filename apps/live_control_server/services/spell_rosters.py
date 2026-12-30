@@ -63,9 +63,16 @@ def comparison(sheet):
         # Match every returned identity, name and tier to the sealed menu.
         # A refusal, stale worker or partial reply must never publish a subset.
         needs_book = any(row[2] == "collection" for row in by_id.values())
-        witnesses = sorted(pick.prepared) if needs_book else []
-        if sorted(pick.collection or []) != witnesses:
-            raise ValueError("Confirm book evidence for the selected spells only.")
+        # Positive evidence may cover more than the current preparation.
+        # Never infer membership from eligibility, including level gains.
+        observed = set(pick.collection or [])
+        if (
+            needs_book != (pick.collection is not None)
+            or len(observed) != len(pick.collection or [])
+            or (needs_book and not set(pick.prepared) <= observed)
+            or any(k not in by_id or by_id[k][2] != "collection" for k in observed)
+        ):
+            raise ValueError("Check the recorded book spells and the prepared subset.")
         expected = {"source": owner}
         for field in ("cantrips", "prepared"):
             ids = getattr(pick, field)
@@ -95,6 +102,9 @@ def comparison(sheet):
             field: sorted([row["label"] for row in expected[field]])
             for field in ("cantrips", "prepared")
         }
+        extra = observed.difference(pick.prepared)
+        if extra:
+            result[owner]["unprepared"] = sorted(by_id[k][0] for k in extra)
     return {"spell_rosters": result}
 
 
@@ -145,8 +155,6 @@ def compare_change(request):
     def prepared(pick):
         observed = {"selected": pick.prepared}
         if pick.collection is not None:
-            if sorted(pick.collection) != sorted(pick.prepared):
-                raise ValueError("Confirm spellbook evidence for these spells only.")
             observed["collection"] = pick.collection
         return observed
 

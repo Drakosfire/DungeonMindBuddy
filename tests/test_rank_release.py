@@ -2435,3 +2435,45 @@ def test_collection_errors_are_held(fault, monkeypatch):
         progression._book_gains((("pilot", 1),), 1, "pilot", snapshot("Wizard 1", 1).sheet,
             dict(pending=False, level=1, entries=[dict(level=1, title="Survey")]),
             dict(ceiling=1, identified={"a": ["A", 1, "collection"], "b": ["B", None, "missing_row"]}))
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_more_recorded_than_prepared(monkeypatch):
+    from apps.live_control_server.services import spell_rosters
+    from application_state.player_sheets import SpellRoster
+    record = snapshot("Wizard 5 / Cleric 4", 9)
+    sheet = record.sheet
+    data = spell_rosters.menu(sheet.classes, sheet.level)
+    menu = data["sources"]["wizard"]
+    options = [o["id"] for o in menu["options"] if o["tier"]]
+    free = [o["id"] for o in menu["options"] if not o["tier"]]
+    pick = SpellRoster(program=data["program"], rank=5, cantrips=free[:menu["cantrips"]],
+                       prepared=options[:menu["prepared"]], collection=options)
+    sheet.spell_rosters = {"wizard": pick}
+    assert len(options) > 64
+    spell_rosters.validate(sheet)
+    view = progression.compare_progression([record])[0]["progression"]["spell_rosters"]["wizard"]
+    assert not set(view["unprepared"]) & set(view["prepared"])
+    assert sorted(view["unprepared"] + view["prepared"]) == sorted(
+        o["label"] for o in menu["options"] if o["tier"]
+    )
+    from apps.live_control_server.routes.players import SpellChangeRequest
+    revised = pick.model_copy(update={"prepared": options[1:1+len(pick.prepared)]})
+    request = SpellChangeRequest(
+        native_world_id="test", binding_version=1, classes=sheet.classes, level=sheet.level,
+        view="compare_spells", owner="wizard", moment="refresh", before=pick, after=revised,
+    )
+    result = spell_rosters.compare_change(request)["prepared"]
+    assert result["removed"] == 1 and result["growth"] == 0 and result["within_limit"]
+    for side in ("before", "after"):
+        invalid = getattr(request, side).model_copy(update={"collection": options + ["unknown"]})
+        with pytest.raises(ValueError, match="Check both spell lists"):
+            spell_rosters.compare_change(request.model_copy(update={side: invalid}))
+    # Even a worker falsely accepting an invalid set cannot supply membership.
+    answer = attack_worker.ask(dict(rank_lookup=dict(ranks=[["wizard", 5], ["cleric", 4]], total=9,
+        roster=dict(source="wizard", cantrips=pick.cantrips, prepared=dict(selected=pick.prepared, collection=options)))))
+    monkeypatch.setattr(attack_worker, "ask", lambda _: answer)
+    for bad in (options[1:], options + [options[0]], options + free, options + ["unknown"]):
+        sheet.spell_rosters["wizard"] = pick.model_copy(update=dict(collection=bad))
+        with pytest.raises(ValueError):
+            spell_rosters.validate(sheet)

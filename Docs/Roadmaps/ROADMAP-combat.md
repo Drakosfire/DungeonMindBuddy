@@ -136,10 +136,13 @@ uses the recorded class order to grant each entry once. A skill
 earned on entry can supply Expertise at that same level. Keep
 printed scores and manual skills separate.
 
-**Class spell lists** · [Earned spells and preload verification](../Reports/REPORT-rank-projection.md#earned-spell-grants-and-warm-sheets)
-are live in Players and Combat. Preserve independent grants. Next,
-show [collection gains](https://github.com/Drakosfire/RulesIngestion/pull/524)
-by local rank and earned specialization. Leave unrecorded picks unknown.
+**Class spell lists** · [Spellbook verification](../Reports/REPORT-rank-projection.md#spellbook-gains-and-observations)
+covers ranked gains, recording and changing preparation. Cold
+loading remains open. [Earned alternatives](https://github.com/Drakosfire/RulesIngestion/pull/527)
+are next. Derive choices from the earned features, keep unobserved
+choices open and gate later improvements on the exact prior choice.
+Check Cleric and Druid together, including the shared display name.
+Do not infer the benefits of choosing an option.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

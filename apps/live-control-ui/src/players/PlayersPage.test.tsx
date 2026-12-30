@@ -1127,16 +1127,27 @@ it("records a complete class list with explicit spellbook evidence and preserves
   expect(JSON.parse(String(offer.mock.calls[0][2]?.body))).toMatchObject({view:"spells",level:5,classes:prior.sheet.classes});
   expect(screen.getByText("Save new version")).toBeDisabled();
   const pick=(name:RegExp)=>fireEvent.click(screen.getByLabelText(name,{selector:'input[type="checkbox"]'}));
+  press("Spellbook · 0");
+  expect(screen.queryByLabelText(/^Anchor/,{selector:'input[type="checkbox"]'})).toBeNull();
+  pick(/^Beam/);
+  press("Preparation");
   pick(/^Anchor/);pick(/^Beam/);
+  expect(screen.getByText("Use list")).toBeEnabled();
+  pick(/^Beam/);press("Spellbook · 1");pick(/^Beam/);press("Preparation");pick(/^Beam/);
   press("Selected");
   expect(screen.queryByLabelText(/^Current/,{selector:'input[type="checkbox"]'})).toBeNull();
   press("Show all");
   expect(screen.getByText("Use list")).toBeDisabled();
-  pick(/These prepared/);
+  press("Add 1 prepared spell to book");
+  press("Spellbook · 1");press("Selected");
+  expect(screen.getByLabelText(/^Beam/,{selector:'input[type="checkbox"]'})).toBeChecked();
+  expect(screen.queryByLabelText(/^Current/,{selector:'input[type="checkbox"]'})).toBeNull();
+  press("Preparation");
   pick(/^Beam/);pick(/^Current/);
   expect(screen.getByText("Use list")).toBeDisabled();
-  pick(/These prepared/);
+  press("Add 1 prepared spell to book");
   press("Use list");press("Choose Scout spells");pick(/^Beam/);press("Use list");
+  expect(screen.getByText("Pilot spellbook · c").parentElement).toHaveTextContent("— → Recorded");
   press("Edit Pilot spells");
   const current=screen.getByLabelText(/^Current/,{selector:'input[type="checkbox"]'});
   fireEvent.click(current);
@@ -1155,7 +1166,7 @@ it("records a complete class list with explicit spellbook evidence and preserves
   const sheet=JSON.parse(body.split("\n")[0]).sheet;
   expect(sheet.spellcasting).toBe("Known text");
   expect(sheet.spell_rosters).toEqual({
-    pilot:{rank:2,program,prepared:["c"],collection:["c"],cantrips:["a"]},
+    pilot:{rank:2,program,prepared:["c"],collection:["b","c"],cantrips:["a"]},
     scout:{rank:3,program,prepared:["b"],cantrips:[]}
   });
   write.mockRestore();offer.mockRestore();
@@ -2030,4 +2041,55 @@ it.each([false,true])("shows local spellbook gains apart from prepared and casta
   fireEvent.click(await screen.findByText("Pilot level 2"));
   expect(screen.getByText("Study · Add 2 spells")).toBeVisible();
   view.unmount();
+});
+
+it.each([false,true])("keeps unprepared book entries out of actions (combat=%s)",async combat=>{
+  const action=vi.fn();
+  render(<Spells raw="" combat={combat} action={action} record={{
+    ...records[0],sheet:{...records[0].sheet,level:1,spell_rosters:{pilot:{
+      program:"a".repeat(64),rank:1,cantrips:[],prepared:["a"],collection:["a","b"]}}},
+    progression:{total:1,bonus:2,spell_rosters:{pilot:{prepared:["Light"],cantrips:[],unprepared:["Sleep"]}}}
+  }}/>);
+  fireEvent.click(screen.getByText("Pilot · 1 prepared"));
+  expect(screen.getByRole("button",{name:"Light"})).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Sleep"})).toBeNull();
+  fireEvent.click(screen.getByText("In book · 1 unprepared"));
+  expect(await screen.findByRole("button",{name:"Sleep"})).toBeVisible();
+  expect(action).not.toHaveBeenCalled();
+});
+
+it.each(["current","unknown","changed"])("preserves unprepared observations on swaps and protects stale entries (stale=%s)",async stale=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const saved={program:stale==="changed"?"2".repeat(64):program,rank:2,cantrips:[],prepared:["b"],collection:stale==="unknown"?["b","c","gone"]:["b","c"]};
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,spell_rosters:{pilot:saved}};
+  const read=vi.spyOn(client,"api").mockClear().mockResolvedValueOnce(Response.json({program,
+    sources:{pilot:{rank:2,cantrips:0,prepared:1,book:true,options:[
+      {id:"b",tier:1,label:"Beam"},{id:"c",tier:1,label:"Current"},{id:"d",tier:1,label:"Drift"}
+    ]}}}));
+  const write=vi.fn();
+  render(<SpellChoices world="test" sheet={sheet} set={write} mark={vi.fn()} catalog={data}/>);
+  fireEvent.click(screen.getByText(/Spell lists/));
+  fireEvent.click(await screen.findByText("Edit Pilot spells"));
+  const press=(name:string)=>fireEvent.click(screen.getByText(name));
+  const box=(name:RegExp)=>screen.getByLabelText(name,{selector:'input[type="checkbox"]'});
+  fireEvent.click(box(/^Beam/));fireEvent.click(box(/^Current/));
+  expect(screen.queryByText(/Add .* to book/)).toBeNull();
+  if(stale!=="current"){
+    expect(screen.getByRole("alert")).toHaveTextContent("recorded book spells are unavailable");
+    expect(screen.getByText("Use list")).toBeDisabled();
+    press("Cancel");
+    expect(write).not.toHaveBeenCalled();
+  }else{
+    press("Spellbook · 2");
+    expect(box(/^Beam/)).toBeChecked();
+    expect(box(/^Current/)).toBeDisabled();
+    fireEvent.click(box(/^Drift/));
+    press("Preparation");
+    expect(box(/^Drift/)).not.toBeChecked();
+    press("Use list");
+    expect(write.mock.calls[0][0].spell_rosters.pilot).toEqual({...saved,prepared:["c"],collection:["b","c","d"]});
+  }
+  read.mockRestore();
 });
