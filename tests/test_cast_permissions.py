@@ -227,14 +227,14 @@ def check_healing(monkeypatch, setup, modifier):
         for row in run(offers(a).model_copy(update={"revision": 3}))["rows"]
         if row["occurrence"] == a.occurrence
     )
-    assert next_offer["reason"] == "turn limit"
+    assert next_offer["reason"] == "Spell slot spent this turn."
     current[0].draft.entities[0].conditions = ["Ward"]
     repeat = run(offers(a).model_copy(update={"revision": 3}))
     assert (
         next(row for row in repeat["rows"] if row["occurrence"] == a.occurrence)[
             "reason"
         ]
-        == "turn limit"
+        == "Spell slot spent this turn."
     )
     current[0].draft.entities[0].conditions = []
     assert latest(None, None, None, None, "slot:1") == (2, 0)
