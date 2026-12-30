@@ -45,6 +45,18 @@ class StartingScores(Record):
     )
 
 
+class TrainingAward(Record):
+    source: Name
+    rank: Count
+    witness: Text
+    selected: list[Name] = Field(min_length=1, max_length=80)
+
+
+class TrainingGrants(Record):
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    awards: list[TrainingAward] = Field(max_length=80)
+
+
 class StartingSkills(Record):
     """Selected keys only. The admitted worker derives contributions per revision."""
 
@@ -52,6 +64,7 @@ class StartingSkills(Record):
     owner: Name
     domain: Name
     selected: list[Name] = Field(min_length=1, max_length=40)
+    grants: TrainingGrants | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Sheet(Record):
