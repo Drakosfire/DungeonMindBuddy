@@ -205,3 +205,33 @@ and SummonAction with the UI type checks. Main passed 29 backend
 checks, two isolated route tests and 81 UI tests. Inspected mixed
 capacity, source differences and nested lists at 340, 360 and
 1,150 pixels with synthetic input. No horizontal overflow observed.
+
+## Live class choices
+
+[Main #10222](https://github.com/Drakosfire/DungeonMindBuddy/pull/10222)
+and [serving #10223](https://github.com/Drakosfire/DungeonMindBuddy/pull/10223)
+shipped in [52716157667](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52716157667).
+The live revision was 3ec0ed063a28 and readiness returned 200.
+Independent review found an omitted owner could be cached and
+inspection lacked a source edition. The fix retries incomplete
+responses and cites the SRD on these options. Re-review cleared
+0c9e9c41ae82 and the updated serving port c2ac1fc199d1.
+The serving checks passed 28 backend, two database and 81 UI
+tests plus type checks.
+
+Repeat with #sheet-timing on the automatic binding test encounter
+at revision 16. Open all twelve sheets in initiative order twice.
+Seven shared casters and one independent caster showed their own
+lists at tier one. The four other classes had no ordinary list.
+The first pass measured 14–21 ms and the second 13–17 ms, with
+zero later changes at sampling on either pass. This measures warm
+selection, excluding initial roster download.
+
+In Players and Combat, the Wizard test revision showed base limits
+of three cantrips and four prepared spells, with 15 cantrip options
+and 30 leveled options requiring the book. A school discrepancy
+and a missing row stayed separate. In Players, Alarm opened the
+SRD 5.2.1 citation on page 107 with no Cast control. A level-six
+Sorcerer showed five cantrips and ten prepared as base limits, with
+21, 24 and 21 ordinary choices at levels one through three. No
+live mutations, multiclass verification or preparation claims.

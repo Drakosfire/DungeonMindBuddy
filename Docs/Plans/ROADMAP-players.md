@@ -13,6 +13,11 @@ Keep balances distinct. In Spells, expand a class to inspect its
 [ordinary choices](../Reports/REPORT-rank-projection.md#class-choices).
 The local rank limits these even with higher shared slots. Verify the
 source of each actual selection, grant and book entry separately.
+[Live checks](../Reports/REPORT-rank-projection.md#live-class-choices)
+matched all twelve test classes at 13–21 ms. Next, show when a class
+can replace ordinary prepared spells using the [verified change
+windows](https://github.com/Drakosfire/RulesIngestion/pull/450).
+Keep a new place distinct from swapping a previous choice.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
