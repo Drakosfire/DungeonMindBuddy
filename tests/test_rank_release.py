@@ -1,0 +1,173 @@
+"""The reviewed progression graph and worker are an inseparable release."""
+
+import os
+from datetime import datetime, timezone
+from hashlib import sha256
+from uuid import uuid4
+
+import pytest
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.player_sheets import Sheet, Snapshot
+from apps.live_control_server.services import attack_worker, progression
+
+
+def test_reviewed_progression():
+    artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
+    assert (
+        sha256(artifact).hexdigest()
+        == "31703a00ee6a583bc355907eaaf820756daa630f70428d9722ad49fffd069ef5"
+    )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_separate_class_and_total_ranks():
+    row = attack_worker.ask(
+        {"rank_lookup": {"ranks": [["bard", 4], ["fighter", 2]], "total": 6}}
+    )
+    assert row["bonus"] == 3 and row["threshold"] == 14000
+    assert row["tracks"]["bard"]["Spell Slots Level 3"] is None
+    assert row["tracks"]["fighter"]["Second Wind"] == "2"
+    assert attack_worker.ask(
+        {"rank_lookup": {"ranks": [["bard", 4], ["fighter", 2]], "total": 5}}
+    ) == {"status": "invalid"}
+
+
+def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
+    return Snapshot(
+        pc_id="local",
+        revision=1,
+        operation_id=uuid4(),
+        digest="d" * 64,
+        sheet=Sheet(
+            name="Test",
+            level=level,
+            classes=classes,
+            proficiency=proficiency,
+            extraction="manual",
+        ),
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+@pytest.fixture(autouse=True)
+def release():
+    progression._bonus.cache_clear()
+    yield
+    progression._bonus.cache_clear()
+
+
+def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
+    seen = []
+
+    def lookup(data):
+        seen.append(data)
+        return {"total": 6, "bonus": 3, "tracks": {"bard": {}}}
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    sources = [snapshot(), snapshot("Fighter 2 + Bard 4", proficiency=None)]
+    copies = [r.model_dump(mode="json") for r in sources]
+    for view, source in zip(
+        progression.compare_progression(sources), copies, strict=True
+    ):
+        assert view.pop("progression") == {"total": 6, "bonus": 3}
+        assert view == source
+    assert len(seen) == 1
+    assert seen[0] == {
+        "rank_lookup": {"ranks": (("bard", 4), ("fighter", 2)), "total": 6}
+    }
+    assert copies == [r.model_dump(mode="json") for r in sources]
+
+
+def test_incomplete_never_looks_up(monkeypatch):
+    monkeypatch.setattr(attack_worker, "ask", lambda _: pytest.fail("invalid input"))
+    sources = [
+        snapshot(level=None),
+        snapshot(level=4),
+        snapshot("Bard 3 / Bard 3"),
+        snapshot("Bard"),
+    ]
+    assert progression.compare_progression(sources) == [
+        r.model_dump(mode="json") for r in sources
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"status": "invalid"},
+        None,
+        {"total": 6, "bonus": True},
+        {"total": 4, "bonus": 2},
+    ],
+)
+def test_invalid_is_absent_and_not_cached(monkeypatch, bad):
+    answers = iter([bad, {"total": 6, "bonus": 3}])
+    monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
+    first, second = progression.compare_progression([snapshot(), snapshot()])
+    assert "progression" not in first
+    assert second["progression"]["bonus"] == 3
+
+
+def test_failure_leaves_roster_available_and_retries_on_next_read(monkeypatch):
+    attempts = []
+
+    def lookup(_):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ApplicationStateConflictError("unavailable")
+        return {"total": 6, "bonus": 3}
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    sources = [snapshot(), snapshot("Fighter 6")]
+    assert progression.compare_progression(sources) == [
+        r.model_dump(mode="json") for r in sources
+    ]
+    assert progression.compare_progression(sources[:1])[0]["progression"]["bonus"] == 3
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_worker_comparison():
+    a, b, c = progression.compare_progression(
+        [snapshot(), snapshot("Other 6"), snapshot("Wizard 20", 20)]
+    )
+    assert a["progression"] == {"total": 6, "bonus": 3}
+    assert "progression" not in b
+    assert c["progression"] == {"total": 20, "bonus": 6}
+
+
+@pytest.mark.parametrize(
+    "pc,view", [(None, None), (None, "sheets"), ("local", "sheets")]
+)
+def test_roster_rechecks_access_and_binding_after_comparison(monkeypatch, pc, view):
+    from fastapi import HTTPException, Response
+    from apps.live_control_server.routes import players
+
+    calls = []
+    bindings = iter([1, 1, 1, 2])
+
+    def binding(world):
+        return {"native_world_id": "sample", "binding_version": next(bindings)}
+
+    def saved(scope, requested):
+        assert requested == pc and (scope.world_id, scope.native_world_id) == (
+            "test",
+            "sample",
+        )
+        return [snapshot()]
+
+    monkeypatch.setattr(
+        players, "require_build_pdf_access", lambda req, w: calls.append(w)
+    )
+    monkeypatch.setattr(players.graph, "_resolve_binding", binding)
+    monkeypatch.setattr(players.store, "history", saved)
+    monkeypatch.setattr(players, "catalog", lambda *_: {})
+    monkeypatch.setattr(attack_worker, "ask", lambda _: {"total": 6, "bonus": 3})
+    response = Response()
+    read = players.roster(None, response, "test", pc, view)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert read["sheets"][0]["progression"] == {"total": 6, "bonus": 3}
+    with pytest.raises(HTTPException) as denied:
+        players.roster(None, Response(), "test", pc, view)
+    assert denied.value.status_code == 409
+    assert calls == ["test"] * 4

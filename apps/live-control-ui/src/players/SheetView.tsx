@@ -81,6 +81,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   )}</>;
   const {world,catalog,record}=props;
   const p=record.sheet;
+  const progression=record.progression?.total===p.level?record.progression:undefined;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const combat=!!props.combatSpells;
@@ -100,7 +101,10 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
       return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
     })}</div>
-    <div className="pc-line">Proficiency bonus <b>{signed(p.proficiency)}</b></div>
+    <div className="pc-line">Proficiency bonus <b title={progression&&`SRD 5.2.1 · Level ${progression.total}`}>
+      {!progression||p.proficiency===progression.bonus?signed(p.proficiency):
+        <>{p.proficiency!=null&&`Sheet ${signed(p.proficiency)} · `}SRD {signed(progression.bonus)}</>}
+    </b></div>
     <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     </details>
