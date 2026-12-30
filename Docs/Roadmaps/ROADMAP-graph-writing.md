@@ -34,6 +34,17 @@ existing manual edits, campaign isolation, held proposals and historical reads.
 2. **Saved-document processing and publication.** Supply exact revisions under
    the existing processing lease. Verify the provider wire, retry recovery,
    evidence registration, target freshness and readback through the product.
+   [Document support](../../apps/live_control_server/services/corpus_support.py)
+   binds an ordered set of admitted pages to one graph revision. Callers select
+   eligible history. The fence checks each page’s storage owner independently,
+   then requires earlier, distinct sessions from the same narrative campaign
+   for recaps. It locks all selected pages in document order for first
+   dispatch. An acknowledged graph write can replay without a second dispatch.
+   A single withdrawn receipt cannot recover a multi-page write. Keep an
+   unresolved packet for reconciliation in that case. The
+   [two-store regression](../../tests/test_automatic_record_document.py) covers
+   edits between preparation and commit, missing pages and lost replies.
+   This support alone does not switch the live worker.
 3. **Existing World cutover.** Reconcile saved pages, duplicate recaps,
    existing identities, manual relationships and source visibility on an
    isolated copy. Require paired recovery, a verified parent and signed-in

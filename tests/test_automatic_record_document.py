@@ -270,7 +270,7 @@ def test_occurrence_evidence_and_precedence_stay_in_campaign(
 
     for scope, evidence in ((None, boat), ("voyage", foot)):
         add("a", "dnd5e:name", {"kind":"literal", "value":"Arrival"}, scope)
-        add("a", "dnd5e:classification", {"kind":"term_ref","term":"dungeonbuddy:event"}, scope)
+        add("a", "dnd5e:classification", {"kind":"term_ref","term":"dnd5e:event"}, scope)
         add("a", "dnd5e:summary", {"kind":"literal","value":"Arrival"}, scope,
             evidence_ref_ids=[evidence], claim_mode="dungeonbuddy.claim:observed_event",
             temporal_scope={"kind":"domain_ref","schema_term":worker.FICTIONAL_ANCHOR,
@@ -294,3 +294,93 @@ def test_occurrence_evidence_and_precedence_stay_in_campaign(
     with pytest.raises(ValueError,match="precedence_would_create_cycle"):
         link("c")
     assert link("d").target.durable_object_id == "a"
+
+
+@pytest.mark.parametrize("edit_earlier", [False, True])
+def test_two_saved_pages_hold_every_revision(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch, edit_earlier,
+):
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_support as support
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, earlier = _committed_source(tmp_path, markdown="Nera received a token at the harbor.\n")
+    space = world.world_id
+    campaign = "voyage"
+
+    def recap(page, session, owner):
+        saved = pages.snapshot_page(page.document_id, world_id=space)
+        pages.update_page(
+            page.document_id, world_id=space, expected_revision=page.revision,
+            metadata=saved.metadata.model_copy(update={"document_class": "recap"}),
+            recap_campaign_id=campaign, recap_session=session,
+        )
+        selected = native.get_committed_page_snapshot(tmp_path, page.document_id)
+        return native.admit_native_world_source(
+            tmp_path, page.document_id, expected_revision=selected.loaded_revision,
+            expected_body_sha256=selected.content_sha256, expected_campaign_id=owner,
+        )
+
+    first = recap(earlier, 1, space)
+    repo = worker.native.repository()
+    convert_lane(repo.record_database, space, first.published_revision_id)
+    _, active = _committed_source(
+        tmp_path, world=world, provisioned=True, markdown="Nera returned the token she received.\n",
+        campaign_id=campaign,
+    )
+    latest = recap(active, 2, campaign)
+    binding = worker.native.binding(space)
+    def authorize(managed, selected):
+        assert managed == selected == space
+    fence = support.SavedPages(tmp_path, binding, (latest, first), (campaign, space), campaign, authorize)
+    groups = tuple(
+        (_span(native.get_committed_page_snapshot(tmp_path, page.document_id).markdown.encode(), passage),)
+        for page, passage in ((active, b"Nera returned the token"), (earlier, b"Nera received a token"))
+    )
+    context, refs = support.register(repo, fence, groups)
+    assert len(refs) == 2
+    assert support.register(repo, fence, groups) == (context, refs)
+    with pytest.raises(ValueError, match="support set"):
+        support.register(repo, replace(fence, pages=(first, first)), groups)
+    with pytest.raises(native.NativeWorldSourceAdmissionError):
+        support.register(repo, replace(fence, storage_owners=(campaign, campaign)), groups)
+    with pytest.raises(ValueError, match="campaign"):
+        support.register(repo, replace(fence, campaign="other"), groups)
+    with pytest.raises(ValueError, match="recap order"):
+        support.register(repo, replace(fence, pages=(first, latest), storage_owners=(space, campaign)), groups[::-1])
+    with psycopg.connect(application_state_dsn) as conn:
+        work_id, = conn.execute(
+            "SELECT max(work_id) FROM ingest.document_revision_work WHERE source_id=%s", (active.document_id,)
+        ).fetchone()
+    head = document.current(repo, binding)
+    meta = worker._metadata(refs, None, head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+    record = SimpleNamespace(node_id="nera", node_type="character", label="Nera")
+    operations = worker._node_operations(record, None, meta, identity_scope=(), supported_summary=None)
+    row = PublicationCandidate(work_id, "node", "nera", "test", "Nera", "deferred", 0, {}, binding["binding_version"])
+    prepared = worker.prepare_automatic_candidate(repo, context, row, operations, refs, binding=binding, assessment={})
+    packet = read_publication_candidates(work_id)["node", "nera"]
+    assert packet.payload["parent"] == prepared.payload["parent"]
+    with pytest.raises(ValueError, match="reviewed saved revisions"):
+        worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=replace(fence, pages=(latest,)))
+    if edit_earlier:
+        snapshot = pages.snapshot_page(earlier.document_id, world_id=space)
+        pages.commit_page(
+            earlier.document_id, "Nera refused the token.\n", world_id=space,
+            expected_revision=first.loaded_revision, expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+        with pytest.raises(native.NativeWorldSourceAdmissionError):
+            worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=fence)
+        assert document.current(repo, binding).revision_id == head.revision_id
+        return
+    from apps.live_control_server.services import automatic_markdown_commit as commit
+    with monkeypatch.context() as patch:
+        def lost(*args, **kwargs):
+            raise ConnectionError("lost journal response")
+        patch.setattr(commit, "save_publication_candidate", lost)
+        with pytest.raises(ConnectionError, match="lost journal"):
+            worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=fence)
+    saved_head = document.current(repo, binding).revision_id
+    assert saved_head != head.revision_id
+    saved = worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=lambda: pytest.fail("retry"))
+    assert saved.state == "published"
+    assert saved.payload["result"]["child_revision_id"] == document.current(repo, binding).revision_id == saved_head

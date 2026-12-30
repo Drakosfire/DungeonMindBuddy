@@ -591,10 +591,13 @@ class AuthorizedTextAdmissionRepository:
 
 
 @contextmanager
-def saved_source_write_fence(root, snapshot, binding, authorize_write):
+def saved_source_write_fence(root, snapshot, binding, authorize_write, *, companions=()):
     """Hold the exact saved source and its World stable through a native write."""
     record = snapshot.record
-    document = UUID(record.document_id)
+    selected = (snapshot, *companions)
+    if (any(page.record.world_id != record.world_id for page in selected)
+            or len({page.record.document_id for page in selected}) != len(selected)):
+        raise ValueError("Expected distinct pages from one World")
     with unit_of_work() as conn:
         try:
             lock_world_publication(conn, record.world_id, binding.native_world_id)
@@ -607,18 +610,20 @@ def saved_source_write_fence(root, snapshot, binding, authorize_write):
             "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
             (record.world_id,),
         )
-        conn.execute(
-            "SELECT 1 FROM content.work_object WHERE world_id = %s AND work_object_id = %s FOR SHARE",
-            (record.world_id, document),
-        )
-        saved = read_selected_page_body_in_transaction(
-            conn, document, world_id=record.world_id, object_revision=snapshot.loaded_revision,
-            title=record.title, visibility=record.visibility_state,
-        )
-        if saved != (snapshot.markdown, snapshot.content_sha256):
-            raise NativeWorldSourceAdmissionError(
-                "source_revision_changed", "The saved source changed before the native write",
+        for page in sorted(selected, key=lambda item: item.record.document_id):
+            document = UUID(page.record.document_id)
+            conn.execute(
+                "SELECT 1 FROM content.work_object WHERE world_id = %s AND work_object_id = %s FOR SHARE",
+                (record.world_id, document),
             )
+            saved = read_selected_page_body_in_transaction(
+                conn, document, world_id=record.world_id, object_revision=page.loaded_revision,
+                title=page.record.title, visibility=page.record.visibility_state,
+            )
+            if saved != (page.markdown, page.content_sha256):
+                raise NativeWorldSourceAdmissionError(
+                    "source_revision_changed", "The saved source changed before the native write",
+                )
         _require_source_binding(root, record.world_id, binding)
         authorize_write()
         yield
