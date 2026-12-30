@@ -1798,6 +1798,8 @@ def test_earned_increases_come_from_the_assignment():
             }
         )
 
+    with pytest.raises(ValueError):
+        service.inspect(record(gains=[1]*7))
     eligible = service.inspect(record())
     assert any(o["label"] == "Grappler" for o in eligible["next"]["allowed"])
     assert eligible["advancement"]["scores"]["str"] == 13
