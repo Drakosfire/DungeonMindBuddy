@@ -360,3 +360,83 @@ def test_owned_temporary_points_expire_once_and_undo():
         .temp_hp
         == 1
     )
+
+
+def ranked(classes, level, origin="Human", left=1):
+    saved, stats, state = fixture("Fighter", origin, left=left)
+    stats.update(classes=classes, level=level, speed="30 ft.")
+    grants = f.sources(stats)
+    stock = {k: (7, left) for grant in grants.values() for k in grant["accounts"]}
+    return saved, stats, (grants, state[1], stock)
+
+
+def test_local_level_and_aggregate_cannot_cross_pay_or_share_effect_values():
+    save, stats, state = ranked("Wizard 10 / Fighter 4", 14, "Orc")
+    heal = "fighter_second_wind_uses"
+    rush = "orc_adrenaline_rush"
+    view = f.project(*state)
+    assert set(view["accounts"]) == {heal, rush}
+    assert view["accounts"][heal]["capacity"] == 3
+    assert view["accounts"][rush]["capacity"] == 5
+    routes = {r["pool"]: r["effect"] for r in view["routes"]}
+    assert routes[heal]["add"] == 4
+    assert (
+        next(e for e in routes[rush]["effects"] if e["kind"] == "temporary")["amount"]
+        == 5
+    )
+    after = apply(save, stats, state, pool=heal, face=2)
+    assert after.draft.entities[0].hp == 18
+    assert [(r.pool, r.starting, r.remaining) for r in after.draft.pools] == [
+        (heal, 1, 0)
+    ]
+    assert f.cast_commit.undo(after, after.draft.last_cast.cast).entities[0].hp == 12
+    after = apply(save, stats, state, pool=rush, facts={})
+    assert after.draft.entities[0].temp_hp == 5
+    assert [(r.pool, r.remaining) for r in after.draft.pools] == [(rush, 0)]
+    low = f.project(*fixture("Fighter", "Orc")[2])
+    assert next(r for r in low["routes"] if r["pool"] == heal)["effect"]["add"] == 1
+    assert low["accounts"][rush]["capacity"] == 2
+
+
+def test_higher_rank_recovery_and_revision_change():
+    pool = "orc_adrenaline_rush"
+    saved, stats, state = ranked("Rogue 17", 17, "Orc", left=6)
+    view = f.project(*state)
+    assert view["accounts"][pool]["left"] == 6
+    lower = ranked("Rogue 9", 9, "Orc", left=6)[2]
+    updated = f.project(*lower)
+    assert updated["accounts"][pool]["left"] is None
+    assert updated["accounts"][pool]["capacity"] == 4
+    assert not updated["routes"][0]["ready"]
+    assert view["token"] != updated["token"]
+    with pytest.raises(Conflict):
+        apply(
+            saved, stats, state, token=updated["token"], occurrence="finish_long_rest"
+        )
+    rest = apply(
+        saved, stats, (*state[:2], {pool: (8, 0)}), occurrence="finish_short_rest"
+    )
+    assert rest.draft.pools[0].remaining == 6
+
+
+def test_activation_dependencies_and_unknown_balances():
+    pool = "fighter_second_wind_uses"
+    saved, stats, state = ranked("Fighter 4", 4, left=None)
+    assert f.project(*state)["accounts"][pool]["left"] is None
+    with pytest.raises(Conflict):
+        apply(saved, stats, state, pool=pool, face=1)
+    with pytest.raises(Conflict):
+        apply(saved, stats, state, occurrence="finish_short_rest")
+    assert (
+        apply(saved, stats, state, occurrence="finish_long_rest")
+        .draft.pools[0]
+        .remaining
+        == 3
+    )
+    assert not ranked("Fighter 5", 5)[2][0]
+    assert not ranked("Fighter 4", 5)[2][0]
+    assert not ranked("Ranger 5", 5)[2][0]
+    assert not ranked("Barbarian 5", 5)[2][0]
+    assert not ranked("Unknown 8", 8, "Orc")[2][0]
+    assert not ranked("Rogue 2", 2, "Half-Orc")[2][0]
+    assert set(ranked("Fighter 5", 5, "Orc")[2][0]) == {"orc_adrenaline_rush"}
