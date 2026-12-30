@@ -37,3 +37,69 @@ value fit at 360. Dark ink remained legible on the sheet background.
 No extra request, panel or interactive control. These are component
 checks. Roster history, access changes, unsupported inputs, read failures
 and the installed worker are covered separately in test_rank_release.py.
+
+## Production
+
+[Worker and program](https://github.com/Drakosfire/DungeonMindBuddy/pull/10205),
+[shared sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10206)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10207)
+were reviewed and merged in order.
+[Run 52700724413](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52700724413)
+activated d95d41046d5ea22def8b4d1a9dc03b2425847a8a over 33ebfe5477c3.
+The live image ID was
+`sha256:5930f65fc75fa2ae5b0985833cfc04743dd11651da40ec4ec53c73e2cfa425be`.
+Readiness returned 200 and anonymous current-user returned 401.
+
+In signed-in [Combat](https://buddy.dungeonmind.net/combat?world=elderwyld#sheet-timing)
+use the existing **[TEST] Level 1 · Automatic binding** encounter,
+revision 16. After preload, open each of the twelve sheet icons in
+initiative order. All twelve rendered +2 with the SRD 5.2.1 level 1 title.
+The timing display reported 19, 16, 16, 16, 15, 15, 17, 15, 16, 17, 17,
+15 ms with zero later changes at sampling. This measures a warm paint
+opportunity only. A first exact-text selector missed the nested value.
+The rendered heading and source title established the selected revision.
+
+In [Players](https://buddy.dungeonmind.net/players?world=elderwyld),
+Rowan v1 matched Combat. Caelynn v2 showed +3 for level 6. Arc Test
+Wizard v1 showed Sheet +3 · SRD +6 at level 17. No sheet, encounter,
+inventory or resource was edited. Missing values were verified locally.
+This slice adds no new completed spell, feature or legal build.
+
+For both branches run test_rank_release.py with the pinned worker,
+test_combat_attacks.py and the CI classification check (19 cases).
+The first hosted inventory check exposed a missing classification.
+The two test_players_owner_routes cases passed with disposable App
+storage after replacing a dictionary stub with an actual revision.
+The serving branch predates the App database launcher. In a separate
+checkout use only run and scripts/{ci_app_database,ci_contract,dev_app_database}.py
+from 9f123f80272b for that harness. Both databases were removed.
+PlayersPage, combatSheetRead and importSheet passed 59 UI tests in
+each isolated UI tree. Both typechecks passed. Earlier-component
+agreement cannot establish multiclass entry at a past level.
+
+## Prospective score checks
+
+[RulesEngine 108](https://github.com/Drakosfire/RulesEngine/pull/108)
+and [the entry replay](https://github.com/Drakosfire/RulesIngestion/pull/438)
+supersede the coordinate-only release above. Use the unmodified
+[entry compiler output](https://github.com/Drakosfire/RulesIngestion/pull/436)
+for progression.json. Verify its hash and run tests/test_rank_release.py
+with the matching worker. The 786,048 judgments cover every nonempty
+proper subset and each omitted class at the five score boundaries.
+
+Expand Ability scores, then Multiclass requirements. The first line
+lists the candidates meeting the combined check. Rows explain each
+class's individual requirement. A low current class score can rule out
+every new choice even when its own row says Met. Incomplete observations
+remain unknown where the worker cannot decide. The saved revision
+provides scores for this comparison only. No character history or
+actions change. Whole entry results stay out of the process cache.
+The roster supplies them alongside the public bonus without another
+browser fetch. No score, no open track, a cap or a rejected response
+leaves the existing view intact.
+
+In the local Chromium fixture the two current classes appeared first.
+The twelve rows fit a 303 px column at 340 px viewport width and a
+464 px column at 1150 px. The list of matches wraps, the missing
+Intelligence score stays legible and closing the disclosure reclaims
+the list space.
