@@ -114,7 +114,18 @@ class SpellRoster(Record):
     )
 
 
+class FeatureChoices(Record):
+    """Positive observations only. Eligibility and effects are never stored here."""
+
+    model_config = ConfigDict(str_strip_whitespace=False)
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    picks: dict[Name, Annotated[list[Name], Field(min_length=1, max_length=64)]] = Field(
+        min_length=1, max_length=128
+    )
+
+
 class Sheet(Record):
+    feature_choices: FeatureChoices | None = Field(default=None, exclude_if=lambda v: v is None)
     spell_rosters: dict[Name, SpellRoster] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     class_path: ClassPath | None = Field(default=None, exclude_if=lambda v: v is None)
     name: Name

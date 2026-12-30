@@ -44,6 +44,7 @@ function withoutChoices(sheet:Sheet){
   delete next.class_path;
   delete next.starting_class;
   delete next.subclasses;
+  delete next.feature_choices;
   return next;
 }
 
@@ -57,7 +58,7 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
   const [attempt,load]=useState(0);
   const {native_world_id,binding_version}=catalog;
   const {classes,level,starting_class,subclasses}=sheet;
-  const recorded=!!starting_class||!!Object.keys(subclasses??{}).length;
+  const recorded=!!starting_class||!!sheet.feature_choices||!!Object.keys(subclasses??{}).length;
   useEffect(()=>{
     if(!attempt)return;
     const controller=new AbortController();
@@ -265,7 +266,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           {draft.elective_choices&&<p>Feat choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_skills&&<p>Starting skill choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_scores&&<p>Starting scores will become manual values.</p>}
-          {(draft.starting_class||draft.subclasses)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
+          {(draft.starting_class||draft.subclasses||draft.feature_choices)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
           <label>Character *<input required maxLength={256} value={draft.name}
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
