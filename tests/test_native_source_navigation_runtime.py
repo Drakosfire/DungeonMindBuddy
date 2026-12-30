@@ -553,3 +553,27 @@ def test_cold_fresh_navigation_avoids_historical_readers(entry):
     result = subprocess.run([sys.executable, "-B", "-c", script], env=env,
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+def test_bound_page_qualifier_keeps_exact_and_ambiguous_titles_distinct():
+    from application_state.agent_conversation.hybrid_action import EvidenceTarget
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    def bind(title, *offers):
+        navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+        navigation._page_handles = set(range(len(offers)))
+        navigation._direct_sources = {
+            index: (("source", str(index)), "digest", {
+                "label": label, "origin_matches_current_metadata": current,
+            }) for index, (label, current) in enumerate(offers)
+        }
+        target = EvidenceTarget(document_title=title, subject="watchman's bell", question="When did it ring?")
+        return navigation._bind_page_target_title(target)
+
+    qualified = "Page Lantern Check 8973"
+    canonical = "Lantern Check 8973"
+    assert bind(qualified, (canonical, True)).document_title == canonical
+    assert bind(qualified, (canonical, True)).subject == "watchman's bell"
+    assert bind(qualified, (canonical, True), (qualified, True)).document_title == qualified
+    assert bind(qualified, (canonical, True), (canonical, True)).document_title == qualified
+    assert bind(qualified, (canonical, False)).document_title == qualified
+    assert bind("Other Page", (canonical, True)).document_title == "Other Page"
