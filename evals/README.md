@@ -1,7 +1,7 @@
 # Lab and evaluation
 
 - [Benchmark scorecards](families/README.md) · Run `python -m evals.families.scorecard` to choose a family, then append B01 through B09 for its evidence and gaps.
-- [B01 Creative Partnership](creative_partner/v1/README.md) tests creative judgment and sustained collaboration with supplied context. Offline development only.
+- [B01 Creative Partnership](creative_partner/v1/README.md) covers creative judgment and sustained collaboration. See the [writer baseline](creative_partner/v1/baseline-2026-12-21.md), [mounted Home study](creative_partner/v1/home-2026-12-21.md) and [acceptance record](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#think-with-me-acceptance).
 
 For question routing, compare paraphrases on the same saved document and verify the dispatched work identity and editor calls. See the [action catalog](plan-authoring-benchmark.md#action-catalog).
 

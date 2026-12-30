@@ -1,6 +1,10 @@
 # Think with me
 
-Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
+**Consolidated into [Agent Intelligence · Creative partnership](ROADMAP-agent-intelligence.md#creative-partnership).** Use its [acceptance record](ROADMAP-agent-intelligence.md#think-with-me-acceptance) for delivered work, open criteria and next decisions. Keep existing benchmark names, rubrics and results.
+
+## Original evaluation proposal · 2026-12-18
+
+The following is the historical plan. Its experiment order and ownership reflect that date.
 
 [Conversation first](ROADMAP-conversation-first.md) uses these assessments to qualify the shared conversation module. See the [working agreement](ROADMAP-conversation-first.md#working-agreement-with-think-with-me) before starting a runtime change or scheduling a shared qualification run.
 
@@ -14,7 +18,7 @@ Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
 
 ## Evidence we already have
 
-* The [first complete Buddy control and E1 comparison](../../evals/think_with_me/results-2026-12-19.md) recorded three unsolicited proposals. E1 was rejected. E2 is the next diagnostic.
+* The [first complete Buddy control and E1 comparison](../../evals/think_with_me/results-2026-12-19.md) recorded three unsolicited proposals. E1 was rejected. [E2 ran and was rejected](../../evals/think_with_me/results-2026-12-19.md#e2-final-comparison-and-revised-diagnosis).
 
 * The successful Session 32 ChatGPT preparation is a private reference for how a GM works. It is neither a matched comparison nor evidence that Buddy completed the journey.
 * The [Living house incident](../../evals/adventure-to-follow-up-benchmark.md#living-house-monster-design) records premature card authoring. The [Meat Mind control](../../evals/adventure-to-follow-up-benchmark.md#meat-mind-brainstorming-control) records costly repeated retrieval and a partially useful discussion. Prefer retained evidence for those questions.
