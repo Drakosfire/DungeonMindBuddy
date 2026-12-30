@@ -643,3 +643,49 @@ without saving. No live witness persisted. In an isolated desktop and
 360 px render, the selected method had a gold outline on dark chrome,
 legible labels, two columns of inputs at narrow width, and stacked
 background controls without clipping. Advancement and complete character construction remain open.
+
+## Live starting skills
+
+The [Gold evidence](https://github.com/Drakosfire/RulesIngestion/pull/489),
+[worker](https://github.com/Drakosfire/RulesEngine/pull/121) and
+[replay](https://github.com/Drakosfire/RulesIngestion/pull/491)
+cover 5,032 starting combinations across twelve classes and four
+backgrounds. In 1,628 combinations at least one selection overlaps a
+fixed grant. Show both sources and count the bonus once. This is the
+class and background subtotal. Leave printed skills unchanged. Check
+each prior revision with its own values.
+
+In Players, edit a sheet with one class at level 1, a supported
+background and all six ability values. Expand Starting skills. Fixed
+awards appear above the class choices. Apply or discard the draft
+before saving. A background, class or level change clears stale
+choices. The server validates the program, owner and selection before
+reserving a revision. Open Saving throws & skills on either surface
+to compare. An outage in these optional lookups preserves the
+existing roster and all class limits. Finish existing lookups first.
+
+Main #10273 and serving #10274 installed a compatible reader before
+enabling writes. Publish 52756827307 succeeded but the activation
+connection timed out. The previous image was healthy and the new
+one absent. Deploy 52757608816 activated the same image at 87735fe21617.
+The signed-in disposable Fighter retained the score editor. All 24
+warm sheet changes on the twelve-class test encounter rev 16 reported
+15–21 ms and zero later changes. Use this reader for rollback.
+
+Main #10275 and serving #10276 enabled the editor. Reuse the test
+commands under Live starting scores with the new worker. Both heads
+passed 118 backend checks, 101 UI checks and typecheck. Five isolated
+database tests passed, including skill and score correction, retry
+and prior revision reads. Local desktop and 360 px checks confirmed
+a two-column list collapsing to one, visible keyboard focus and
+a count on Apply. No encounter resource changes.
+
+Run 52759006663 activated 0fd230a14010 with readiness 200 and
+unauthenticated current-user 401. Repeat on Combat with #sheet-timing
+in the twelve-character test encounter. Two passes showed 15–20 ms
+and 15–18 ms respectively, zero later changes at sampling. On the
+disposable Fighter, Soldier showed Athletics and Intimidation. Selecting
+Athletics and Insight disabled saving until applied. The draft showed
+one change, then zero after clearing. Closed without saving. No live
+skill choice was persisted. This checks the interaction and existing
+revisions. The isolated database checks cover the write path.

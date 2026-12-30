@@ -85,6 +85,15 @@ Offer class choices and show fixed background grants together. Keep
 both owners on overlap. Compare the baseline beside printed values.
 Preserve higher levels, manual skills and all accepted readings.
 Keep Expertise and other sources separate.
+[Live verification](../Reports/REPORT-rank-projection.md#live-starting-skills)
+covered the level-one editor and 24 warm switches in Combat.
+
+[Additional grants](https://github.com/Drakosfire/RulesIngestion/pull/493)
+cover ten sources and twelve award occurrences in the offline program.
+[Verify the worker](https://github.com/Drakosfire/RulesIngestion/pull/494)
+before offering these in Players. Preserve rank, source and the
+difference between a tool and a skill. Check training before offering
+upgrades.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
