@@ -360,7 +360,9 @@ def test_two_saved_pages_hold_every_revision(
     assert saved.payload["result"]["child_revision_id"] == document.current(repo, binding).revision_id == saved_head
 
 
-def test_claim_campaign_readback(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+def test_claim_campaign_readback(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch
+):
     from apps.live_control_server.services import corpus_claim_writer
     from apps.live_control_server.services.automatic_markdown_commit import PRODUCER
     from apps.live_control_server.services.automatic_record_identity import select
@@ -369,34 +371,81 @@ def test_claim_campaign_readback(application_state_dsn, native_core_dsn, tmp_pat
 
     first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
     binding = fence.binding
+
     def source(page, session):
         snapshot = native.get_committed_page_snapshot(tmp_path, page.document_id)
         return reader.Source(
-            page.world_id, "voyage", page.document_id, str(page.loaded_revision),
-            page.body_sha256, session, True, snapshot.markdown,
+            page.world_id,
+            "voyage",
+            page.document_id,
+            str(page.loaded_revision),
+            page.body_sha256,
+            session,
+            True,
+            snapshot.markdown,
         )
-    outputs = iter([response({"needs":[]}),response({"records":[claim(
-        actor="Nera", predicate="returned", target="token", reporter="Sol", now=["2.1"], past=["1.1"],
-        answers=[], text="Nera returned the token she received.", uncertainty="Return location uncertain",
-    )],"decisions":[]})])
-    result = reader.read(source(latest,2), [source(first,1)], respond=lambda _: next(outputs))
-    with pytest.raises(ValueError,match="extra saved document"):
-        corpus_claim_writer.prepare(repo,replace(fence,pages=(latest,)),result,"0","test:missing")
-    changed = replace(result,passages={**result.passages,"1.1":replace(result.passages["1.1"],start=3)})
-    with pytest.raises(ValueError,match="coordinates"):
-        corpus_claim_writer.prepare(repo,fence,changed,"0","test:stale")
-    context,packet=corpus_claim_writer.prepare(repo,fence,result,"0","test:statement")
-    saved = document.commit(repo, binding, context, packet, fence, PRODUCER, "test:statement")
+
+    def extract(session):
+        outputs = iter(
+            [
+                response({"needs": []}),
+                response(
+                    {
+                        "records": [
+                            claim(
+                                actor="Nera",
+                                predicate="returned",
+                                target="token",
+                                reporter="Sol",
+                                now=[f"{session}.1"],
+                                past=["1.1"],
+                                answers=[],
+                                text="Nera returned the token she received.",
+                                uncertainty="Return location uncertain",
+                            )
+                        ],
+                        "decisions": [],
+                    }
+                ),
+            ]
+        )
+        return reader.read(
+            source(latest, session), [source(first, 1)], respond=lambda _: next(outputs)
+        )
+
+    with pytest.raises(ValueError, match="Source session differs"):
+        corpus_claim_writer.prepare(repo, fence, extract(3), "0", "test:wrong-session")
+    result = extract(2)
+    with pytest.raises(ValueError, match="extra saved document"):
+        corpus_claim_writer.prepare(
+            repo, replace(fence, pages=(latest,)), result, "0", "test:missing"
+        )
+    changed = replace(
+        result,
+        passages={**result.passages, "1.1": replace(result.passages["1.1"], start=3)},
+    )
+    with pytest.raises(ValueError, match="coordinates"):
+        corpus_claim_writer.prepare(repo, fence, changed, "0", "test:stale")
+    context, packet = corpus_claim_writer.prepare(
+        repo, fence, result, "0", "test:statement"
+    )
+    saved = document.commit(
+        repo, binding, context, packet, fence, PRODUCER, "test:statement"
+    )
     key = saved.object_results[0].durable_object_id
-    _, assertions, _ = select(repo,binding,"voyage")._subject(key)
-    (summary,) = [a for a in assertions if a.predicate=="dnd5e:summary"]
+    _, assertions, _ = select(repo, binding, "voyage")._subject(key)
+    (summary,) = [a for a in assertions if a.predicate == "dnd5e:summary"]
     assert summary.value.value.startswith("Historical connection · Reported · Sol")
-    structured=summary.metadata.domain_metadata[0].payload
-    assert structured["statement"]["uncertainty"]=="Return location uncertain"
-    assert structured["earlier"]==tuple(context["companion_documents"][0]["evidence_ref_ids"])
-    assert set(structured["current"]+structured["earlier"])==set(summary.metadata.evidence_ref_ids)
+    structured = summary.metadata.domain_metadata[0].payload
+    assert structured["statement"]["uncertainty"] == "Return location uncertain"
+    assert structured["earlier"] == tuple(
+        context["companion_documents"][0]["evidence_ref_ids"]
+    )
+    assert set(structured["current"] + structured["earlier"]) == set(
+        summary.metadata.evidence_ref_ids
+    )
     for other in ("other", None):
-        _, assertions, _ = select(repo,binding,other)._subject(key)
+        _, assertions, _ = select(repo, binding, other)._subject(key)
         assert not assertions
 
 

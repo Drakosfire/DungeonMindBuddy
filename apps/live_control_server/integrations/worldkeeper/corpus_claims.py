@@ -72,6 +72,7 @@ def claim_intent(
         mode, basis, prefix = {
             "reported": ("fact", "asserted", "Reported"),
             "hypothesis": ("belief", "speculative", "Hypothesis"),
+            "disputed": ("belief", "speculative", "Disputed"),
             "proposed": ("plan", "asserted", "Proposed"),
             "observed": (
                 "observed_event" if observed else "fact",
@@ -126,8 +127,6 @@ def claim_intent(
         metadata, domain_metadata=(wk.DomainMetadata.from_json(CONTEXT, payload),)
     )
     label = " ".join(text.split())
-    if len(label) > 120:
-        label = label[:119] + "…"
     facts = [
         wk.CreateFact(
             "name",

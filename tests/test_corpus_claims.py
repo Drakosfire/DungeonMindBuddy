@@ -95,3 +95,21 @@ def test_history_and_reference_are_not_events_or_unchecked_links():
     assert payload["related"] == ["A2"] and "links" not in payload["statement"]
     with pytest.raises(ValueError):
         _intent(replace(finding, earlier=()), evidence={"2.3": "ev:a"})
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_disputed_statement_is_never_an_occurrence(historical):
+    fields = {"kind": "link", "past": ["1.1"]} if historical else {}
+    refs = {"2.3": "ev:new"} | ({"1.1": "ev:old"} if historical else {})
+    result = _intent(_recap(standing="disputed", **fields), evidence=refs)
+    name, summary = result.operations[0].facts
+    assert "Disputed" in name.value.value
+    assert summary.metadata.epistemic_basis == "speculative"
+    assert summary.metadata.claim_mode == "dungeonbuddy.claim:belief"
+    assert summary.metadata.temporal_scope.kind == "unknown"
+    assert (
+        wk.thaw_json(summary.metadata.domain_metadata[0].payload)["statement"][
+            "standing"
+        ]
+        == "disputed"
+    )
