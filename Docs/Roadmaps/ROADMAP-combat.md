@@ -18,6 +18,10 @@ matched all twelve test classes at 13–21 ms. Under the class name,
 [show when prepared spells can change](../Reports/REPORT-rank-projection.md#ordinary-replacements).
 Separate new capacity from swapping a previous choice. Reconcile
 actual list ownership and book contents before editing a roster.
+[Live replacement checks](../Reports/REPORT-rank-projection.md#live-replacement-windows)
+matched all twelve sheets. Next, show [eligible class features](https://github.com/Drakosfire/RulesIngestion/pull/455)
+by source level and keep subclass features conditional until a choice
+is observed. No grants from headings alone.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
