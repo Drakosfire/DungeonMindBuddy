@@ -3,10 +3,12 @@
 ### H4 and H5 · Complete deterministic combat from Gold
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
-matches all 25,320 rank inputs. Pin the paired program and worker
-together, then compare the saved sheet's proficiency on the existing
-shared line. Preserve discrepancies and original facts. No changes
-to eligibility or resource use. Signed-in verification remains open.
+matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
+in the existing proficiency row. Twelve warm Combat selections took
+15–19 ms with no later changes reported. Players preserved a printed
++3 beside the level 17 comparison of +6. This checks saved facts only.
+Qualify a new class separately, using the scores at advancement.
+Keep historical grants and current resources unchanged.
 
 **Progression** · [The joint graph replay](https://github.com/Drakosfire/RulesIngestion/pull/426)
 recovers the original 174 program bodies, including six partial rows.
