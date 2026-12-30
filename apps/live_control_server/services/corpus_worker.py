@@ -15,6 +15,8 @@ from ..integrations.worldkeeper.registry_standing_consumer import digest
 from . import automatic_markdown_commit as commit
 from . import automatic_record_document as document
 from . import corpus_claim_writer
+from ..integrations.worldkeeper.corpus_topology import plan_batches
+from worldkeeper.application.contracts import CommittedObjectResult
 from .corpus_support import SavedPages, MAX_NATIVE_TEXT_SPANS
 
 PROFILE = "buddy-corpus-v1.1:" + reader.MODEL
@@ -214,14 +216,39 @@ def process(root, work, saved, operation, current):
         )
     ):
         return finish()
+    if expected is None or "layout" in expected:
+        head = document.current(repo, binding)
+        _, profile = native.descriptors(
+            repo, binding["native_world_id"], head.revision_id
+        )
+        if not any(
+            p.term == "dnd5e:associated_with" and "entity_ref" in p.allowed_value_kinds
+            for p in profile.predicates
+        ):
+            raise ValueError(
+                "Corpus topology needs a relationship-capable World profile"
+            )
     active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
     result = _read(work, operation, active, earlier, current, manifest, verify)
     keys = [f"hold:{i}" for i in range(len(result.admission.holds))]
-    keys += ["claim:" + f.local_id for f in result.admission.findings]
+    # Resume a pinned pre-topology journal without mixing two publication schemes.
+    layout = "topology-v1"
+    legacy = expected is not None and "layout" not in expected
+    findings = result.admission.findings
+    if legacy:
+        jobs = [("claim:" + f.local_id, f, None) for f in findings]
+    else:
+        if expected is not None and expected["layout"] != layout:
+            raise ValueError("Unknown publication layout")
+        batches = plan_batches(findings, MAX_NATIVE_TEXT_SPANS)
+        jobs = [(b.key, None, b) for b in batches]
+    keys += [k for k, _, _ in jobs]
     if len(set(keys)) != len(keys) or expected is not None and expected["keys"] != keys:
         raise ValueError("Inconsistent corpus publication plan")
     if expected is None:
-        journal.save_publication_assessment(work.work_id, plan, {"keys": keys})
+        journal.save_publication_assessment(
+            work.work_id, plan, {"keys": keys, "layout": layout}
+        )
     operations.transition(work.work_id, "publishing", run)
 
     def authorize(world, space=None):
@@ -255,18 +282,33 @@ def process(root, work, saved, operation, current):
                 replace(row, state="rejected", payload={"reason": hold.reason})
             )
     admissions = {}
-    for finding in result.admission.findings:
+    receipts = []
+
+    def remember(row):
+        receipts.extend(
+            CommittedObjectResult(**item)
+            for item in row.payload["result"]["object_results"]
+        )
+
+    for key, finding, batch in jobs:
         authorize(work.world_id)
-        row = candidate("claim:" + finding.local_id)
+        row = candidate(key)
+        if batch is not None and row.state == "published":
+            remember(row)
+        if batch is not None and row.state == "rejected":
+            raise ValueError("Rejected corpus batch needs a new plan")
         if row.state in ("published", "rejected"):
             continue
-        if len(set(finding.current + finding.earlier)) > MAX_NATIVE_TEXT_SPANS:
+        aliases = (
+            batch.aliases if batch is not None else finding.current + finding.earlier
+        )
+        if len(set(aliases)) > MAX_NATIVE_TEXT_SPANS:
             journal.save_publication_candidate(
                 replace(row, state="rejected", payload={"reason": "evidence_limit"})
             )
             continue
         selected = {}
-        for address in finding.current + finding.earlier:
+        for address in aliases:
             page = result.passages[address].source
             selected[page.document] = page
             if page.document not in admissions:
@@ -289,7 +331,13 @@ def process(root, work, saved, operation, current):
         if row.state == "deferred":
             op = commit._operation_id(row, row.generation, binding["native_world_id"])
             parent, packet = corpus_claim_writer.prepare(
-                repo, fence, result, finding.local_id, op
+                repo,
+                fence,
+                result,
+                key if batch else finding.local_id,
+                op,
+                batch=batch,
+                receipts=tuple(receipts),
             )
             row = journal.save_publication_candidate(
                 replace(
@@ -303,9 +351,11 @@ def process(root, work, saved, operation, current):
                 )
             )
         try:
-            commit.commit_automatic_candidate(
+            published = commit.commit_automatic_candidate(
                 repo, row, binding=binding, source_fence=fence
             )
+            if batch is not None:
+                remember(published)
         except commit.AutomaticPublicationBindingChanged:
             raise
         except commit.AutomaticPublicationPinChanged:

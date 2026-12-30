@@ -486,7 +486,12 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
     return first, latest, fence, repo
 
 
-def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["legacy_profile", "single", "cycle"])
+def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
+    if mode != "legacy_profile":
+        from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
+        monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
+            dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_manual_profile()))
     from uuid import uuid4
     from application_state.ingest import processing_operation as ops
     from apps.live_control_server.services import automatic_markdown_reader as worker_entry
@@ -507,7 +512,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     draft=pages.create_page(world_id=space,title="Fin",campaign_id=space,require_processing_intent=True,
         metadata=pages.PageMetadata(document_class="lore"))
     doc=str(draft.page.work_object_id)
-    saved,rev=pages.commit_page(doc,"Fin may be a ghost.\n", world_id=space, expected_revision=draft.page.object_revision,
+    saved,rev=pages.commit_page(doc,"Fin may be a ghost.\nFin knows Ash.\n", world_id=space, expected_revision=draft.page.object_revision,
         expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
     monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
     job = document_readiness.request_processing(
@@ -526,8 +531,19 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     calls=[]
     def fake(req):
         calls.append(req)
+        if mode == "cycle":
+            return response({"brief":"Fin", "assertions":[
+                statement("A1", evidence=["W1.1"], links=["A2"]),
+                statement("A2", evidence=["W1.2"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
         return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
+    if mode == "legacy_profile":
+        with pytest.raises(ValueError, match="relationship-capable"):
+            worker_entry.read_markdown_import(tmp_path,job)
+        assert not calls
+        return
+    if mode == "cycle":
+        monkeypatch.setattr(corpus_worker, "MAX_NATIVE_TEXT_SPANS", 1)
     with monkeypatch.context() as patch:
         def lost(*args,**kwargs):
             raise ConnectionError("lost app response")
@@ -536,11 +552,38 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             worker_entry.read_markdown_import(tmp_path,job)
     def changed_history(*args):
         raise ValueError("Corpus history changed")
-    monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
+    if mode != "cycle":
+        monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
     assert worker_entry.read_markdown_import(tmp_path,job)
     assert len(calls)==1
     assert ops.get_operation(job.work_id)["state"]=="finished"
-    assert read_publication_candidates(job.work_id)["source_observation","claim:A1"].state=="published"
+    if mode == "cycle":
+        rows = list(read_publication_candidates(job.work_id).values())
+        assert len(rows)==4 and all(r.state=="published" for r in rows)
+        assert len([r for r in rows if r.candidate_id.startswith("proposals:")])==2
+        from apps.live_control_server.services.automatic_record_identity import select
+        reader = select(repo, worker.native.binding(space), None)
+        ids = [obj["durable_object_id"] for r in rows for obj in r.payload["result"]["object_results"]]
+        assert len(set(ids)) == len(ids) == 4
+        claims, names, directed = {}, {}, []
+        for obj in ids:
+            _, assertions, _ = reader._subject(obj)
+            for a in assertions:
+                if a.predicate == "dnd5e:summary":
+                    claims[obj] = a.metadata.domain_metadata[0].payload["local_id"]
+                if a.predicate == "dnd5e:name":
+                    names[obj] = a.value.value
+                if a.predicate == "dnd5e:associated_with":
+                    assert a.metadata.evidence_ref_ids
+                    directed.append((a.subject_entity_id, a.metadata.domain_metadata[0].payload, a.value.entity_id))
+        assert sorted((claims[x], claims[y]) for x, meta, y in directed
+                      if meta["kind"] == "proposal") == [("A1","A2"), ("A2","A1")]
+        assert sorted((claims[x], meta["role"], names[y]) for x, meta, y in directed
+                      if meta["kind"] == "role") == [("A1","about","Fin"), ("A2","about","Ash")]
+        return
+    (row,) = read_publication_candidates(job.work_id).values()
+    assert row.state == "published" and row.candidate_id.startswith("objects:")
+    assert len(row.payload["result"]["object_results"]) == 2
 
 
 def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):

@@ -228,3 +228,19 @@ own evidence. Cross-batch proposals follow the object batches and require
 both exact object results for the same revision and scope. A cycle does not
 require speculative lookups. The cyclic snapshot test serializes the receipts
 between commits and reopens the resulting directed links.
+
+### C5 worker integration — topology-v1
+
+New automatic plans pin topology-v1 and exact candidate keys. Existing
+unversioned assessments drain through their original per-finding path. An
+unsupported World predicate profile stops new plans before extraction.
+The worker uses the existing saved revision fence, ordered evidence registration
+and recoverable candidate journal. It reconstructs proposal endpoints only
+from the current work, run and World binding's published object receipts.
+A missing receipt fails closed. No deployment or migration is implied.
+
+The reserved worker cases in tests/test_automatic_record_document.py use a
+disposable record store. They exercise an unsupported profile, single-claim
+recovery and a forced one-span cycle. The latter reads back both directed
+proposals and the names at both about endpoints after a lost commit response.
+Ordinary role occurrences are still unresolved and are not canonical identities.
