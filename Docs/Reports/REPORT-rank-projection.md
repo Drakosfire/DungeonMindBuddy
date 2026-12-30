@@ -1079,3 +1079,51 @@ Always prepared on Source Test Ranger for Favored Enemy and Hunter’s
 Mark and on Armor Test Druid for Druidic and Speak with Animals.
 Players showed the same Druid grant on Fern - Bind at level one.
 No saves or resource use. These are warm timings only.
+
+## Spellbook gains and observations
+
+[Rank schedules](https://github.com/Drakosfire/RulesIngestion/pull/525)
+describe eligible additions. [Observed entries](https://github.com/Drakosfire/RulesIngestion/pull/526)
+are positive evidence only. The worker already accepted a larger
+collection. Equating that collection with prepared spells in the host
+discarded the distinction. Use the recorded book, prepared list and
+earned gain schedule separately. Neither the book nor the choices
+grant new casting permissions. Access, copying and historical
+acquisition remain separate.
+
+1. #10345 and serving #10346 shipped in run 52822336404 at
+   f2a0ebdf46c7 with RulesEngine #135. In the disposable H5 Rays
+   encounter, open Iris Test Wizard, Wizard choices and Spellbook.
+   Level 5 offered two additions. Earlier levels exposed 4 through 1.
+   Twelve warm switches with #sheet-timing took 14–16 ms without
+   later changes. Both heads passed 170 backend tests and the UI
+   passed 156 plus typecheck.
+2. Compatible reader #10348 and serving #10350 shipped in run
+   52825428865 at aef1937a08c8. SSH timed out before staging.
+   Retry of the failed job activated the same image. This is the
+   rollback floor once larger books have been stored. It displays
+   those books and blocks editing them. Both heads passed 171
+   backend checks, the UI 159 and typecheck. Early openings on the
+   live encounter showed four loading messages and three samples
+   with later changes. After preload, all twelve switches took
+   12–16 ms without later changes. Cold loading remains open.
+3. #10351 and serving #10352 shipped in run 52826741851 at
+   f804dba7fff1. Seven matching files on both reviewed heads.
+   Each passed 171 backend tests. Without the worker 91 passed
+   and 63 skipped. Five isolated database tests covered revision
+   history and retry. An initial UI run had an unrelated inventory
+   callback after test teardown. Both serial and parallel reruns
+   passed 161 tests plus typecheck. Local desktop and 360px
+   controls preserved the same twelve checked entries in the count,
+   filtered list and revision after an explicit addition.
+
+All three activation receipts recorded readiness 200. To repeat
+the final signed-in check, use H5 Rays revision 57 and cycle its six
+preloaded sheets twice. All twelve switches took 14–16 ms with zero
+later changes. In Players, edit the disposable Mira Bind Wizard.
+Choose three cantrips and four prepared spells including Alarm.
+Add those four to the book and record Color Spray and Comprehend
+Languages there. In Preparation swap Alarm for Color Spray. Use
+list. Confirm the comparison shows all six book additions and a
+separate list of four prepared spells. Close without saving. The
+isolated database test covers the actual save and retry path.
