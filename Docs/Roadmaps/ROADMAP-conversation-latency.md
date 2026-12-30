@@ -2161,3 +2161,20 @@ Neither interval measures parser CPU alone. Normalized fallback can produce
 a preview after sdk_result without any eligible delta. Keep missing marks
 absent for interrupted attempts. Compare both gaps with browser delivery on
 the same prompts before changing the stream or writer.
+
+### Reuse the retained catalog connection for direct source groups
+
+Five consecutive groups opened ten record connections in a populated recall
+turn. Give the catalog a read-only connection for the direct batch. Keep
+fresh transactions for admission and release. A new publication must still
+invalidate the old grant. Close the connection with the batch on failure
+or completion.
+
+Three paired local browser replays used copies of one indexed fixture and
+fixed provider responses. The five provider requests matched between arms.
+Median group time fell from 224 to 164 ms and first visible text from 1601
+to 1515 ms. Saved UI time was essentially unchanged at 1851 and 1849 ms.
+Both citation passages reopened. The live-provider comparison made different
+read choices. Verify hosted latency separately before attributing a user
+gain. The next independent cost is opening App connections for display
+metadata and schema checks.
