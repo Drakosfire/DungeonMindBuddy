@@ -344,6 +344,63 @@ def _schedule(ranks, total, selected, domains):
     return schedules
 
 
+class _Addition(BaseModel, extra="forbid", strict=True):
+    source: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    owner: str = Field(min_length=1)
+    rank: PositiveInt
+    choice: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+
+
+class _Additions(BaseModel, extra="forbid", strict=True):
+    pending: bool
+    entries: list[_Addition]
+
+
+def _fixed_lists(ranks, total, sheet, milestones):
+    # The worker owns eligibility. Cross-check the response against the
+    # same revision's earned features before discarding internal keys.
+    selected = sheet.subclasses or {}
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "fixed_choices": sorted(selected.items())}}
+    )
+    if not isinstance(raw, dict) or raw.keys() != dict(ranks).keys():
+        raise _Unsupported
+    result = {}
+    seen = set()
+    sources = {}
+    for key, level in ranks:
+        try:
+            row = _Additions.model_validate(raw[key])
+        except ValidationError as exc:
+            raise _Unsupported from exc
+        scope = milestones[key]
+        if row.pending != scope["pending"]:
+            raise _Unsupported
+        groups = {}
+        for item in sorted(row.entries, key=lambda entry: (entry.rank, entry.label)):
+            pair = (item.source, item.choice)
+            identity = (key, item.owner, item.title)
+            if (
+                item.rank > level
+                or item.owner not in (key, selected.get(key))
+                or pair in seen
+                or sources.setdefault(item.source, identity) != identity
+                or not all(v.strip() for v in (item.source, item.choice, item.title, item.label))
+                or not any(
+                    e["level"] <= item.rank and e["title"] == item.title
+                    for e in scope["entries"]
+                )
+            ):
+                raise _Unsupported
+            seen.add(pair)
+            groups.setdefault(item.source, dict(title=item.title, spells=[]))["spells"].append(item.label)
+        if groups:
+            result[key] = list(groups.values())
+    return result
+
+
 def _observed(ranks, total, sheet, *, saving=False):
     if sheet.starting_class is not None and sheet.starting_class not in dict(ranks):
         raise _Unsupported
@@ -617,6 +674,7 @@ def compare_progression(snapshots):
     comparisons = []
     elections = []
     histories = []
+    additions = []
     available = True
     for record in snapshots:
         view = record.model_dump(mode="json")
@@ -636,6 +694,7 @@ def compare_progression(snapshots):
                 view["progression"]["entry"] = entry
             try:
                 view["progression"]["milestones"] = _observed(keys, level, record.sheet)
+                additions.append((view["progression"], keys, record.sheet))
             except _Unsupported:
                 pass
             try:
@@ -702,6 +761,13 @@ def compare_progression(snapshots):
             for current, keys, path in histories:
                 try:
                     current["class_path"] = _timeline(keys, current["total"], path)
+                except _Unsupported:
+                    continue
+            for current, keys, sheet in additions:
+                try:
+                    groups = _fixed_lists(keys, current["total"], sheet, current["milestones"])
+                    if groups:
+                        current["fixed_lists"] = groups
                 except _Unsupported:
                     continue
         except ApplicationStateConflictError:
