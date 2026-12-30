@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Verified source scope** · [The creature audit](https://github.com/Drakosfire/RulesIngestion/pull/399)
+found 1,336 named actions and traits in 336 blocks. Six labels share two
+records. The 1,330 individual anchors still need mechanical qualification.
+The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
+added table provenance. Neither audit adds live Combat actions. Require
+grant, authorization, resolution and reload proof for each capability.
+
 **Standing goal** · Derive every legal level 1–20 SRD 5.2.1 character,
 spell, ability, item and monster through one common executable representation
 and one deterministic RulesEngine. Buddy projects the same accepted facts into

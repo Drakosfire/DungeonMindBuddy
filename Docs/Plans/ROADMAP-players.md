@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Verified source scope** · [Advancement evidence](https://github.com/Drakosfire/RulesIngestion/pull/402)
+covers 12 class tables, total-level XP and combined caster slots. All
+2,720 cells agree. Keep class rank, total level and combined caster level
+distinct. Player creation beyond the first level still needs grants,
+selections, replacements and accepted revision checks. Table evidence
+alone never enables an action.
+
 **Standing goal** · Derive every legal level 1–20 SRD 5.2.1 character,
 spell, ability, item and monster through one common executable representation
 and one deterministic RulesEngine. Buddy projects the same accepted facts into
