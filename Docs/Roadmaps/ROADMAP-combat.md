@@ -136,12 +136,11 @@ uses the recorded class order to grant each entry once. A skill
 earned on entry can supply Expertise at that same level. Keep
 printed scores and manual skills separate.
 
-**Ordinary spell rosters** · [Source comparison](https://github.com/Drakosfire/RulesIngestion/pull/519)
-verified 10,223 sets across eight classes. First deploy a compatible
-reader on the shared sheet, then the Players editor. Check the
-Wizard book evidence and independent cantrip limits with a mixed
-class, preserve existing printed spells and refuse invalid choices
-before saving. No automatic rest, replacement or new cast grant.
+**Class spell lists** · [Live verification](../Reports/REPORT-rank-projection.md#live-class-spell-lists)
+covered a two-class draft and independent book evidence. Next,
+show the [separate cantrip rules](https://github.com/Drakosfire/RulesIngestion/pull/520)
+beside prepared limits. Compare choices only against an explicit
+event and a known prior list. Retain the cold opening caveat.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
