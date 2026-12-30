@@ -26,6 +26,14 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="class_path"){
+      p.class_path?.order.forEach((owner,i)=>fields.set("Level "+(i+1)+" class",owner));
+      for(const {rank,scores} of p.class_path?.observations??[]){
+        for(const [axis,value] of Object.entries(scores))
+          fields.set("Before level "+rank+" · "+axis.toUpperCase(),String(value));
+      }
+      continue;
+    }
     if(k==="elective_choices"&&p.elective_choices){
       fields.set("Feat background",p.background);
       p.elective_choices.gains?.forEach((v,i)=>fields.set("Level "+(i+2)+" HP gain",v==="fixed"?v:"roll "+v));
