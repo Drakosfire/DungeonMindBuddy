@@ -2253,12 +2253,14 @@ def test_world_build_focus_selects_core_without_app_text(work, scope, flash):
 
 
 @pytest.mark.parametrize("domain", ["make", "change", "remember", "imagine", "decide", "understand", "run"])
-def test_make_preserves_graph_save_boundary_only_on_new_actions(domain):
+@pytest.mark.parametrize("menu", ["document_v4", "caret_v6"])
+def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     from application_state.agent_conversation.domain_link import bind_domain_v1, domain_question, prepare_action_v1
 
     source, _, _ = _domain_pair()
-    old = source.model_copy(update=dict(domain_menu="document_v4", graph_domain_wording="v1",
-                                        capabilities=("graph_add", "write_document")))
+    origin = dict(saved_origin="build", draft_origin="build", suggestion_origin="build") if menu == "caret_v6" else {}
+    old = source.model_copy(update=dict(domain_menu=menu, graph_domain_wording="v1",
+                                        capabilities=("graph_add", "write_document", "edit_document"), **origin))
     archived = old.model_dump_json(by_alias=True)
     assert "make_action_wording" not in archived
     current = old.model_copy(update=dict(make_action_wording="save_scope_v1"))

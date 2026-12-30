@@ -6,9 +6,9 @@
 
 **Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
-**Candidate · Make.** On ordinary World openings offering Graph Add and document creation, ask where the result belongs. Keep requested responses in conversation and create a page for a request to make the document itself. Preserve prior recorded menus. In isolated Elderwyld checks the candidate kept 21/28 creative replies versus 19/28 and removed one unintended save. Neither full arc passed. Check actual saves separately. New Action receipts require a reader that understands `reply_scope_v2`.
-
 This is the single delivery plan for Think With Me. Reconciled against main `61c3554ce`. The scores below belong to the recorded builds. The [original experiment plan](ROADMAP-think-with-me.md) preserves prior decisions and protocols.
+
+**Candidate · Make.** On ordinary World openings offering Graph Add and document creation, ask where the result belongs. Keep requested responses in conversation and create a page for a request to make the document itself. Preserve prior recorded menus. In isolated Elderwyld checks the candidate kept 21/28 creative replies versus 19/28 and removed one unintended save. Neither full arc passed. Check actual saves separately. All new eligible opening receipts, including non-Make selections, require a reader that understands `reply_scope_v2`.
 
 | Phase | What shipped or was demonstrated | What remains |
 | --- | --- | --- |
