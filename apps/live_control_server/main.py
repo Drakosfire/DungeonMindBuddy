@@ -701,7 +701,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         from apps.live_control_server.services.idle_jev import IdleJev, WorldJevTransport
         world_jev = WorldJevTransport()
         _application.state.idle_jev = IdleJev(world_transport=world_jev)
-        _application.state.idle_turn_connection = IdleTurnConnection(retain_catalog=True)
+        _application.state.idle_turn_connection = IdleTurnConnection(retain_catalog=True, retain_overlap=True)
         # An in-flight refresh must not replace the worker's warmed SQL session.
         _application.state.idle_history_connection = IdleTurnConnection()
         # Tabs can survive cutover without another authorized page read.
