@@ -397,6 +397,23 @@ class NativeBodyNavigation:
             self._source_choice_context = context
         return self._direct_sources
 
+    def _bind_page_target_title(self, target):
+        """Resolve a typed Page qualifier against the current admitted offers."""
+        if target is None:
+            return None
+        supplied = target.document_title.strip().casefold()
+        titles = [
+            display["label"] for handle in self._page_handles
+            if (display := self._direct_sources[handle][2])["origin_matches_current_metadata"] is True
+            and display["label"]
+        ]
+        if any(title.casefold() == supplied for title in titles):
+            return target
+        qualified = [title for title in titles if f"Page {title}".casefold() == supplied]
+        if len(qualified) == 1:
+            return target.model_copy(update={"document_title": qualified[0]})
+        return target
+
     def legacy_passage_sources(self, selection, *, eligible=None):
         """Recover an older selected passage handle without offering it on a new ballot."""
         from application_state.agent_conversation.native_corpus import (
@@ -1166,7 +1183,7 @@ class NativeBodyNavigation:
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             transfer_budget=getattr(a, 'recap_transfer_budget', None),
                             captured_passages=self._captured_recap_passages,
-                            page_target=page_target,
+                            page_target=self._bind_page_target_title(page_target),
                             pending_section_handles=frozenset(
                                 h for h in handles[index + len(direct_group):]
                                 if h.startswith('native-body:') and h in offered and h not in completed_handles
