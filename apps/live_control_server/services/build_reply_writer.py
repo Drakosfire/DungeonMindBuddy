@@ -5,9 +5,10 @@ from .build_reply_projection import BuildReplyProjection
 
 
 class BuildAnswerObserver:
-    def __init__(self, emit, *, first_preview=None):
+    def __init__(self, emit, *, first_preview=None, first_answer_delta=None):
         self.emit = emit
         self.first_preview = first_preview
+        self.first_answer_delta = first_answer_delta
         self.projection = BuildReplyProjection()
         self.item = None
         self.finished = False
@@ -29,6 +30,14 @@ class BuildAnswerObserver:
             self.delta(event.delta)
 
     def delta(self, text):
+        # Both SDK paths hand us only the selected final-answer item. Its
+        # first bytes can be JSON structure with no displayable text yet.
+        if text and self.first_answer_delta is not None:
+            mark, self.first_answer_delta = self.first_answer_delta, None
+            try:
+                mark()
+            except Exception:
+                pass  # Timing must never suppress a reply delta.
         self._publish(self.projection.feed(text))
 
     def _publish(self, text):

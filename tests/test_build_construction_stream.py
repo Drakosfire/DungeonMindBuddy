@@ -341,6 +341,8 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phase
                 if not phased:
                     frames = frames[2:]
                 for index, (kind, fields) in enumerate(frames):
+                    if kind == "response.output_item.added" and fields["item"]["id"] == "answer":
+                        assert not deltas
                     yield ("data: " + json.dumps(dict(type=kind, sequence_number=index, **fields))
                            + "\n\n").encode()
                 assert observed == (["The lantern", " lit the gate."] if phased else [])
@@ -365,7 +367,9 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phase
             requests.append(request)
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Events())
 
-        preview = BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed)))
+        deltas = []
+        preview = BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed)),
+                                      first_answer_delta=lambda: deltas.append(len(observed)))
         provider = PlanWriterProvider(api_key="synthetic", transport=httpx.MockTransport(handle),
             dispatch_gate=TextDispatchGate(authorize, record),
             sdk_event_observer=preview)
@@ -396,6 +400,7 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phase
             expected = [] if failed and not phased else ["The lantern lit the gate."]
             assert observed == (["The lantern", " lit the gate."] if phased else expected)
             assert previews == ([0] if observed else [])
+            assert deltas == ([0] if phased else [])
         finally:
             await client.aclose()
 
@@ -803,6 +808,26 @@ def test_quiet_stream_keeps_delivery_open_without_an_extra_turn(monkeypatch):
         assert executions == [True]
 
     asyncio.run(run())
+
+
+def test_first_answer_delta_precedes_prose_and_survives_timing_failure():
+    from apps.live_control_server.services.build_reply_writer import BuildAnswerObserver
+
+    seen = []
+
+    def broken_mark():
+        seen.append("delta")
+        raise RuntimeError("timing unavailable")
+
+    observer = BuildAnswerObserver(seen.append, first_answer_delta=broken_mark,
+                                   first_preview=lambda: seen.append("preview"))
+    observer.delta("")
+    assert not seen
+    observer.delta('{"answer_segments":[')
+    assert seen == ["delta"]
+    observer.delta('{"text":"Lantern"}]}')
+    observer.normalized("Lantern")
+    assert seen == ["delta", "preview", "Lantern"]
 
 
 def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():

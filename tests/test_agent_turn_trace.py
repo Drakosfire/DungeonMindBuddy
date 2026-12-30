@@ -922,8 +922,13 @@ def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     trace.observe_writer_timing('ready', **writer)
     for mark in ('tcp_connected', 'tls_ready', 'body_sent'):
         trace.observe_writer_timing(mark, **writer)
+    trace.observe_writer_timing('first_answer_delta', **(writer | {'attempt_id': 'foreign'}))
+    assert 'first_answer_delta_offset_ms' not in trace._writer_timing
+    trace.observe_writer_timing('first_answer_delta', **writer)
+    delta = trace._writer_timing['first_answer_delta_offset_ms']
     trace.observe_writer_timing('first_preview', **writer)
     first = trace._writer_timing['first_preview_offset_ms']
+    trace.observe_writer_timing('first_answer_delta', **writer)
     trace.observe_writer_timing('first_preview', **writer)
     trace.observe_writer_timing('completion', **(writer | {'authorization_id': 'foreign'}))
     trace._writer_timing['content'] = PRIVACY_SENTINEL
@@ -932,6 +937,7 @@ def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     saved = logs[0]['writer_timing']
     for key in ("tcp_connected_offset_ms", "tls_ready_offset_ms", "body_sent_offset_ms"):
         assert saved.pop(key) <= first
+    assert saved.pop('first_answer_delta_offset_ms') == delta <= first
     assert saved == {'provider_attempt_id': 'writer-attempt', 'authorization_event_id': 'writer-grant',
         'streaming': True, 'ready_offset_ms': saved['ready_offset_ms'], 'first_preview_offset_ms': first}
 

@@ -2143,3 +2143,21 @@ text at 3012 ms and saved UI at 3409 ms. Provisional median budgets are
 2500/3000 ms and p95 budgets 3500/4000 ms. Three cases cannot measure p95.
 Verify overlap, citation resolution and recovery alongside timing. Measure
 populated recall separately before setting its budget.
+
+### Separate the first final-answer delta from preview text
+
+On the hosted Adventure warmup comparison all six first previews preceded
+the SDK result. This rules out normalized fallback for those replies.
+On the new worker, response headers preceded first preview by 631, 88 and
+563 ms. The three cases had different provider timings and the ambiguous
+request took a different route, so the comparison cannot isolate a UI gain.
+
+Use the private writer timing log for one admitted attempt. The optional
+first_answer_delta_offset_ms marks the first nonempty final-answer text
+chunk passed to the projection. This can be JSON structure. The gap from
+headers includes upstream generation, transport and SDK processing. The gap
+to first_preview_offset_ms includes waiting for later chunks with prose.
+Neither interval measures parser CPU alone. Normalized fallback can produce
+a preview after sdk_result without any eligible delta. Keep missing marks
+absent for interrupted attempts. Compare both gaps with browser delivery on
+the same prompts before changing the stream or writer.
