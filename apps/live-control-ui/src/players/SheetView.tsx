@@ -25,6 +25,15 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="elective_choices"&&p.elective_choices){
+      fields.set("Feat background",p.background);
+      p.elective_choices.choices.forEach((a,i)=>{
+        const name=a.choice.replace(/^(feat|boon)_/,"").replaceAll("_"," ");
+        const facts=Object.entries(a.scores??{}).map(([k,n])=>k.toUpperCase()+" "+n);
+        fields.set("Choice "+(i+1)+" · "+(a.rank?"Level "+a.rank:"Origin"),[name,a.variant,...facts].filter(Boolean).join(" · "));
+      });
+      continue;
+    }
     if(k==="starting_skills"&&p.starting_skills){
       const trainingName=(key:string)=>key.replace(/^(equipment_tool_|skill_|feat_)/,"").replaceAll("_"," ").replaceAll("/"," · ");
       p.starting_skills.grants?.awards.forEach((award,i)=>{
@@ -220,6 +229,11 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
     {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
+    {p.elective_choices&&<details><summary>Feats & styles</summary>
+      {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
+        <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>
+        <small> · {v.rank?"Level "+v.rank+" · ":""}{v.source}</small></p>):<small>Feat comparison unavailable.</small>}
+    </details>}
     <details><summary>Saving throws & skills</summary>
       <SavingThrows sheet={p} training={progression?.training}/>
       {progression?.training_pending&&<small>Subclass training awaits a choice in Players.</small>}
