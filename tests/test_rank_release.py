@@ -1084,3 +1084,85 @@ def test_starting_editor_each_choice_and_method():
     ):
         with pytest.raises(ValueError):
             scores.construct(entry.model_copy(update=bad))
+
+
+def skill_assignment():
+    return dict(
+        program="ba0d2379e267f2e46a9df71ff6e82192f075adae0c690da09c94a62908a6e48f",
+        owner="wizard",
+        domain="sage_origin",
+        selected=["skill_arcana", "skill_insight"],
+    )
+
+
+def test_starting_skills_preserve_prior_digests():
+    data = snapshot("Wizard 1", 1).model_dump(mode="json")
+    assert "starting_skills" not in data["sheet"]
+    assert Snapshot.model_validate(data).model_dump(mode="json") == data
+    data["sheet"].update(starting_skills=skill_assignment(), background="Sage")
+    assert Snapshot.model_validate(data).model_dump(mode="json") == data
+    assert (
+        sha256((attack_worker.BUNDLE / "starting_skills.json").read_bytes()).hexdigest()
+        == skill_assignment()["program"]
+    )
+    for change in [
+        dict(unknown=True),
+        dict(program="broken"),
+        dict(owner=""),
+        dict(selected=[]),
+        dict(selected=[True]),
+    ]:
+        with pytest.raises(ValueError):
+            Sheet.model_validate(
+                dict(data["sheet"], starting_skills=dict(skill_assignment(), **change))
+            )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_skill_program_shares_one_contribution():
+    q = skill_assignment()
+    del q["program"]
+    q["scores"] = starting_assignment()["base"]
+    rows = attack_worker.ask(dict(starting_skills=q))["baseline"]
+    assert len(rows) == 18
+    assert rows["skill_arcana"] == dict(
+        axis="intelligence",
+        label="Arcana",
+        sources=["sage_origin", "wizard_traits"],
+        value=4,
+    )
+    assert rows["skill_history"]["sources"] == ["sage_origin"]
+    assert rows["skill_insight"]["sources"] == ["wizard_traits"]
+    assert rows["skill_athletics"]["value"] == -1
+
+
+def test_starting_skills_reader_blocks_new_writes(monkeypatch):
+    from contextlib import nullcontext
+    import json
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import players
+    from application_state.player_sheets import Scope
+
+    scope = Scope(world_id="example", native_world_id="test")
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, scope, 1)))
+    monkeypatch.setattr(players.store, "reserve", lambda *_: pytest.fail("reservation"))
+    monkeypatch.setattr(
+        players, "validate_pdf", lambda _: pytest.fail("late validation")
+    )
+    data = snapshot("Wizard 1", 1).sheet.model_dump(mode="json")
+    data.update(
+        starting_skills=skill_assignment(),
+        background="Sage",
+        abilities=dict(str=8, dex=14, con=13, int=15, wis=12, cha=10),
+    )
+    request = dict(
+        native_world_id="test",
+        binding_version=1,
+        graph_revision="g",
+        operation_id=str(uuid4()),
+        expected=0,
+        sheet=data,
+    )
+    with pytest.raises(HTTPException) as exc:
+        players.save(None, "example", json.dumps(request).encode() + b"\n%PDF", True)
+    assert exc.value.status_code == 422 and "unavailable" in exc.value.detail
