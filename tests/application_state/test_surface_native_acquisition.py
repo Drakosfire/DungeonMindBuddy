@@ -1610,6 +1610,41 @@ def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(applica
         idle.close()
 
 
+def test_idle_turn_overlap_has_two_reset_exclusive_sessions(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service
+
+    opened = []
+    connect = service.connect
+
+    def track(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(service, "connect", track)
+    idle = service.IdleTurnConnection(retain_overlap=True)
+    authorized = []
+    owner = AgentConversationService(authorize_transaction=lambda conn, **kw: authorized.append(conn))
+    try:
+        idle.warm_admission()
+        assert len(opened) == 2
+        for attempt in range(2):
+            with service.reuse_turn_connection(idle=idle), owner._transaction() as first:
+                with service.reuse_turn_connection(idle=idle), owner._transaction() as second:
+                    assert first is not second and len(opened) == 2
+                    assert authorized[-2:] == [first, second]
+                    for conn in (first, second):
+                        assert conn.execute("SHOW application_name").fetchone() != ("previous-turn",)
+                        conn.execute("SET application_name = 'previous-turn'")
+                    if attempt:
+                        with service.reuse_turn_connection(idle=idle), owner._transaction() as third:
+                            assert third is opened[2] and third not in (first, second)
+        assert sum(not conn.closed for conn in opened) == 2
+    finally:
+        idle.close()
+    assert all(conn.closed for conn in opened)
+
+
 def test_idle_turn_connection_resets_between_authorized_transactions(application_state_dsn):
     import psycopg
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection

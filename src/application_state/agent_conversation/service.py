@@ -354,17 +354,22 @@ _RESET_TURN_SESSION = """
 
 
 class IdleTurnConnection:
-    """One reset session per slot. Concurrent turns never wait for a lease."""
+    """Retain reset sessions up to the configured limit. Concurrent turns never wait for a lease."""
 
-    def __init__(self, *, retain_catalog: bool = False):
+    def __init__(self, *, retain_catalog: bool = False, retain_overlap: bool = False):
         # A hosted Send may need a current grant while its writer holds locks.
         self.catalog = IdleTurnConnection() if retain_catalog else None
         self._lock = Lock()
-        self._idle: tuple[str, Connection] | None = None
+        self._limit = 2 if retain_overlap else 1
+        self._idle: list[tuple[str, Connection]] = []
         self._closed = False
 
     def warm_admission(self) -> None:
         """Compile the shared validator for the real row type without creating a turn."""
+        for _ in range(self._limit):
+            self._warm_one()
+
+    def _warm_one(self) -> None:
         from psycopg.conninfo import make_conninfo
 
         target = load_runtime_dsn()
@@ -389,10 +394,11 @@ class IdleTurnConnection:
             raise
 
     def take_retained(self, target: str) -> Connection | None:
-        with self._lock:
-            idle, self._idle = self._idle, None
-        if idle is not None:
-            previous, conn = idle
+        for _ in range(self._limit):
+            with self._lock:
+                if not self._idle:
+                    return None
+                previous, conn = self._idle.pop()
             if previous == target and not conn.closed:
                 return conn
             conn.close()
@@ -408,8 +414,8 @@ class IdleTurnConnection:
                 pass
             else:
                 with self._lock:
-                    if not self._closed and self._idle is None:
-                        self._idle = target, conn
+                    if not self._closed and len(self._idle) < self._limit:
+                        self._idle.append((target, conn))
                         return
         conn.close()
 
@@ -418,9 +424,9 @@ class IdleTurnConnection:
             self.catalog.close()
         with self._lock:
             self._closed = True
-            idle, self._idle = self._idle, None
-        if idle is not None:
-            idle[1].close()
+            idle, self._idle = self._idle, []
+        for _, conn in idle:
+            conn.close()
 
 
 @dataclass(repr=False)
