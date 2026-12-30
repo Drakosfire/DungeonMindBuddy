@@ -267,6 +267,54 @@ def _milestones(ranks, total):
     return schedules
 
 
+def _growth(ranks, total, abilities):
+    # Lists may be sorted for display. They do not establish starting order.
+    first = ranks[0][0] if len(ranks) == 1 else None
+    score = abilities.get("con")
+    if type(score) is not int or not 1 <= score <= 30:
+        score = None
+    data = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "growth": {"first": first, "score": score},
+            }
+        }
+    )
+    if not isinstance(data, dict) or not isinstance(data.get("pools"), dict):
+        raise _Unsupported
+    pools = data["pools"]
+    if any(
+        not isinstance(k, str)
+        or not 1 <= len(k) <= 5
+        or not k.isascii()
+        or not k.isdecimal()
+        or k.startswith("0")
+        or int(k) > 65535
+        or type(n) is not int
+        or n <= 0
+        for k, n in pools.items()
+    ):
+        raise _Unsupported
+    # This release awards one die per level. Do not use the earned pool
+    # as a recovery balance or substitute a comparison for the sheet max.
+    if sum(pools.values()) != total:
+        raise _Unsupported
+    expected = "initial_source" if first is None else "score" if score is None else None
+    if data.keys() == {"pools", "base", "hold"} and data["base"] is None:
+        if data["hold"] != (expected or "fixed_below_minimum"):
+            raise _Unsupported
+    elif (
+        expected
+        or data.keys() != {"pools", "base"}
+        or type(data["base"]) is not int
+        or data["base"] < 1
+    ):
+        raise _Unsupported
+    return data
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -290,18 +338,22 @@ def compare_progression(snapshots):
                 view["progression"]["milestones"] = deepcopy(_milestones(keys, level))
             except _Unsupported:
                 pass
-            capacity = _capacity(keys, level)
-            if capacity.shared or capacity.independent:
-                view["progression"]["capacity"] = capacity.model_dump()
-                owners = (
-                    set(capacity.shared.owners if capacity.shared else [])
-                    | capacity.independent.keys()
-                )
-                choices = _selection(keys, level, frozenset(owners))
-                visible = deepcopy(choices)
-                view["progression"]["selection"] = visible
-                for key, rule in _windows(keys, level, frozenset(owners)).items():
-                    visible[key]["change"] = rule.copy()
+            try:
+                capacity = _capacity(keys, level)
+                if capacity.shared or capacity.independent:
+                    view["progression"]["capacity"] = capacity.model_dump()
+                    owners = (
+                        set(capacity.shared.owners if capacity.shared else [])
+                        | capacity.independent.keys()
+                    )
+                    choices = _selection(keys, level, frozenset(owners))
+                    visible = deepcopy(choices)
+                    view["progression"]["selection"] = visible
+                    for key, rule in _windows(keys, level, frozenset(owners)).items():
+                        visible[key]["change"] = rule.copy()
+            except _Unsupported:
+                pass
+            view["progression"]["growth"] = _growth(keys, level, record.sheet.abilities)
         except _Unsupported:
             continue
         except ApplicationStateConflictError:
