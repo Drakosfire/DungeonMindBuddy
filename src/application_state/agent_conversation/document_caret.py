@@ -1,5 +1,6 @@
-"""A private Build capture authorizes one exact inline splice, never a page rewrite."""
+"""Verify the original Build editor before one inline insertion or exact replacement."""
 from dataclasses import dataclass
+from itertools import permutations
 import json
 
 from application_state.build_proposal.prose_catalog import freeze_build_prose_catalog, resolve_draft_caret
@@ -13,12 +14,11 @@ from .types import WorldQuestionIntentV1, submitted_turn_intent_fingerprint_v2
 
 
 @dataclass(frozen=True)
-class InlineInsert:
+class SavedBuildTarget:
     intent: WorldQuestionIntentV1
     editor: BuildWriteCapability
-    text: str
 
-    def apply(self, turn, page, pointer_revision, markdown):
+    def verify(self, turn, page, pointer_revision, markdown):
         intent = self.intent
         capture = self.editor
         basis = capture.basis
@@ -28,7 +28,7 @@ class InlineInsert:
                 or submitted_turn_intent_fingerprint_v2(intent) != turn.submitted_intent_fingerprint_v2
                 or capture.conversation_id != turn.conversation_id or capture.idempotency_key != turn.idempotency_key
                 or capture.expected_pointer_revision != pointer_revision):
-            raise Conflict("Caret belongs to another Send")
+            raise Conflict("Build capture belongs to another Send")
         # tiptapJsonToSemanticMarkdown emits a final LF even when the saved
         # Page ends at its last character. Only that suffix leaves all inline
         # positions identical. Never normalize the bytes sent to the journal.
@@ -40,9 +40,55 @@ class InlineInsert:
                 != (str(page.document_id), page.object_revision, page.content_sha256)
                 or (basis.world_id, basis.document_id, basis.registry_revision, basis.content_sha256)
                 != (page.world_id, pin.object_id, pin.expected_revision, pin.expected_content_sha256)
-                or not capture.boundary_editor_json or not same_body
+                or basis.selection is not None or not same_body
                 or page.content_sha256 != sha256_utf8(markdown) or leading_yaml(markdown)):
-            raise Conflict("Caret requires the exact saved Build draft")
+            raise Conflict("Build edit requires the exact saved Build draft")
+
+
+@dataclass(frozen=True)
+class OpenPageReplacement(SavedBuildTarget):
+    reference: str
+    original: str
+    replacement: str
+    selector = "open_page"
+
+    def apply(self, turn, page, pointer_revision, markdown):
+        from .document_patch import Patch
+
+        self.verify(turn, page, pointer_revision, markdown)
+        # Each literal needs its own occurrence. A destination inside the
+        # replacement cannot grant permission to edit the open page.
+        parts = (self.reference, self.original, self.replacement)
+        if not all(part.strip() for part in parts):
+            raise Conflict("Expected an explicit open page and literal replacement")
+        for order in permutations(parts):
+            start = 0
+            for part in order:
+                index = turn.user_text.find(part, start)
+                if index < 0:
+                    break
+                start = index + len(part)
+            else:
+                break
+        else:
+            raise Conflict("Expected separate destination and patch literals")
+        patch = Patch(target="named", title=page.title, operation="replace",
+                      original=self.original, replacement=self.replacement)
+        try:
+            return patch.apply(markdown, None)[0]
+        except ValueError as exc:
+            raise Conflict("Expected one exact passage on the open page") from exc
+
+
+@dataclass(frozen=True)
+class InlineInsert(SavedBuildTarget):
+    text: str
+    selector = "caret"
+
+    def apply(self, turn, page, pointer_revision, markdown):
+        self.verify(turn, page, pointer_revision, markdown)
+        if not self.editor.boundary_editor_json:
+            raise Conflict("Missing caret editor")
         if not self.text.strip() or any(c in self.text for c in "\0\r\n"):
             raise Conflict("Expected a single inline insertion")
         try:
