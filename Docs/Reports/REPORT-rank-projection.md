@@ -793,3 +793,35 @@ The reader build had two changes on Mira on pass one. The counter
 does not identify whether they were visible. Do not treat stable
 repeat switches as proof of a pop-in-free first pass. No live
 benefit beyond eligibility and training is established here.
+
+## Live score advancement
+
+[Chronological score changes](https://github.com/Drakosfire/RulesIngestion/pull/504)
+now reach the shared sheet. Reader #10290 shipped via #10291
+in run 52776220609. This is the rollback floor for the saved
+assignment and election history. #10292 and #10293 shipped via
+#10294 in run 52778325507 at a8764e3f180b with public readiness 200.
+
+To repeat the signed-in draft check, edit the disposable Human
+Fighter Rowan in Players. Set Fighter 4 and level 4. Build starting
+scores with 15, 14, 13, 12, 10, 8 in sheet order and the Soldier
+increase of two Strength and one Dexterity. Apply scores. Choose
+Skilled, Archery and Ability Score Improvement. Split the increase
+between Strength and Wisdom. Verify Strength 18 and Wisdom 11.
+Apply feats. Starting skills now includes Skilled. Close without
+saving. The original printed scores remain distinct.
+
+The editor passed 109 UI checks and typecheck, 131 backend checks
+on each head and five isolated database checks including eight
+Wizard revisions. Desktop and 360 px checks used real Fighter
+options. Group split increases by the first choice to avoid showing
+every pair at once. Compare assignment values independent of key
+order so reapplying a choice preserves training and elections.
+
+On the twelve-character automatic binding encounter at revision 16,
+open each sheet in order twice with #sheet-timing. The reader
+recorded one later change each on Tor and Ash during pass one.
+The deployed editor recorded 15–20 ms then 16–17 ms, all 24 with
+class progression and zero later changes. These are warm samples.
+The counter cannot explain the earlier first-pass changes.
+Multiclass histories and unrelated feat benefits remain open.
