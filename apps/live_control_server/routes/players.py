@@ -262,6 +262,8 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.sheet.starting_skills is not None:
+                raise ValueError("Starting skill choices unavailable during the upgrade.")
             starting_scores.validate_starting(body.sheet)
             validate_choices(body.sheet)
         except ValueError as exc:

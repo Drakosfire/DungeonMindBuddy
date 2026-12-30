@@ -45,11 +45,21 @@ class StartingScores(Record):
     )
 
 
+class StartingSkills(Record):
+    """Selected keys only. The admitted worker derives contributions per revision."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    owner: Name
+    domain: Name
+    selected: list[Name] = Field(min_length=1, max_length=40)
+
+
 class Sheet(Record):
     name: Name
     player: Text = ""
     classes: Text = ""
     # Omitted observations must preserve pre-existing serialized retries.
+    starting_skills: StartingSkills | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_scores: StartingScores | None = Field(default=None, exclude_if=lambda v: v is None)
     starting_class: Name | None = Field(default=None, exclude_if=lambda v: v is None)
     subclasses: dict[Name, Name] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
