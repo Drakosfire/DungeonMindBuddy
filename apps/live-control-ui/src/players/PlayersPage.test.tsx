@@ -1153,10 +1153,11 @@ it("discards a late menu after a rank edit and allows clearing stale choices",as
 });
 it.each([false,true])("keeps the printed save and shows one class value for overlapping sources (combat=%s)",combat=>{
   const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
-  const sheet={...records[1].sheet,level:16,saves:{wis:9,str:1}};
+  const sheet={...records[1].sheet,level:16,saves:{wis:9,str:1,cha:6}};
   const record={...records[1],sheet,progression:{total:16,bonus:5,training:{values:{
     wis:{value:7,sources:{table:"pilot",skill:"scout"}},
-    str:{value:1,sources:{}},dex:{value:4,sources:{table:"pilot"}}
+    str:{value:1,sources:{}},dex:{value:4,sources:{table:"pilot"}},
+    cha:{value:null,sources:{skill:"scout"}}
   }}}};
   const view=render(<CharacterSheet pending record={record} {...props}/>);
   const section=screen.getByText("Saving throws & skills");
@@ -1164,6 +1165,7 @@ it.each([false,true])("keeps the printed save and shows one class value for over
   expect(section.parentElement).toHaveTextContent("Pilot + Scout");
   expect(section.parentElement).toHaveTextContent("Sheet +9 · Class +7");
   expect(section.parentElement).toHaveTextContent("Class +4");
+  expect(screen.getByText("Sheet +6").parentElement).toHaveTextContent("CHA · Scout");
   view.rerender(<CharacterSheet pending record={{...record,progression:{total:16,bonus:5,training:{hold:"initial_source"}}}} {...props}/>);
   expect(section.parentElement).toHaveTextContent("Showing sheet saves only.");
   expect(section.parentElement).not.toHaveTextContent("Class +7");
