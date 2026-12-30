@@ -915,3 +915,29 @@ Two passes across six characters gave 14–18 and 15–16 ms on the
 reader, then 11–16 and 12–16 ms on the writer. All 24 samples
 showed progression and zero later changes. These are warm switch
 samples. They do not measure cold loads or the larger party.
+
+## Live mixed-class awards
+
+[The worker comparison](https://github.com/Drakosfire/RulesIngestion/pull/510)
+places awards on the recorded path. #10311 and #10312 carried
+RulesEngine #128 to production at 917da080a82a in run 52792796609.
+The serving base included #10309. Independent review confirmed all
+nine changed files matched the main patch. Both passed 137 backend
+checks. Typecheck, 118 UI tests and five isolated database tests
+passed. Seven revision cases included a rejected stale award after
+reordering and a correction that preserved the earlier revision.
+
+In Players, edit the disposable Rowan Bind Fighter without saving.
+Enter Wizard 4 / Fighter 1 at level five. Start as Wizard, enter
+Fighter at level two, then return to Wizard for three levels.
+Leave historical scores unknown. Under Feats & styles choose Alert
+for Human, then Archery from Fighter 1 at two. At Wizard 4 the
+next choice correctly showed level five. Defense was available,
+Archery was absent and Grappler needed evidence. Apply feats
+recorded the draft. Closing left the original Fighter 1 unchanged.
+
+Two passes through the six Grant choices sheets in Combat at
+revision 15 with #sheet-timing took 14–25 and 12–21 ms. All
+twelve selections showed Class progression and no later changes.
+This release compares choices only. Mixed training, score
+advancement and gains need separate qualification.
