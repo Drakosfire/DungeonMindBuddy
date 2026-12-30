@@ -481,3 +481,25 @@ class orders, an overlapping passive benefit, a missing score, malformed
 responses and absent growth. Run both CharacterSheet contexts in
 PlayersPage.test.tsx and typecheck. Check deployed pairs and repeat warm
 Combat switches before closing the rollout.
+
+## Live class saves
+
+[Main #10253](https://github.com/Drakosfire/DungeonMindBuddy/pull/10253)
+and [serving #10254](https://github.com/Drakosfire/DungeonMindBuddy/pull/10254)
+shipped together in [run 52738066182](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52738066182).
+The live receipt matched 6ec05e62e95f and readiness returned 200.
+
+Open the twelve-class binding encounter in Combat with
+`#sheet-timing`. Open each sheet in initiative order twice without
+interacting with the sheet. First open took 21 ms and showed one
+later change at sampling. The other eleven took 14–17 ms. Repeat
+switches took 15–17 ms, all with zero later changes at sampling.
+The timing tool counts content, geometry and enabled-state changes.
+The first change remains unattributed.
+
+Expand Saving throws & skills and compare the equivalent roster
+entry in Players. The trained pairs, class names and all 72 displayed
+values agreed. A separate level-six Sorcerer showed +6 for Constitution
+and Charisma in Players. No new revision, resource or combat mutation.
+This checks the contribution display. Conditional bonuses, optional
+rerolls and the actual save outcome are separate.

@@ -47,6 +47,18 @@ Preserve recorded values on the exact revision and surface missing
 starting order. Verify single and split characters, overlapping
 proficiencies and missing scores. No new sheet fetch during a switch.
 
+[Production checks](../Reports/REPORT-rank-projection.md#live-class-saves)
+matched 72 save rows across twelve paired sheets. Repeat switches
+took 15–17 ms without later changes. One change followed first open.
+
+**Class resources** · Use [the eight limits](https://github.com/Drakosfire/RulesIngestion/pull/471)
+and [the registered host check](https://github.com/Drakosfire/DungeonOverMind/pull/738)
+to show capacities at the pinned class ranks. Keep identical labels
+separate across classes. An earned limit cannot reset an observed
+balance. Verify the shared sheet, unavailable ranks, transfer and
+warm switching. Gate live spending separately on the complete
+grant, payment, recovery and effect relationships.
+
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
 in the existing proficiency row. Twelve warm Combat selections took
