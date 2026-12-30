@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "efaee9509ebf20fdbf184ae1bc49242fdff9297f12c2b53456f63783245a1766"
+        == "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14"
     )
 
 
@@ -53,10 +53,12 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 @pytest.fixture(autouse=True)
 def release():
     progression._bonus.cache_clear()
+    progression._selection.cache_clear()
     progression._capacity.cache_clear()
     yield
     progression._bonus.cache_clear()
     progression._capacity.cache_clear()
+    progression._selection.cache_clear()
 
 
 def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
@@ -136,9 +138,11 @@ def test_worker_comparison():
     a, b, c = progression.compare_progression(
         [snapshot(), snapshot("Other 6"), snapshot("Wizard 20", 20)]
     )
+    assert set(a["progression"].pop("selection")) == {"bard"}
     assert a["progression"].pop("capacity")["shared"]["counts"][:3] == [4, 3, None]
     assert a["progression"] == {"total": 6, "bonus": 3}
     assert "progression" not in b
+    assert set(c["progression"].pop("selection")) == {"wizard"}
     assert c["progression"].pop("capacity")["shared"]["rank"] == 20
     assert c["progression"] == {"total": 20, "bonus": 6}
 
@@ -268,8 +272,73 @@ def test_slot_refusal_retries_without_losing_other_fields(monkeypatch, bad):
         "shared": {"rank": 4, "owners": ["bard"], "counts": [4, 3]},
         "independent": {},
     }
-    responses = iter([{"total": 6, "bonus": 3}, bad, ok])
+    responses = iter([{"total": 6, "bonus": 3}, bad, ok, {"status": "invalid"}])
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(responses))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert first["progression"] == dict(total=6, bonus=3)
     assert second["progression"]["capacity"] == ok
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_choices_are_source_local_and_never_saved():
+    records = [
+        snapshot("Ranger 4 / Sorcerer 3", 7),
+        snapshot("Wizard 1", 1),
+        snapshot("Warlock 1", 1),
+    ]
+    first, second, third = progression.compare_progression(records)
+    assert first["progression"]["capacity"]["shared"]["counts"][:3] == [4, 3, 2]
+    rows = first["progression"]["selection"]
+    assert (rows["ranger"]["ceiling"], rows["sorcerer"]["ceiling"]) == (1, 2)
+
+    def names(group, state):
+        return {n for o in group["options"] if o["state"] == state for n in o["names"]}
+
+    assert "Fireball" in names(rows["sorcerer"], "higher")
+    assert "Mind Spike" in names(rows["sorcerer"], "missing_row")
+    wizard = second["progression"]["selection"]["wizard"]
+    assert wizard["prepared"] == 4 and wizard["cantrips"] == 3
+    assert "Sleep" in names(wizard, "collection")
+    assert "Sleep" not in names(wizard, "ordinary")
+    assert "Flaming Sphere" in names(wizard, "conflicting_classification")
+    assert third["progression"]["selection"]["warlock"]["ceiling"] == 1
+    assert all("progression" not in r.model_dump() for r in records)
+
+
+@pytest.mark.parametrize("omit", [True, False])
+def test_malformed_choices_preserve_capacity_and_retry(monkeypatch, omit):
+    calls = []
+
+    def lookup(data):
+        if "selection" in data["rank_lookup"]:
+            calls.append(data)
+            if omit and len(calls) == 1:
+                return {"otherwise": "outside", "sources": {}}
+            state = "available" if len(calls) == 1 else "collection"
+            return {
+                "otherwise": "outside",
+                "sources": {
+                    "bard": {
+                        "prepared": 2,
+                        "cantrips": 0,
+                        "ceiling": 2,
+                        "options": {"x": ["A", 1, state]},
+                    }
+                },
+            }
+        if "pools" in data["rank_lookup"]:
+            return {
+                "shared": {"rank": 4, "owners": ["bard"], "counts": [4, 3]},
+                "independent": {},
+            }
+        return {"total": 6, "bonus": 3}
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    a, b, c = progression.compare_progression([snapshot(), snapshot(), snapshot()])
+    assert a["progression"]["capacity"] and "selection" not in a["progression"]
+    assert b["progression"]["selection"] == c["progression"]["selection"]
+    assert len(calls) == 2 and set(calls[0]["rank_lookup"]) == {
+        "selection",
+        "ranks",
+        "total",
+    }
