@@ -516,9 +516,11 @@ def _limits(ranks, total):
 
 def compare_progression(snapshots):
     from .starting_skills import comparison
+    from .elective_choices import comparison as feats
 
     result = []
     comparisons = []
+    elections = []
     available = True
     for record in snapshots:
         view = record.model_dump(mode="json")
@@ -565,6 +567,8 @@ def compare_progression(snapshots):
                 view["progression"]["training"] = _training(keys, level, record.sheet)
             except _Unsupported:
                 pass
+            if record.sheet.elective_choices is not None:
+                elections.append((view["progression"], record.sheet))
             if record.sheet.starting_skills is not None:
                 comparisons.append((view["progression"], record.sheet))
             if "milestones" in view["progression"]:
@@ -585,11 +589,13 @@ def compare_progression(snapshots):
             continue
     # Optional comparisons must never starve other sheets of their progression.
     if available:
-        for current, sheet in comparisons:
-            try:
-                current.update(comparison(sheet))
-            except ValueError:
-                continue
-            except ApplicationStateConflictError:
-                break
+        try:
+            for check, wanted in ((comparison, comparisons), (feats, elections)):
+                for current, sheet in wanted:
+                    try:
+                        current.update(check(sheet))
+                    except ValueError:
+                        continue
+        except ApplicationStateConflictError:
+            pass
     return result

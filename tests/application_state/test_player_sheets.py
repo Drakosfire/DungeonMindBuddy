@@ -490,3 +490,22 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert previous["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human"]
     assert latest["sheet"]["skills"] == previous["sheet"]["skills"] == {"Insight": 7}
     assert all("training_awards" not in row["progression"] for row in rest)
+
+    from apps.live_control_server.services.elective_choices import inspect
+
+    identity = inspect(scholar.sheet)["identity"]
+    picks = [dict(source="human_versatile", rank=0, choice="feat_alert"),
+             dict(source="wizard_ability_feat", rank=4, choice="feat_grappler")]
+    promoted = dict(advanced, classes="Wizard 4", level=4, elective_choices=dict(**identity, choices=picks))
+    seventh = dict(sixth, operation_id=str(uuid4()), expected=6, sheet=promoted)
+    with pytest.raises(players.HTTPException) as exc:
+        save(seventh)
+    assert exc.value.status_code == 422
+    picks[1]["scores"] = {"str": 13}
+    earned = save(seventh)
+    assert save(seventh) == earned and save(sixth) == scholar
+    latest, *prior = players.compare_progression(history(scope, "pilot"))
+    assert [v["label"] for v in latest["progression"]["feats"]] == ["Magic Initiate", "Alert", "Grappler"]
+    assert all("feats" not in row["progression"] for row in prior)
+    assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
+    assert latest["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human", "Scholar"]

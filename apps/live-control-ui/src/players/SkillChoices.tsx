@@ -4,7 +4,7 @@ import type {Sheet,TrainingAward,TrainingChoice} from "./importSheet";
 
 type Menu=Pick<TrainingChoice,"program"|"domain"|"owner">&{
   count:number;allowed:string[];fixed:string[];labels:Record<string,string>;
-  grants?:string;electives?:Record<string,{label:string;repeatable:boolean}>
+  earned?:Elective[];grants?:string;electives?:Record<string,{label:string;repeatable:boolean}>
 };
 type Elective=[string,number,string];
 type Step={id:Elective;count:number;allowed:string[];label:string;insufficient:boolean};
@@ -25,23 +25,23 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
   world:string;catalog:Catalog;sheet:Sheet;set:(skills?:TrainingChoice)=>void;mark:(dirty:boolean)=>void
 }){
   const [attempt,load]=useState(0),[menu,show]=useState<Menu>(),[error,fail]=useState("");
-  const {classes,level,background,starting_skills:prior}=sheet;
+  const {classes,level,background,elective_choices,starting_skills:prior}=sheet;
   const [draft,pick]=useState<string[]>(),[extra,report]=useState<Elective[]>();
   const [past,remember]=useState<Earned[]>([]),[step,offer]=useState<Step>();
   const [current,choose]=useState<string[]>([]),[busy,wait]=useState(false),[problem,warn]=useState("");
   const pending=useRef<AbortController|null>(null);
   const {native_world_id,binding_version}=catalog;
-  const context={native_world_id,binding_version,classes,level,background};
+  const context={native_world_id,binding_version,classes,level,background,elective_choices};
   useEffect(()=>{
     if(!attempt)return;
     const controller=new AbortController(),signal=controller.signal;
     fail("");
     void api(world,"/starting-skills",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({native_world_id,binding_version,classes,level,background}),signal})
+      body:JSON.stringify({native_world_id,binding_version,classes,level,background,...(elective_choices?{species:sheet.species,subclasses:sheet.subclasses,elective_choices}:{})}),signal})
       .then(r=>r.json()).then(result=>{if(!signal.aborted)show(result);})
       .catch(e=>{if(!signal.aborted)fail(message(e));});
     return ()=>controller.abort();
-  },[world,native_world_id,binding_version,classes,level,background,attempt]);
+  },[world,native_world_id,binding_version,classes,level,background,attempt,elective_choices,sheet.species,sheet.subclasses]);
   useEffect(()=>()=>pending.current?.abort(),[]);
   function discard(){
     pending.current?.abort();pending.current=null;wait(false);warn("");offer(undefined);
@@ -49,7 +49,7 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
   }
   const stale=menu&&prior&&(menu.program!==prior.program||menu.domain!==prior.domain||menu.owner!==prior.owner||
     (prior.grants&&prior.grants.program!==menu.grants));
-  const core=draft??prior?.selected??[],electives=extra??electiveIds(prior);
+  const core=draft??prior?.selected??[],electives=menu?.earned??extra??electiveIds(prior);
   const selected=step?current:core;
   const domain=step??menu;
   function change(list:string[]){
@@ -110,7 +110,8 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
             onChange={e=>change(e.target.checked?[...selected,k]:selected.filter(v=>v!==k))}/>
             {menu.labels[k]}{!step&&menu.fixed.includes(k)&&<small> · {background}</small>}</label>;
         })}</div>}
-        {!step&&menu.electives&&<details>
+        {!step&&!!menu.earned?.length&&<small>Also choosing training from {menu.earned.map(([k])=>menu.electives?.[k]?.label).join(", ")}.</small>}
+        {!step&&!elective_choices&&menu.electives&&<details>
           <summary>Other training{electives.length?" · "+electives.length:""}</summary>
           <small>Report only feats already earned on this sheet.</small>
           {electives.map(([source,rank,id],i)=><div className="pc-row" key={id}>
