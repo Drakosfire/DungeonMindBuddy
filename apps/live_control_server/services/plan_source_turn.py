@@ -37,7 +37,7 @@ def prepare_turn_sources(managed_world_id, principal, *, revision_id, resumed_pl
 
 
 def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None,
-            retained_catalog=True):
+            retained_catalog=True, discovery_stack=None):
     """Resolve source ownership before optional Graph bootstrap, without body IO.
 
     Record storage uses evidence membership for both discovery and recovery.
@@ -57,7 +57,7 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
             managed_world_id=managed_world_id, principal=principal,
             revision_id=revision_id, repository=repository,
             resolve_identity=resolve_identity, parsed_cache=parsed_cache,
-            retained_catalog=retained_catalog,
+            retained_catalog=retained_catalog, discovery_stack=discovery_stack,
         )
     except NativeSourceHeadUnavailable:
         return None, t.NativeCorpusUnavailableV1(managed_world_id=managed_world_id,
@@ -70,7 +70,7 @@ def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
                              resolve_query=None, phase=nullcontext, allow_selective=False,
                              source_phase="plan_native_source_authority", query_phase="plan_native_statement_query"):
     """Prepare one admitted source scope and its optional Graph query."""
-    with phase("shared_source_graph_preparation"):
+    with phase("shared_source_graph_preparation"), ExitStack() as discovery:
         if (allow_selective and resolve_query is not None
                 and os.environ.get("DMB_SELECTIVE_PREPARATION") == "1"):
             selected = prepare_selective_query(
@@ -88,8 +88,13 @@ def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
                 managed_world_id=managed_world_id, failure_code="native_source_head_unavailable")
 
         with phase(source_phase):
-            source, authority = (prepare_source or prepare)(managed_world_id, principal,
-                revision_id=revision_id, resolve_identity=resolve_identity)
+            if prepare_source is None:
+                source, authority = prepare(managed_world_id, principal, revision_id=revision_id,
+                    resolve_identity=resolve_identity,
+                    discovery_stack=discovery if resolve_query is not None else None)
+            else:
+                source, authority = prepare_source(managed_world_id, principal,
+                    revision_id=revision_id, resolve_identity=resolve_identity)
         context, query = None, None
         if resolve_query is not None:
             if source is not None and source.authority != authority:
@@ -169,6 +174,7 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
                     managed_world_id=managed_world_id, principal=principal, revision_id=revision_id,
                     repository=repository if repository is not None else turn_source_repository(),
                     resolve_identity=resolve_identity, open_access=open_access, retained_catalog=not selective_only,
+                    discovery_stack=None if selective_only else stack,
                 )
         except NativeSourceHeadUnavailable:
             return None

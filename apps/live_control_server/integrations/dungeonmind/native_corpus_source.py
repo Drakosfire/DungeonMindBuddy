@@ -181,7 +181,8 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
 def prepare_native_source_context(*, managed_world_id, principal, revision_id=None,
                                   repository=None, resolve_identity=None, parsed_cache=None,
                                   open_access=None, retained_catalog=None,
-                                  record_evidence_ref_ids=None, record_source_revision=None):
+                                  record_evidence_ref_ids=None, record_source_revision=None,
+                                  discovery_stack: ExitStack | None = None):
     """Freeze membership in R and one coherent acquisition epoch, never latest IDs.
 
     Native source reads use Core's retained evidence catalog by default.
@@ -205,6 +206,10 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
     if bound.managed_world_id != managed_world_id:
         raise ValueError("Native source ownership differs from requested World")
     repo = repository if repository is not None else native.repository()
+    # Only a combined source and Graph preparation owns this synchronous scope.
+    # Core starts a fresh transaction for every head, epoch and membership read.
+    if discovery_stack is not None and type(repo) in (native._GraphRepository, native.GraphReadRepository):
+        discovery_stack.enter_context(repo.record_database.reuse_record_read_connection())
     space = bound.native_world_id
     if revision_id is None:
         head = repo.get_head(space)

@@ -158,8 +158,45 @@ def test_discovery_never_releases_mixed_authority(converted, monkeypatch, change
     assert connections[0].closed
 
 
+def _track_connections(lane, monkeypatch):
+    opened = []
+    connect = lane.repo.record_database.connect
+
+    def track():
+        conn = connect()
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(lane.repo.record_database, "connect", track)
+    return opened
+
+
+def test_failed_turn_query_releases_connection(converted, monkeypatch):
+    lane, _, api, advance = converted
+    _save(lane, api)
+    revision = advance("denied")
+    owner = bound(lane)
+    owner.provisioning_id = "test:turn"
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda: lane.repo)
+    opened = _track_connections(lane, monkeypatch)
+
+    def deny(source):
+        assert source.authority.revision_id == revision
+        assert len(opened) == 1 and not opened[0].closed
+        raise PermissionError("query denied")
+
+    with pytest.raises(PermissionError, match="query denied"):
+        plan_source_turn.prepare_source_and_graph(
+            lane.world.world_id, GM, resolve_identity=lambda _: owner, resolve_query=deny,
+        )
+    assert opened[0].closed
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == revision
+    assert len(opened) == 2 and opened[1].closed
+
+
 @pytest.mark.parametrize("selective", [False, True])
-def test_turn_discovery_follows_incoming_statement_without_export(converted, monkeypatch, selective):
+@pytest.mark.parametrize("pinned", [False, True])
+def test_turn_discovery_follows_incoming_statement_without_export(converted, monkeypatch, selective, pinned):
     from contextlib import nullcontext
     from dataclasses import replace
 
@@ -192,11 +229,14 @@ def test_turn_discovery_follows_incoming_statement_without_export(converted, mon
             None, native_source_context=prepared, native_query_mode=True, native_principal=GM,
         )
 
+    opened = _track_connections(lane, monkeypatch)
+
     context, query, source, authority = plan_source_turn.prepare_source_and_graph(
-        lane.world.world_id, GM, revision_id=revision, resolve_identity=lambda _: owner,
+        lane.world.world_id, GM, revision_id=revision if pinned else None, resolve_identity=lambda _: owner,
         resolve_query=resolve,
         allow_selective=True, phase=nullcontext,
     )
+    assert len(opened) == 1 and opened[0].closed
     assert source.authority == authority
     assert context.pinned.revision_id == authority.revision_id == revision
     assert query.discovered_entity_ids == (lane.ids["B"],)
