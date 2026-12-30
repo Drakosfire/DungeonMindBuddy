@@ -1010,6 +1010,7 @@ class NativeBodyNavigation:
 
     def _select_with_read_session(self, handles, source_session, *, conclude_if_terminal, admitted_passages,
                                   admitted_selection):
+        from application_state.agent_conversation.hybrid_action import resolved_target
         from application_state.agent_conversation.native_corpus import (
             NativeBodyReadAuthorizedV1, NativePublishedPassage, lexical_query_text, native_corpus_search_handle,
         )
@@ -1070,6 +1071,10 @@ class NativeBodyNavigation:
                 reuse_connection = None
 
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
+        page_target = (
+            resolved_target(view.turn.graph_context_execution.events)
+            if getattr(a.request, "world_question", False) else None
+        )
         completed_handles = set()
         next_search_grant = None
         next_passage_grants = admitted_passages
@@ -1161,6 +1166,7 @@ class NativeBodyNavigation:
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             transfer_budget=getattr(a, 'recap_transfer_budget', None),
                             captured_passages=self._captured_recap_passages,
+                            page_target=page_target,
                             pending_section_handles=frozenset(
                                 h for h in handles[index + len(direct_group):]
                                 if h.startswith('native-body:') and h in offered and h not in completed_handles

@@ -1816,10 +1816,15 @@ def _direct_recap_refs(fresh, source):
     return published, legacy if has_extent else [], adjacent
 
 
-def _direct_term_matches(access, references, token_batches):
+def _direct_term_searches(access, references, token_batches):
     for refs in batched(references, MAX_NATIVE_SPAN_SEARCH_CANDIDATES):
         for tokens in token_batches:
-            yield from search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches
+            yield search_admitted_native_spans(access, refs, tokens, max_matches=len(refs))
+
+
+def _direct_term_matches(access, references, token_batches):
+    for search in _direct_term_searches(access, references, token_batches):
+        yield from search.matches
 
 
 def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
@@ -1953,12 +1958,21 @@ def _prefetch_direct_recap_matches(fresh, query, recaps, *, trace=None):
 
 
 def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
-                           pending_section_handles=frozenset(), adjacent=(), prefetched_matches=None):
+                           pending_section_handles=frozenset(), adjacent=(), prefetched_matches=None,
+                           fallback_query=None):
     revision = source.source_revision
     source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
     term_batches = _direct_recap_term_batches(fresh, source_key, query)
     if not term_batches:
         return None
+    if prefetched_matches is None and fallback_query:
+        searches = tuple(_direct_term_searches(fresh.access, published, term_batches))
+        prefetched_matches = tuple(match for search in searches for match in search.matches)
+        # A partial term lookup is not a verified miss. Preserve any original
+        # hits, including ones the transfer budget will later reject.
+        if searches and not prefetched_matches and all(search.complete for search in searches):
+            fallback_batches = _direct_recap_term_batches(fresh, source_key, fallback_query)
+            prefetched_matches = _direct_term_matches(fresh.access, published, fallback_batches)
     if prefetched_matches is None:
         prefetched_matches = _direct_term_matches(fresh.access, published, term_batches)
     pins = {}
@@ -2063,12 +2077,13 @@ def _ordinary_passages(fresh, sources, budget):
 
 
 def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
-                        pending_section_handles=frozenset()):
+                           pending_section_handles=frozenset(), page_target=None):
     from application_state.agent_conversation.corpus_source_search import terms
 
     query = set(terms(user_text))
     if not query:
         return None
+    fallback_query = None
     if _registry_page(source):
         from .native_source_coverage import current_page_passages
 
@@ -2080,6 +2095,14 @@ def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, c
         (_, candidates, size), = pages.values()
         if not reserve_transfer._register_page(source.source_artifact, source.source_revision, size):
             return None
+        if page_target is not None and page_target.document_title.strip() and page_target.subject.strip():
+            revision = source.source_revision
+            key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+            title, _, _ = fresh.source_presentation.get(key, (None, None, None))
+            if title and title != "Source name unavailable" and title.casefold() == page_target.document_title.strip().casefold():
+                resolved = set(terms(f"{page_target.subject} {page_target.question}"))
+                if resolved - query:
+                    fallback_query = resolved
         adjacent = ()
     elif not is_recap_artifact(source.source_artifact):
         key = source.source_artifact.source_artifact_id, source.source_revision.source_revision_id
@@ -2092,7 +2115,8 @@ def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, c
         return None
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
     nomination = _nominate_direct_recap(fresh, source, query, candidates, budget=budget,
-        captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
+        captured_passages=captured_passages, pending_section_handles=pending_section_handles,
+        adjacent=adjacent, fallback_query=fallback_query)
     if nomination is None:
         return None
     passage = nomination.reusable_passage()
@@ -2154,7 +2178,7 @@ class DirectNativeSourceBatch:
     worldbuilding_group_limit = published_group_limit
 
     def __init__(self, prepared, authority, scope, *, reserve_transfer=None, transfer_budget=None,
-                 captured_passages=None, pending_section_handles=frozenset()):
+                 captured_passages=None, pending_section_handles=frozenset(), page_target=None):
         self.prepared = prepared
         self.authority = authority
         self.ordinary_budget = (transfer_budget or reserve_transfer or
@@ -2163,6 +2187,7 @@ class DirectNativeSourceBatch:
         self.transfer_budget = transfer_budget
         self.captured_passages = captured_passages
         self.pending_section_handles = pending_section_handles
+        self.page_target = page_target
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -2329,7 +2354,8 @@ class DirectNativeSourceBatch:
         budget = (self.reserve_transfer if _registry_page(eligible) or is_recap_artifact(eligible.source_artifact)
                   else self.ordinary_budget)
         result = _read_selected_passage(fresh, eligible, user_text, reserve_transfer=budget,
-            captured_passages=self.captured_passages, pending_section_handles=self.pending_section_handles)
+            captured_passages=self.captured_passages, pending_section_handles=self.pending_section_handles,
+            page_target=self.page_target)
         if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during the selected passage read')
         _guest_access(self.prepared.principal, self.authority.managed_world_id)

@@ -903,6 +903,78 @@ def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, applicat
         assert len([row for row in navigation().offered() if row.kind == DIRECT_PAGE_PASSAGE_KIND]) == 1
 
 
+
+def test_direct_page_context_only_fills_a_confirmed_no_match(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn,
+):
+    from contextlib import ExitStack
+    from dataclasses import replace
+    from application_state.agent_conversation.hybrid_action import EvidenceTarget
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
+        "Indigo heard the bell at dusk.\n\nViolet crossed the river at dawn.\n\nNo other reports."
+    ))
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    key, = context.direct_source_index
+    target = EvidenceTarget(document_title="Test Source", subject="Indigo", question="When did Indigo hear the bell?")
+    followup = "When was that? Cite the passage."
+    original_search = reader.search_admitted_native_spans
+    calls = []
+
+    def search(access, refs, terms, **params):
+        calls.append(terms)
+        return original_search(access, refs, terms, **params)
+
+    monkeypatch.setattr(reader, "search_admitted_native_spans", search)
+
+    def read(text, page_target):
+        budget = reader.NativeRecapTransferBudget(lambda: context.access)
+        with ExitStack() as scope:
+            batch = reader.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=budget,
+                                                   page_target=page_target)
+            return batch.read(source_artifact_id=key[0], source_revision_id=key[1], content_sha256=key[2],
+                              user_text=text)
+
+    assert read(followup, None) is None
+    original_terms = list(calls)
+    assert original_terms and not any("indigo" in group for group in original_terms)
+    calls.clear()
+    catalog, excerpt = read(followup, target)
+    assert excerpt.text.strip() == "Indigo heard the bell at dusk."
+    assert catalog.source.revision.content_sha256 == key[2]
+    assert calls[:len(original_terms)] == original_terms
+    assert any("indigo" in group for group in calls[len(original_terms):])
+    assert reader.reopen_published_recap_passage(
+        context, authority=context.authority, catalog=catalog, principal=principal,
+    ) == excerpt.text
+
+    calls.clear()
+    _, literal = read("Where did Violet cross the river?", target)
+    assert literal.text.strip() == "Violet crossed the river at dawn."
+    assert calls and not any("indigo" in group for group in calls)
+    calls.clear()
+    assert read(followup, target.model_copy(update={"document_title": "Another Page"})) is None
+    assert calls == original_terms
+
+    with monkeypatch.context() as incomplete:
+        incomplete.setattr(reader, "search_admitted_native_spans",
+                            lambda *args, **kwargs: replace(search(*args, **kwargs), complete=False))
+        calls.clear()
+        assert read(followup, target) is None
+        assert calls == original_terms
+
+    pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
+    calls.clear()
+    assert read(followup, target) is None
+    assert not calls
+
+
 def test_searches_last_saved_passage_without_whole_page(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
