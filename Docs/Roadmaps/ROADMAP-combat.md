@@ -7,8 +7,10 @@ covers held and proposed classes together. Show the worker's current
 score checks under Ability scores on each saved revision. [Live verification](../Reports/REPORT-rank-projection.md#live-entry-checks)
 matched all twelve test classes. The initial sheet took 28 ms and
 eleven switches took 14–18 ms with zero later changes at sampling.
-Compute ordinary and separate slot capacity next. Leave printed
-readings, current balances and advancement decisions separate.
+[Slot capacity](https://github.com/Drakosfire/RulesIngestion/pull/441)
+uses the saved class ranks. Compare it in Spells, keeping the current
+balance and the separate uniform-tier schedule distinct. Preserve
+unresolved combined ranks and existing spending behavior.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

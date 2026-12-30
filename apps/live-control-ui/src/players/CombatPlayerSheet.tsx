@@ -107,7 +107,7 @@ function SpellOffers(props:SpellProps&{visible:boolean}){
   const ready=prepared?.spells?.peek();
   const rows=offers?.key===key?offers.rows:ready&&ready.version===version?ready.rows:undefined;
   return <>
-    <Spells reading={reading} raw={record.sheet.spellcasting} combat
+    <Spells record={record} reading={reading} raw={record.sheet.spellcasting} combat
       balance={live&&<small>{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></small>}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{

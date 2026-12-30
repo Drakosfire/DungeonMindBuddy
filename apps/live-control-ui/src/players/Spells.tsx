@@ -1,3 +1,4 @@
+import type {SlotCapacity,Snapshot} from "./api";
 import type {Reading} from './Reading';
 import {SpellRow,type SpellAction} from '../spells/SpellRow';
 import type {Spell} from '../spells/reference';
@@ -30,12 +31,26 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
   });
 }
 
-export function Spells({reading,raw,action,description,balance,combat}:{reading?:Reading;raw:string;balance?:React.ReactNode;combat?:boolean;
+function Capacity({value}:{value:SlotCapacity}){
+  const {shared,independent}=value;
+  const name=(owner:string)=>owner.charAt(0).toUpperCase()+owner.slice(1);
+  const slots=(tier:number,count:number)=>`L${tier} × ${count}`;
+  return <div>
+    {shared&&<div><small title={shared.owners.map(name).join(" + ")}><b>SRD slot capacity</b> · {"held" in shared?
+      "Shared slots need a rounding ruling":
+      shared.counts.flatMap((v,i)=>v==null?[]:[slots(i+1,v)]).join(" · ")}</small></div>}
+    {Object.entries(independent).map(([key,[tier,count]])=>
+      <div key={key}><small><b>SRD {name(key)} slot capacity</b> · {slots(tier,count)}</small></div>)}
+  </div>;
+}
+
+export function Spells({reading,raw,action,description,balance,combat,record}:{record?:Snapshot;reading?:Reading;raw:string;balance?:React.ReactNode;combat?:boolean;
   description?:(id:string)=>string|undefined;
   action?:(id:string)=>SpellAction|undefined}){
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
-  if(!rows.length&&!lines.length)return null;
+  const capacity=record&&record.progression?.total===record.sheet.level?record.progression?.capacity:undefined;
+  if(!rows.length&&!lines.length&&!capacity)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
   // The printed position preserves inspection and keyboard focus only.
   // Every action still comes from the verified span and current offer.
@@ -43,6 +58,7 @@ export function Spells({reading,raw,action,description,balance,combat}:{reading?
   const key=(i:number,name:string)=>JSON.stringify([i,name]);
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
     <details open><summary>Spells{balance}</summary>
+    {capacity&&<Capacity value={capacity}/>}
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map((spell,i)=>
       <SpellRow key={combat&&printed[i]===spell.name?key(i,spell.name):spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):

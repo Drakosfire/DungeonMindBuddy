@@ -125,3 +125,26 @@ Both listed Barbarian and Rogue and showed the Fighter alternative
 as met. Unmet current requirements and partially missing observations
 were verified in isolated worker and UI tests. No live mutations.
 The check remains advisory.
+
+## Slot capacity
+
+[Worker 109](https://github.com/Drakosfire/RulesEngine/pull/109) admits
+the exact [capacity program](https://github.com/Drakosfire/RulesIngestion/pull/441).
+Place that program.json in the same progression.json path. Run the
+[capacity replay](https://github.com/Drakosfire/RulesIngestion/pull/442)
+and tests/test_rank_release.py with its matching worker. The two prior
+payloads still return the same answers. [The catalog](https://github.com/Drakosfire/RulesIngestion/pull/443)
+records capacity evidence separately from execution.
+
+The roster caches only public schedules keyed by ranks and total.
+Each revision carries the resulting comparison to the existing Spells
+section. Blank recorded spellcasting can still show capacity. No
+payment, offer, permission, sheet revision or current balance changes.
+A missing or malformed response leaves the existing sheet intact.
+
+At 340 CSS pixels a sample live balance of 1/4 stayed in the header.
+Ordinary L1 × 4, L2 × 3 and L3 × 2 occupied one line with the independent
+Warlock L1 × 2 below. At 360 pixels the unresolved rounding text
+wrapped without obscuring the separate schedule. At 1150 pixels both
+capacity lines stayed together above the spell list. Changing from
+the temporary sheet to a saved reading needs no extra capacity fetch.

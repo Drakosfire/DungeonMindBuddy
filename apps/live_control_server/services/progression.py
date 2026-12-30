@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, PositiveInt, ValidationError
 
 from application_state.errors import ApplicationStateConflictError
 
@@ -84,6 +84,47 @@ def _entry(ranks, total, abilities):
     return row.model_dump(exclude={"at_cap"})
 
 
+class _Shared(BaseModel, strict=True, extra="forbid"):
+    owners: list[str] = Field(min_length=1)
+    rank: PositiveInt
+    counts: list[PositiveInt | None] = Field(min_length=1)
+
+
+class _Held(BaseModel, strict=True, extra="forbid"):
+    owners: list[str] = Field(min_length=2)
+    held: bool
+
+
+class _Capacity(BaseModel, strict=True, extra="forbid"):
+    shared: _Shared | _Held | None
+    independent: dict[str, list[PositiveInt]]
+
+
+@lru_cache(maxsize=512)
+def _capacity(ranks, total):
+    # Only rank coordinates are cache keys. A remaining balance is never an input.
+    data = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "pools": True}}
+    )
+    try:
+        row = _Capacity.model_validate(data)
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    owners = row.shared.owners if row.shared else []
+    if (
+        len(set(owners)) != len(owners)
+        or set(owners) & row.independent.keys()
+        or not (set(owners) | row.independent.keys()) <= dict(ranks).keys()
+        or any(len(pair) != 2 for pair in row.independent.values())
+        or isinstance(row.shared, _Held)
+        and not row.shared.held
+        or isinstance(row.shared, _Shared)
+        and (not any(row.shared.counts) or row.shared.rank > total)
+    ):
+        raise _Unsupported
+    return row
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -103,6 +144,9 @@ def compare_progression(snapshots):
             entry = _entry(keys, level, record.sheet.abilities)
             if entry:
                 view["progression"]["entry"] = entry
+            capacity = _capacity(keys, level)
+            if capacity.shared or capacity.independent:
+                view["progression"]["capacity"] = capacity.model_dump()
         except _Unsupported:
             continue
         except ApplicationStateConflictError:
