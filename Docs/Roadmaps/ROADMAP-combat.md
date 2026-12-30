@@ -1,5 +1,25 @@
 # Combat Tracker
 
+### H4 and H5 · Conditional first-level obligations
+
+**Goal** · Prove the eight conditional [clauses](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/clauses.txt) in the existing isolated service replay.
+
+1. Reconcile twelve sheets, 84 list spells and 38 weapons. Test grants
+   independently of slots and item identity independently of names.
+2. Check legal recipients and origins, V/S/M, armor, substitutions,
+   stock and action, trigger and payment choices before committing.
+3. Continue casting and effects on their own clocks. Check Alarm,
+   Speak with Animals, Bless and Mage Armor, including focus, overlap,
+   interruption, independent recipients, restart and expiry.
+4. Test Magic Initiate selection, distinct prices, recovery and one
+   replacement on observed level gain with Brin, Lyra, Vesper and Rime.
+5. Test Rowan's Dagger and Handaxe, alternate Light instances, costs
+   and Nick. Preserve the normal Attack and reaction paths.
+
+Freeze the compiler and engine for transfer. Require negative controls,
+reload, retry and Undo. Link evidence in the single catalog without
+promoting held payloads. Keep production, inference and map reasoning out.
+
 ### H4 and H5 · Shared first-level obligations
 
 **Goal** · Prove all 45 shared obligations in the [existing inventory](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/foundations/party/clauses.txt).
