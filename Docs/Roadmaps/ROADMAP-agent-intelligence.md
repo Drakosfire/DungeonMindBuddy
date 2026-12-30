@@ -6,6 +6,8 @@
 
 **Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
+**In review · Saving a brainstorm.** The Elderwyld prep check chose the right action on all three requests but delivered only the chat response. The two proposed ordinary pages included recap identifiers. Keep session and campaign binding exclusive to the recap class. Verify the implicit and explicit saves, chat-only control and Undo before release. Assess Make routing separately.
+
 This is the single delivery plan for Think With Me. Reconciled against main `61c3554ce`. The scores below belong to the recorded builds. The [original experiment plan](ROADMAP-think-with-me.md) preserves prior decisions and protocols.
 
 | Phase | What shipped or was demonstrated | What remains |

@@ -183,11 +183,10 @@ def _describe_creation(data):
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
-    if output.kind != "recap" and (output.session_literal is not None or output.background_campaigns):
-        raise ValueError("Session evidence allowed only for a recap")
     if output.mode in _QUESTIONS:
         if (output.markdown or output.title or output.kind != "document"
-                or output.session is not None or output.campaign is not None):
+                or output.session is not None or output.campaign is not None
+                or output.session_literal is not None or output.background_campaigns):
             raise ValueError("A material request cannot supply prose or document arguments")
         return _QUESTIONS[output.mode], {}
     if output.mode == "copy_reply":
@@ -200,8 +199,12 @@ def _materialize(raw, state):
             or "\x00" in body or "\r" in body or _unsupported(body) or markdown_lossy_diagnostics(body)
             or pages.presentation.leading_yaml(body)):
         raise ValueError("Unsafe or missing document content")
-    if output.kind != "recap" and (output.session is not None or output.campaign is not None):
-        raise ValueError("Session binding allowed only for a recap")
+    if output.kind != "recap":
+        # Prep and lore can mention a session without being records of play.
+        # Only the typed recap branch can bind campaign or session metadata.
+        output = output.model_copy(update=dict(
+            session=None, session_literal=None, background_campaigns=[], campaign=None,
+        ))
     return (output, body), {}
 
 

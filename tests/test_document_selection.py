@@ -297,3 +297,16 @@ def test_after_insertion_cursor_allows_only_null_move_destination():
     assert CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id=None)))
     with pytest.raises(ValueError):
         CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id="paragraph1")))
+
+
+@pytest.mark.parametrize("mode,body", [("blank", ""), ("copy_reply", "Exact — text.\n")])
+def test_ordinary_creation_projects_metadata_without_rewriting_body(mode, body):
+    from apps.live_control_server.services.conversation_document import _materialize
+    args = dict(mode=mode, title="Session prep", kind="document", session=33,
+                session_literal="33", campaign="C20", background_campaigns=[], markdown="")
+    state = {"completed_exchanges": [{"earlier_reply": "Exact — text.\n"}]}
+    (result, saved), _ = _materialize(args, state)
+    assert saved == body
+    assert (result.session, result.session_literal, result.campaign) == (None, None, None)
+    with pytest.raises(ValueError):
+        _materialize(args | {"markdown": "Replacement"}, state)
