@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "31703a00ee6a583bc355907eaaf820756daa630f70428d9722ad49fffd069ef5"
+        == "8dea94f04dbc2bbb76f0ea1a946bb087a02fd5a9a39cb493ecc6558341adb76f"
     )
 
 
@@ -171,3 +171,52 @@ def test_roster_rechecks_access_and_binding_after_comparison(monkeypatch, pc, vi
         players.roster(None, Response(), "test", pc, view)
     assert denied.value.status_code == 409
     assert calls == ["test"] * 4
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_entry_is_revision_local_and_requires_every_held_group():
+    records = [snapshot() for _ in range(3)]
+    for i, (r, cha) in enumerate(zip(records, [12, None, 13], strict=True)):
+        r.revision = i + 1
+        r.sheet.abilities = dict(str=8, dex=13, cha=cha, wis=13)
+    original = [r.model_dump(mode="json") for r in records]
+    rows = progression.compare_progression(records)
+    for row, expected in zip(rows, [False, None, True], strict=True):
+        entry = row["progression"]["entry"]
+        assert entry["checks"]["fighter"]["met"] is True
+        assert entry["checks"]["monk"]["met"] is True
+        assert entry["checks"]["bard"]["met"] is expected
+        assert entry["candidates"]["monk"] is expected
+        assert set(entry["candidates"]) == set(entry["checks"]) - {"bard", "fighter"}
+    assert original == [r.model_dump(mode="json") for r in records]
+    capped = snapshot("Wizard 20", 20)
+    capped.sheet.abilities = {"int": 18}
+    assert "entry" not in progression.compare_progression([capped])[0]["progression"]
+
+
+def test_bad_entry_preserves_bonus(monkeypatch):
+    item = snapshot()
+    item.sheet.abilities = {"dex": 14}
+
+    def ask(payload):
+        if "scores" not in payload["rank_lookup"]:
+            return {"bonus": 3, "total": 6}
+        return {
+            "minimum": 13,
+            "checks": {},
+            "candidates": {"extra": True},
+            "at_cap": False,
+        }
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    assert progression.compare_progression([item])[0]["progression"] == dict(
+        total=6, bonus=3
+    )
+
+    def down(_):
+        raise ApplicationStateConflictError("test")
+
+    monkeypatch.setattr(attack_worker, "ask", down)
+    assert progression.compare_progression([item])[0]["progression"] == dict(
+        total=6, bonus=3
+    )

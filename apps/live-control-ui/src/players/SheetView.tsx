@@ -1,5 +1,6 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
+import type {EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
 
@@ -39,6 +40,23 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
+function EntryScores({entry}:{entry:EntryCheck}){
+  const {minimum,checks,candidates}=entry;
+  const title=(key:string)=>key.charAt(0).toUpperCase()+key.slice(1);
+  const passing=Object.keys(candidates).filter(k=>candidates[k]===true).map(title);
+  return <details className="pc-entry">
+    <summary>Multiclass requirements</summary>
+    <div><b>New classes meeting the score check</b> · {passing.join(", ")||"None confirmed"}</div>
+    <p>Each current class and the new class need {minimum} or higher in the abilities shown.</p>
+    {Object.entries(checks).sort(([a],[b])=>Number(a in candidates)-Number(b in candidates)).map(([key,group])=>
+      <div key={key} className="pc-line">
+        <span>{title(key)}{!(key in candidates)&&" (current)"}</span>
+        <span>{group.fields.map(f=>f.slice(0,3).toUpperCase()).join(group.mode==="all"?" and ":" or ")}
+          {" · "}{group.met===null?"Missing score":group.met?"Met":"Too low"}</span>
+      </div>)}
+  </details>;
+}
+
 export function CharacterSheet({pending=false,turnPending=false,commands,...props}:SheetProps){
   const [inventoryBar,setInventoryBar]=useState<HTMLDivElement|null>(null);
   const identity="opening" in props?null:JSON.stringify([props.world,props.catalog.native_world_id,
@@ -107,6 +125,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     </b></div>
     <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
+    {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>

@@ -187,3 +187,7 @@
   .pc.combat-player .printed-strike .strike-options button.item-verb{padding-inline:1px}
 }
 .combat-player .pc-reading-pending{margin:6px 0}
+
+.pc-paper .pc-entry>summary{font:inherit;color:#812f27;font-weight:600}
+.pc-paper .pc-entry p{margin:5px 0}
+.pc-paper .pc-entry .pc-line{padding:2px 0;flex-wrap:wrap;row-gap:0}
