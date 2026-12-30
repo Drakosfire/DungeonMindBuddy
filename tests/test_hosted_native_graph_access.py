@@ -9181,7 +9181,7 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         assert menus(1,class_path=dict(order=["pilot","scout"])).status_code == 422
         assert hosted.client.request(
             "POST",path+"/starting-skills",session=session,origin=FRONTEND_ORIGIN,
-            json=dict(query,view="spells",background="Sage"),
+            json=dict(query,classes="Wizard 1",level=1,view="spells",background="Sage"),
         ).status_code == 422
     assert spell_checks == ([("Pilot 3", 3)] if expected == 200 else [])
     paths = []
