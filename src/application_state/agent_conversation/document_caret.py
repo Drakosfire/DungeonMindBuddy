@@ -1,5 +1,6 @@
 """Verify the original Build editor before one inline insertion or exact replacement."""
 from dataclasses import dataclass
+from itertools import permutations
 import json
 
 from application_state.build_proposal.prose_catalog import freeze_build_prose_catalog, resolve_draft_caret
@@ -55,10 +56,22 @@ class OpenPageReplacement(SavedBuildTarget):
         from .document_patch import Patch
 
         self.verify(turn, page, pointer_revision, markdown)
-        if (not self.reference.strip() or not self.original.strip() or not self.replacement.strip()
-                or any(part not in turn.user_text for part in (self.reference, self.original, self.replacement))
-                or self.reference in self.original or self.reference in self.replacement):
+        # Each literal needs its own occurrence. A destination inside the
+        # replacement cannot grant permission to edit the open page.
+        parts = (self.reference, self.original, self.replacement)
+        if not all(part.strip() for part in parts):
             raise Conflict("Expected an explicit open page and literal replacement")
+        for order in permutations(parts):
+            start = 0
+            for part in order:
+                index = turn.user_text.find(part, start)
+                if index < 0:
+                    break
+                start = index + len(part)
+            else:
+                break
+        else:
+            raise Conflict("Expected separate destination and patch literals")
         patch = Patch(target="named", title=page.title, operation="replace",
                       original=self.original, replacement=self.replacement)
         try:

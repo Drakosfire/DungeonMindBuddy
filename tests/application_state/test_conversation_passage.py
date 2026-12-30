@@ -2282,7 +2282,8 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
 
 
 @pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "source_race", "adventure", "build_collision",
-                                  "caret_replace", "caret_followup", "caret_missing", "caret_duplicate", "caret_unbound",
+                                  "caret_replace", "caret_followup", "caret_overlap", "caret_repeated",
+                                  "caret_missing", "caret_duplicate", "caret_unbound",
                                   "caret_fabricated", "caret_replace_stale", "caret_replace_dirty",
                                   "caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf",
                                   "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
@@ -2326,7 +2327,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
 
         chat.edit = dict(target="cursor", title="", operation="insert_at_caret",
                          first_id=None, last_id=None, replacement="Bird")
-        if mode in ("caret_replace", "caret_followup", "caret_missing", "caret_duplicate", "caret_unbound",
+        if mode in ("caret_replace", "caret_followup", "caret_overlap", "caret_repeated",
+                    "caret_missing", "caret_duplicate", "caret_unbound",
                     "caret_fabricated", "caret_replace_stale", "caret_replace_dirty"):
             quote = "Absent." if mode == "caret_missing" else "Alpha."
             payload["message"] = f"Edit this Build page. Replace “{quote}” with “Beta.” Save it."
@@ -2363,6 +2365,12 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                     observed_reply_id=previous["turn_id"])
                 payload["message"] = "On the page I have open, swap 'Alpha.' for 'Beta.' now."
                 chat.edit.update(page_reference="the page I have open")
+            if mode in ("caret_overlap", "caret_repeated"):
+                payload["message"] = "Replace ‘Alpha.’ with ‘this page’"
+                chat.edit.update(page_reference="this page", replacement="page")
+                if mode == "caret_repeated":
+                    payload["message"] += " on this page."
+                    chat.edit.update(replacement="this page")
             if mode == "caret_unbound":
                 payload["message"] = "Replace “Alpha.” with “Beta.”"
             if mode == "caret_fabricated":
@@ -2500,9 +2508,11 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         if mode in ("caret_plan", "caret_collision"):
             assert service.snapshot_plan(plan_key).markdown == adventure
             assert "insert_at_caret" in chat.instructions
-        if mode in ("caret_replace", "caret_followup", "caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
+        if mode in ("caret_replace", "caret_followup", "caret_repeated", "caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
             assert events[-1] == "result", events
             expected = source + "Bird" if mode == "caret_eof" else "AlBirdpha. Private other paragraph."
+            if mode == "caret_repeated":
+                expected = "this page Private other paragraph."
             if mode in ("caret_replace", "caret_followup"):
                 assert chat.calls.count(("writer",)) == 1
                 expected = "Beta. Private other paragraph."
