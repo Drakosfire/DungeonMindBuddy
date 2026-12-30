@@ -22,7 +22,7 @@ function electiveIds(choices?:TrainingChoice):Elective[]{
 }
 
 export function SkillChoices({world,catalog,sheet,set,mark}:{
-  world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;mark:(dirty:boolean)=>void
+  world:string;catalog:Catalog;sheet:Sheet;set:(skills?:TrainingChoice)=>void;mark:(dirty:boolean)=>void
 }){
   const [attempt,load]=useState(0),[menu,show]=useState<Menu>(),[error,fail]=useState("");
   const {classes,level,background,starting_skills:prior}=sheet;
@@ -67,7 +67,7 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
     if(!menu||pending.current)return;
     const {owner,program,domain,grants}=menu;
     const selection:TrainingChoice={owner,program,domain,selected:menu.allowed.filter(k=>core.includes(k))};
-    if(!grants){set({...sheet,starting_skills:selection});discard();return;}
+    if(!grants){set(selection);discard();return;}
     const picks=[...past];
     if(step){
       const [source,rank,witness]=step.id;
@@ -87,7 +87,7 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
         const match=prior?.grants?.awards.find(a=>a.source===source&&a.rank===rank&&a.witness===witness);
         remember(picks);offer(result.next);choose(match?.selected.filter(k=>result.next.allowed.includes(k))??[]);
       }else if(result.complete){
-        set({...sheet,starting_skills:selection});discard();
+        set(selection);discard();
         if(result.complete.training_pending)warn("Choose a subclass to check its training.");
       }else warn("Training unavailable. Try again.");
     }catch(e){if(!controller.signal.aborted)warn(message(e));}
@@ -133,6 +133,6 @@ export function SkillChoices({world,catalog,sheet,set,mark}:{
       {problem&&<p role="alert">{problem}</p>}
       {draft&&<button type="button" onClick={discard}>Discard skills</button>}
     </>}
-    {prior&&!draft&&<button type="button" onClick={()=>{discard();set(untrained(sheet));}}>Clear skill choices</button>}
+    {prior&&!draft&&<button type="button" onClick={()=>{discard();set();}}>Clear skill choices</button>}
   </details>;
 }

@@ -257,7 +257,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           {draft.level===1&&
             <fieldset className="pc-wide" disabled={selecting}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={building}><SkillChoices world={world} catalog={catalog} sheet={draft} set={setDraft} mark={markSkills}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={building}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+              set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses])}/></fieldset>}</>}/>}
         {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
         {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutChoices(draft))),level:null}:draft}/>}
