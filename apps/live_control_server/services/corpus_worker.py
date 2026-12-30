@@ -196,8 +196,32 @@ def process(root, work, saved, operation, current):
                 recovered = None
             if recovered is not None:
                 rows[key] = recovered
+
+    def finish():
+        return current() and complete_document_work(
+            work,
+            lambda conn, _: operations.transition(work.work_id, "finished", run, conn),
+        )
+
+    plan = digest([PROFILE, run, version, "expected"])
+    expected = journal.read_publication_assessment(work.work_id, plan)
+    if (
+        expected is not None
+        and operation["state"] == "publishing"
+        and (
+            set(rows) == {("source_observation", k) for k in expected["keys"]}
+            and all(r.state in {"published", "rejected"} for r in rows.values())
+        )
+    ):
+        return finish()
     active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
     result = _read(work, operation, active, earlier, current, manifest, verify)
+    keys = [f"hold:{i}" for i in range(len(result.admission.holds))]
+    keys += ["claim:" + f.local_id for f in result.admission.findings]
+    if len(set(keys)) != len(keys) or expected is not None and expected["keys"] != keys:
+        raise ValueError("Inconsistent corpus publication plan")
+    if expected is None:
+        journal.save_publication_assessment(work.work_id, plan, {"keys": keys})
     operations.transition(work.work_id, "publishing", run)
 
     def authorize(world, space=None):
@@ -289,6 +313,4 @@ def process(root, work, saved, operation, current):
                 replace(row, state="deferred", payload={"reason": "native_pin_changed"})
             )
             return False
-    return current() and complete_document_work(
-        work, lambda conn, _: operations.transition(work.work_id, "finished", run, conn)
-    )
+    return finish()

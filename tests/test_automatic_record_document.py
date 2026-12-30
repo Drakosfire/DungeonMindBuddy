@@ -527,6 +527,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         patch.setattr(corpus_worker.commit,"save_publication_candidate",lost)
         with pytest.raises(ConnectionError,match="lost app"):
             worker_entry.read_markdown_import(tmp_path,job)
+    def changed_history(*args):
+        raise ValueError("Corpus history changed")
+    monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
     assert worker_entry.read_markdown_import(tmp_path,job)
     assert len(calls)==1
     assert ops.get_operation(job.work_id)["state"]=="finished"
