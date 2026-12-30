@@ -55,14 +55,55 @@ def _rubric(key, check):
     )
 
 
+SELECT = (
+    "Each group starts a separate conversation. Read in order. For every answer "
+    "select the one-based line number that best supports your observation and name "
+    "the next GM decision it enables or the first necessary repair. Only judge "
+    "what was delivered. Line numbers are supplied by the evaluator."
+)
+
+
+def _lines(answer):
+    return {
+        str(i): line for i, line in enumerate(answer.splitlines(), 1) if line.strip()
+    }
+
+
+def _line_notes(packet, order):
+    numbered = [
+        [dict(row, answer=_lines(row["answer"])) for row in group] for group in packet
+    ]
+    choices = {row["id"]: row["answer"] for group in numbered for row in group}
+    schema = obj(
+        {
+            k: obj(
+                {
+                    "line": {"type": "string", "enum": list(choices[k])},
+                    "next_decision_or_repair": TEXT,
+                }
+            )
+            for k in order
+        }
+    )
+    return numbered, choices, schema
+
+
 def quick_review(
-    root, cases, guide, verified, *, replay=False, allow_private_review=False
+    root,
+    cases,
+    guide,
+    verified,
+    *,
+    replay=False,
+    allow_private_review=False,
+    select_lines=False,
 ):
     """Inside an admitted run only. Caller verifies traces, effects and delivery."""
     require(
         type(replay) is bool and (replay or allow_private_review is True),
         "Private reader authorization required before assessment",
     )
+    require(type(select_lines) is bool, "Invalid observation mode")
     schedule = elderwyld.schedule(cases, quick=True)
     ids = [k for group in schedule for k, _ in group]
     require(set(verified) == set(ids), "Incomplete or unexpected results")
@@ -90,15 +131,26 @@ def quick_review(
     def review(i):
         packet = groups if i == 0 else groups[::-1]
         order = [r["id"] for group in packet for r in group]
+        if select_lines:
+            observation_packet, choices, schema = _line_notes(packet, order)
+        else:
+            observation_packet, schema = packet, obj(dict.fromkeys(order, NOTES))
         notes, first = consult(
             root,
             f"notes-{i}",
-            READ,
-            packet,
-            obj(dict.fromkeys(order, NOTES)),
+            SELECT if select_lines else READ,
+            observation_packet,
+            schema,
             replay=replay,
         )
         for k in order:
+            if select_lines:
+                selection = notes[k]["line"]
+                require(selection in choices[k], "Unbound line")
+                notes[k] = dict(
+                    quote=choices[k][selection],
+                    next_decision_or_repair=notes[k]["next_decision_or_repair"],
+                )
             phrase = notes[k]["quote"]
             require(text(phrase) and phrase in verified[k]["answer"], "Unbound quote")
         rubric = obj({k: _rubric(k, checks[k]) for k in order})
