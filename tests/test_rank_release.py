@@ -2236,6 +2236,8 @@ def test_sheet_roster_transfer_at_every_source_rank():
             choices=spell_rosters.menu(sheet.classes,rank)
             menu=choices["sources"][owner]
             assert menu["rank"]==rank and menu["book"]==src["requires_collection"]
+            assert menu["change"]==prog["selection"]["changes"][owner]
+            assert ("cantrip_change" in menu)==bool(menu["cantrips"])
             seen={o["id"] for o in menu["options"]}
             assert seen.isdisjoint(src["holds"])
             free=[o["id"] for o in menu["options"] if not o["tier"]]
@@ -2248,3 +2250,97 @@ def test_sheet_roster_transfer_at_every_source_rank():
             spell_rosters.validate(sheet)
             assert len(spell_rosters.comparison(sheet)["spell_rosters"][owner]["prepared"])==menu["prepared"]
     assert len(counts)==160 and tuple(map(sum,zip(*counts)))==(1320,11188)
+
+
+def test_reviewed_choice_windows():
+    artifact = (attack_worker.BUNDLE / "free_changes.json").read_bytes()
+    assert (
+        sha256(artifact).hexdigest()
+        == "5ea98cc319d9ad4227d39f90714edcaebbb1e7c9bcc199c910bf0098355524bb"
+    )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_independent_windows_and_proposals(monkeypatch):
+    from apps.live_control_server.routes.players import SpellChangeRequest
+    from apps.live_control_server.services import spell_rosters
+    from application_state.player_sheets import SpellRoster
+
+    classes = "Wizard 4 / Cleric 4"
+
+    def pick(owner, rank, skip):
+        result = spell_rosters.menu(owner.title() + " " + str(rank), rank)
+        menu = result["sources"][owner]
+
+        def choices(tier, count):
+            return [row["id"] for row in menu["options"] if row["tier"] == tier][
+                skip : skip + count
+            ]
+
+        prepared = choices(1, menu["prepared"])
+        return SpellRoster(
+            program=result["program"],
+            rank=rank,
+            cantrips=choices(0, menu["cantrips"]),
+            prepared=prepared,
+            collection=prepared if menu["book"] else None,
+        )
+
+    def request(owner, moment, n=1):
+        return SpellChangeRequest(
+            native_world_id="test",
+            binding_version=1,
+            classes=classes,
+            level=8,
+            view="compare_spells",
+            owner=owner,
+            moment=moment,
+            before=pick(owner, 4 - int(moment == "advance"), 0),
+            after=pick(owner, 4, n),
+        )
+
+    view = progression.compare_progression([snapshot(classes, 8)])[0]["progression"][
+        "selection"
+    ]
+    assert view["wizard"]["cantrip_change"] == {"event": "refresh", "limit": "one"}
+    assert view["cleric"]["cantrip_change"] == {"event": "advance", "limit": "one"}
+    view["cleric"]["cantrip_change"].clear()
+    assert (
+        spell_rosters.menu(classes, 8)["sources"]["cleric"]["cantrip_change"]["event"]
+        == "advance"
+    )
+    for owner in ("wizard", "cleric"):
+        for moment in ("refresh", "advance"):
+            packet = request(owner, moment)
+            answers = spell_rosters.compare_change(packet)
+            assert answers["cantrips"]["growth"] == int(moment == "advance")
+            assert answers["cantrips"]["within_limit"] == (
+                (owner == "wizard") == (moment == "refresh")
+            )
+            assert answers["prepared"]["within_limit"] == (moment == "refresh")
+            assert not spell_rosters.compare_change(request(owner, moment, 2))[
+                "cantrips"
+            ]["within_limit"]
+    for change in (
+        dict(rank=2),
+        dict(program="0" * 64),
+        dict(collection=None),
+        dict(cantrips=["bogus"]),
+    ):
+        packet = request("wizard", "advance")
+        packet.before = packet.before.model_copy(update=change)
+        with pytest.raises(ValueError):
+            spell_rosters.compare_change(packet)
+    packet = request("wizard", "refresh")
+    call = attack_worker.ask
+
+    def altered(data):
+        answer = call(data)
+        if "free_proposal" in data.get("rank_lookup", {}):
+            answer.update(malformed)
+        return answer
+
+    monkeypatch.setattr(attack_worker, "ask", altered)
+    for malformed in (dict(removed=True), dict(allowance=99, within_limit=True)):
+        with pytest.raises(ValueError):
+            spell_rosters.compare_change(packet)

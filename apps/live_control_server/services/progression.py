@@ -200,9 +200,9 @@ def _selection(ranks, total, owners):
 
 
 @lru_cache(maxsize=512)
-def _windows(ranks, total, owners):
+def _windows(ranks, total, owners, field="windows"):
     data = attack_worker.ask(
-        {"rank_lookup": {"ranks": ranks, "total": total, "windows": True}}
+        {"rank_lookup": {"ranks": ranks, "total": total, field: True}}
     )
     if not isinstance(data, dict) or data.keys() != owners:
         raise _Unsupported
@@ -215,6 +215,22 @@ def _windows(ranks, total, owners):
     ):
         raise _Unsupported
     return data
+
+
+def _project_windows(ranks, total, choices):
+    """Attach public rules to a fresh projection, never mutate cached menus."""
+    groups = (
+        ("windows", "change", frozenset(choices)),
+        ("free_windows", "cantrip_change", frozenset(k for k, menu in choices.items() if menu["cantrips"])),
+    )
+    for field, label, owners in groups:
+        if not owners:
+            continue
+        try:
+            for key, rule in _windows(ranks, total, owners, field).items():
+                choices[key][label] = rule.copy()
+        except _Unsupported:
+            continue
 
 
 class _Occurrence(BaseModel, extra="forbid", strict=True):
@@ -636,8 +652,7 @@ def compare_progression(snapshots):
                         for owner, row in choices.items()
                     }
                     view["progression"]["selection"] = visible
-                    for key, rule in _windows(keys, level, frozenset(owners)).items():
-                        visible[key]["change"] = rule.copy()
+                    _project_windows(keys, level, visible)
             except _Unsupported:
                 pass
             try:
