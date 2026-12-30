@@ -2186,19 +2186,19 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
     vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
     response = result(answers={"domain": vote}).model_dump_json()
     actions = []
-    for version in ("v2", "lineup_v1", "lineup_v2"):
+    for version in ("v2", "lineup_v1", "lineup_v2", "lineup_v3"):
         saved = base.model_copy(update={"inventory_menu": version}).model_dump_json(by_alias=True)
         parent = type(base).model_validate_json(saved)
         assert domain_question(parent) == before
         link = bind_domain_v1(parent, wire, response)
         action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
         actions.append(prepare_action_v1(action, link))
-        if version == "lineup_v2":
+        if version in ("lineup_v2", "lineup_v3"):
             with pytest.raises(ValueError, match="differs"):
                 prepare_action_v1(action.model_copy(update={"inventory_menu": "lineup_v1"}), link)
-    absent, old, current = actions
+    absent, old, prior, current = actions
     if domain != "remember":
-        assert absent == old == current
+        assert absent == old == prior == current
         return
     assert "read_saved_lineup" not in menu(absent)
     assert menu(old)["read_source"] == menu(absent)["read_source"]
@@ -2207,8 +2207,13 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
     assert old.questions[0].options == current.questions[0].options
     assert old.questions[1:] == current.questions[1:]
     assert {k for k in menu(old) if menu(old)[k] != menu(current)[k]} == {"read_source", "read_saved_lineup"}
-    assert "past encounter" in menu(current)["read_source"]
-    assert "current saved lineup only" in menu(current)["read_saved_lineup"]
+    assert "past encounter" in menu(prior)["read_source"]
+    assert "current saved lineup only" in menu(prior)["read_saved_lineup"]
+    assert prior.questions[0].options == current.questions[0].options
+    assert prior.questions[1:] == current.questions[1:]
+    assert {k for k in menu(prior) if menu(prior)[k] != menu(current)[k]} == {"read_source", "read_saved_lineup"}
+    assert "Carry the session forward" in menu(current)["read_source"]
+    assert "switch to the current lineup" in menu(current)["read_saved_lineup"]
 
     from application_state.agent_conversation import hybrid_action as flash
     from tests.test_typed_remember import stream

@@ -19,7 +19,17 @@ def remember(action, domain, *, lineup=None):
         raise ValueError("Expected the original Remember menu")
     descriptions = dict(work.option_descriptions)
     choices = dict(CHOICES)
-    if lineup == "lineup_v2":
+    if lineup == "lineup_v3":
+        descriptions["read_source"] = (
+            "What did I prepare, plan or run? Read the session record. Carry the session forward "
+            "through follow-ups about preparation or play. Naming Combat Tracker or an encounter "
+            "identifies where the preparation happened, not a switch to the current roster. "
+            + work.option_descriptions["read_source"])
+        choices["read_saved_lineup"] = (
+            "Who is on the roster now? Count or name combatants currently saved in the open "
+            "encounter or linked Adventure card. After a session question, use this only for "
+            "a switch to the current lineup. For past preparation use read_source.")
+    elif lineup == "lineup_v2":
         descriptions["read_source"] = (
             "Use the session record for what was prepared, planned or played, including a follow-up "
             "about a past encounter in Combat Tracker. A matching open encounter cannot establish "
