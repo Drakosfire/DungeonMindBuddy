@@ -84,6 +84,8 @@ function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule
       }
       return <div key={key}>
         <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>{source.starting&&<small> · Starting class</small>}
+        {Object.entries(source.limits??{}).map(([id,limit])=>
+          <div key={id}>{limit.column} · <b>Max {limit.capacity}</b></div>)}
         {source.selected&&<div><b>{source.selected}</b></div>}
         {Array.from(levels,([level,names])=><div key={level}>
           <b>Level {level}</b> · {names.join(" · ")}
