@@ -90,7 +90,20 @@ class ElectiveChoices(Record):
     choices: list[ElectivePick] = Field(max_length=80)
 
 
+class EntryObservation(Record):
+    rank: Annotated[int, Field(strict=True, ge=2, le=20)]
+    scores: dict[Ability, Count] = Field(min_length=1)
+
+
+class ClassPath(Record):
+    """Order by total level. Only directly reported facts belong here."""
+
+    order: list[Name] = Field(min_length=2, max_length=20)
+    observations: list[EntryObservation] = Field(default_factory=list, max_length=19)
+
+
 class Sheet(Record):
+    class_path: ClassPath | None = Field(default=None, exclude_if=lambda v: v is None)
     name: Name
     player: Text = ""
     classes: Text = ""
