@@ -105,9 +105,10 @@ class NativeCorpusContext:
 
     def source_offer_metadata(self):
         """Prepare current source metadata with fresh transactions on borrowed transport."""
-        from .native_source_coverage import current_page_passages
+        from .native_source_coverage import _catalog, _page_passages_from_catalog, current_page_passages
 
-        cached = vars(self).get("admitted_source_metadata")
+        cache = vars(self)
+        cached = cache.get("admitted_source_metadata")
         if cached is not None and not any(_registry_page(item) for item in cached):
             return cached
 
@@ -120,20 +121,35 @@ class NativeCorpusContext:
                     # Connection reuse is optional. Individual reads still own their failures.
                     pass
 
-            items = self.admitted_source_metadata
-            pages = {
-                (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
-                for item in items if _registry_page(item)
-            }
-            if not pages:
-                return items
+            with ExitStack() as snapshot:
+                scoped = self
+                catalog = None
+                if (self.record_catalog and self._selected_metadata is None
+                        and cached is None and "_core_metadata" not in cache):
+                    view = snapshot.enter_context(self.access.source_view.read_scope())
+                    scoped = replace(self, access=replace(self.access, source_view=view))
+                    catalog = _catalog(scoped.access)
+                    vars(scoped)["_core_metadata"] = catalog.sources
 
-            available = {}
-            if self.record_catalog:
-                _reuse_record_checks(self, connections)
-                with self.access.source_view.read_scope() as source_view:
-                    scoped = replace(self, access=replace(self.access, source_view=source_view))
-                    available, _ = current_page_passages(scoped, offered_pairs=pages)
+                items = scoped.admitted_source_metadata
+                page_sources = tuple(item for item in items if _registry_page(item))
+                available = {}
+                if page_sources and self.record_catalog:
+                    _reuse_record_checks(self, connections)
+                    if catalog is None:
+                        view = snapshot.enter_context(self.access.source_view.read_scope())
+                        scoped = replace(self, access=replace(self.access, source_view=view))
+                    if catalog is not None and catalog.complete:
+                        # The complete catalogue and coverage proofs share the same Core
+                        # snapshot. Coverage still checks current App origins and release.
+                        available, _ = _page_passages_from_catalog(scoped, page_sources)
+                    else:
+                        pairs = {(item.source_artifact.source_artifact_id,
+                                  item.source_revision.source_revision_id) for item in page_sources}
+                        available, _ = current_page_passages(scoped, offered_pairs=pairs)
+
+            if catalog is not None:
+                cache.update(_core_metadata=catalog.sources, admitted_source_metadata=items)
             return tuple(item for item in items if not _registry_page(item) or (
                 item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
             ) in available)

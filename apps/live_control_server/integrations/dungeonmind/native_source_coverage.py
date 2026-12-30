@@ -174,7 +174,6 @@ def current_page_passages(prepared, *, selected_source=None, offered_pairs=None)
     Missing or stale origins have no eligible ranges. A coverage gap must
     never turn into permission to open the complete document.
     """
-    authority = prepared.authority
     access = prepared.access
     pairs = offered_pairs
     if selected_source is not None:
@@ -184,9 +183,17 @@ def current_page_passages(prepared, *, selected_source=None, offered_pairs=None)
                   selected_source.source_revision.source_revision_id)}
     catalog = _catalog(access, pairs=pairs)
     # Offer eligibility never establishes complete coverage of the World.
-    selected, complete = current_page_sources(
-        prepared, catalog.sources, complete=pairs is None and catalog.complete,
+    return _page_passages_from_catalog(
+        prepared, catalog.sources, selected_source=selected_source,
+        complete=pairs is None and catalog.complete,
     )
+
+
+def _page_passages_from_catalog(prepared, sources, *, selected_source=None, complete=False):
+    """Verify passages for metadata qualified in the caller's source snapshot."""
+    authority = prepared.authority
+    access = prepared.access
+    selected, complete = current_page_sources(prepared, sources, complete=complete)
     if selected_source is not None:
         selected = tuple(item for item in selected if item == selected_source)
         complete = len(selected) == 1
