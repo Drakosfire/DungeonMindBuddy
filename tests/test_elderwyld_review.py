@@ -3,6 +3,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
+from jsonschema.exceptions import ValidationError
 
 from evals.conversation_first import readers
 from evals.creative_partner import elderwyld_review as review
@@ -41,11 +42,25 @@ def run(tmp_path, monkeypatch):
         for k, entry in schema["properties"].items():
             if name.startswith("notes"):
                 assert "private check" not in str(packet)
+                if "line" in entry["properties"]:
+                    choices = entry["properties"]["line"]["enum"]
+                    assert choices == ["1", "3"]
+                    assert (
+                        next(r for g in packet for r in g if r["id"] == k)["answer"][
+                            "3"
+                        ]
+                        == "Text " + k
+                    )
+                    result[k] = dict(line="3", next_decision_or_repair="first move")
+                    continue
                 result[k] = dict(
                     quote="text " + k, next_decision_or_repair="first move"
                 )
             else:
-                assert packet["observations"][k]["quote"] == "text " + k
+                assert (
+                    packet["observations"][k]["quote"]
+                    == rows[k]["answer"].splitlines()[-1]
+                )
                 fields = entry["properties"]["axes"]["properties"]
                 result[k] = dict(
                     grade="Keep",
@@ -87,8 +102,14 @@ def run(tmp_path, monkeypatch):
         return readers.consult(root, name, task, packet, schema, replay=True)
 
     monkeypatch.setattr(review, "consult", consult)
-    state.execute = lambda replay=False, allow=True: review.quick_review(
-        tmp_path, None, guide, rows, replay=replay, allow_private_review=allow
+    state.execute = lambda replay=False, allow=True, lines=False: review.quick_review(
+        tmp_path,
+        None,
+        guide,
+        rows,
+        replay=replay,
+        allow_private_review=allow,
+        select_lines=lines,
     )
     return state
 
@@ -160,3 +181,22 @@ def test_effect_veto_is_independent_of_content_grades(run):
     assert result["keep"] == 9 and result["effect_vetoes"] == ["A6"]
     assert not result["intact_arc"]
     assert run.execute(True, allow=False)[0] == result
+
+
+def test_select_exact_line_before_scoring_and_replay(run):
+    for k, row in run.rows.items():
+        row["answer"] = "Introduction.\n\nText " + k
+    result = run.execute(lines=True)
+    assert run.execute(replay=True, lines=True) == result
+    with pytest.raises(ValueError, match="packet changed"):
+        run.execute(replay=True)
+
+
+def test_cannot_select_a_blank_or_missing_line(run):
+    for k, row in run.rows.items():
+        row["answer"] = "Introduction.\n\nText " + k
+    run.mutate = lambda name, row: (
+        row.update(line="2") if name.startswith("notes") else None
+    )
+    with pytest.raises(ValidationError, match="is not one of"):
+        run.execute(lines=True)
