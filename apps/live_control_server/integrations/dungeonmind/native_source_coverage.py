@@ -190,7 +190,7 @@ def current_page_passages(prepared, *, selected_source=None, offered_pairs=None)
 
 
 def _page_passages_from_catalog(prepared, sources, *, selected_source=None, complete=False):
-    """Verify passages for metadata qualified in the caller's source snapshot."""
+    """Verify passages for metadata qualified in the caller's Core source scope."""
     authority = prepared.authority
     access = prepared.access
     selected, complete = current_page_sources(prepared, sources, complete=complete)

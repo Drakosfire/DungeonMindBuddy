@@ -121,12 +121,12 @@ class NativeCorpusContext:
                     # Connection reuse is optional. Individual reads still own their failures.
                     pass
 
-            with ExitStack() as snapshot:
+            with ExitStack() as source_scope:
                 scoped = self
                 catalog = None
                 if (self.record_catalog and self._selected_metadata is None
                         and cached is None and "_core_metadata" not in cache):
-                    view = snapshot.enter_context(self.access.source_view.read_scope())
+                    view = source_scope.enter_context(self.access.source_view.read_scope())
                     scoped = replace(self, access=replace(self.access, source_view=view))
                     catalog = _catalog(scoped.access)
                     vars(scoped)["_core_metadata"] = catalog.sources
@@ -137,11 +137,11 @@ class NativeCorpusContext:
                 if page_sources and self.record_catalog:
                     _reuse_record_checks(self, connections)
                     if catalog is None:
-                        view = snapshot.enter_context(self.access.source_view.read_scope())
+                        view = source_scope.enter_context(self.access.source_view.read_scope())
                         scoped = replace(self, access=replace(self.access, source_view=view))
                     if catalog is not None and catalog.complete:
-                        # The complete catalogue and coverage proofs share the same Core
-                        # snapshot. Coverage still checks current App origins and release.
+                        # Reuse metadata for this pinned revision and source epoch.
+                        # Coverage still checks current App origins and release.
                         available, _ = _page_passages_from_catalog(scoped, page_sources)
                     else:
                         pairs = {(item.source_artifact.source_artifact_id,

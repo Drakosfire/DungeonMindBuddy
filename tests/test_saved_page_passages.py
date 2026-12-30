@@ -806,7 +806,8 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
 
     monkeypatch.setattr(view, "get_native_metadata_snapshot", track)
     monkeypatch.setattr(psycopg, "connect", count_core_connections)
-    kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    complete_offers = NativeBodyNavigation(adapter).offered()
+    kinds = {choice.kind for choice in complete_offers}
     assert {DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND} <= kinds
     assert len(connections) == 2 and all(connection.closed for connection in connections)
     page_id, = [item.source_revision.source_revision_id for item in context.admitted_source_metadata
@@ -825,7 +826,7 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
         offers = NativeBodyNavigation(SimpleNamespace(**(vars(adapter) | {
             "native_corpus_context": fresh, "native_source_authority": fresh.authority,
         }))).offered()
-        assert {choice.kind for choice in offers} == kinds
+        assert offers == complete_offers
         assert fetches[1:] == [fetches[0], {page_id}]
 
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
