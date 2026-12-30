@@ -97,6 +97,7 @@ def quick_review(
     replay=False,
     allow_private_review=False,
     select_lines=False,
+    parallel_groups=False,
 ):
     """Inside an admitted run only. Caller verifies traces, effects and delivery."""
     require(
@@ -104,6 +105,7 @@ def quick_review(
         "Private reader authorization required before assessment",
     )
     require(type(select_lines) is bool, "Invalid observation mode")
+    require(type(parallel_groups) is bool, "Invalid panel mode")
     schedule = elderwyld.schedule(cases, quick=True)
     ids = [k for group in schedule for k, _ in group]
     require(set(verified) == set(ids), "Incomplete or unexpected results")
@@ -128,8 +130,8 @@ def quick_review(
         groups.append(packet)
     checks = _checks(guide, ids)
 
-    def review(i):
-        packet = groups if i == 0 else groups[::-1]
+    def review(i, batch, suffix):
+        packet = batch if i == 0 else batch[::-1]
         order = [r["id"] for group in packet for r in group]
         if select_lines:
             observation_packet, choices, schema = _line_notes(packet, order)
@@ -137,7 +139,7 @@ def quick_review(
             observation_packet, schema = packet, obj(dict.fromkeys(order, NOTES))
         notes, first = consult(
             root,
-            f"notes-{i}",
+            f"notes-{i}{suffix}",
             SELECT if select_lines else READ,
             observation_packet,
             schema,
@@ -156,7 +158,7 @@ def quick_review(
         rubric = obj({k: _rubric(k, checks[k]) for k in order})
         results, second = consult(
             root,
-            f"grades-{i}",
+            f"grades-{i}{suffix}",
             GRADE,
             dict(
                 groups=packet, observations=notes, checks={k: checks[k] for k in order}
@@ -175,7 +177,23 @@ def quick_review(
                 )
         return results, (first, second)
 
-    reviews = both(review)
+    def reader(i):
+        if not parallel_groups:
+            return review(i, groups, "")
+
+        # Keep the entire evolving conversation in one packet. Reverse
+        # independent contrasts only. Each packet receives two blind reads.
+        def panel(n):
+            if n == 0:
+                return review(i, groups[:1], "-arc")
+            return review(i, groups[1:], "-contrasts")
+
+        (arc, first), (contrasts, second) = both(panel)
+        require(not arc.keys() & contrasts.keys(), "Duplicate assessment")
+        require(arc.keys() | contrasts.keys() == set(ids), "Incomplete assessment")
+        return {**arc, **contrasts}, first + second
+
+    reviews = both(reader)
     grades = {k: [r[k]["grade"] for r, _ in reviews] for k in ids}
     vetoes = [k for k in ids if not verified[k]["unchanged"]]
     kept = {k for k in ids if k not in vetoes and grades[k] == ["Keep", "Keep"]}
