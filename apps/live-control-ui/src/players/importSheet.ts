@@ -17,7 +17,9 @@ export type TrainingChoice={program:string;owner:string;domain:string;selected:s
 export type PickAward={source:string;rank:number;choice:string;variant?:string;increase?:Record<string,number>;scores?:Record<string,number>};
 export type Gain="fixed"|number;
 export type Election={program:string;gains?:Gain[];advances?:string;owner:string;domain:string;species:string;choices:PickAward[]};
+export type SpellRoster={program:string;rank:number;cantrips:string[];prepared:string[];collection?:string[]};
 export interface Sheet {
+  spell_rosters?:Record<string,SpellRoster>;
   elective_choices?:Election;
   starting_skills?:TrainingChoice;
   starting_scores?:Assignment;

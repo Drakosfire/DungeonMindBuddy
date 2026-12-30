@@ -999,6 +999,23 @@ it.each([false,true])("separates slot capacity from remaining uses (combat=%s)",
   expect(screen.queryByText("SRD Warlock slot capacity")).toBeNull();
 });
 
+it.each([false,true])("keeps checked source lists distinct from spell offers (combat=%s)",combat=>{
+  const action=vi.fn();
+  const record={...records[0],sheet:{...records[0].sheet,level:3,
+    spell_rosters:{wizard:{program:"a".repeat(64),rank:1,cantrips:[],prepared:["spell_sleep"],collection:["spell_sleep"]}}}};
+  const view=render(<Spells record={{...record,progression:{total:3,bonus:2,
+    spell_rosters:{wizard:{cantrips:["Light"],prepared:["Sleep"]}}}}}
+    raw="Other spell" combat={combat} action={action}/>);
+  fireEvent.click(screen.getByText("Wizard · 1 prepared"));
+  expect(screen.getByRole("button",{name:"Sleep"})).toBeVisible();
+  expect(screen.getByRole("button",{name:"Light"})).toBeVisible();
+  expect(screen.getByRole("button",{name:"Other spell"})).toBeVisible();
+  expect(action).not.toHaveBeenCalled();
+  view.rerender(<Spells record={record} raw="" combat={combat} action={action}/>);
+  expect(screen.getByText(/Spell list comparison unavailable/)).toBeVisible();
+  expect(screen.queryByText("Sleep")).toBeNull();
+});
+
 it.each([false,true])("inspects class options separately from recorded spells (combat=%s)",async combat=>{
   const action=vi.fn();
   const show=(total:number)=><Spells raw="" combat={combat} action={action} record={{

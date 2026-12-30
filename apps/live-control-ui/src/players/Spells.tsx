@@ -78,7 +78,9 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   const capacity=record&&record.progression?.total===record.sheet.level?record.progression?.capacity:undefined;
-  if(!rows.length&&!lines.length&&!capacity)return null;
+  const lists=record&&record.progression?.total===record.sheet.level?record.progression?.spell_rosters:undefined;
+  const recorded=!!Object.keys(record?.sheet.spell_rosters??{}).length;
+  if(!rows.length&&!lines.length&&!capacity&&!recorded)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
   // The printed position preserves inspection and keyboard focus only.
   // Every action still comes from the verified span and current offer.
@@ -87,6 +89,15 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
     <details open data-recorded={rows.length||printed.length?"true":undefined}><summary>Spells{balance}</summary>
     {capacity&&<Capacity value={capacity}/>}
+    {recorded&&!lists&&<small>Spell list comparison unavailable. Review the choices in Players.</small>}
+    {recorded&&Object.entries(lists??{}).map(([owner,group])=>
+      <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner])}>
+        <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} · {group.prepared.length} prepared</summary>
+        {!!group.cantrips.length&&<small>Cantrips</small>}
+        {group.cantrips.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+        <small>{record?.sheet.spell_rosters?.[owner]?.collection?"Prepared from spellbook":"Prepared"}</small>
+        {group.prepared.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+      </details>)}
     {capacity&&record&&Object.entries(record.progression?.selection??{}).map(([owner,source])=>
       <ClassChoices key={JSON.stringify([record.pc_id,record.revision,owner])} owner={owner} source={source}/> )}
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
