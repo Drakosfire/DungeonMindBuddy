@@ -644,6 +644,9 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             raise RuntimeError(
                 "hosted_auth_configuration_invalid:" + ",".join(config_errors)
             )
+        from apps.live_control_server.services import conversation_warmup
+        # Model rebuilding must finish before any worker task can parse a stream.
+        await asyncio.to_thread(conversation_warmup.warm_writer_events)
         from apps.live_control_server.integrations.dungeonmind.world_deletion_provider import hosted_world_deletion
         _application.state.world_deletion_provider = await asyncio.to_thread(hosted_world_deletion)
         dms_http_client = httpx.AsyncClient(timeout=5.0, follow_redirects=False)
@@ -694,7 +697,6 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             support_reconciliation = asyncio.create_task(reconcile_document_support_until_stopped(stop_cleanup))
     worker_warmup = None
     if dms_http_client is not None:
-        from apps.live_control_server.services import conversation_warmup
         from application_state.agent_conversation.service import IdleTurnConnection
         from apps.live_control_server.services.idle_jev import IdleJev, WorldJevTransport
         world_jev = WorldJevTransport()

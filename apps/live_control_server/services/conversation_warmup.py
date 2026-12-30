@@ -58,3 +58,22 @@ def _load():
                 _log.info("buddy_sdk_import module=%s elapsed_ms=%.1f", name, (monotonic() - started) * 1000)
     finally:
         _lock.release()
+
+
+def warm_writer_events():
+    """Prepare deferred event schemas before the hosted worker serves streams."""
+    started = monotonic()
+    try:
+        from typing import get_args
+        from openai.types.responses import ResponseStreamEvent
+
+        # The SDK inspects each discriminated variant on its first event.
+        # Building an adapter for the union alone leaves those schemas lazy.
+        variants = get_args(get_args(ResponseStreamEvent)[0])
+        for variant in variants:
+            variant.model_rebuild()
+    except Exception as exc:
+        _log.warning("buddy_writer_schema_warmup error_type=%s", type(exc).__name__)
+    else:
+        _log.info("buddy_writer_schema_warmup variants=%d elapsed_ms=%.1f",
+            len(variants), (monotonic() - started) * 1000)
