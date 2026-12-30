@@ -32,6 +32,7 @@ def test_slow_arc_does_not_delay_grading_or_the_next_conversation():
 @pytest.mark.parametrize(
     "keys,workers,readers",
     [
+        ("B01", 1, 1),
         ([], 1, 1),
         (["a", "a"], 2, 1),
         ([" "], 1, 1),
@@ -75,3 +76,27 @@ def test_reader_exception_does_not_issue_a_second_review():
     with pytest.raises(ValueError, match="unverified review"):
         run_groups(["one", "two"], execute=str, grade=grade, workers=1, readers=1)
     assert calls == ["one"]
+
+
+def test_failed_reader_stops_a_capture_before_admission(monkeypatch):
+    from evals.families import queue
+
+    # Force reader completion between submissions to the two pools.
+    original = queue.ThreadPoolExecutor.submit
+    started = []
+
+    def submit(pool, fn, callback, *args):
+        job = original(pool, fn, callback, *args)
+        if callback is grade:
+            assert isinstance(job.exception(timeout=5), ValueError)
+        return job
+
+    def grade(key, evidence):
+        raise ValueError("bad reader")
+
+    monkeypatch.setattr(queue.ThreadPoolExecutor, "submit", submit)
+    with pytest.raises(ValueError, match="bad reader"):
+        run_groups(
+            ["one", "two"], execute=started.append, grade=grade, workers=1, readers=1
+        )
+    assert started == ["one"]
