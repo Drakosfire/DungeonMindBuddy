@@ -1769,6 +1769,13 @@ it("binds feat requests to the observed order and clears them if the order is re
   expect(JSON.parse(String(ask.mock.calls[1][2]?.body))).toMatchObject({class_path:path,starting_class:"pilot",
     elective_choices:{...identity,choices:[{source:"style",rank:2,choice:"rescue"}]}});
   expect(screen.getByText("Feats & styles · recorded")).toBeVisible();
+  expect(screen.queryByText("Starting skills")).toBeNull();
+  expect(screen.queryByText("Build starting scores")).toBeNull();
+  expect(screen.getByText(/For multiple classes, edit printed scores/)).toBeVisible();
+  fireEvent.click(screen.getByText("Skill values"));
+  fireEvent.change(screen.getByLabelText("Arcana"),{target:{value:"3"}});
+  expect(screen.getByLabelText("Arcana")).toHaveValue(3);
+  expect(ask).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText("Class choices · recorded"));
   fireEvent.click(await screen.findByText("Clear order"));
   expect(screen.getByText("Feats & styles")).toBeVisible();

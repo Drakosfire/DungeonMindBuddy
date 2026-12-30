@@ -271,10 +271,17 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
         </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={building||selecting||electing||gaining}><ClassChoices ordering={ordering} markOrder={markOrder} world={world} catalog={catalog} sheet={draft} set={update}
           key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
-          {!!draft.level&&
+          {draft.class_path&&<div className="pc-wide">
+            <small>For multiple classes, edit printed scores and training in Ability values and Skill values.</small>
+            {draft.starting_scores&&<>
+              <p>Starting assignments currently require one class. Remove this assignment to keep the printed scores.</p>
+              <button type="button" disabled={choosing} onClick={()=>update(manual(draft))}>Remove starting assignment</button>
+            </>}
+          </div>}
+          {!!draft.level&&!draft.class_path&&
             <fieldset className="pc-wide" disabled={ordering||selecting||electing||gaining}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||selecting||gaining}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||selecting||gaining||!!(draft.class_path&&draft.starting_scores)}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
               set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.class_path])}/></fieldset>}
           {draft.elective_choices?.advances&&<fieldset className="pc-wide" disabled={ordering||building||electing||selecting}>
@@ -284,7 +291,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               set={gains=>setDraft(current=>current?.elective_choices?
                 {...current,elective_choices:{...current.elective_choices,gains}}:current)}/>
           </fieldset>}
-          {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+          {!!draft.level&&!draft.class_path&&<fieldset className="pc-wide" disabled={ordering||building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.elective_choices])}/></fieldset>}</>}/>}
         {prior?.sheet.class_path&&(levelFree||!draft.class_path)&&<p>Level order removed from this revision.</p>}
