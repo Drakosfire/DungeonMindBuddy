@@ -65,6 +65,18 @@ Investigate the first two opens and faint notes on parchment.
 have independent local and total sources. Require worker replay and
 complete grant checks before extending eligibility. Keep remaining
 uses bound to observed receipts across revisions.
+[Ranked uses](../Reports/REPORT-rank-projection.md#live-ranked-funding)
+shipped for Second Wind through Fighter 4 and Adrenaline Rush.
+Keep later riders, manual outcomes and spell payments held.
+The paired controls matched and 24 prepared switches took 15–21 ms
+with no later changes. Cold opens remain a separate check.
+
+**Starting scores** · [Compiled assignments](https://github.com/Drakosfire/RulesIngestion/pull/485)
+and [worker replay plan](https://github.com/Drakosfire/RulesIngestion/pull/486)
+cover the three generation methods and four background domains.
+Offer explicit construction in the existing Players editor after
+worker comparison. Preserve manual entry, existing revisions and
+the shared reader. Combat consumes the recorded revision.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

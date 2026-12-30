@@ -546,3 +546,58 @@ Max 6. The resource line fit the side panel and a 390 px Players
 viewport. Explanatory notes were faint against parchment. Keep
 contrast and switching issues open. No changes to characters,
 resource balances or encounters.
+
+## Ranked funding
+
+[Terms](https://github.com/Drakosfire/RulesIngestion/pull/476),
+[quantity proof](https://github.com/Drakosfire/RulesIngestion/pull/478),
+[grant dependencies](https://github.com/Drakosfire/RulesIngestion/pull/481)
+and [eligibility proof](https://github.com/Drakosfire/RulesIngestion/pull/483)
+travel with [the payment worker](https://github.com/Drakosfire/RulesEngine/pull/117)
+and [the grant check](https://github.com/Drakosfire/RulesEngine/pull/118).
+Roll back the whole image together. No migration.
+
+A resource limit and a complete activation have different boundaries.
+Tactical Mind shares a pool with Second Wind. Tactical Shift adds a
+movement option on use, so healing alone would lose a consequence from
+Fighter 5. Keep that activation unavailable there. A separate origin
+grant can still qualify. Six other funding sources retain first-rank
+scope. These checks require an accepted reading on the pinned revision.
+They do not certify character legality.
+
+Use the installed worker with test_funding.py, test_rank_release.py
+and test_item_actions.py. The 107 checks include a Wizard 10 / Fighter 4
+with an Orc origin. Three uses and +4 to healing come from Fighter.
+Five uses and 5 temporary HP come from total level. Keeping these numbers
+different catches a swapped basis. A stale quote cannot spend and a
+balance above a revised limit requires a new observation or full
+recovery. Preserve the stored receipt. Unknown classes and a failed
+optional worker read keep inventory and ordinary turn controls available.
+Revalidate before every write.
+
+Use a disposable App database and put the installed worker on PATH as
+`buddy-attacks`. The isolated runner strips the worker variable.
+Run `./run app-db test tests/application_state/test_funding_postgres.py::test_persistent_recovery`.
+Both cases exercised recovery, spending in a second encounter,
+refusal of an older Undo and restoration of the last spend.
+
+## Live ranked funding
+
+[Main #10263](https://github.com/Drakosfire/DungeonMindBuddy/pull/10263)
+and [serving #10264](https://github.com/Drakosfire/DungeonMindBuddy/pull/10264)
+match on all seven files. [Publish](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52748029316)
+built the image. SSH timed out before staging. The host still served
+the healthy prior image and had no candidate image. The
+[activation retry](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52748835152)
+used the identical registry digest. Live revision 5db845a75c66
+and readiness 200 confirmed.
+
+Signed-in check on the twelve-character binding encounter at revision
+16, with no edits. After preparing the encounter, two passes of twelve
+Combat switches returned 15–21 ms and 15–17 ms with zero later
+changes on either pass. This does not rule out cold preparation
+changes. Rowan showed Second Wind healing 1d10 + 1 and Kes showed
+Adrenaline Rush for Dash and 2 temporary HP. Players showed the same
+benefits. A level-six Fighter showed the progression and Tactical
+Shift without the healing-only activation. Only the isolated tests
+establish the higher-rank spend and boundary on accepted inputs.
