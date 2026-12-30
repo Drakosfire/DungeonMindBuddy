@@ -850,6 +850,7 @@
       "tests/test_buddy_benchmark_workflow.py",
       "tests/test_aw_action_assessment.py",
       "tests/test_automatic_markdown_publication.py",
+      "tests/test_corpus_reader.py",
       "tests/test_build_decision_context.py",
       "tests/test_build_destination_menu.py",
       "tests/test_build_document_proposal.py",
