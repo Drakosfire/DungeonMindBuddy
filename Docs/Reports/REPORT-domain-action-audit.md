@@ -35,7 +35,7 @@ First source comparison at main `260528dd7` and running Buddy image `607d756e69`
 | Change | 597 B10 | Propose Adventure edit returned a reviewable insertion. No claim of application. |
 | Run | 567 case 4 | Graph Connect added one alliance between existing people and no new person. |
 
-**Historical roster release decision pending.** [#10144](https://github.com/Drakosfire/DungeonMindBuddy/pull/10144) changes two Remember Action descriptions. [662](https://github.com/Drakosfire/DungeonOverMind/pull/662) improved Action selection from 6/7 to 7/7. [663](https://github.com/Drakosfire/DungeonOverMind/pull/663) compared serving `e92f9a4c2` with `3560cd4f4` on three matched positions. Both independent readers scored 2/3 → 3/3. R02 first diverged at Action. Both answers listed the same five names, but only read_source cited historical preparation. Saving took 965 → 4145 ms. L1 and L2 kept read_saved_lineup. All six replies reopened without campaign changes. One candidate source control changed on reload and the writer trace flagged an interrupted stream despite completed delivery.
+**Historical roster comparison · accepted by owner.** [#10144](https://github.com/Drakosfire/DungeonMindBuddy/pull/10144) changes two Remember Action descriptions. [662](https://github.com/Drakosfire/DungeonOverMind/pull/662) improved Action selection from 6/7 to 7/7. [663](https://github.com/Drakosfire/DungeonOverMind/pull/663) compared serving `e92f9a4c2` with `3560cd4f4` on three matched positions. Both independent readers scored 2/3 → 3/3. R02 first diverged at Action. Both answers listed the same five names, but only read_source cited historical preparation. Saving took 965 → 4145 ms. L1 and L2 kept read_saved_lineup. All six replies reopened without campaign changes. One candidate source control changed on reload and the writer trace flagged an interrupted stream despite completed delivery.
 
 | Three sends per arm | Serving | Candidate |
 |---|---:|---:|
@@ -47,6 +47,20 @@ First source comparison at main `260528dd7` and running Buddy image `607d756e69`
 
 Private paired traces and grades are in `Domain-routing/da-roster-e2e/grading/focus`. R02 required two additional Jev decisions and a grounded Luna answer. No general latency estimate follows from three observations.
 
+
+### Signed-in verification of historical rosters and Build edits
+
+The owner accepted the focused roster cost increase and the unused clarification field in the Build comparison. The two decisions apply only to these changes. Jev selects Domain. Flash resolves eligible Remember actions and typed arguments. The other domains retain Jev Action.
+
+**Remember.** [Serving port #10153](https://github.com/Drakosfire/DungeonMindBuddy/pull/10153) [activated](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52659248600) on the third attempt after DNS and SSH timeouts. The signed-in test World reopened a prepared roster citation after reload, but had no competing current lineup. In Elderwyld with a different encounter open, Copy trace showed both choices. The historical follow-up selected read_source and the explicit switch to present selected read_saved_lineup. The first answer used only a recap and could not establish the prepared threats. Count this as a live answer miss despite correct routing. Its citation reopened after reload. The switch returned six current combatants. Trace windows were 16.5 s and 1.5 s respectively. The preceding planning turn took 19 s and briefly appeared unavailable before the same reply was recovered.
+
+**Build.** [#10150](https://github.com/Drakosfire/DungeonMindBuddy/pull/10150) added an explicit open-page target. [665](https://github.com/Drakosfire/DungeonOverMind/pull/665) held Change → Edit document fixed. Strict arguments tied at 2/3. The candidate fixed the explicit replacement but supplied an unused quote while correctly seeking clarification. Effective results in mounted replay improved from 2/3 to 3/3. Each arm made three writer calls. HTTP median / p95 changed from 1260 / 1929 to 1005 / 1102 ms, input / output tokens from 1107 / 443 to 1455 / 431 and estimated cost from $0.0006644 to $0.000722. These are argument calls only.
+
+[Initial deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52660303093) exposed a gap in that replay. A live linked page failed after correct typed arguments. The browser offered a prose catalog containing an internal link. Validation rejected the draft with HTTP 422 and the resolver timed out. The original remained intact. [#10158](https://github.com/Drakosfire/DungeonMindBuddy/pull/10158) withholds the unsupported catalog while keeping the exact draft. Controlled before/after editor capture and mounted save and Undo confirmed the difference. This does not enable cursor insertion through the unavailable catalog.
+
+[Corrected production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52662035346) at `7748434b6` passed readiness and anonymous denial after a connection timeout on the first attempt. Signed-in verification used a fresh conversation, the original linked fixture and the same request. Change → Edit document replaced the exact sentence on the first turn (4.2 s trace). Reload retained the new sentence, neighboring text and link. Receipt Undo and a second reload restored the original with Undone status. A fresh request containing “this page” only as replacement text asked for the document title (3.0 s). Cancellation left the document unchanged. These are individual trace windows, not a new paired latency sample.
+
+The private index `Domain-routing/da-closure/Findings.html` distinguishes controlled safeguards from related historical traces. On `d2e0332ee`, 60 affected mounted cases plus checkpoint rollback and legacy reclaim passed. Both changed turn services matched the then-serving release. The original 485 checks and the 62 follow-up checks overlap.
 
 ### Execution audit after Core delivery
 
