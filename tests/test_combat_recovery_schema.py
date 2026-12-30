@@ -12,6 +12,7 @@ def test_generated_combat_recovery_schema_matches_owners():
     for name in ("CombatEncounterRecord", "ManualEncounterRecord"):
         assert "placement" not in schema["$defs"][name]["required"]
     assert "title" in schema["$defs"]["CombatEncounterDraft"]["properties"]
+    assert "mechanical_changes" not in schema["$defs"]["CombatEncounterDraft"]["required"]
     assert "pools" not in schema["$defs"]["CombatEncounterDraft"]["required"]
     assert "impacts" not in schema["$defs"]["CastReceipt"]["required"]
     assert "item_pc" in schema["$defs"]["CastReceipt"]["properties"]
@@ -29,6 +30,7 @@ def test_local_companion_reference_survives_draft_round_trip():
         dict(id="p", order=1, name="Pilot"),
         dict(id="c", order=2, name="Drone", companion_card=card,
              companion=dict(controller_id="p", initiative="after"))]))
+    assert "mechanical_changes" not in draft.model_dump(by_alias=True)
     restored = CombatEncounterDraft.model_validate_json(draft.model_dump_json(by_alias=True))
     assert restored.entities[1].companion_card.model_dump() == card
     assert "companion_card" not in restored.entities[0].model_dump()

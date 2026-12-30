@@ -32,7 +32,7 @@ def build_schema():
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'CombatEncounterDraft':
-                optional.update({'funding_history', 'pools', 'last_cast','expenditures'})
+                optional.update({'mechanical_changes', 'funding_history', 'pools', 'last_cast','expenditures'})
             if key == 'OngoingEffect':
                 optional.update({'standard', 'activation', 'stages', 'roll_grant', 'sense', 'speed', 'condition', 'prevention', 'terrain', 'next_attack', 'delayed'})
             if key == 'RollGrant':
