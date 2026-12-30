@@ -710,7 +710,11 @@ function supportsRootProse(doc: JSONContent): boolean {
   const prose = (node: JSONContent) => !!node.content?.some(child => child.type === 'text' && child.text?.trim())
     && node.content.every(child => child.type === 'hardBreak' ||
       child.type === 'text' && (child.marks ?? []).every(mark =>
-        ['bold', 'italic', 'strike', 'code', 'underline', 'link'].includes(mark.type ?? '')));
+        // Match plan_slot_layout._link. An existing object reference must not
+        // invalidate the draft by offering an unsupported prose catalog.
+        mark.type === 'link'
+          ? typeof mark.attrs?.href === 'string' && (mark.attrs.href.startsWith('https://') || mark.attrs.href.startsWith('http://'))
+          : ['bold', 'italic', 'strike', 'code', 'underline'].includes(mark.type ?? '')));
   const protectedParagraph = (node: JSONContent) => node.type === 'paragraph'
     && (!node.content?.length || prose(node));
   const isList = (node: JSONContent) => node.type === 'bulletList' || node.type === 'orderedList';
