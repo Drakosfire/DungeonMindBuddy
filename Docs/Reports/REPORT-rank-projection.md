@@ -1228,3 +1228,45 @@ editor and once when reopening the new level’s choices. Retry
 recovered both. Cause unknown. The separate six-sheet Rays check
 at revision 57 produced 12 warm switches at 14–19 ms with no later
 changes at sampling. This excludes cold requests and editor latency.
+
+## Class equipment training
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/532) and
+[the worker replay](https://github.com/Drakosfire/RulesIngestion/pull/533)
+establish 26 independent sources over 38 weapons and 13 armor table rows.
+On either sheet expand **Class progression → Equipment training**.
+The count is distinct items with positive evidence. For a mixed character,
+class order comes from the saved starting class. A recorded Protector or
+Warden choice can still grant training independently if order is missing.
+The list describes class training. It cannot establish possession,
+an equipped item, a selected mastery, final attack totals or AC.
+
+[Main 10367](https://github.com/Drakosfire/DungeonMindBuddy/pull/10367)
+and [serving 10368](https://github.com/Drakosfire/DungeonMindBuddy/pull/10368)
+use [RulesEngine 138](https://github.com/Drakosfire/RulesEngine/pull/138).
+Finish annotating all feature choices before an optional training call can
+time out. The first review caught that coupling. Independent re-review
+cleared the matching nine files after a two-revision regression test.
+Each build passed 191 backend checks. Without the worker, 93 passed
+and 65 skipped. UI checks passed 168 tests and types. A synthetic
+Fighter and Protector overlap retained both sources, one copy of
+each item and no horizontal clipping at 345 and 720 px.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52842453435)
+served e733cda39647 with public readiness 200. Rays was open elsewhere.
+Leave that lock alone. Used the disposable Automatic binding encounter
+revision 16 in Elderwyld. All twelve sheets showed training in Combat.
+Rowan had 51 and Pip 22. Brin showed 23 with Divine Order unrecorded.
+Fern showed 18 with Primal Order unrecorded. Players agreed on Brin
+and Rowan, including the incomplete state. No revision or turn changed.
+
+The first Rowan open reported 16 ms then three later changes, with
+spells and features loading separately. Another three first-pass samples
+included a loading or alert line. The second pass over all twelve
+reported 14–19 ms and zero later changes at sampling. This confirms
+warm switching only. Track first-pass hydration separately.
+
+**Next** · Qualify mastery choices by rank, training and independent
+grant. The old accepted-widget path has no grant attribution on mixed
+sheets. Preserve ambiguity and separate tactical effect support from
+selection validity.
