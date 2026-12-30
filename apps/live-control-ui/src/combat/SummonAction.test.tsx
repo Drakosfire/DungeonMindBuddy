@@ -298,7 +298,10 @@ it("keeps a printed spell open and focused while the turn and its offers catch u
   expect(spell).toHaveAttribute("aria-expanded","true");
 });
 
-it("jumps to the pending reading when Magic arrives before the spell list",async()=>{
+it.each([false,true])("Magic waits for a reading and distinguishes capacity from spells (empty=%s)",async empty=>{
+  const {Spells}=await import("../players/Spells");
+  const caster={...record,sheet:{...record.sheet,level:5},progression:{total:5,bonus:3,
+    capacity:{shared:{owners:["wizard"],rank:5,counts:[4,3,2]},independent:{}}}};
   const {StandardActions}=await import("../players/StandardActions");
   const {CharacterReader}=await import("../players/CharacterReader");
   mockReading();
@@ -311,12 +314,21 @@ it("jumps to the pending reading when Magic arrives before the spell list",async
   render(<div className="combat-player">
     <StandardActions actor={actor} draft={draft} casting={{key:"a",send:vi.fn()}} prepared={menu}/>
     <CharacterReader record={record} world="test" catalog={{native_world_id:"w"} as api.Catalog}
-      combatSpells={reading=>reading?<div>Saved spells</div>:null}/>
+      combatSpells={reading=><>
+        <Spells record={caster} combat raw={reading&&!empty?"Quiet Mist":""}/>
+        {reading&&<span>Saved spells</span>}
+      </>}/>
   </div>);
   fireEvent.click(screen.getByText(/Standard actions/));
   fireEvent.click(await screen.findByRole("button",{name:"Magic"}));
+  expect(screen.getByText("SRD slot capacity")).toBeVisible();
   expect(screen.getByText("Loading spells and features…")).toHaveFocus();
   release();
   await screen.findByText("Saved spells");
   expect(screen.queryByRole("alert")).toBeNull();
+  const summary=screen.getByText("Spells",{selector:"summary"});
+  summary.parentElement!.scrollIntoView=vi.fn();
+  fireEvent.click(screen.getByRole("button",{name:"Magic"}));
+  if(empty)expect(screen.getByRole("alert")).toHaveTextContent("No spells recorded on this sheet.");
+  else expect(summary).toHaveFocus();
 });

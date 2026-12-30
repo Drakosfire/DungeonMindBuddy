@@ -6,8 +6,12 @@ export interface EntryCheck {
   checks:Record<string,{mode:"all"|"any";fields:string[];met:boolean|null}>;
   candidates:Record<string,boolean|null>;
 }
+export interface SlotCapacity {
+  shared:null|{owners:string[];held:true}|{owners:string[];rank:number;counts:(number|null)[]};
+  independent:Record<string,[number,number]>;
+}
 export interface Snapshot {
-  progression?:{total:number; bonus:number; entry?:EntryCheck};
+  progression?:{total:number; bonus:number; entry?:EntryCheck; capacity?:SlotCapacity};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

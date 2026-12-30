@@ -103,3 +103,48 @@ The twelve rows fit a 303 px column at 340 px viewport width and a
 464 px column at 1150 px. The list of matches wraps, the missing
 Intelligence score stays legible and closing the disclosure reclaims
 the list space.
+
+## Live entry checks
+
+[Shared sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10210)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10212)
+passed independent review. The serving branch moved during checks.
+Rebased onto 11b77953, verified the nine files against main and
+repeated review and the affected checks. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52705965267)
+reported 55fe461974691ed91158a5934da528423345a7f4 live and ready.
+
+In Elderwyld open [Combat with sheet timing](https://buddy.dungeonmind.net/combat?world=elderwyld#sheet-timing)
+and select **[TEST] Level 1 · Automatic binding** revision 16.
+Open the twelve sheets in order, expanding Multiclass requirements
+each time. The heading, current class and new list followed the
+selected row. The first open displayed 28 ms and the other eleven
+14–18 ms. Each showed zero later changes when sampled. This is a
+warm read of the encounter, not a measure of cold load latency.
+Players showed the same result for the saved Fighter revision 1.
+Both listed Barbarian and Rogue and showed the Fighter alternative
+as met. Unmet current requirements and partially missing observations
+were verified in isolated worker and UI tests. No live mutations.
+The check remains advisory.
+
+## Slot capacity
+
+[Worker 109](https://github.com/Drakosfire/RulesEngine/pull/109) admits
+the exact [capacity program](https://github.com/Drakosfire/RulesIngestion/pull/441).
+Place that program.json in the same progression.json path. Run the
+[capacity replay](https://github.com/Drakosfire/RulesIngestion/pull/442)
+and tests/test_rank_release.py with its matching worker. The two prior
+payloads still return the same answers. [The catalog](https://github.com/Drakosfire/RulesIngestion/pull/443)
+records capacity evidence separately from execution.
+
+The roster caches only public schedules keyed by ranks and total.
+Each revision carries the resulting comparison to the existing Spells
+section. Blank recorded spellcasting can still show capacity. No
+payment, offer, permission, sheet revision or current balance changes.
+A missing or malformed response leaves the existing sheet intact.
+
+At 340 CSS pixels a sample live balance of 1/4 stayed in the header.
+Ordinary L1 × 4, L2 × 3 and L3 × 2 occupied one line with the independent
+Warlock L1 × 2 below. At 360 pixels the unresolved rounding text
+wrapped without obscuring the separate schedule. At 1150 pixels both
+capacity lines stayed together above the spell list. Changing from
+the temporary sheet to a saved reading needs no extra capacity fetch.
