@@ -765,6 +765,9 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
 
 def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from types import SimpleNamespace
+
+    import psycopg
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from application_state.content import pages
     from application_state.agent_conversation.jev_retrieval_contract import (
         DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND,
@@ -790,9 +793,20 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
         fetches.append(set(revision_ids))
         return snapshot(self, artifact_ids=artifact_ids, revision_ids=revision_ids)
 
+    connect = psycopg.connect
+    connections = []
+
+    def count_core_connections(conninfo="", **options):
+        connection = connect(conninfo, **options)
+        if conninfo == record_core_dsn:
+            connections.append(connection)
+        return connection
+
     monkeypatch.setattr(view, "get_native_metadata_snapshot", track)
+    monkeypatch.setattr(psycopg, "connect", count_core_connections)
     kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
     assert {DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND} <= kinds
+    assert len(connections) == 2 and all(connection.closed for connection in connections)
     page_id, = [item.source_revision.source_revision_id for item in context.admitted_source_metadata
                 if item.origin.object_id == page.document_id]
     assert len(fetches[0]) == 2 and fetches[1:] == [{page_id}]
@@ -800,6 +814,13 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
     kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
     assert DIRECT_PAGE_PASSAGE_KIND not in kinds and DIRECT_RECAP_PASSAGE_KIND in kinds
     assert fetches[1:] == [{page_id}, {page_id}]
+
+    def unavailable(_repo):
+        raise PersistenceUnavailableError("optional offer connection unavailable")
+
+    monkeypatch.setattr(type(context.repository), "reuse_native_source_read_connection", unavailable)
+    recovered = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    assert recovered == kinds
 
 
 def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
