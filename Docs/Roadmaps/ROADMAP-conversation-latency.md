@@ -2322,6 +2322,22 @@ and leave reconciliation writes unchanged. Verify committed edits, hidden
 and discarded sources, nested writes, and saved Page citations. Check the
 effect on hosted first text and saved delivery separately after release.
 
+### Browser timing in World conversation
+
+For a locally sent reply, open Trace → Inspector → Browser reply timing.
+Elapsed times start when the controller accepts the message. Delivery start
+includes time waiting in the queue. The first nonblank preview and verified
+completion measure browser receipt. Rendering samples text in the message
+viewport on an animation frame before paint. A final-only response can
+supply both render marks. These are browser observations, not server spans
+or proof of physical display. Keep the tab and conversation visible during
+comparisons. Treat absent observations as missing data.
+
+Clocks belong to the local message, including a separate clock for a retry.
+They stay out of saved history, recovery data and requests. Reloading the
+conversation discards the measurements. Verify the five marks on a hosted
+streaming Send and compare them with server traces before attributing delay.
+
 ### Search metadata after direct Page access
 
 Two alternating hosted read-only experiments on a synthetic Page question
