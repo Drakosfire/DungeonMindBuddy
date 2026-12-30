@@ -20,7 +20,9 @@ from typing import Annotated, Any, Callable, Mapping, Protocol
 from uuid import UUID, uuid4
 
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
+from application_state.agent_conversation.service import (
+    ConversationBaselineConflict, FreshWorldTurnClaim, NativeCheckpointHandoff,
+)
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
 from application_state.agent_conversation.build_related_pages import PageReference
@@ -2541,7 +2543,9 @@ class _PolicyExecutionAdapter:
 
     def _claim_initial(self, view, *, plan_jev_request=None, reviewed_admission=None, plan_request_dialogue=None,
                        resume_anchored_references=False, resume_writer_handoff=False):
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativePlayWorldPendingV1
+        from application_state.agent_conversation.native_execution import NativeWorldActionV1, SurfaceNativeExecutionV1
+
         resume_capture = resume_anchored_references or resume_writer_handoff
         if self.fence is not None:
             receipt = self.fence.turn.graph_context_receipt
@@ -2561,6 +2565,8 @@ class _PolicyExecutionAdapter:
                 list(receipt.assembled_input.dispatched_evidence_ref_ids),
             )
 
+        claim = None
+        opening_checkpoint = None
         if self.turn is None:
             measure_receipt = getattr(self.trace, "measure_host_work", nullcontext)
             with measure_receipt("turn_admission_receipt_preparation"):
@@ -2635,28 +2641,31 @@ class _PolicyExecutionAdapter:
             play_receipt = (self.work.play_context_receipt
                 if self.work is not None and isinstance(self.work.play_context_receipt, PlayRunTurnContextReceiptV2)
                 and self.request.surface.surface_id == "play" else None)
-            if self.trace is None:
+            claim_fresh_world = (
+                type(self.service) is AgentConversationService
+                and type(execution) is SurfaceNativeExecutionV1
+                and type(execution.policy.action) is NativeWorldActionV1
+                and type(self.native_source_authority) is NativePlayWorldPendingV1
+                and not execution.events
+            )
+            operation = "durable_turn_accept_and_claim" if claim_fresh_world else "durable_turn_accept"
+            measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+            with (
+                self.trace.phase(operation) if self.trace is not None else nullcontext(),
+                measure_storage(operation),
+            ):
                 accepted = _accept_world_turn(
                     self.service, self.request, world_id=self.world_id,
                     provenance=provenance, submitted_intent=self.submitted_intent,
                     graph_context_receipt=receipt,
                     graph_context_execution=execution,
                     play_context_receipt=play_receipt,
-                    **({"expected_conversation_id": self.expected_conversation_id}
-                       if self.expected_conversation_id is not None else {}),
+                    expected_conversation_id=self.expected_conversation_id,
+                    claim_fresh_world=claim_fresh_world,
                 )
-            else:
-                measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
-                with self.trace.phase("durable_turn_accept"), measure_storage("durable_turn_accept"):
-                    accepted = _accept_world_turn(
-                        self.service, self.request, world_id=self.world_id,
-                        provenance=provenance, submitted_intent=self.submitted_intent,
-                        graph_context_receipt=receipt,
-                        graph_context_execution=execution,
-                        play_context_receipt=play_receipt,
-                        **({"expected_conversation_id": self.expected_conversation_id}
-                           if self.expected_conversation_id is not None else {}),
-                    )
+            if isinstance(accepted, FreshWorldTurnClaim):
+                claim, opening_checkpoint = accepted.receipt, accepted.checkpoint
+                accepted = claim.turn
             if (accepted.provenance != provenance or accepted.graph_context_receipt != receipt
                     or accepted.play_context_receipt != play_receipt):
                 raise AgentTurnServiceError(
@@ -2730,10 +2739,9 @@ class _PolicyExecutionAdapter:
         ))
         assert self.turn is not None
         from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
-        from application_state.agent_conversation.native_context import NativePlayWorldPendingV1, is_semantic_build_input
+        from application_state.agent_conversation.native_context import is_semantic_build_input
 
         capture = None
-        opening_checkpoint = None
         draft = self.request.build_draft_context
         capture_with_claim = (
             self._is_build_turn() and draft is not None and reviewed_admission is None
@@ -2741,36 +2749,37 @@ class _PolicyExecutionAdapter:
             and is_semantic_build_input(self.turn.graph_context_receipt)
             and not self.turn.graph_context_execution.events
         )
-        measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
-        with (
-            self.trace.phase("durable_turn_claim") if self.trace is not None else nullcontext(),
-            measure_storage("durable_turn_claim"),
-        ):
-            if capture_with_claim:
-                draft_handoff = (NativeCheckpointHandoff() if type(self.service) is AgentConversationService
-                    and self.pending_build_source_observation is not None
-                    and type(self.pending_build_access) is PendingBuildWorldAccess else None)
-                claim, capture = self.service.claim_build_with_draft(
-                    self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
-                    expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
-                    **({'accepted_view': self.turn, 'checkpoint_handoff': draft_handoff}
-                       if draft_handoff is not None else {}),
-                )
-                if draft_handoff is not None:
-                    opening_checkpoint = draft_handoff.committed
-            elif (type(self.service) is AgentConversationService and (
-                    plan_request_dialogue is not None
-                    or type(self.native_source_authority) is NativePlayWorldPendingV1
-                    or (self._is_build_turn() and self.request.build_authored_references is not None
-                        and type(self.build_intent_access) is PendingBuildWorldAccess)
-                    or (self.pending_build_source_observation is not None
-                        and type(self.pending_build_access) is PendingBuildWorldAccess))):
-                claim, opening_checkpoint = self.service.claim_shared_opening(self.turn, lease_seconds=120)
-            else:
-                claim = self.service.claim_turn(
-                    self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
-                    expected_revision=self.turn.revision, lease_seconds=120,
-                )
+        if claim is None:
+            measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+            with (
+                self.trace.phase("durable_turn_claim") if self.trace is not None else nullcontext(),
+                measure_storage("durable_turn_claim"),
+            ):
+                if capture_with_claim:
+                    draft_handoff = (NativeCheckpointHandoff() if type(self.service) is AgentConversationService
+                        and self.pending_build_source_observation is not None
+                        and type(self.pending_build_access) is PendingBuildWorldAccess else None)
+                    claim, capture = self.service.claim_build_with_draft(
+                        self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
+                        expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
+                        **({'accepted_view': self.turn, 'checkpoint_handoff': draft_handoff}
+                           if draft_handoff is not None else {}),
+                    )
+                    if draft_handoff is not None:
+                        opening_checkpoint = draft_handoff.committed
+                elif (type(self.service) is AgentConversationService and (
+                        plan_request_dialogue is not None
+                        or type(self.native_source_authority) is NativePlayWorldPendingV1
+                        or (self._is_build_turn() and self.request.build_authored_references is not None
+                            and type(self.build_intent_access) is PendingBuildWorldAccess)
+                        or (self.pending_build_source_observation is not None
+                            and type(self.pending_build_access) is PendingBuildWorldAccess))):
+                    claim, opening_checkpoint = self.service.claim_shared_opening(self.turn, lease_seconds=120)
+                else:
+                    claim = self.service.claim_turn(
+                        self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
+                        expected_revision=self.turn.revision, lease_seconds=120,
+                    )
         if claim.disposition != "claimed":
             raise AgentTurnServiceError(
                 "The Plan Graph turn could not acquire a fresh claim.",
@@ -7595,7 +7604,8 @@ def _accept_world_turn(
     graph_context_execution: Any | None = None,
     play_context_receipt: PlayRunTurnContextReceiptV2 | None = None,
     expected_conversation_id: UUID | None = None,
-) -> Turn:
+    claim_fresh_world: bool = False,
+) -> Turn | FreshWorldTurnClaim:
     governed = isinstance(submitted_intent, GovernedTurnIntent)
     if governed and graph_context_receipt is None:
         raise AgentTurnServiceError(
@@ -7628,6 +7638,8 @@ def _accept_world_turn(
             play_context_receipt=play_context_receipt,
         )
         try:
+            if claim_fresh_world:
+                return service.accept_and_claim_fresh_world_turn(submission, lease_seconds=120)
             if isinstance(submitted_intent, BuildGraphIntentV1) and submitted_intent.retry_of is not None:
                 return service.accept_turn(submission, build_retry_capability=request.build_write_capability)
             return service.accept_turn(submission)

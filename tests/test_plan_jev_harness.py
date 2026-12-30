@@ -1325,6 +1325,48 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
                       retry_probe=inspect, writer_segments=[scripted])
 
 
+def test_fresh_world_claim_rolls_back_on_checkpoint_failure(
+    application_state_dsn, monkeypatch, tmp_path, request,
+):
+    from application_state.agent_conversation import library
+    from application_state.errors import ApplicationStateConflictError
+    import asyncio
+    import psycopg
+
+    retain = AgentConversationService._retain_shared_opening_claim
+
+    def interrupt_before_commit(conn, accepted, claimed):
+        view, checkpoint = retain(conn, accepted, claimed)
+        assert view.status == "running" and checkpoint is not None
+        with psycopg.connect(application_state_dsn) as other:
+            assert other.execute("SELECT 1 FROM agent.turn WHERE turn_id=%s",
+                                 (accepted.turn_id,)).fetchone() is None
+        raise ApplicationStateConflictError("worker stopped before opening commit")
+
+    def inspect(service, world, request, post, capture_pointer, wire, decisions):
+        with monkeypatch.context() as guard:
+            guard.setattr(AgentConversationService, "_retain_shared_opening_claim",
+                          staticmethod(interrupt_before_commit))
+            response = asyncio.run(post())
+        assert response.status_code in (409, 503), response.text[:350]
+        assert library.read_turn_status(world, request.turn_id) == {"status": "unseen"}
+        assert not decisions.calls and not wire.calls
+
+        retry = asyncio.run(post(stream=True))
+        assert retry.status_code == 200, retry.text[:350]
+        conversation = capture_pointer()["expected_active_conversation_id"]
+        rows = service.list_turns(world, conversation)
+        turn, = rows
+        assert turn.status == "completed" and turn.attempt == 1 and turn.sequence == 1
+        repeated = asyncio.run(post())
+        assert repeated.status_code == 200, repeated.text[:350]
+        assert [row.turn_id for row in service.list_turns(world, turn.conversation_id)] == [turn.turn_id]
+        assert len(wire.calls) == 1
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "direct", request,
+                      retry_probe=inspect)
+
+
 def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "reclaim", request,
                       historical_writer=True)
@@ -2410,49 +2452,63 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.agent_conversation.types import ConversationDeleteCommand, ConversationTrashCommand
         from application_state.errors import ApplicationStateConflictError
 
-        lost_claim = Mock(side_effect=ApplicationStateConflictError("worker stopped before claiming"))
-        with monkeypatch.context() as patch:
-            patch.setattr(AgentConversationService, "_claim_turn", lost_claim)
-            response = asyncio.run(post())
-            assert response.status_code in {409, 503}, response.text[:350]
-        lost_claim.assert_called_once()
-        assert not decisions.calls and not wire.calls
         restarted = AgentConversationService()
-        pending = library.read_turn_status(world, request.turn_id)
-        assert pending["status"] == "accepted"
-        check_delivery_reads(pending, "accepted")
-        conversation = pending["conversation_id"]
-
-        def command(cls):
-            pointer = restarted.get_world_pointer(world)
-            return cls(world_id=world, command_id=uuid4(), conversation_id=conversation,
-                       expected_pointer_revision=pointer.revision,
-                       expected_active_conversation_id=pointer.active_conversation_id)
-
-        with pytest.raises(ApplicationStateConflictError):
-            restarted.delete_conversation(command(ConversationDeleteCommand))
         if evidence == "resume_claim":
             import psycopg
 
-            with monkeypatch.context() as fresh:
-                fresh.setattr(repository, "_lock_plan_checkpoint",
-                              lambda *a, **kw: pytest.fail("fresh claim probed an already settled checkpoint"))
-                claim, retired = restarted.claim_shared_opening(
-                    restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120,
-                )
-            assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
+            committed = []
+            accept_and_claim = AgentConversationService.accept_and_claim_fresh_world_turn
+
+            def lose_after_claim(owner, submission, **options):
+                opening = accept_and_claim(owner, submission, **options)
+                committed.append(opening.checkpoint)
+                raise ApplicationStateConflictError("worker stopped after opening commit")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(AgentConversationService, "accept_and_claim_fresh_world_turn", lose_after_claim)
+                response = asyncio.run(post())
+                assert response.status_code in {409, 503}, response.text[:350]
+            retired, = committed
+            pending = library.read_turn_status(world, request.turn_id)
+            assert pending["status"] == "running"
+            conversation = pending["conversation_id"]
             with psycopg.connect(application_state_dsn) as conn:
-                conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
-                             (pending["turn_id"],))
+                assert conn.execute(
+                    "UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                    (pending["turn_id"],),
+                ).rowcount == 1
             pending = library.read_turn_status(world, request.turn_id)
             assert pending["status"] == "expired"
         else:
+            # Exercise retained accepted-only turns from the two-transaction path.
+            lost_claim = Mock(side_effect=ApplicationStateConflictError("worker stopped before claiming"))
+            with monkeypatch.context() as patch:
+                patch.setattr(AgentConversationService, "accept_and_claim_fresh_world_turn",
+                              lambda owner, submission, **_: owner.accept_turn(submission))
+                patch.setattr(AgentConversationService, "_claim_turn", lost_claim)
+                response = asyncio.run(post())
+                assert response.status_code in {409, 503}, response.text[:350]
+            lost_claim.assert_called_once()
+            pending = library.read_turn_status(world, request.turn_id)
+            assert pending["status"] == "accepted"
+            check_delivery_reads(pending, "accepted")
+            conversation = pending["conversation_id"]
+
+            def command(cls):
+                pointer = restarted.get_world_pointer(world)
+                return cls(world_id=world, command_id=uuid4(), conversation_id=conversation,
+                           expected_pointer_revision=pointer.revision,
+                           expected_active_conversation_id=pointer.active_conversation_id)
+
+            with pytest.raises(ApplicationStateConflictError):
+                restarted.delete_conversation(command(ConversationDeleteCommand))
             opening_seconds = repository.WORLD_OPENING_SECONDS
             monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
             assert library.read_turn_status(world, request.turn_id)["status"] == "abandoned"
             check_delivery_reads(pending, "unconfirmed")
             with pytest.raises(ApplicationStateConflictError, match="claim expired"):
                 restarted.claim_turn(world, conversation, pending["turn_id"], expected_revision=pending["revision"])
+        assert not decisions.calls and not wire.calls
         if evidence in {"resume_opening", "resume_claim"}:
             continuation = dict(conversation_id=str(conversation), turn_id=str(pending["turn_id"]),
                                 revision=pending["revision"])

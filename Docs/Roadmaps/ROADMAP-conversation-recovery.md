@@ -92,6 +92,12 @@ Local coverage includes concurrent observers, stale completion, mismatched ident
 
 [D6b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6989) merged at `77042831c8b1`. Twelve focused cases passed, including refusal after authorization recorded only in the retrieval checkpoint and rejection of retired worker renewal and append. D6b covers a World question lost after acceptance or after claim, before the first retrieval decision. Only an empty execution with a pending World query qualifies. The original late first claim stays blocked. A fenced continuation reacquires a private checkpoint. Build and Prep each exercise both windows, replay the exact receipt, and ask a follow-up. See D9 for release evidence.
 
+Fresh ordinary World Sends commit acceptance, the first worker lease and the
+empty opening checkpoint in one transaction. A loss before commit leaves no
+receipt. The original client key can submit again. A loss after commit leaves a
+running turn that follows the existing continuation fence after its lease
+expires. Retained accepted-only turns still use the earlier recovery path.
+
 ### D7 · Browser coordination
 
 [D7a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6992) merged at `5f41a435a0c1`. It moves World and saved history observation into [one hook](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts). An exact World check replaces matching page polling. Separate saved requests still advance on the same schedule. No concurrent history fetch while one is busy. Transport exception classes no longer decide whether to observe a lost reply. Two stale Build tests failed on main and now check exact retained bytes, a newer draft and the absence of an immediate retry prompt after remount. 39 focused browser component and delivery tests passed. Both TypeScript projects passed.
