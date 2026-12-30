@@ -2126,19 +2126,24 @@ class TestCatalogEvidence(unittest.TestCase):
 
 
 @pytest.mark.parametrize("domain", ["make", "change", "remember", "imagine", "decide", "understand", "run"])
-def test_make_preserves_graph_save_boundary_only_on_new_actions(domain):
+@pytest.mark.parametrize("menu", ["document_v4", "caret_v6"])
+def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     from application_state.agent_conversation.domain_link import bind_domain_v1, domain_question, prepare_action_v1
 
     source, _, _ = _domain_pair()
-    old = source.model_copy(update=dict(domain_menu="document_v4", graph_domain_wording="v1",
-                                        capabilities=("graph_add", "write_document")))
+    origin = dict(saved_origin="build", draft_origin="build", suggestion_origin="build") if menu == "caret_v6" else {}
+    old = source.model_copy(update=dict(domain_menu=menu, graph_domain_wording="v1",
+                                        capabilities=("graph_add", "write_document", "edit_document"), **origin))
     archived = old.model_dump_json(by_alias=True)
     assert "make_action_wording" not in archived
     current = old.model_copy(update=dict(make_action_wording="save_scope_v1"))
     assert current.digest != old.digest
     assert domain_question(old) == domain_question(current)
+    latest = old.model_copy(update=dict(make_action_wording="reply_scope_v2"))
+    assert latest.digest not in (old.digest, current.digest)
+    assert domain_question(latest) == domain_question(old)
     actions = []
-    for original in (old, current):
+    for original in (old, current, latest):
         parent = type(old).model_validate_json(original.model_dump_json(by_alias=True))
         assert parent.digest == original.digest
         q = domain_question(parent)
@@ -2148,10 +2153,19 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain):
         vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in first.options})
         link = bind_domain_v1(parent, wire, result(answers={"domain": vote}).model_dump_json())
         actions.append(prepare_action_v1(parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4())), link))
-    before, after = actions
+    before, after, reply = actions
     if domain != "make":
-        assert before == after
+        assert before == after == reply
         return
+    from application_state.agent_conversation.make_action import REPLY_DISCUSSION, REPLY_SCOPE, REQUEST_FIRST
+    assert after.questions[0].question == REQUEST_FIRST
+    assert "Where should the result go?" in REPLY_SCOPE
+    assert "without saving it" in REPLY_DISCUSSION
+    expected = after.questions[0].model_copy(update={
+        "question": REPLY_SCOPE,
+        "option_descriptions": {**after.questions[0].option_descriptions, "discuss": REPLY_DISCUSSION},
+    })
+    assert reply.questions == (expected, *after.questions[1:])
     previous = before.questions[0].option_descriptions
     revised = after.questions[0].option_descriptions
     assert previous["graph_add"] == "Create one named person or location as a standalone World Graph object."

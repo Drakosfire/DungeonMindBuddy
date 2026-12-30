@@ -38,12 +38,25 @@ MAKE_SCOPE = (
 )
 
 
-def describe_make(action, *, save_scope=False):
+REPLY_SCOPE = (
+    "Requested help: Make. Choose the immediate action. Where should the result go? "
+    "A reply to the user belongs in discuss, even when the reply is polished, structured or intended for later use. "
+    "Choose write_document to create a persistent page when the user asks to create the document itself "
+    "or to save content. Creating a named document does not require the word save. "
+    "A project mentioned as background is not a destination. Respect corrections, cancellation and chat-only instructions. "
+    "Material supplied alone continues an outstanding user request for it, otherwise discuss."
+)
+REPLY_DISCUSSION = "Respond here in conversation. Ask the user a question, brainstorm, summarize or draft the requested content here without saving it."
+
+
+def describe_make(action, *, wording=None):
     work, *rest = action.questions
     if "write_document" not in work.options:
         return action
     descriptions = {key: DESCRIPTIONS[key] for key in work.options}
-    if save_scope and "graph_add" in descriptions:
+    if wording == "reply_scope_v2":
+        descriptions["discuss"] = REPLY_DISCUSSION
+    if wording in ("save_scope_v1", "reply_scope_v2") and "graph_add" in descriptions:
         # The shared catalog distinguishes invention from saving a named object.
         descriptions["graph_add"] = work.option_descriptions["graph_add"]
         rest = [
@@ -51,7 +64,7 @@ def describe_make(action, *, save_scope=False):
             for question in rest
         ]
     rewritten = work.model_copy(update={
-        "question": REQUEST_FIRST,
+        "question": REPLY_SCOPE if wording == "reply_scope_v2" else REQUEST_FIRST,
         "option_descriptions": descriptions,
     })
     return action.model_copy(update={"questions": (rewritten, *rest)})
