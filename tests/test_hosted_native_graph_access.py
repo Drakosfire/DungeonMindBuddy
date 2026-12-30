@@ -9168,6 +9168,19 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    comparisons = []
+    monkeypatch.setattr(players.spell_rosters, "compare_change", lambda body: comparisons.append(body.owner) or {})
+    sample = dict(rank=3, program="b"*64, cantrips=[], prepared=["x"])
+    def check_spells(version, event="refresh"):
+        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+            json={**query,"binding_version":version,"view":"compare_spells","owner":"pilot","moment":event,"before":sample,"after":sample})
+    compared = check_spells(1)
+    assert compared.status_code == expected
+    if expected == 200:
+        assert compared.headers["cache-control"] == "no-store"
+        assert check_spells(2).status_code == 409
+        assert check_spells(1,"unknown").status_code == 422
+    assert comparisons == (["pilot"] if expected == 200 else [])
     spell_checks = []
     monkeypatch.setattr(players.spell_rosters, "menu", lambda *a: spell_checks.append(a) or {"sources": {}})
     def menus(version, **extra):
