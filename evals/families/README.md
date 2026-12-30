@@ -69,7 +69,7 @@ sealed fixtures or a provider.
 | B04 Intent and Agency | [Right Action](../right-action-coverage.md) | 16 | 65 |
 | B05 Authoring and Revision | [Act, show and undo](../plan-authoring-benchmark.md#act-show-and-undo) | 6 | 0 |
 | B06 World Knowledge | [Graph memory](../graph_memory_layer/README.md) | 5 | 0 |
-| B07 GM Workflows | [The Old Mill](../old-mill.md) · [Adventure to follow-up](../adventure-to-follow-up-benchmark.md) | 7 | 0 |
+| B07 GM Workflows | [The Old Mill](../old-mill.md) · [Adventure to follow-up](../adventure-to-follow-up-benchmark.md) · [Festival of Renewal](festival-renewal-v1.md) | 7 | 0 |
 | B08 Campaign Ingestion | [Session events](../session_events_extraction_vertical_slice/README.md) | 7 | 0 |
 | B09 Reliability and Authority | [Recovery](../../Docs/Roadmaps/ROADMAP-conversation-recovery.md) | 0 | 3 |
 

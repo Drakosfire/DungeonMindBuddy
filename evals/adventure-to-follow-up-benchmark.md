@@ -1,5 +1,7 @@
 # Adventure-to-follow-up benchmark
 
+[Festival of Renewal](families/festival-renewal-v1.md) is the independent B07 one-shot journey.
+
 Prove that a GM can ingest an adventure, ask Buddy to build a runnable Plan,
 start Play with player characters, run one combat round with a reviewed
 statblock, and carry new played history into a follow-up session.
