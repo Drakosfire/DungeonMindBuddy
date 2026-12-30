@@ -1,6 +1,14 @@
 # Agent intelligence
 
-**Delivery goal · Make Domain → Action authoritative across Buddy.** Jev selects Domain. DeepSeek Flash selects Action and binds typed arguments for eligible Remember requests. Jev selects Action for Understand, Imagine, Decide, Make, Change and Run. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
+## Next delivery · Multi-turn intent
+
+[Persistent Pi context, option B](GOAL-persistent-pi-context.md) is the next experiment. Restore native messages and authorized tool observations across Sends. Measure repeated reads, quality, latency and cost against production before promotion.
+
+**Shipped · Make chat versus saved work.** #10238 reached production via #10355 at 30f1bce1. On the matched creative panel the GM kept 23/28 versus 15/28, but neither full arc passed. The nine-family 371ec080 scorecard remains a historical baseline. Its original B05 Undo verification failed. Preserve that distinction.
+
+**GM Workflow · Festival of Renewal.** [B07 extension](../../evals/families/festival-renewal-v1.md) on an isolated copy of Elderwyld at 30f1bce1 preserved a second pitch, saved an outline and edited three NPCs into it. No grounded location, street additions or Adventure. Combat interrupted and the handoff was unsent. Test what persistence changes without assuming every miss is a memory problem.
+
+**Continuing contract · Make Domain → Action authoritative across Buddy.** Jev selects Domain. DeepSeek Flash selects Action and binds typed arguments for eligible Remember requests. Jev selects Action for Understand, Imagine, Decide, Make, Change and Run. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
 ## Creative partnership
 
