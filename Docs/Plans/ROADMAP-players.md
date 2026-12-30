@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Multiclass requirements** · [The score replay](https://github.com/Drakosfire/RulesIngestion/pull/438)
+covers held and proposed classes together. Show the worker's current
+score checks under Ability scores on each saved revision. Keep the
+disclosure closed in both layouts. Verify an unmet current requirement,
+a missing score and warm switching. Advancing a character remains separate.
+
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
 in the existing proficiency row. Twelve warm Combat selections took

@@ -76,3 +76,30 @@ from 9f123f80272b for that harness. Both databases were removed.
 PlayersPage, combatSheetRead and importSheet passed 59 UI tests in
 each isolated UI tree. Both typechecks passed. Earlier-component
 agreement cannot establish multiclass entry at a past level.
+
+## Prospective score checks
+
+[RulesEngine 108](https://github.com/Drakosfire/RulesEngine/pull/108)
+and [the entry replay](https://github.com/Drakosfire/RulesIngestion/pull/438)
+supersede the coordinate-only release above. Use the unmodified
+[entry compiler output](https://github.com/Drakosfire/RulesIngestion/pull/436)
+for progression.json. Verify its hash and run tests/test_rank_release.py
+with the matching worker. The 786,048 judgments cover every nonempty
+proper subset and each omitted class at the five score boundaries.
+
+Expand Ability scores, then Multiclass requirements. The first line
+lists the candidates meeting the combined check. Rows explain each
+class's individual requirement. A low current class score can rule out
+every new choice even when its own row says Met. Incomplete observations
+remain unknown where the worker cannot decide. The saved revision
+provides scores for this comparison only. No character history or
+actions change. Whole entry results stay out of the process cache.
+The roster supplies them alongside the public bonus without another
+browser fetch. No score, no open track, a cap or a rejected response
+leaves the existing view intact.
+
+In the local Chromium fixture the two current classes appeared first.
+The twelve rows fit a 303 px column at 340 px viewport width and a
+464 px column at 1150 px. The list of matches wraps, the missing
+Intelligence score stays legible and closing the disclosure reclaims
+the list space.
