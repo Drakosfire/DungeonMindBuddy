@@ -286,7 +286,7 @@ matched 240 local coordinates and 25,080 ordered pairs. [RulesEngine #112](https
 admits progression.json
 `6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4`.
 
-Expand Class progression below the skill checks. Compare by class
+Expand Class progression between Ability scores and Saving throws & skills. Compare by class
 level. An entry may repeat at a later level. A printed heading is
 insufficient to establish every benefit behind it. The worker accepts
 explicit subclass observations but these snapshots have no structured
