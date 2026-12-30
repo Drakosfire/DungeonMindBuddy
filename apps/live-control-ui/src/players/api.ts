@@ -51,7 +51,7 @@ export async function save(world:string,body:Blob):Promise<Snapshot> {
 export const message=(e:unknown)=>e instanceof Error?e.message:"Unable to complete request.";
 
 import type {Preview} from "./Reading";
-export type SavedReading=Preview & {base:string};
+export type SavedReading=Preview & {base:string;capabilities?:Record<string,"bound"|"inspection">};
 type Revision=Pick<Snapshot,"pc_id"|"revision"|"digest">;
 export type ProgressRow=Revision & {
   name:string;level:string|null;base:string|null;version:string|null;exceptions:number|null;unresolved:number|null;
@@ -63,10 +63,11 @@ export async function readingInventory(world:string,c:Catalog,signal:AbortSignal
 export function readingPin(c:Catalog,s:Revision){
   return {native_world_id:c.native_world_id,binding_version:c.binding_version,pc_id:s.pc_id,revision:s.revision};
 }
-export async function readCharacter(world:string,c:Catalog,s:Revision,preview=false,signal?:AbortSignal,base?:string):Promise<SavedReading|null>{
+export async function readCharacter(world:string,c:Catalog,s:Revision,preview=false,signal?:AbortSignal,base?:string,inspectClass=false):Promise<SavedReading|null>{
   const pin=readingPin(c,s);
   const params=new URLSearchParams(Object.entries(pin).map(([k,v])=>[k,String(v)]));
   if(base)params.set("base",base);
+  if(inspectClass)params.set("inspect_class","true");
   const response=preview?await api(world,"/reading/preview",{signal,
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...pin,digest:s.digest}),
   }):await api(world,"/reading?"+params,{signal});

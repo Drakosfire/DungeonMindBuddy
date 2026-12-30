@@ -69,17 +69,18 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   </>;
   const turn=view.item_turn;
   if(!turn||turn.round!==host.draft.round)return <small>Checking turn…</small>;
-  const cost=host.direction?{cost:"Reaction",spent:false}:d.kind==="attack"?turn.attack:turn.restore;
+  const extra=!host.direction&&!offTurn&&d.kind==="attack"&&item.recognition?.followup&&turn.attack.spent;
+  const cost=extra?{cost:"Nick",spent:false}:host.direction?{cost:"Reaction",spent:false}:d.kind==="attack"?turn.attack:turn.restore;
   const loading=!host.direction&&d.kind==="attack"&&view.economy?.locked.includes(item.key);
   if(loading&&!reaction)return <small>Loading · switch weapons</small>;
   const ongoing=d.kind==="attack"&&view.economy?.attacks&&view.economy.balances.some(b=>b.key==="action"&&!b.left);
-  const reason=host.direction?"Use Reaction":view.economy?.hold??(ongoing?"Continue Attack · "+view.economy!.attacks+" left":view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
+  const reason=extra?"Nick · No Bonus Action needed":host.direction?"Use Reaction":view.economy?.hold??(ongoing?"Continue Attack · "+view.economy!.attacks+" left":view.economy&&cost.spent?cost.cost+" spent this turn":cost.spent?cost.cost+" spent · Round "+turn.round:"1 "+cost.cost);
   return <>
     {!compact&&summary}
     {!compact&&<small>{reason}</small>}
     {held&&d.modes?.map(m=><button key={"ready"+m} disabled={spentReaction} className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("ready:"+m)}}>React{m==="thrown"?" · Throw":""}</button>)}
     {opportunity&&<button disabled={spentReaction} className="item-verb" type="button" onClick={e=>{origin.current=e.currentTarget;setMode("opportunity:melee")}}>Opportunity</button>}
-    {!offTurn||host.direction?d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{m==='thrown'?'Throw':'Attack'}</button>):
+    {!offTurn||host.direction?d.kind==="attack"?d.modes?.map(m=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={m} onClick={e=>{origin.current=e.currentTarget;setMode(m)}}>{extra?'Nick · ':''}{m==='thrown'?'Throw':'Attack'}</button>):
       ["Drink","Administer"].map(label=><button type="button" className="item-verb" disabled={cost.spent} aria-description={reason} key={label} onClick={e=>{origin.current=e.currentTarget;setMode(label.toLowerCase())}}>{label}</button>):null}
     {(!cost.spent||mode.includes(":"))&&mode&&<Wizard {...host} rider={view.riderWeapons?.includes(b.definition)?host.rider:undefined} casting={host.casting} mode={mode.split(":").at(-1)!} triggered={mode.startsWith("ready:")&&held?held.id:undefined} opportunity={mode.startsWith("opportunity:")} item={item} rule={d} pin={view.stock_pin} ammo={ammo} origin={origin.current} cancel={()=>setMode('')}/>}
   </>;
@@ -150,6 +151,7 @@ function Wizard({triggered,opportunity,direction,rider,advantage,casting,draft,a
       {direction&&<div className="item-aim">{actor.name} · Reaction{advantage?" · Advantage":""}</div>}
       {rule.kind==="attack"&&<div className="item-profile">
         {item.recognition?.attack??weapon?.damage??rule.damage}
+        {item.recognition?.followup&&!triggered&&!opportunity&&!direction&&<small>Nick · Extra attack without a positive damage modifier</small>}
         {weapon&&weapon.properties!=="—"&&<small>{weapon.properties}</small>}
       </div>}
       {selected&&<div className="item-aim">→ {selected.name}</div>}

@@ -262,6 +262,13 @@ def save_encounter(
                         raise ApplicationStateValidationError("Use the sheet to grant or move an effect")
                 if (e.activation or e.standard) and (manual or prior.get(e.id) != e):
                     raise ApplicationStateValidationError("Use the character sheet to activate an ability")
+                if e.standard and e.standard.until == "next_end" and request.draft.effects.processed > old.processed:
+                    state = request.draft.effects
+                    if old.last_start(e.source_id) != e.standard.value or (
+                        state.last_start(e.source_id) != e.standard.value
+                        and state.latest_actor() != e.source_id
+                    ):
+                        raise ApplicationStateValidationError("Attack modifier expired")
                 if (term := e.activation or e.standard) and term.until in ("turn_end", "next_start"):
                     state = request.draft.effects
                     ticks = state.history.ticks if state.history else []

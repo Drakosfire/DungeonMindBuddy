@@ -311,7 +311,7 @@ def dodging(draft, row):
     )
 
 
-def attack_modifiers(draft, src, dst, visible, close):
+def attack_modifiers(draft, src, dst, visible, close, *, sequential=False):
     from .immediate import allies
 
     ended = [e.id for e in terms(draft, src.id, "hidden")]
@@ -320,7 +320,11 @@ def attack_modifiers(draft, src, dst, visible, close):
         if e.next_attack and e.next_attack.role=="defender" and dst.id in e.target_ids:
             adv=True
             ended.append(e.id)
-    dis = bool(terms(draft, dst.id, "hidden"))
+    marked=terms(draft,dst.id,"against",source=src.id)
+    penalties=terms(draft,src.id,"outgoing")
+    ended.extend(e.id for e in marked+penalties)
+    adv |= bool(marked)
+    dis = bool(terms(draft, dst.id, "hidden")) or bool(penalties and not sequential)
     for e in terms(draft, dst.id, "assist_attack"):
         helper = next((r for r in draft.entities if r.id == e.source_id), None)
         if helper and helper.id != src.id and allies(helper, src):

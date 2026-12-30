@@ -26,7 +26,7 @@ interface Finding {
 }
 export interface Entry {
   weapon?:string;hold?:string;
-  recognition?:{can_count_ammo?:boolean;binding?:Binding;attack?:string;ammo?:string;for_weapons?:string[]};
+  recognition?:{mastery?:string;followup?:boolean;can_count_ammo?:boolean;binding?:Binding;attack?:string;ammo?:string;for_weapons?:string[]};
   stock_session?:number;uncertain?:boolean;continued_from?:string;
   key:string;name:string;source:string;state:string;place:string;quantity:number|null;
   stale:boolean;available:boolean;
@@ -116,21 +116,21 @@ function Attacks({raw,view,busy,failed}:{raw:string;view?:View;busy?:boolean;fai
     const item=match>=0?remaining.splice(match,1)[0]:undefined;
     const [name,...facts]=line.split(" · ");
     return <div className="sheet-strike printed-strike" key={index}>
-      <div><b>{name}</b>{facts.length>0&&<span>{facts.join(" · ")}</span>}</div>
+      <div><b>{name}</b>{facts.length>0&&<span>{[facts.join(" · "),item?.recognition?.mastery].filter(Boolean).join(" · ")}</span>}</div>
       {item&&<div className="strike-options"><ItemAction key={item.key} compact item={item} view={view!}/></div>}
     </div>;
   });
   const extra=remaining.map(item=>{
     const rule=attackDefinition(item,view!)!;
     return <div className="sheet-strike" key={item.key}>
-      <div><b>{item.name}</b><span>{item.recognition?.attack??[rule.name,rule.damage].filter(Boolean).join(" · ")}</span></div>
+      <div><b>{item.name}</b><span>{[item.recognition?.attack??[rule.name,rule.damage].filter(Boolean).join(" · "),item.recognition?.mastery].filter(Boolean).join(" · ")}</span></div>
       <div className="strike-options"><ItemAction compact item={item} view={view!}/></div>
     </div>;
   });
   const cost=host?.casting&&view?.item_turn?.attack;
   const [more,reveal]=useState(false);
   const label=busy?"Checking equipment…":failed?"Equipment unavailable":cost&&weapons.length?
-    view?.economy?.replay?"Locked turn":view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
+    view?.economy?.replay?"Locked turn":weapons.some(i=>i.recognition?.followup)?"Nick · Extra attack":view?.economy?(view.economy.attacks?view.economy.attacks+(view.economy.attacks===1?" strike left":" strikes left"):view.economy.hold??(view.economy.active?"Action spent":"On their turn")):"Weapons · 1 "+cost.cost:null;
   return <details open className="sheet-attacks attack-list">
     <summary>Attacks{label&&<small className="weapon-cost">{label}</small>}</summary>
     {rows}

@@ -183,6 +183,7 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     item, b, rule = get(x.item)
     attack = rule["kind"] == "attack"
     check(not (offer or reaction) or attack)
+    from . import equipment_selection as mastery
     consumed=[]
     if x.triggered:
         held=actions.readied(draft,x.actor,x.triggered,"weapon")
@@ -210,11 +211,17 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     granted = [interventions.profiles()[adjustment]["feature"]] if adjustment else []
     account=economy.Turn(saved,x.actor,vars(stats),rows,x.cast,x.item if attack and not offer and not reaction and economy.limited(b) else None,granted=granted,trigger=str(x.cast) if offer or reaction else None)
     operation="respond" if offer or reaction else economy.program()["costs"][rule["kind"]]
-    if reason:=account.reason(operation):
+    follow = mastery.follow(account,item) if attack and not offer and not reaction and account.reason(operation) else None
+    if not follow and (reason:=account.reason(operation)):
         if attack and account.choices["Attack"]==[] and economy.limited(b) and any(r.resource==x.item and r.window==account.windows["own"] and r.sequence<r.capacity for r in account.receipts):
             raise Conflict("Loading prevents another shot. Choose a different weapon.")
         raise Conflict(reason)
-    spend=account.choices[operation][0]["receipts"][0]
+    if follow:
+        marker, receipt = follow
+        consumed.append(marker.id)
+        spend=receipt.model_dump()
+    else:
+        spend=account.choices[operation][0]["receipts"][0]
     activation=account.balances[spend["pool"]]["label"]
     turn=(draft.effects.cursor if draft.effects else 0)+1
     a = actor(source)
@@ -318,12 +325,17 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
                         item=rule["name"],
                         ability=b.ability,
                         trained=b.trained,
-                        mastered=False,
+                        mastered=bool(item.get("recognition",{}).get("mastery")) and not offer and not reaction,
                     )
                 ),
             ),
         )
         data.update(mode=x.mode, hands=rule["grip"])
+        q["clock"]={x.actor:{"start":turn}}
+        if follow:
+            data["followup"]=True
+            q["ledger"]["available"]={}
+            q["ledger"]["light"]={x.actor:dict(turn=turn,slot=marker.standard.value[1:],free=marker.standard.value[0]=="1")}
         target = actors[x.target]
         from .roll_cast import project_armor
         target["ac"] = project_armor(saved)["projections"].get(dest.id, {}).get("effective", dest.ac)
@@ -445,6 +457,11 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         receipt=digest([result,event]),
         ended=consumed,
     )
+    if attack and not offer and not reaction:
+        if follow:
+            check(result["ledger"]["light_used"][x.actor] == turn)
+        light=result["ledger"].get("light") if not follow and mastery.light(item) is not None and sheet.sheet.level==1 and any(mastery.light(other) for other in items) else None
+        receipt["equipment_effects"]=mastery.consequences(result,item,x,consumed,draft,light)
     changed = cast_commit.change(saved, x, receipt)
     changed.last_cast.item_pc = sheet.pc_id
     if offer:
@@ -452,8 +469,9 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     if "intervention" in result:
         check(adjustment)
         interventions.charge(account, data["intervention"], result["intervention"])
-    account.commit(changed,operation)
-    return changed, debit, units, activation
+    if not follow:
+        account.commit(changed,operation)
+    return changed, debit, units, ("followup:" + marker.id if follow else activation)
 
 
 def handle(scope, version, principal, encounter_id, x, authorize):
@@ -502,7 +520,7 @@ def handle(scope, version, principal, encounter_id, x, authorize):
     check(x.stock_pin == view["stock_pin"], "Inventory changed. Refresh the sheet.")
     rows, prior = inventory.reviews(scope, version, pin.pc_id, saved.placement)
     check(
-        inventory.token(saved, pin.pc_id, rows, prior, view["graph_revision"])
+        inventory.token(saved, pin.pc_id, rows, prior, view["graph_revision"],view.get("training"))
         == x.stock_pin
     )
     offer=immediate.prepare(scope,version,saved,x) if x.direction else None
@@ -531,8 +549,11 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("players:" + scope.world_id,),
         )
-        if offer or adjustment or x.triggered or x.opportunity:
-            immediate.confirm_pins(conn,scope,saved,x)
+        immediate.confirm_pins(conn,scope,saved,x)
+        if view.get("training"):
+            from . import equipment_selection
+            check(equipment_selection.read(scope,principal,sheets[0],[],conn=conn)==view["training"],
+                  "Training changed. Reopen the sheet.")
         for key in {x.item, debit["key"]}:
             stock.db.require_uncontested(
                 conn, scope, version, pin.pc_id, key, saved.placement

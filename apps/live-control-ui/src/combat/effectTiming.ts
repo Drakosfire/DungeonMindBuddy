@@ -132,7 +132,11 @@ export function effectBoundary<D extends AnyCombatDraft>(
     // Finish the outgoing turn before recording the new round or actor.
     for (const item of active) {
       // Changing the selected row doesn't extend the original turn.
-      const ownEnd=clockOwner(item)===from&&(item.next_attack?.turn_started||
+      const start=item.standard?.until==="next_end"?
+        [...history.ticks].reverse().find(t=>t.kind==="turn.start"&&t.actor===from)?.id??
+        state.anchors?.find(a=>a.actor===from)?.id:undefined;
+      const nextEnd=item.standard?.until==="next_end"&&start!==undefined&&item.standard.value!=="start:"+start;
+      const ownEnd=clockOwner(item)===from&&(nextEnd||item.next_attack?.turn_started||
         item.terrain?.source_turn_started||item.condition?.source_turn_started||item.prevention?.source_turn_started);
       if ((item.activation??item.standard)?.until!=="turn_end"&&!ownEnd) continue;
       const closed=endEffect({...before,effects:{...state,history,active,pending,recent}},item.id).effects!;
