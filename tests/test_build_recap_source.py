@@ -326,3 +326,36 @@ def test_recap_reopen_checks_each_origin_even_with_cached_passages(tmp_path, sou
     pages.update_page(record.document_id, world_id="managed-a",
                       expected_revision=page.page.object_revision, status="discarded")
     assert core.reopen_published_recap_passage(fresh, authority=authority, catalog=old, principal=None) is None
+
+
+def test_recap_labels_use_fresh_checked_read_transactions(tmp_path, source, context, application_state_dsn, monkeypatch):
+    from contextlib import contextmanager
+
+    import psycopg
+
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.source.service import get_source_revision_metadata
+    from application_state.world_catalog.service import use_world_read_transaction
+
+    key = register(tmp_path, source, context).source_artifact_id
+    bindings = [(key, source[3])]
+    starts = []
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        @contextmanager
+        def borrow():
+            assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            with conn.transaction():
+                starts.append(True)
+                yield conn
+                assert conn.execute("SHOW transaction_read_only").fetchone() == ("on",)
+
+        with use_world_read_transaction(borrow):
+            assert get_source_revision_metadata(bindings=bindings, world_id="native-a")[0].source_artifact_id == key
+            assert get_source_revision_metadata(bindings=bindings, world_id="native-b") == []
+            assert get_source_revision_metadata(bindings=[(key, "0" * 64)], world_id="native-a") == []
+            monkeypatch.setattr(cli, "_alembic_head", lambda: "newer-schema")
+            with pytest.raises(ApplicationStateMigrationError):
+                get_source_revision_metadata(bindings=bindings, world_id="native-a")
+        assert len(starts) == 4
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
