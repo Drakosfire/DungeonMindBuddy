@@ -71,7 +71,8 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
   vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
   const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
-    .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
+    .mockRejectedValueOnce(Error("Uncertain"))
+    .mockRejectedValueOnce(new api.InvalidSheet("Worker unavailable")).mockResolvedValueOnce(records[0]);
   const done=vi.fn();
   const {unmount}=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
   fireEvent.click(await screen.findByText("Save new version"));
@@ -83,7 +84,11 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   await screen.findByText("Uncertain");
   expect(name).toBeDisabled();
   fireEvent.click(screen.getByText("Retry save"));
+  await screen.findByText("Worker unavailable");
+  expect(name).toBeDisabled();
   expect(write.mock.calls[2][1]).toBe(write.mock.calls[1][1]);
+  fireEvent.click(screen.getByText("Retry save"));
+  expect(write.mock.calls[3][1]).toBe(write.mock.calls[1][1]);
   unmount();
   Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
 });
@@ -1089,7 +1094,9 @@ it("offers authorized choices on demand and saves only explicit observations",as
   const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
     {key:"pilot",level:3,options:{blue:"Blue wing"}},{key:"scout",level:2,options:{}}
   ]));
-  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const write=vi.spyOn(api,"save").mockClear()
+    .mockRejectedValueOnce(new api.InvalidSheet("Couldn’t verify class choices."))
+    .mockResolvedValueOnce(records[0]);
   const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 3 / Scout 2"}};
   render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
   const summary=await screen.findByText("Class choices");
@@ -1110,6 +1117,14 @@ it("offers authorized choices on demand and saves only explicit observations",as
     reader.readAsText(write.mock.calls[0][1]);
   });
   expect(JSON.parse(body.split("\n")[0]).sheet).toMatchObject({starting_class:"scout",subclasses:{pilot:"blue"}});
+  await screen.findByText("Couldn’t verify class choices.");
+  expect(choice).toBeChecked();
+  expect(screen.getByLabelText("Starting class")).toHaveValue("scout");
+  fireEvent.click(screen.getByText("Clear class choices"));
+  expect(choice).not.toBeChecked();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(2));
+  expect(write.mock.calls[1][1]).not.toBe(write.mock.calls[0][1]);
   write.mockRestore();offer.mockRestore();
 });
 

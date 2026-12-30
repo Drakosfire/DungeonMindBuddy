@@ -766,3 +766,20 @@ def test_invalid_picks_never_reserve_or_create(monkeypatch):
                 None, "example", json.dumps(request).encode() + b"\n%PDF", True
             )
         assert exc.value.status_code == 422
+
+    # Even a starting-class-only edit needs a fresh result after opening the menu.
+    classes = "Fighter 3 / Wizard 3"
+    assert len(progression.class_options(classes, 6)) == 2
+
+    def unavailable(_):
+        raise ApplicationStateConflictError("worker unavailable")
+
+    monkeypatch.setattr(attack_worker, "ask", unavailable)
+    for extra in [dict(starting_class="wizard"), dict(subclasses={"wizard": "evoker"})]:
+        request["sheet"] = dict(snapshot(classes).sheet.model_dump(mode="json"), **extra)
+        with pytest.raises(HTTPException) as exc:
+            players.save(
+                None, "example", json.dumps(request).encode() + b"\n%PDF", True
+            )
+        assert exc.value.status_code == 422
+        assert "verify class choices" in exc.value.detail

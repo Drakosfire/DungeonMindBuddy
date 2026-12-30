@@ -203,7 +203,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         catch{notice="Reading unconfirmed. Check Actions & features on this revision. Do not upload again.";}
       }
       done(saved,notice);
-    }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
+    }catch(e){if(!retry&&e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
