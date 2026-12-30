@@ -1,0 +1,126 @@
+"""Offline H4/H5 fixture. Inputs provided only by the registered research runner."""
+
+import json
+import shutil
+from pathlib import Path
+from subprocess import Popen, PIPE
+from hashlib import sha256
+
+import pytest
+from application_state.unit_of_work import checked_unit_of_work
+from tests.application_state.test_mechanical_changes import encounter, m
+
+ROOT = Path(__file__).resolve().parents[2] / ".run" / "shared-control"
+
+
+@pytest.mark.skipif(
+    not (ROOT / "cases.json").exists(), reason="private shared proof inputs not staged"
+)
+def test_shared_controls(application_state_dsn):
+    binary = shutil.which("consequence-probe")
+    assert binary
+    artifact = ROOT / "program.json"
+    pin = sha256(artifact.read_bytes()).hexdigest()
+    queries = json.loads((ROOT / "cases.json").read_bytes())
+    history = []
+    with Popen(
+        [binary, str(artifact), pin], stdin=PIPE, stdout=PIPE, text=True
+    ) as worker:
+
+        def ask(key, facts):
+            worker.stdin.write(json.dumps(dict(key=key, facts=facts)) + "\n")
+            worker.stdin.flush()
+            return json.loads(worker.stdout.readline())
+
+        def reopen(record):
+            with checked_unit_of_work() as conn:
+                return m.read(conn, record)
+
+        def run(before, tick, query, prior=None):
+            def project(current, active):
+                facts = query["facts"].copy()
+                if prior is not None:
+                    assert active == prior
+                    for k, source in query.get("resume", {}).items():
+                        facts[k] = active[source]
+                result = ask(query["key"], facts)
+                if result.get("hold"):
+                    return result
+                decision = result["decision"]
+                fields = {k: decision[v] for k, v in query.get("patch", {}).items()}
+                return dict(fields=fields, proof=result["proof"], result=decision)
+
+            with checked_unit_of_work() as conn:
+                return m.settle(
+                    conn,
+                    before,
+                    actor="a",
+                    subject="b",
+                    source=query.get("source", "first"),
+                    operation=query["key"],
+                    occurrence=tick,
+                    facts=query,
+                    pin=pin,
+                    resolve=project,
+                    authorize=lambda: None,
+                )
+
+        try:
+            for i, query in enumerate(queries):
+                saved = encounter()
+                key = query["key"]
+                facts = query["facts"]
+                reply = ask(key, facts)
+                # Every mandatory observation is checked independently.
+                for omitted in facts:
+                    assert ask(
+                        key, {k: v for k, v in facts.items() if k != omitted}
+                    ) == {"hold": True}
+                if reply.get("hold"):
+                    with pytest.raises(m.Conflict):
+                        run(saved, "t", query)
+                    assert reopen(saved) == saved
+                    history.append(reply)
+                    continue
+                after = run(saved, "t", query)
+                assert run(saved, "t", query) == after
+                with pytest.raises(m.Conflict):
+                    run(saved, "other", query)
+                loaded = reopen(saved)
+                event = loaded.draft.mechanical_changes[-1]
+                assert (
+                    loaded == after
+                    and event.result == reply["decision"]
+                    and event.proof == reply["proof"]
+                )
+                assert all(
+                    getattr(loaded.draft.entities[1], k) == v
+                    for k, v in event.after.items()
+                )
+                with checked_unit_of_work() as conn:
+                    restored = m.undo(conn, loaded, "t", lambda: None)
+                assert (
+                    reopen(restored) == restored
+                    and restored.draft.entities == saved.draft.entities
+                )
+                assert not m.active(restored.draft, "b", event.source)
+                with pytest.raises(m.Conflict):
+                    run(saved, "t", query)
+                again = reopen(run(restored, "repeat", query))
+                assert m.active(again.draft, "b", event.source) == reply["decision"]
+                steps = []
+                for pos, follow in enumerate(query.get("then", [])):
+                    again = reopen(
+                        run(
+                            again,
+                            "next" + str(pos),
+                            follow,
+                            m.active(again.draft, "b", follow.get("source", "first")),
+                        )
+                    )
+                    steps.append(again.draft.mechanical_changes[-1].result)
+                history.append(dict(**reply, steps=steps, revision=again.revision))
+        finally:
+            worker.stdin.close()
+            assert worker.wait(timeout=5) == 0
+    (ROOT / "results.json").write_text(json.dumps(history, sort_keys=True))
