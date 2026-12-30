@@ -103,3 +103,25 @@ The twelve rows fit a 303 px column at 340 px viewport width and a
 464 px column at 1150 px. The list of matches wraps, the missing
 Intelligence score stays legible and closing the disclosure reclaims
 the list space.
+
+## Live entry checks
+
+[Shared sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10210)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10212)
+passed independent review. The serving branch moved during checks.
+Rebased onto 11b77953, verified the nine files against main and
+repeated review and the affected checks. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52705965267)
+reported 55fe461974691ed91158a5934da528423345a7f4 live and ready.
+
+In Elderwyld open [Combat with sheet timing](https://buddy.dungeonmind.net/combat?world=elderwyld#sheet-timing)
+and select **[TEST] Level 1 · Automatic binding** revision 16.
+Open the twelve sheets in order, expanding Multiclass requirements
+each time. The heading, current class and new list followed the
+selected row. The first open displayed 28 ms and the other eleven
+14–18 ms. Each showed zero later changes when sampled. This is a
+warm read of the encounter, not a measure of cold load latency.
+Players showed the same result for the saved Fighter revision 1.
+Both listed Barbarian and Rogue and showed the Fighter alternative
+as met. Unmet current requirements and partially missing observations
+were verified in isolated worker and UI tests. No live mutations.
+The check remains advisory.

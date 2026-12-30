@@ -4,9 +4,11 @@
 
 **Multiclass requirements** · [The score replay](https://github.com/Drakosfire/RulesIngestion/pull/438)
 covers held and proposed classes together. Show the worker's current
-score checks under Ability scores on each saved revision. Keep the
-disclosure closed in both layouts. Verify an unmet current requirement,
-a missing score and warm switching. Advancing a character remains separate.
+score checks under Ability scores on each saved revision. [Live verification](../Reports/REPORT-rank-projection.md#live-entry-checks)
+matched all twelve test classes. The initial sheet took 28 ms and
+eleven switches took 14–18 ms with zero later changes at sampling.
+Compute ordinary and separate slot capacity next. Leave printed
+readings, current balances and advancement decisions separate.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
