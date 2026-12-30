@@ -544,7 +544,7 @@ def test_short_reference_can_bind_an_empty_answer_only_with_its_actual_question(
         result.require_input(capture(["Played", "Notes"]))
 
 
-@pytest.mark.parametrize("failure", [None, "setup", "capture"])
+@pytest.mark.parametrize("failure", [None, "source", "record", "capture"])
 def test_search_transport_is_bounded_by_grant_and_observation(monkeypatch, failure):
     from contextlib import contextmanager
 
@@ -557,7 +557,7 @@ def test_search_transport_is_bounded_by_grant_and_observation(monkeypatch, failu
     @contextmanager
     def transport(name):
         events.append(name)
-        if failure == "setup" and name == "record":
+        if failure == name:
             raise PersistenceUnavailableError("setup")
         try:
             yield
@@ -592,9 +592,10 @@ def test_search_transport_is_bounded_by_grant_and_observation(monkeypatch, failu
     else:
         navigation._capture_search(grant, "world", context)
     expected = ["source", "record", "capture"]
-    if failure != "setup":
+    if failure != "record":
         expected.append("close record")
-    expected.append("close source")
+    if failure != "source":
+        expected.append("close source")
     if failure != "capture":
         expected.append("observe_native_body_search")
     assert events == expected
