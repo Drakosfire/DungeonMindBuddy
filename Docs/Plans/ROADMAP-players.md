@@ -117,14 +117,21 @@ compare recorded rolls and fixed gains through earned score changes.
 Keep printed HP, current HP and earned Hit Dice independent.
 
 **Class acquisition order** · [Verified comparisons](https://github.com/Drakosfire/RulesIngestion/pull/508).
-Use the reported class at each level to recover local rank and total
-level in order. Test entry into a new track against the held tracks
-and the scores at that point only. Keep unknown, failed and satisfied
-requirements distinct. Test Fighter and Wizard in both orders and
-interleaved, freeze, then cover all ordered pairs, thresholds,
-three-track returns and an unrelated configuration. Keep the existing
-class totals, printed values and live resources unchanged. No claim
-of whole-build legality follows from an entry decision.
+[The shared sheet](../Reports/REPORT-rank-projection.md#live-class-acquisition-order)
+now compares reported order and historical entry scores. Verify
+the exact revision before using its local and total levels.
+
+**Mixed-class awards** · [Verified worker](https://github.com/Drakosfire/RulesIngestion/pull/510).
+Map class and subclass awards to the total level at which their
+local rank was acquired. Check feat level against the attained
+total and prerequisite features against the prefix of all held
+tracks. Preserve earlier choices, alternatives, repeat limits and
+pending branches. Never borrow a later feature. Start with Fighter
+and Wizard, then freeze and exercise every ordered pair, all
+seventeen feat roots and the represented awards. Keep historical
+eligibility separate from advancement permission and benefits.
+Use the existing Feats & styles flow, preserve class context on
+each revision and keep mixed training and score totals separate.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
