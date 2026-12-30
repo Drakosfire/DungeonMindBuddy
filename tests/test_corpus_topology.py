@@ -197,3 +197,29 @@ def test_cross_batch_cycle_reopens_exact_receipts_after_restart():
         and a.metadata.domain_metadata[0].payload["kind"] == "proposal"
     ]
     assert sorted(pairs) == [("A1", "A2"), ("A2", "A1")]
+
+
+def test_oversize_and_duplicate_proposals_do_not_drop_valid_claims():
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import (
+        publication_batches,
+    )
+
+    def ref(name, evidence, links):
+        record = statement(name, evidence=evidence, links=links)
+        return Finding(name, record, tuple(evidence), (), tuple(links))
+
+    source = ref("A1", ["W1.1"], ["A2", "A3", "A3"])
+    large = ref("A2", ["W1.1", "W1.2"], ["A1"])
+    other = ref("A3", ["W1.1"], [])
+    (batch,), held = publication_batches((source, large, other), 1)
+    assert [(f.local_id, f.related) for f in batch.findings] == [
+        ("A1", ("A3",)),
+        ("A3", ()),
+    ]
+    assert batch.findings[0].record["links"] == ["A2", "A3", "A3"]
+    assert [(h.local_id, h.reason, h.link_index) for h in held] == [
+        ("A1", "unavailable_endpoint", 0),
+        ("A1", "duplicate_proposal", 2),
+        ("A2", "evidence_limit", None),
+        ("A2", "unavailable_endpoint", 0),
+    ]

@@ -244,3 +244,8 @@ disposable record store. They exercise an unsupported profile, single-claim
 recovery and a forced one-span cycle. The latter reads back both directed
 proposals and the names at both about endpoints after a lost commit response.
 Ordinary role occurrences are still unresolved and are not canonical identities.
+
+An individual claim above the evidence limit is isolated with its local ID.
+Unsupported endpoint links and duplicate link positions receive separate
+journal dispositions. Keep the response record intact, including proposed
+links, and publish the remaining valid claims and bindings.

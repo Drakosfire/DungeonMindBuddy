@@ -281,3 +281,45 @@ def batch_intent(
         external=batch.external,
         endpoints=endpoints,
     )
+
+
+@dataclass(frozen=True)
+class PublicationHold:
+    local_id: str
+    reason: str
+    target: str | None = None
+    link_index: int | None = None
+
+
+def publication_batches(findings: tuple[Finding, ...], limit: int):
+    """Keep the raw record intact, isolating failures to their dependent writes."""
+    eligible = {
+        f.local_id for f in findings if len(set(f.current + f.earlier)) <= limit
+    }
+    if len({f.local_id for f in findings}) != len(findings):
+        raise ValueError("Duplicate local claim ID")
+    ready = []
+    held = []
+    for finding in findings:
+        source = finding.local_id
+        if source not in eligible:
+            held.append(PublicationHold(source, "evidence_limit"))
+        accepted = []
+        allowed = set(finding.related)
+        # Positions must refer to the untouched response even after admission holds.
+        for i, target in enumerate(finding.record.get("links", ())):
+            if target not in allowed:
+                continue
+            if source not in eligible or target not in eligible:
+                reason = "unavailable_endpoint"
+            elif target in accepted:
+                reason = "duplicate_proposal"
+            else:
+                accepted.append(target)
+                continue
+            held.append(PublicationHold(source, reason, target, i))
+        if not allowed.issubset(finding.record.get("links", ())):
+            raise ValueError("Proposal absent from source")
+        if source in eligible:
+            ready.append(replace(finding, related=tuple(accepted)))
+    return plan_batches(tuple(ready), limit), tuple(held)

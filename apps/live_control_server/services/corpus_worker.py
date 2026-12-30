@@ -1,6 +1,6 @@
 """Run an explicitly reserved saved-page extraction under the existing worker lease."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from uuid import uuid5, NAMESPACE_URL
 
 from application_state.content import pages
@@ -15,7 +15,7 @@ from ..integrations.worldkeeper.registry_standing_consumer import digest
 from . import automatic_markdown_commit as commit
 from . import automatic_record_document as document
 from . import corpus_claim_writer
-from ..integrations.worldkeeper.corpus_topology import plan_batches
+from ..integrations.worldkeeper.corpus_topology import publication_batches
 from worldkeeper.application.contracts import CommittedObjectResult
 from .corpus_support import SavedPages, MAX_NATIVE_TEXT_SPANS
 
@@ -230,7 +230,7 @@ def process(root, work, saved, operation, current):
             )
     active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
     result = _read(work, operation, active, earlier, current, manifest, verify)
-    keys = [f"hold:{i}" for i in range(len(result.admission.holds))]
+    holds = [asdict(h) for h in result.admission.holds]
     # Resume a pinned pre-topology journal without mixing two publication schemes.
     layout = "topology-v1"
     legacy = expected is not None and "layout" not in expected
@@ -240,8 +240,10 @@ def process(root, work, saved, operation, current):
     else:
         if expected is not None and expected["layout"] != layout:
             raise ValueError("Unknown publication layout")
-        batches = plan_batches(findings, MAX_NATIVE_TEXT_SPANS)
+        batches, additional = publication_batches(findings, MAX_NATIVE_TEXT_SPANS)
+        holds.extend(asdict(h) for h in additional)
         jobs = [(b.key, None, b) for b in batches]
+    keys = [f"hold:{i}" for i in range(len(holds))]
     keys += [k for k, _, _ in jobs]
     if len(set(keys)) != len(keys) or expected is not None and expected["keys"] != keys:
         raise ValueError("Inconsistent corpus publication plan")
@@ -275,11 +277,11 @@ def process(root, work, saved, operation, current):
             version,
         )
 
-    for i, hold in enumerate(result.admission.holds):
+    for i, hold in enumerate(holds):
         row = candidate(f"hold:{i}")
         if not row.generation:
             journal.save_publication_candidate(
-                replace(row, state="rejected", payload={"reason": hold.reason})
+                replace(row, state="rejected", payload=hold)
             )
     admissions = {}
     receipts = []
