@@ -1044,3 +1044,22 @@ it.each([false,true])("shows only class milestones for this revision (combat=%s)
   view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:3}}} {...props}/>);
   expect(screen.queryByText("Class progression")).toBeNull();
 });
+
+it.each([false,true])("separates earned dice from estimates and balances (combat=%s)",combat=>{
+  const record={...records[1],sheet:{...records[1].sheet,level:4}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const progression={total:4,bonus:2,growth:{base:27,pools:{"8":4}}};
+  const view=render(<CharacterSheet pending record={{...record,progression}} {...props}/>);
+  const summary=screen.getByText("Class progression");
+  expect(summary.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(summary.parentElement).toHaveTextContent("Hit Dice earned 4d8 · Fixed base HP 27");
+  expect(summary.parentElement).toHaveTextContent("before feature bonuses");
+  const mixed={total:4,bonus:2,growth:{base:null,hold:"initial_source" as const,pools:{"6":1,"10":3}}};
+  view.rerender(<CharacterSheet pending record={{...record,progression:mixed}} {...props}/>);
+  expect(summary.parentElement).toHaveTextContent("1d6 + 3d10");
+  expect(summary.parentElement).toHaveTextContent("Starting class unknown.");
+  expect(screen.queryByText("Fixed base HP")).toBeNull();
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...mixed,total:3}}} {...props}/>);
+  expect(screen.queryByText("Hit Dice earned")).toBeNull();
+});

@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4"
+        == "31a43165ff56357ae394f8f5a5c86915759efc6e9850aba3ff6e96ecb773bea3"
     )
 
 
@@ -82,9 +82,9 @@ def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
     ):
         assert view.pop("progression") == {"total": 6, "bonus": 3}
         assert view == source
-    assert len(seen) == 4
+    assert len(seen) == 6
     assert (
-        seen[1]["rank_lookup"]["branches"] == seen[3]["rank_lookup"]["branches"] == []
+        seen[1]["rank_lookup"]["branches"] == seen[4]["rank_lookup"]["branches"] == []
     )
     assert seen[2]["rank_lookup"]["pools"] is True
     assert seen[0] == {
@@ -146,6 +146,12 @@ def test_failure_leaves_roster_available_and_retries_on_next_read(monkeypatch):
 def test_worker_comparison():
     a, b, c = progression.compare_progression(
         [snapshot(), snapshot("Other 6"), snapshot("Wizard 20", 20)]
+    )
+    assert a["progression"].pop("growth") == dict(
+        pools={"8": 4, "10": 2}, base=None, hold="initial_source"
+    )
+    assert c["progression"].pop("growth") == dict(
+        pools={"6": 20}, base=None, hold="score"
     )
     assert set(a["progression"].pop("milestones")) == {"bard", "fighter"}
     assert set(c["progression"].pop("milestones")) == {"wizard"}
@@ -502,3 +508,58 @@ def test_milestones_fail_locally_and_retry(monkeypatch, fault):
     assert first["progression"] == dict(total=6, bonus=3)
     assert second["progression"]["milestones"] == third["progression"]["milestones"]
     assert len(calls) == 2
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_growth_has_no_assumed_order_history_or_balance():
+    sources = [
+        snapshot("Sorcerer 6"),
+        snapshot("Sorcerer 6"),
+        snapshot("Fighter 1 / Wizard 5"),
+        snapshot("Wizard 5 / Fighter 1"),
+        snapshot("Wizard 6"),
+    ]
+    for i, r in enumerate(sources):
+        r.sheet.abilities = {"con": [16, 14, 14, 14, 1][i]}
+    copies = [r.model_dump(mode="json") for r in sources]
+    views = progression.compare_progression(sources)
+    a, b, c, d, e = [v.pop("progression")["growth"] for v in views]
+    assert views == copies
+    assert a == dict(pools={"6": 6}, base=44)
+    assert b == dict(pools={"6": 6}, base=38)
+    assert c == d == dict(pools={"10": 1, "6": 5}, base=None, hold="initial_source")
+    assert e == dict(pools={"6": 6}, base=None, hold="fixed_below_minimum")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        {},
+        dict(pools={"8": True}, base=6),
+        dict(pools={"08": 1}, base=7),
+        dict(pools={"8": 2}, base=6),
+        dict(pools={"8": 1}, base=True),
+        dict(pools={"8": 1}, base=6, hold="score"),
+        dict(pools={"8": 1}, base=None, hold="initial_source"),
+        dict(pools={"8": 1}, base=8, remaining=1),
+    ],
+)
+def test_bad_growth_is_omitted_and_retried(monkeypatch, bad):
+    answers = iter([bad, dict(pools={"8": 1}, base=8)])
+
+    def lookup(data):
+        q = data["rank_lookup"]
+        if "growth" in q:
+            assert q["growth"] == dict(first="bard", score=10)
+            return next(answers)
+        if q.get("pools"):
+            return dict(shared=None, independent={})
+        return dict(total=1, bonus=2)
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    source = snapshot("Bard 1", 1)
+    source.sheet.abilities = dict(con=10)
+    a, b = progression.compare_progression([source, source])
+    assert a["progression"] == dict(total=1, bonus=2)
+    assert b["progression"]["growth"] == dict(pools={"8": 1}, base=8)

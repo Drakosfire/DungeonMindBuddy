@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {ClassSchedule,EntryCheck} from "./api";
+import type {ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
 
@@ -40,11 +40,24 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
-function ClassProgression({sources}:{sources:Record<string,ClassSchedule>}){
+function EarnedDice({growth}:{growth:ClassGrowth}){
+  const dice=Object.entries(growth.pools).map(([faces,count])=>count+"d"+faces);
+  const reason=growth.hold==="initial_source"?"Starting class unknown.":
+    growth.hold==="score"?"Constitution unknown.":"Fixed gain below the supported minimum.";
+  return <div>
+    <b>Hit Dice earned</b> {dice.join(" + ")}
+    {growth.base!=null&&<> · <b>Fixed base HP</b> {growth.base}</>}
+    <div><small>{growth.base==null?"Base HP unavailable. "+reason:
+      "Uses current Constitution and fixed gains, before feature bonuses."}</small></div>
+  </div>;
+}
+
+function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth}){
   return <details>
     <summary>Class progression</summary>
-    <small>SRD 5.2.1 · Eligible features by class level</small>
-    {Object.entries(sources).map(([key,source])=>{
+    {growth&&<EarnedDice growth={growth}/>}
+    {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
+    {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
       for(const {level,title,repeat} of source.entries){
         const labels=levels.get(level)??[];
@@ -149,7 +162,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
-    {progression?.milestones&&<ClassProgression sources={progression.milestones}/>}
+    {(progression?.milestones||progression?.growth)&&<ClassProgression sources={progression.milestones} growth={progression.growth}/>}
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     </div>}
