@@ -135,7 +135,7 @@ def inspect(sheet, checking=None):
         identity["advances"] = score_history._PROGRAM
     record = sheet.elective_choices
     if set(sheet.subclasses) - {owner} or (
-        record and record.model_dump(exclude={"choices"}) != identity
+        record and record.model_dump(exclude={"choices", "gains"}) != identity
     ):
         raise ValueError(_REVIEW)
     origins = {
@@ -168,7 +168,7 @@ def inspect(sheet, checking=None):
             sheet, query, picks, _PROGRAM
         )
     else:
-        if any(p.increase for p in picks):
+        if (record and record.gains is not None) or any(p.increase for p in picks):
             raise ValueError(_REVIEW)
         result = attack_worker.ask({"elective_choices": query})
     if result == {"status": "invalid"}:

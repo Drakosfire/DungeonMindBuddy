@@ -66,6 +66,55 @@ def _choices(option, rule):
     return dict(increases=[dict(a) for a in sorted(distinct)], cap=rule["cap"])
 
 
+def _growth(data, gains):
+    # Verify the returned trace against the observations, without evaluating rules.
+    pools = data["pools"]
+    if type(pools) is not dict or len(pools) != 1:
+        raise ValueError
+    ((faces, count),) = pools.items()
+    if (
+        type(faces) is not str
+        or not 1 <= len(faces) <= 5
+        or not faces.isascii()
+        or not faces.isdecimal()
+        or faces.startswith("0")
+        or int(faces) > 65535
+        or type(count) is not int
+        or count != len(gains) + 1  # The admitted profile earns one unit per level.
+        or any(n != "fixed" and n > int(faces) for n in gains)
+    ):
+        raise ValueError
+    if data["base"] is None:
+        if (
+            set(data) != {"pools", "base", "hold"}
+            or data["hold"] != "fixed_below_minimum"
+            or "fixed" not in gains
+        ):
+            raise ValueError
+        return data
+    if set(data) != {"pools", "base", "history"} or type(data["base"]) is not int:
+        raise ValueError
+    previous = None
+    for rank, (row, _) in enumerate(zip(data["history"], gains, strict=True), 2):
+        if (
+            type(row) is not list
+            or len(row) != 4
+            or any(type(n) is not int for n in row)
+        ):
+            raise ValueError
+        level, added, credit, total = row
+        if level != rank or added < 1 or credit < 0 or total < 1:
+            raise ValueError
+        if (previous is None and total <= added + credit) or (
+            previous is not None and total != previous + added + credit
+        ):
+            raise ValueError
+        previous = total
+    if previous != data["base"]:
+        raise ValueError
+    return data
+
+
 def replay(sheet, query, picks, pin):
     if query["observations"] or sheet.starting_scores.domain != query["background"]:
         raise ValueError(_REVIEW)
@@ -80,6 +129,7 @@ def replay(sheet, query, picks, pin):
         ]
         for chosen, pick in zip(query["chosen"], picks, strict=True)
     ]
+    gains = sheet.elective_choices.gains if sheet.elective_choices else None
     response = attack_worker.ask(
         {
             "score_history": dict(
@@ -89,13 +139,24 @@ def replay(sheet, query, picks, pin):
                 lineage=query["lineage"],
                 starting=entry.model_dump(mode="json", exclude={"program"}),
                 steps=steps,
+                **({"gains": gains} if gains is not None else {}),
             )
         }
     )
     if response == {"status": "invalid"}:
+        if gains is not None:
+            raise ValueError("Check each HP roll and finish the choices for this level.")
         raise ValueError(_REVIEW)
     try:
-        if type(response) is not dict or set(response) != {
+        extra = {}
+        if gains is not None:
+            if (
+                len(gains) != sheet.level - 1
+                or response["eligibility"]["complete"] is not True
+            ):
+                raise ValueError
+            extra["growth"] = _growth(response["growth"], gains)
+        if type(response) is not dict or set(response) - extra.keys() != {
             "scores",
             "changes",
             "eligibility",
@@ -139,7 +200,10 @@ def replay(sheet, query, picks, pin):
             result,
             options,
             dict(
-                scores=values, modifiers=_scores(response["modifiers"]), changes=effects
+                scores=values,
+                modifiers=_scores(response["modifiers"]),
+                changes=effects,
+                **extra,
             ),
         )
     except (KeyError, TypeError, AttributeError, IndexError, ValueError):
