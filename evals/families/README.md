@@ -145,3 +145,15 @@ cannot receive full credit.
 
 The two monotonic intervals per group can overlap. Measure wall time separately
 from command entry through grading and verified report replay.
+
+### Paired Remember review
+
+Use `remember_review.review` inside an admitted run after verifying the
+stage schedule, original attempts, displayed and reloaded text, citations
+and effects. Supply a private folder per batch of complete pairs. Pass
+source excerpts and relevant prior context only. Keep scoring keys, arm
+names and prior results out of the source text. The two independent readers
+see opposite orders. The harness attaches verified delivery and effect
+flags to both judgments. Use the existing stage scorer for the final
+denominators and vetoes. Reopen the same folder with `replay=True` to
+verify the original packets and bindings without new reviewer calls.
