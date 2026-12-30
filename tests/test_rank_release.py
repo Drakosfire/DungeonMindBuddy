@@ -1170,6 +1170,7 @@ def test_invalid_starting_skills_cannot_reserve(monkeypatch):
             players.save(None, "example", json.dumps(bad).encode() + b"\n%PDF", True)
         assert exc.value.status_code == 422
 
+    refused(elective_choices=elective_record())
     refused(starting_skills=dict(skill_assignment(), grants=award_record()))
     for change in [
         dict(abilities={}),
@@ -1477,3 +1478,72 @@ def test_training_requires_the_selected_subclass_at_this_revision():
     assert not starting_skills.comparison(sheet)["training_pending"]
     with pytest.raises(ValueError):
         starting_skills.validate(Sheet.model_validate(dict(data, subclasses={})))
+
+
+def elective_record():
+    return dict(
+        program="e49fcd25b4f98c9573ed1cef3ca575ec9fcd7eee673756396fbd79c07003b472",
+        owner="wizard",
+        domain="sage_origin",
+        species="Human",
+        choices=[
+            dict(
+                source="human_versatile",
+                rank=0,
+                choice="magic_initiate",
+                variant="Druid",
+            ),
+            dict(
+                source="wizard_ability_feat",
+                rank=4,
+                choice="feat_grappler",
+                scores={"str": 13},
+            ),
+        ],
+    )
+
+
+def test_optional_elective_round_trip():
+    value = elective_record()
+    sheet = snapshot("Wizard 4", 4).sheet.model_dump(mode="json")
+    assert "elective_choices" not in sheet
+    record = dict(sheet, elective_choices=value, species="Human", background="Sage")
+    assert Sheet.model_validate(record).model_dump(mode="json") == record
+    assert (
+        sha256((attack_worker.BUNDLE / "elections.json").read_bytes()).hexdigest()
+        == value["program"]
+    )
+    for fault in [
+        dict(rank=True),
+        dict(rank=-1),
+        dict(variant=""),
+        dict(scores={"str": True}),
+        dict(scores={"other": 14}),
+        dict(permitted=True),
+    ]:
+        bad = dict(value, choices=[dict(value["choices"][0], **fault)])
+        with pytest.raises(ValueError):
+            Sheet.model_validate(dict(record, elective_choices=bad))
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_choice_port_is_installed():
+    query = dict(
+        owner="wizard",
+        level=4,
+        lineage="human",
+        background="sage_origin",
+        observations=[],
+        chosen=[],
+    )
+
+    def ask():
+        return attack_worker.ask(dict(elective_choices=query))
+
+    assert ask()["next"]["allowed"]["magic_initiate"]["variants"] == ["Cleric", "Druid"]
+    query["chosen"].append(["human_versatile", 0, "magic_initiate", "Druid"])
+    assert ask()["next"]["unresolved"]["feat_grappler"]["minimum"] == 13
+    query["chosen"].append(["wizard_ability_feat", 4, "feat_grappler", None])
+    assert ask() == {"status": "invalid"}
+    query["observations"] = [[4, dict(strength=13)]]
+    assert ask()["complete"]
