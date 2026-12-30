@@ -204,6 +204,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const progression=record.progression?.total===p.level?record.progression:undefined;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const earned=p.elective_choices?.advances?progression?.advancement:undefined;
+  const pools=earned?.growth?.pools??progression?.growth?.pools;
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const combat=!!props.combatSpells;
   const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
@@ -242,10 +243,11 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
-    {p.elective_choices?.gains&&(earned?.growth?<>
-      <GainHistory growth={earned.growth} gains={p.elective_choices.gains}/>
-      <small>Before other bonuses · Hit Dice earned {Object.entries(earned.growth.pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>
-    </>:<small>Recorded HP gains unavailable for comparison.</small>)}
+    {p.elective_choices?.gains&&<>
+      {earned?.growth?<GainHistory growth={earned.growth} gains={p.elective_choices.gains}/>:
+        <small>Recorded HP gains unavailable for comparison.</small>}
+      {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
+    </>}
     {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
     {p.elective_choices&&<details><summary>Feats & styles</summary>
       {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
