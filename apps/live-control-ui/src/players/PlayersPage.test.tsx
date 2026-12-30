@@ -2217,3 +2217,25 @@ it("keeps event comparisons hypothetical and reveals them only on the selected b
   expect(box("Chart")).toBeChecked();
   offer.mockRestore();
 });
+
+it.each([false,true])("shows confirmed equipment once on the current revision (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const training={missing_first:false,pending:[],groups:[
+    {kind:"tool",category:"Navigation",items:["Compass","Sextant"],sources:["Pilot (first)","Scout · Pathfinder"]}
+  ]};
+  const record={...records[1],sheet:{...records[1].sheet,level:3,classes:"Pilot 2 / Scout 1"},
+    progression:{total:3,bonus:2,milestones:{},equipment_training:training}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Class progression"));
+  fireEvent.click(screen.getByText("Equipment training · 2"));
+  expect(screen.getByText("Compass, Sextant").parentElement).toHaveTextContent("Pilot (first) · Scout · Pathfinder");
+  const unresolved={...record,progression:{...record.progression,equipment_training:{
+    missing_first:true,pending:["Scouting"],groups:[]}}};
+  view.rerender(<CharacterSheet pending record={unresolved} {...props}/>);
+  expect(screen.getByText("Equipment training · Incomplete")).toBeInTheDocument();
+  expect(screen.getByText(/Starting class unknown/)).toBeInTheDocument();
+  expect(screen.getByText("Scouting · choice unrecorded")).toBeInTheDocument();
+  expect(screen.queryByText(/Compass/)).toBeNull();
+  view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
+  expect(screen.queryByText(/Equipment training/)).toBeNull();
+});
