@@ -576,3 +576,41 @@ it.each(["accepted","running"] as const)("preserves confirmed receipt after a %s
   }
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
 });
+
+it("keeps independent clocks while two messages wait on the same conversation", async () => {
+  let now=0, seq=0;
+  const clock=vi.spyOn(performance,"now").mockImplementation(()=>now);
+  try {
+    const c=owner(async(delivery,_signal,preview)=>{
+      preview(" ");
+      now+=10;
+      preview("One");
+      now+=5;
+      preview("One more");
+      return saved(delivery,++seq);
+    });
+    const a=c.accept("First",prep)!;
+    now=5;
+    const b=c.accept("Second",prep)!;
+    c.bind(bound);
+    for(let i=0;i<8;i++) await Promise.resolve();
+    expect(c.timing(a)?.elapsed).toEqual({submit:5,preview:15,completed:20});
+    expect(c.timing(b)?.elapsed).toEqual({submit:15,preview:25,completed:30});
+    c.dispose();
+    expect(c.timing(a)).toBeUndefined();
+  } finally { clock.mockRestore(); }
+});
+
+it("starts a separate retry clock and rejects a completion from another World",async ()=>{
+  let seq=0;
+  const c=owner(async delivery=>saved(delivery,++seq));
+  c.bind(bound);
+  const first=c.accept("Question",prep)!;
+  await vi.waitFor(()=>expect(c.timing(first)?.elapsed.completed).toBeDefined());
+  const retry=c.accept("Question",prep,null,{retry:{turn_id:"turn-1",revision:3}})!;
+  expect(c.timing(retry)).not.toBe(c.timing(first));
+  await Promise.resolve();
+  expect(c.reconcile({...c.snapshot()[0]!.saved!,key:retry,world:"other",sequence:2,turn:"turn-2"})).toBe(false);
+  expect(c.timing(retry)?.elapsed.completed).toBeUndefined();
+  await vi.waitFor(()=>expect(c.timing(retry)?.elapsed.completed).toBeDefined());
+});
