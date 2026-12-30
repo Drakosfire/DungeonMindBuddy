@@ -1022,7 +1022,7 @@ it.each([false,true])("inspects class options separately from recorded spells (c
     ...records[0],sheet:{...records[0].sheet,level:3},
     progression:{total,bonus:2,capacity:{shared:{owners:["wizard","bard"],rank:3,counts:[4,2]},independent:{}},
       selection:{
-        wizard:{cantrips:3,prepared:4,ceiling:1,change:{event:"refresh",limit:"all"},options:[
+        wizard:{cantrips:3,prepared:4,ceiling:1,change:{event:"refresh",limit:"all"},cantrip_change:{event:"refresh",limit:"one"},options:[
           {state:"collection",tier:1,names:["Sleep"]},{state:"higher",tier:2,names:["Darkness"]},
           {state:"conflicting_classification",tier:null,names:["Flaming Sphere"]}]},
         bard:{cantrips:2,prepared:5,ceiling:1,change:{event:"advance",limit:"one"},options:[{state:"ordinary",tier:1,names:["Bane"]}]}
@@ -1034,7 +1034,7 @@ it.each([false,true])("inspects class options separately from recorded spells (c
   expect(screen.getByText("When you gain a Bard level, you can replace up to one prepared spell.")).toBeVisible();
   fireEvent.click(screen.getByText("Wizard choices · through level 1"));
   expect(screen.getByText(/3 cantrips · 4 prepared/)).toBeVisible();
-  expect(screen.getByText("After a Long Rest, you can replace any number of prepared spells.")).toBeVisible();
+  expect(screen.getByText("After a Long Rest, you can replace any number of prepared spells and up to one cantrip.")).toBeVisible();
   expect(screen.getByText(/Sources disagree/)).toBeVisible();
   expect(screen.queryByText(/Level 2/)).toBeNull();
   expect(screen.queryByText("Sleep")).toBeNull();
@@ -1935,4 +1935,54 @@ it("asks for training in earned order and clears it when the path changes",async
   expect(screen.getByText("Starting skills")).toBeVisible();
   expect(screen.queryByText("Starting skills · recorded")).toBeNull();
   offer.mockRestore();
+});
+
+it.each(["refresh","advance"])("compares only an explicit %s against the saved class set",async event=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const before={program,rank:event==="advance"?1:2,cantrips:["a"],prepared:["b"]};
+  const after={program,rank:2,cantrips:["c"],prepared:["b"]};
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,spell_rosters:{pilot:after}};
+  const read=vi.spyOn(client,"api").mockClear()
+    .mockResolvedValueOnce(Response.json({program,sources:{pilot:{
+      rank:2,cantrips:1,prepared:1,book:false,options:[
+        {id:"a",label:"Anchor",tier:0},{id:"c",label:"Current",tier:0},{id:"b",label:"Beam",tier:1}],
+      change:{event:"refresh",limit:"all"},cantrip_change:{event:"advance",limit:"one"}}}}))
+    .mockResolvedValueOnce(Response.json({prepared:{within_limit:true,removed:0,allowance:1,growth:0},
+      cantrips:{within_limit:false,removed:1,allowance:0,growth:0}}));
+  const set=vi.fn();
+  const view=render(<SpellChoices world="test" sheet={sheet} set={set} mark={vi.fn()} catalog={data} baseline={{pilot:before}}/>);
+  fireEvent.click(screen.getByText(/Spell lists/));
+  const button=await screen.findByText(event==="advance"?"Check Pilot level gain":"Check Long Rest");
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cantrips · 1 replaced, 0 allowed · Over limit");
+  expect(JSON.parse(String(read.mock.calls[1][2]?.body))).toMatchObject({
+    view:"compare_spells",owner:"pilot",moment:event,before,after,native_world_id:"space",binding_version:1
+  });
+  expect(set).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Edit Pilot spells"));
+  expect(screen.queryByText(/Over limit/)).toBeNull();
+  expect(screen.getByText("When you gain a Pilot level, you can replace up to one cantrip.")).toBeVisible();
+  expect(screen.getByText("After a Long Rest, you can replace any number of prepared spells.")).toBeVisible();
+  fireEvent.click(screen.getByText("Cancel"));
+  let finish!:(reply:Response)=>void;
+  const delayed=new Promise<Response>(resolve=>{finish=resolve;});
+  read.mockImplementationOnce(()=>delayed);
+  fireEvent.click(screen.getByText(event==="advance"?"Check Pilot level gain":"Check Long Rest"));
+  const signal=read.mock.calls[2][2]?.signal;
+  expect(signal?.aborted).toBe(false);
+  const revised={...sheet,spell_rosters:{pilot:before}};
+  view.rerender(<SpellChoices world="test" sheet={revised} set={set} mark={vi.fn()} catalog={data} baseline={{pilot:before}}/>);
+  expect(signal?.aborted).toBe(true);
+  const {act}=await import("@testing-library/react");
+  await act(async()=>{
+    finish(Response.json({prepared:{within_limit:true,removed:0,allowance:1,growth:0},
+      cantrips:{within_limit:false,removed:1,allowance:0,growth:0}}));
+    await delayed;
+  });
+  expect(screen.queryByText(/Compared with saved list|Over limit|^Check /)).toBeNull();
+  expect(read).toHaveBeenCalledTimes(3);
+  read.mockRestore();
 });
