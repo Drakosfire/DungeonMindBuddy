@@ -131,18 +131,17 @@ matches the earned order. A later increase left an earlier failed
 entry unmet. Fixed gains used the correct source at each level.
 Reported observations, printed values and current HP stay separate.
 
-**Training on class entry** · [Gold comparison](https://github.com/Drakosfire/RulesIngestion/pull/514)
-and [worker goal](https://github.com/Drakosfire/RulesIngestion/pull/515).
-Distinguish initial training from first entry into a later track.
-Reuse the class skill domains, tool families and training grants.
-Bind every entry source, including explicit empty domains. Test
-Bard and Rogue, then freeze for Ranger and the nine other classes.
-On recorded order, apply a grant before an upgrade at the same
-level. Never borrow later training or award a returning class twice.
-Keep printed values, sources, elected training and earned totals
-distinct. No additional armor, weapon or tool use claims.
-Use the recorded order in Players and show earned training on
-the shared sheet. Preserve manual values and prior revisions.
+**Training on class entry** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-training)
+uses the recorded class order to grant each entry once. A skill
+earned on entry can supply Expertise at that same level. Keep
+printed scores and manual skills separate.
+
+**Ordinary spell rosters** · [Source comparison](https://github.com/Drakosfire/RulesIngestion/pull/519)
+verified 10,223 sets across eight classes. First deploy a compatible
+reader on the shared sheet, then the Players editor. Check the
+Wizard book evidence and independent cantrip limits with a mixed
+class, preserve existing printed spells and refuse invalid choices
+before saving. No automatic rest, replacement or new cast grant.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
