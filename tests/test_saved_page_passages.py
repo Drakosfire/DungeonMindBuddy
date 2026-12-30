@@ -1550,3 +1550,53 @@ def test_incompatible_recap_does_not_extend(
         with pytest.raises(ValueError, match="extent changed"):
             publish()
     assert pending_document_search_work(world_id=world.world_id) == [work]
+
+
+def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from psycopg.pq import TransactionStatus
+    from application_state.content import pages
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import DirectNativeSourceBatch, NativeRecapTransferBudget
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _direct_transport
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    key, = context.direct_source_index
+    database = context.repository.record_database
+    opened = []
+    connect = database.connect
+
+    def observe():
+        conn = connect()
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(database, "connect", observe)
+    turn = SimpleNamespace(user_text="Indigo", graph_context_execution=None, graph_context_receipt=None)
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    captured = []
+    monkeypatch.setattr(nav, "_commit", lambda method, **kw: captured.append(kw["capture"]))
+    budget = NativeRecapTransferBudget(lambda: context.access)
+    with ExitStack() as selection:
+        with _direct_transport(selection, retain_for_search=True) as direct:
+            batch = DirectNativeSourceBatch(context, context.authority, direct,
+                                            reserve_transfer=budget, transfer_budget=budget)
+            assert batch.read(source_artifact_id=key[0], source_revision_id=key[1],
+                              content_sha256=key[2], user_text="Indigo") is not None
+        assert len(opened) == 2 and all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
+        for expected in (["Indigo arrived."], []):
+            grant = SimpleNamespace(event_id=uuid4(), query_sha256=sha256(b"Indigo").hexdigest())
+            nav._capture_search(grant, world.world_id, context)
+            assert [excerpt.text for _, excerpt in captured[-1].published_recaps] == expected
+            assert len(opened) == 2 and all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
+            if expected:
+                pages.update_page(page.document_id, world_id=world.world_id,
+                                  expected_revision=page.revision, status="discarded")
+    assert all(c.closed for c in opened)

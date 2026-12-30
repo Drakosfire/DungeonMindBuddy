@@ -2322,6 +2322,21 @@ and leave reconciliation writes unchanged. Verify committed edits, hidden
 and discarded sources, nested writes, and saved Page citations. Check the
 effect on hosted first text and saved delivery separately after release.
 
+### Direct reads followed by a final search
+
+When one selection ends with direct record reads and an immediately
+following lexical search, retain the two idle Core connections until
+selection exit. Commit the direct observations and search grant before
+searching. Each read must open fresh transactions and recheck current
+access and withdrawal. Never retry a failed search or retain a decision.
+
+In a hosted read-only comparison, both prompts used the same retained
+Page revision with newly verified access. The original source epoch had
+changed. Results matched across all 12 alternating pairs with four
+release checks per run. Opens fell from four to two. The median paired
+saving including teardown was 35 ms and nine pairs improved. This isolates
+the reads. Verify the changed path on a hosted Send with saved citations.
+
 ### Browser timing in World conversation
 
 For a locally sent reply, open Trace → Inspector → Browser reply timing.
