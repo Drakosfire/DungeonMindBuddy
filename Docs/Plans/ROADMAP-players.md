@@ -148,9 +148,11 @@ together at either rest. These checks do not record a rest or apply
 the tactical benefits. Investigate intermittent Players reads.
 
 **Equipment training** · [The printed comparison](https://github.com/Drakosfire/RulesIngestion/pull/532)
-covered 26 sources and 51 items. Verify starting and joining
-classes, selected options and overlaps together in RulesEngine.
-Keep attack totals, equipment in use and mastery independent.
+covered 26 sources and 51 items. [Live verification](../Reports/REPORT-rank-projection.md#class-equipment-training)
+matched all twelve classes in Combat and two revisions in Players.
+Cold loading still changed the first sheet. Verify ranked selections,
+ownership and change windows before extending accepted mastery fields
+past level one. Keep tactical effects and possession independent.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
