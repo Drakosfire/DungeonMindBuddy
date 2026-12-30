@@ -15,25 +15,23 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
   const [ids,select]=useState(()=>new Set(saved?[...saved.cantrips,...saved.prepared]:[]));
   const [inBook,viewBook]=useState(false);
   const [observed,record]=useState(()=>new Set(saved?.collection??[]));
-  const [confirmed,confirm]=useState(false);
   const picked=menu.options.filter(o=>ids.has(o.id));
   const cantrips=picked.filter(o=>!o.tier).map(o=>o.id);
   const prepared=picked.filter(o=>o.tier).map(o=>o.id);
   const additions=prepared.filter(id=>!observed.has(id));
   const needsConfirmation=menu.book&&additions.length>0;
   const entries=menu.options.filter(o=>o.tier&&observed.has(o.id));
-  const staleBook=entries.length!==observed.size||(!menu.book&&observed.size>0);
-  const collection=[...observed,...additions];
+  const staleBook=entries.length!==observed.size||
+    (observed.size>0&&!menu.book)||!!(saved?.collection&&saved.program!==program);
   const visible=menu.options.filter(o=>{
     if(inBook&&!o.tier)return false;
     if(selectedOnly&&!(inBook?observed:ids).has(o.id))return false;
     return o.label.toLowerCase().includes(search.trim().toLowerCase());
   });
-  const ready=!staleBook&&prepared.length===menu.prepared&&cantrips.length===menu.cantrips&&(!needsConfirmation||confirmed);
-  function toggle(id:string,tier:number,checked:boolean){
+  const ready=!staleBook&&prepared.length===menu.prepared&&cantrips.length===menu.cantrips&&!needsConfirmation;
+  function toggle(id:string,checked:boolean){
     const next=new Set(inBook?observed:ids);
     if(checked)next.add(id);else next.delete(id);
-    if(tier)confirm(false);
     if(inBook)record(next);else select(next);
   }
   return <div className="pc-spell-picker" onKeyDown={event=>{
@@ -60,17 +58,18 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
         <input type="checkbox" checked={(inBook?observed:ids).has(id)}
           disabled={inBook?ids.has(id)&&observed.has(id):
             !ids.has(id)&&(tier?prepared.length>=menu.prepared:cantrips.length>=menu.cantrips)}
-          onChange={e=>toggle(id,tier,e.target.checked)}/>
+          onChange={e=>toggle(id,e.target.checked)}/>
         {label}<small>{inBook&&ids.has(id)?"Prepared · ":!inBook&&observed.has(id)?"In book · ":""}{tier?"Level "+tier:"Cantrip"}</small>
       </label>)}
     </div>
     {inBook&&<small>Unprepare a spell before removing it from your book.</small>}
-    {needsConfirmation&&<label><input type="checkbox" checked={confirmed} disabled={prepared.length!==menu.prepared}
-      onChange={e=>confirm(e.target.checked)}/> These prepared spells are in the spellbook · add {additions.length}</label>}
     <div className="pc-row">
       <button type="button" onClick={cancel}>Cancel</button>
+      {needsConfirmation&&!staleBook&&<button type="button" onClick={()=>record(new Set([...observed,...additions]))}>
+        Add {additions.length} prepared {additions.length===1?"spell":"spells"} to book
+      </button>}
       <button type="button" disabled={!ready} onClick={()=>apply({program,rank:menu.rank,cantrips,prepared,
-        ...(menu.book?{collection}:{})})}>Use list</button>
+        ...(menu.book?{collection:[...observed]}:{})})}>Use list</button>
     </div>
   </div>;
 }
