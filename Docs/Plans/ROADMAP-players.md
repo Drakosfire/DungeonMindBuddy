@@ -112,15 +112,19 @@ verified on a level-four Fighter draft with split increases and
 training. All 24 warm switches took 15–20 ms with no later changes.
 
 **Gains through advancement** · [Goal](https://github.com/Drakosfire/RulesIngestion/pull/505).
-The growth compiler verifies the attained-level basis. The existing
-worker uses a constant score. Combine the verified assignment and
-earned improvements with the initial gain, fixed gains and observed
-dice. Credit modifier increases at the attained level. A rolled gain
-at the minimum can distinguish this from recalculation at the final
-score. Check Fighter and Wizard, freeze and test ten other classes
-at every level. Preserve legacy queries, ambiguous fixed gains and
-the distinction between derived base HP, sheet HP and live HP.
-Keep multiclass chronology and additional benefits separate.
+[Live HP gains](../Reports/REPORT-rank-projection.md#live-hp-gains)
+compare recorded rolls and fixed gains through earned score changes.
+Keep printed HP, current HP and earned Hit Dice independent.
+
+**Class acquisition order** · [Verified comparisons](https://github.com/Drakosfire/RulesIngestion/pull/508).
+Use the reported class at each level to recover local rank and total
+level in order. Test entry into a new track against the held tracks
+and the scores at that point only. Keep unknown, failed and satisfied
+requirements distinct. Test Fighter and Wizard in both orders and
+interleaved, freeze, then cover all ordered pairs, thresholds,
+three-track returns and an unrelated configuration. Keep the existing
+class totals, printed values and live resources unchanged. No claim
+of whole-build legality follows from an entry decision.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
