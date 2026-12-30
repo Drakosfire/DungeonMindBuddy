@@ -152,3 +152,9 @@ It renders the saved title, revision, count and names in order, retaining
 duplicates. No catalog query, writer call or encounter mutation is needed.
 An unavailable or changed target cannot substitute another encounter or
 session. Earlier preparation and played events still use session evidence.
+
+When the GM asks a follow-up about preparation or play, carry the session
+forward. Naming Combat Tracker or an encounter identifies where the work
+happened. It does not establish that the GM switched to the current lineup.
+The Remember Action menu distinguishes these readings before tool selection.
+A live encounter with identical names still cannot prove a historical roster.

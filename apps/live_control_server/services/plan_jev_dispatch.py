@@ -317,7 +317,7 @@ class PlanJevDispatch:
                             fields["make_action_wording"] = "save_scope_v1"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = (
-                            "lineup_v2" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
+                            "lineup_v3" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
                     if "edit_document" in fields["capabilities"]:
