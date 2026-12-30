@@ -45,7 +45,7 @@ export type Advancement={entries?:Timeline["entries"];growth?:EarnedGrowth;score
 export type FeatRow={label:string;rank:number;source:string;variant:string|null};
 export type CoreSkills=Record<string,{sources:string[];value:number}>;
 export interface Snapshot {
-  progression?:{fixed_lists?:Record<string,{title:string;spells:string[]}[]>;spell_rosters?:Record<string,{prepared:string[];cantrips:string[]}>;class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills;
+  progression?:{fixed_lists?:Record<string,{title:string;spells:string[]}[]>;spell_rosters?:Record<string,{prepared:string[];cantrips:string[];unprepared?:string[]}>;class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills;
     advancement?:Advancement;feats?:FeatRow[];training_awards?:{label:string;rank:number;items:string[]}[];training_pending?:boolean; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }

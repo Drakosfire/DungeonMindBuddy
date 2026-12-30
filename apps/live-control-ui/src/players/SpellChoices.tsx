@@ -156,6 +156,8 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
       saved={saved?.[owner]} apply={list=>record(owner,list)} cancel={()=>choose("")}/>:
       owners.map(key=>{
         const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
+        if(prior?.collection&&prior.collection.length>prior.prepared.length)
+          return <small key={key}>{title(key)} spellbook is read-only in this release.</small>;
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
           {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
