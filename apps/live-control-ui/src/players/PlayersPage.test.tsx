@@ -1137,7 +1137,14 @@ it("records a complete class list with explicit spellbook evidence and preserves
   expect(screen.getByText("Use list")).toBeDisabled();
   pick(/These prepared/);
   press("Use list");press("Choose Scout spells");pick(/^Beam/);press("Use list");
-  press("Edit Pilot spells");press("Cancel");
+  press("Edit Pilot spells");
+  const current=screen.getByLabelText(/^Current/,{selector:'input[type="checkbox"]'});
+  fireEvent.click(current);
+  fireEvent.keyDown(current,{key:"Escape"});
+  expect(screen.getByText("Edit Pilot spells")).toHaveFocus();
+  press("Edit Pilot spells");
+  expect(screen.getByLabelText(/^Current/,{selector:'input[type="checkbox"]'})).toBeChecked();
+  press("Cancel");
   press("Save new version");
   await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
   const body=await new Promise<string>((resolve,reject)=>{

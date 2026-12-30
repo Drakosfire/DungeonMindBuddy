@@ -233,7 +233,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     setDraft(changed||revised?withoutFeats(untrained(next)):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
-  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
+  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();if(!picking)cancel();}}>
     <div className="pc-row"><h2>{{add:"Add player",source:"Sheet source",update:"Review new version",correct:"Correct sheet"}[mode]}</h2>
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}

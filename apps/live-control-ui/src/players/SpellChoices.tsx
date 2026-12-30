@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api,type Catalog} from "./api";
 import type {Sheet,SpellRoster} from "./importSheet";
 
@@ -18,7 +18,9 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
   const prepared=picked.filter(o=>o.tier).map(o=>o.id);
   const visible=(selectedOnly?picked:menu.options).filter(o=>o.label.toLowerCase().includes(search.trim().toLowerCase()));
   const ready=prepared.length===menu.prepared&&cantrips.length===menu.cantrips&&(!menu.book||book);
-  return <div className="pc-spell-picker">
+  return <div className="pc-spell-picker" onKeyDown={event=>{
+    if(event.key==="Escape"){event.preventDefault();event.stopPropagation();cancel();}
+  }}>
     <strong>{title(owner)} · {menu.rank}</strong>
     <div className="pc-row" aria-live="polite">
       {!!menu.cantrips&&<>Cantrips {cantrips.length}/{menu.cantrips} · </>}
@@ -26,7 +28,7 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
       <button type="button" aria-pressed={selectedOnly} onClick={()=>{showSelected(!selectedOnly);filter("");}}>{selectedOnly?"Show all":"Selected"}</button>
     </div>
     {picked.length!==ids.size&&<small role="alert">Some prior choices are unavailable. Applying this list drops them.</small>}
-    <input type="search" aria-label="Find a spell" placeholder="Find a spell" value={search}
+    <input autoFocus type="search" aria-label="Find a spell" placeholder="Find a spell" value={search}
       onChange={e=>filter(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}}/>
     <div className="pc-spell-options">
       {!visible.length&&<small>{selectedOnly?"No matching selections.":"No matching options at this class level."}</small>}
@@ -75,7 +77,18 @@ export function SpellChoices({world,catalog,sheet,set,mark}:{
     return ()=>controller.abort();
   },[world,native_world_id,binding_version,classes,level,attempt]);
 
-  function choose(key:string){edit(key);mark(!!key);}
+  const returnKey=useRef("");
+  const trigger=useRef<HTMLButtonElement>(null);
+  useLayoutEffect(()=>{
+    if(!owner&&returnKey.current){
+      trigger.current?.focus();
+      returnKey.current="";
+    }
+  },[owner]);
+  function choose(key:string){
+    if(!key)returnKey.current=owner;
+    edit(key);mark(!!key);
+  }
   function record(key:string,list?:SpellRoster){
     const next={...sheet}, updated={...saved};
     if(list)updated[key]=list;else delete updated[key];
@@ -94,7 +107,7 @@ export function SpellChoices({world,catalog,sheet,set,mark}:{
       owners.map(key=>{
         const source=menu?.sources[key], prior=saved?.[key];
         return <div key={key} className="pc-row">
-          {source?<button type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
+          {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
           {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
           {prior&&<button type="button" onClick={()=>record(key)}>Clear {title(key)} list</button>}
         </div>;
