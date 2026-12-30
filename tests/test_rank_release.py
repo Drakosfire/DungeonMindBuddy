@@ -2749,3 +2749,86 @@ def test_compare_earned_options_is_a_read_only_proposal(monkeypatch, fault):
     monkeypatch.setattr(attack_worker,"ask",corrupt)
     with pytest.raises(ValueError):
         check()
+
+
+def test_equipment_release():
+    from apps.live_control_server.services import equipment_training as eq
+
+    raw = (attack_worker.BUNDLE / "equipment_training.json").read_bytes()
+    assert sha256(raw).hexdigest() == eq.PROGRAM
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_training_on_one_revision_preserves_overlaps_and_missing_first():
+    classes = "Cleric 1 / Fighter 1"
+
+    def case(first, answer):
+        r = (
+            observed_features(classes, 2, {"cleric_divine_order": [answer]})
+            if answer
+            else snapshot(classes, 2)
+        )
+        r.sheet.starting_class = first
+        return r
+
+    records = [
+        case(k, a)
+        for k in [None, "cleric", "fighter"]
+        for a in [None, "cleric_protector", "cleric_thaumaturge"]
+    ]
+    before = [r.model_dump() for r in records]
+    results = progression.compare_progression(records)
+    assert before == [r.model_dump() for r in records]
+    for i, view in enumerate(results):
+        item = view["progression"]["equipment_training"]
+        assert item["missing_first"] == (i < 3)
+        assert item["pending"] == (["Divine Order"] if i % 3 == 0 else [])
+        grants = {s: g["sources"] for g in item["groups"] for s in g["items"]}
+        assert len(grants) == sum(len(g["items"]) for g in item["groups"])
+        assert grants.get("Plate Armor", []) == (
+            (["Cleric · Protector"] if i % 3 == 1 else [])
+            + (["Fighter (first)"] if i >= 6 else [])
+        )
+        if i in (0, 2):
+            assert not grants
+        if i == 3:
+            assert "Fighter (later)" in grants["Longsword"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_training_isolated_from_other_revisions_and_bad_responses(monkeypatch):
+    from apps.live_control_server.services import feature_choices as fc
+
+    pick = {"druid_primal_order": ["druid_warden"]}
+    row = observed_features("Druid 2", 2, pick, fc.PREVIOUS)
+    stale = observed_features("Druid 2", 2, pick, "0" * 64)
+    good, held = [
+        v["progression"] for v in progression.compare_progression([row, stale])
+    ]
+    assert "equipment_training" not in held
+    assert any(
+        "Druid · Warden" in g["sources"] for g in good["equipment_training"]["groups"]
+    )
+
+    ask = attack_worker.ask
+    for bad in [
+        dict(active=[]),
+        dict(first=None),
+        dict(pending=["unknown"]),
+        dict(contributors={}),
+        dict(extra=True),
+        dict(active=[1]),
+    ]:
+
+        def corrupt(data):
+            result = ask(data)
+            if "equipment_training" in data.get("rank_lookup", {}):
+                result.update(bad)
+            return result
+
+        monkeypatch.setattr(attack_worker, "ask", corrupt)
+        result = progression.compare_progression([row])[0]["progression"]
+        assert "equipment_training" not in result
+        assert result["milestones"] == good["milestones"]
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    assert progression.compare_progression([row])[0]["progression"] == good
