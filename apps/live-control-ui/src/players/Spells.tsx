@@ -61,21 +61,21 @@ function BookGains({label,book}:{label:string;book:NonNullable<SourceChoices["bo
   const show=(gain:typeof book.gains[number],index:number)=>{
     const {level,title,count,optional,unresolved,groups}=gain;
     if(unresolved)return <div key={index}><small>{title} · Level {level} · Ask the GM whether the new spell level also grants an extra pick.</small></div>;
-    return <details key={index}>
+    return <details className="pc-choices" key={index}>
       <summary>{title} · {optional?"May add":"Add"} {count} {count===1?"spell":"spells"}</summary>
       {groups.map(i=><ChoiceList key={i} group={{...book.groups[i],state:"ordinary"}}/>)}
     </details>;
   };
   const earlier=book.gains.filter(g=>g.level<book.level);
   const levels=Array.from(new Set(earlier.map(g=>g.level))).sort((a,b)=>b-a);
-  return <details>
+  return <details className="pc-choices">
     <summary>Spellbook · {label} level {book.level}</summary>
     <small>Eligible additions at each level. Your actual picks may differ.</small>
     {book.gains.filter(g=>g.level===book.level).map(show)}
     {book.pending&&<div><small>Choose a subclass in Players to include its benefits.</small></div>}
-    {!!levels.length&&<details onToggle={e=>{if(e.target===e.currentTarget)setHistory(e.currentTarget.open);}}>
+    {!!levels.length&&<details className="pc-choices" onToggle={e=>{if(e.target===e.currentTarget)setHistory(e.currentTarget.open);}}>
       <summary>Earlier levels</summary>
-      {history&&levels.map(level=><details key={level}>
+      {history&&levels.map(level=><details className="pc-choices" key={level}>
         <summary>{label} level {level}</summary>
         {earlier.filter(g=>g.level===level).map(show)}
       </details>)}
