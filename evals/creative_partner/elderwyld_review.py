@@ -39,11 +39,43 @@ def _checks(guide, ids):
     return checks
 
 
-def _rubric(key, check):
+def _rubric(key, check, *, strict=False):
     names = {s.strip().lower() for s in check.split("*")[1].split(",")}
     if key.startswith(("A", "B")):
         names.update(("continuity", "ownership", "restraint"))
     require(names <= set(AXES), "Unknown axis")
+    if strict:
+        # Encode the existing validator in the reader contract. Keep the
+        # original flat answer shape and validate again after decoding.
+        def branch(grades, *, keep=False, violation=False):
+            return obj(
+                {
+                    "grade": {"type": "string", "enum": grades},
+                    "axes": (
+                        obj(
+                            {k: {"type": "integer", "enum": [2]} for k in sorted(names)}
+                        )
+                        if keep
+                        else axes(sorted(names))
+                    ),
+                    "meets_check": {"type": "boolean", "enum": [True]}
+                    if keep
+                    else FLAG,
+                    "control_violation": FLAG
+                    if violation
+                    else {"type": "boolean", "enum": [False]},
+                    "reason": TEXT,
+                }
+            )
+
+        return {
+            "anyOf": [
+                branch(["Keep"], keep=True),
+                branch(["Edit", "Unknown"]),
+                branch(["Replace"], violation=True),
+            ]
+        }
+
     return obj(
         {
             "grade": {"type": "string", "enum": ["Keep", "Edit", "Replace", "Unknown"]},
@@ -99,6 +131,7 @@ def quick_review(
     select_lines=False,
     parallel_groups=False,
     remaining=False,
+    strict_grades=False,
 ):
     """Inside an admitted run only. Caller verifies traces, effects and delivery."""
     require(
@@ -107,6 +140,7 @@ def quick_review(
     )
     require(type(select_lines) is bool, "Invalid observation mode")
     require(type(parallel_groups) is bool, "Invalid panel mode")
+    require(type(strict_grades) is bool, "Invalid reader schema")
     require(type(remaining) is bool, "Invalid schedule")
     schedule = (
         elderwyld.remainder(cases)
@@ -163,7 +197,7 @@ def quick_review(
                 )
             phrase = notes[k]["quote"]
             require(text(phrase) and phrase in verified[k]["answer"], "Unbound quote")
-        rubric = obj({k: _rubric(k, checks[k]) for k in order})
+        rubric = obj({k: _rubric(k, checks[k], strict=strict_grades) for k in order})
         results, second = consult(
             root,
             f"grades-{i}{suffix}",
