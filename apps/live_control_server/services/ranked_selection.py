@@ -110,6 +110,7 @@ def project(ranks, current, training, trained):
                 maximum=row.maximum,
                 after=row.source,
                 incomplete=restricted
+                and len(row.eligible) < len(grant["items"])
                 and (coverage["missing_first"] or bool(coverage["pending"])),
                 properties={k: sorted(v) for k, v in sorted(properties.items())},
             )

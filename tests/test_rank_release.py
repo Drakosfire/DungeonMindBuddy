@@ -2920,6 +2920,14 @@ def test_ranked_options_use_local_rank_and_training():
     assert "Longsword" in c["equipment_choices"][0]["properties"]["Sap"]
     assert "equipment_choices" not in d
 
+    full = snapshot("Paladin 1 / Cleric 1", 2)
+    full.sheet.starting_class = "paladin"
+    view = progression.compare_progression([full])[0]["progression"]
+    assert view["equipment_training"]["pending"] == ["Divine Order"]
+    (menu,) = view["equipment_choices"]
+    assert sum(map(len, menu["properties"].values())) == 38
+    assert not menu["incomplete"]
+
 
 @pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
 def test_selection_refusals_preserve_training_and_other_revisions(monkeypatch):
