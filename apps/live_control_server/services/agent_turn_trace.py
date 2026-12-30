@@ -41,7 +41,7 @@ JevTransportMilestone = Literal[
 ]
 WriterTimingMilestone = Literal[
     "ready", "dispatch", "tcp_connected", "tls_ready", "body_sent",
-    "response_headers", "first_preview", "sdk_result",
+    "response_headers", "first_answer_delta", "first_preview", "sdk_result",
     "reply_captured", "completion", "failed",
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
@@ -210,7 +210,7 @@ _JEV_TRANSPORT_KEYS = (
 _WRITER_TIMING_KEYS = (
     "provider_attempt_id", "authorization_event_id", "streaming", "ready_offset_ms",
     "dispatch_offset_ms", "tcp_connected_offset_ms", "tls_ready_offset_ms",
-    "body_sent_offset_ms", "response_headers_offset_ms", "first_preview_offset_ms",
+    "body_sent_offset_ms", "response_headers_offset_ms", "first_answer_delta_offset_ms", "first_preview_offset_ms",
     "sdk_result_offset_ms", "reply_captured_offset_ms", "completion_offset_ms", "failed_offset_ms",
 )
 
