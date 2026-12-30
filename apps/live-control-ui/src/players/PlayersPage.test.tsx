@@ -1322,6 +1322,8 @@ it("uses earned choices in order, retaining the reported feat through Back and a
     grants:"f".repeat(64),electives:{course:{label:"Course",repeatable:true}}};
   const human={id:["lineage",0,""],label:"Human",count:1,allowed:["skill_history"]};
   const reply=(next:unknown)=>Response.json({next});
+  let finish!:()=>void;
+  const last=new Promise<void>(resolve=>{finish=resolve;});
   const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
     if(path!=="/starting-skills")return Response.json([]);
     const {starting_skills:p,electives}=JSON.parse(String(init?.body));
@@ -1329,6 +1331,7 @@ it("uses earned choices in order, retaining the reported feat through Back and a
     if(!p.grants.awards.length)return reply(human);
     if(p.grants.awards.length===1)return reply({id:electives[0],label:"Course",count:1,allowed:["tool"]});
     if(p.grants.awards.length===2)return reply({id:["scholar",2,""],label:"Scholar",count:1,allowed:["skill_history"]});
+    await last;
     return Response.json({complete:{training_pending:false}});
   });
   const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
@@ -1354,7 +1357,11 @@ it("uses earned choices in order, retaining the reported feat through Back and a
   await panel.findByText("Scholar");
   expect(screen.getByText("Save new version")).toBeDisabled();
   await select("History");next();
+  await panel.findByText("Checking…");
+  fireEvent.change(screen.getByLabelText("Current HP"),{target:{value:"6"}});
+  finish();
   await screen.findByText("Starting skills · recorded");
+  expect(screen.getByLabelText("Current HP")).toHaveValue(6);
   fireEvent.click(screen.getByText("Save new version"));
   await waitFor(()=>expect(write).toHaveBeenCalledOnce());
   const body=await new Promise<string>((resolve,reject)=>{
@@ -1363,6 +1370,7 @@ it("uses earned choices in order, retaining the reported feat through Back and a
     reader.readAsText(write.mock.calls[0][1]);
   });
   const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.current_hp).toBe(6);
   expect(saved.starting_skills.grants).toEqual({program:menu.grants,awards:[
     {source:"lineage",rank:0,witness:"",selected:["skill_history"]},
     {source:"course",rank:1,witness:expect.stringMatching(/.+/),selected:["tool"]},
