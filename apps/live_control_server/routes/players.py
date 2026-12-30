@@ -12,6 +12,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
+from apps.live_control_server.services import starting_scores
 from apps.live_control_server.services.progression import class_options, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
@@ -142,6 +143,31 @@ def options(request: Request, response: Response, world_id: str, body: ClassRank
             raise HTTPException(422, str(exc)) from None
 
 
+class ScoreInput(store.StartingScores):
+    # In the editor, observed groups replace totals. Saved sheets always carry both.
+    base: dict[store.Name, store.Count] = Field(default_factory=dict, max_length=40)
+
+
+class ScoreRequest(store.Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0, strict=True)
+    entry: ScoreInput | None = None
+
+
+@router.post("/starting-scores")
+def scores(request: Request, response: Response, world_id: str, body: ScoreRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            if body.entry is None:
+                return starting_scores.options()
+            return starting_scores.construct(body.entry)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
 @router.get("/source")
 def source(request: Request, world_id: str, pc_id: str, revision: int):
     with authorized(request, world_id) as (_, scope, _version):
@@ -236,8 +262,7 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            if body.sheet.starting_scores is not None:
-                raise ValueError("Starting score construction is not yet available.")
+            starting_scores.validate_starting(body.sheet)
             validate_choices(body.sheet)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None

@@ -1173,3 +1173,61 @@ it.each([false,true])("keeps the printed save and shows one class value for over
   expect(section.parentElement).not.toHaveTextContent("Class +7");
   expect(section.parentElement).toHaveTextContent("+9");
 });
+
+it("builds from observed dice once, requires applying edits, and detaches manual corrections",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const axes=["strength","dexterity","constitution","intelligence","wisdom","charisma"];
+  const delta=Object.fromEntries(axes.map((a,i)=>[a,i===0?1:0]));
+  const program="b".repeat(64);
+  const entry={program,method:"roll",domain:"pilot",delta,rolls:axes.map(()=>[1,2])};
+  const profile={program,axes,domains:{pilot:{label:"Pilot",adjustments:[delta]}},
+    methods:{array:{values:[8,9,10,11,12,13]},budget:{costs:{8:0},budget:5},roll:{count:2,sides:3,keep:1}}};
+  let finish!:(r:Response)=>void;
+  const late=new Promise<Response>(resolve=>{finish=resolve;});
+  const result={starting_scores:{...entry,base:Object.fromEntries(axes.map(a=>[a,2]))},
+    background:"Pilot",abilities:{str:3,dex:2,con:2,int:2,wis:2,cha:2},remaining:null};
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json(profile)).mockReturnValueOnce(late)
+    .mockResolvedValueOnce(Response.json(result));
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,level:1,background:"Pilot",classes:"Pilot 1"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Build starting scores");
+  expect(offer).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  fireEvent.click(await screen.findByText("Rolled"));
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  const fill=()=>{
+    fireEvent.change(screen.getByLabelText("Increases"),{target:{value:"0"}});
+    for(const a of axes)fireEvent.change(screen.getByLabelText(a+" dice"),{target:{value:"1 2"}});
+    fireEvent.click(screen.getByText("Apply scores"));
+  };
+  fill();
+  await waitFor(()=>expect(offer).toHaveBeenCalledTimes(2));
+  expect(offer.mock.calls[1][1]).toBe("/starting-scores");
+  expect(JSON.parse(String(offer.mock.calls[1][2]?.body)).entry).toEqual(entry);
+  fireEvent.click(screen.getByText("Discard"));
+  finish(Response.json(result));
+  expect(offer.mock.calls[1][2]?.signal?.aborted).toBe(true);
+  fireEvent.click(screen.getByText("Rolled"));
+  fill();
+  await screen.findByText(/STR 3 · DEX 2/);
+  expect(screen.queryByText(/object Object/)).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Ability values"));
+  fireEvent.change(screen.getAllByLabelText("str")[0],{target:{value:"5"}});
+  expect(screen.queryByText("Keep values as manual scores")).toBeNull();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.abilities.str).toBe(5);
+  expect(saved.starting_scores).toBeUndefined();
+  write.mockRestore();offer.mockRestore();
+});
