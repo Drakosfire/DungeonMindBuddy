@@ -9,7 +9,10 @@ from pydantic import BaseModel, PositiveInt, ValidationError
 from . import attack_worker
 
 
-PROGRAM = "cf5cd818124bcef72c0fbfcc3f3cf61b8b734413b7f9f86f7ceac247555d0f75"
+PROGRAM = "b9c00f26b6e3ef78370a5e8e38a76fe7d57ae979d7c8798c7bd73c8901c3bc2f"
+PREVIOUS = "cf5cd818124bcef72c0fbfcc3f3cf61b8b734413b7f9f86f7ceac247555d0f75"
+# The old four groups have identical owners, picks, anchors and consequences.
+_FIXED = "c1c5f5cc5be3a1f29c36734fafad2b7e9f744f6396c19ad02fa1d943c46129c8"
 
 
 class Unverified(ValueError):
@@ -31,6 +34,7 @@ class _Decision(BaseModel, strict=True, extra="forbid"):
     options: dict[str, str]
     selected: list[str] | None
     qualified: dict[str, _Qualification]
+    replace: dict[str, str] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -42,14 +46,37 @@ def _groups():
         raise Unverified from exc
     if sha256(raw).hexdigest() != PROGRAM:
         raise Unverified
-    return json.loads(raw)["ports"]["alternatives"]["groups"]
+    groups = json.loads(raw)["ports"]["alternatives"]["groups"]
+    fixed = {k: v for k, v in groups.items() if "replace" not in v}
+    if (
+        sha256(
+            json.dumps(fixed, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        != _FIXED
+    ):
+        raise Unverified
+    return groups
+
+
+def branch_menus(ranks):
+    levels = dict(ranks)
+    return sorted(
+        {
+            (g["track"], g["owner"])
+            for g in _groups().values()
+            if g["track"] != g["owner"] and levels.get(g["track"], 0) >= g["rank"]
+        }
+    )
 
 
 def resolve(ranks, total, branches, milestones, record=None):
     """Require a complete and consistent answer before displaying any part of it."""
-    if record is not None and record.program != PROGRAM:
-        raise Unverified
     picks = record.picks if record is not None else {}
+    if record is not None and record.program != PROGRAM:
+        if record.program != PREVIOUS or any(
+            k not in _groups() or "replace" in _groups()[k] for k in picks
+        ):
+            raise Unverified
     expected = {
         key: rule
         for key, rule in _groups().items()
@@ -95,6 +122,7 @@ def resolve(ranks, total, branches, milestones, record=None):
                 getattr(row, k) != rule[k]
                 for k in ("track", "owner", "rank", "count", "options")
             )
+            or row.replace != rule.get("replace")
             or row.selected != chosen
             or (
                 chosen is not None
@@ -144,7 +172,53 @@ def annotate(ranks, total, sheet, milestones):
         entries[rule["anchor"]]["choices"] = (
             [row.options[k] for k in row.selected] if row.selected else None
         )
+        if row.replace:
+            entries[rule["anchor"]]["change_after"] = list(row.replace.values())
         for k, q in row.qualified.items():
             entries[rule["consequences"][k]["anchor"]].setdefault(
                 "improvements", []
             ).append(row.options[q.option])
+
+
+def compare(ranks, total, branches, milestones, event, before, after):
+    """A hypothetical event is not a rest record or authority to edit a sheet."""
+    if before.program != PROGRAM or after.program != PROGRAM:
+        raise Unverified
+    old = resolve(ranks, total, branches, milestones, before)
+    new = resolve(ranks, total, branches, milestones, after)
+    changed = {}
+    for key, choice in new.items():
+        a, b = old[key].selected, choice.selected
+        if a == b:
+            continue
+        if not a or not b or event not in (choice.replace or {}):
+            raise Unverified
+        changed[key] = dict(before=a, after=b, source=choice.replace[event])
+    if not changed:
+        raise Unverified
+    result = attack_worker.ask(
+        {
+            "rank_lookup": dict(
+                ranks=ranks,
+                total=total,
+                alternatives=dict(
+                    branches=sorted(branches.items()),
+                    event=event,
+                    before=sorted(before.picks.items()),
+                    after=sorted(after.picks.items()),
+                ),
+            )
+        }
+    )
+    # Python compares True equal to 1. Check types again on the comparison reply.
+    if not isinstance(result, dict) or not isinstance(result.get("decisions"), dict):
+        raise Unverified
+    try:
+        for row in result["decisions"].values():
+            _Decision.model_validate(row)
+    except ValidationError as exc:
+        raise Unverified from exc
+    expected = {k: v.model_dump(exclude_unset=True) for k, v in new.items()}
+    if result != dict(event=event, changed=changed, decisions=expected):
+        raise Unverified
+    return dict(event=event, changed=sorted(changed))

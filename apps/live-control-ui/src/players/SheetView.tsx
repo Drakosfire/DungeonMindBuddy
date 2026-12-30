@@ -148,10 +148,11 @@ function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule
     {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
     {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
-      for(const {level,title,repeat,choices,improvements} of source.entries){
+      for(const {level,title,repeat,choices,improvements,change_after} of source.entries){
         const labels=levels.get(level)??[];
         const detail=choices===null?"choice unrecorded":(choices??improvements)?.join(", ");
-        labels.push(detail?title+" — "+detail:repeat?title+" (again)":title);
+        const window=change_after?.map(v=>v.replaceAll("_"," ")).join(" or ");
+        labels.push((detail?title+" — "+detail:repeat?title+" (again)":title)+(window?" · change after "+window:""));
         levels.set(level,labels);
       }
       return <div key={key}>

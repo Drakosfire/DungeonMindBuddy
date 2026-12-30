@@ -2661,3 +2661,91 @@ def test_earned_menu_rechecks_schedule_after_independent_eviction(monkeypatch):
             progression.class_options("Druid 7", 7)
     assert len(calls) == 1 and calls[0]["branches"] == []
     assert progression.class_options("Druid 7", 7)[0]["features"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_branch_menus_and_revision_compatibility():
+    from apps.live_control_server.services import feature_choices as fc
+
+    for level in range(1, 21):
+        rows = progression.class_options(f"Ranger {level}", level)
+        features = rows[0].get("features", [])
+        assert [g["rank"] for g in features] == [r for r in [3, 7] if r <= level]
+        for g in features:
+            assert g["branch"] == "hunter" and "previous" not in g
+            assert g["replace"] == dict(finish_short_rest="short_rest", finish_long_rest="long_rest")
+            for option in g["options"]:
+                record = observed_features(f"Ranger {level}", level, {g["key"]: [option]})
+                with pytest.raises(ValueError, match="feature choices"):
+                    progression.validate_choices(record.sheet)
+                record.sheet.subclasses = {"ranger": "hunter"}
+                progression.validate_choices(record.sheet)
+                view, = progression.compare_progression([record])
+                entries = view["progression"]["milestones"]["ranger"]["entries"]
+                entry, = [e for e in entries if e["title"] == g["title"]]
+                assert entry["choices"] == [g["options"][option]]
+                assert set(entry["change_after"]) == {"short_rest", "long_rest"}
+                record.sheet.feature_choices.program = fc.PREVIOUS
+                with pytest.raises(ValueError, match="feature choices"):
+                    progression.validate_choices(record.sheet)
+
+    for classes, picks in [
+        ("Cleric 7", {"cleric_blessed_strikes": ["cleric_divine_strike"]}),
+        ("Druid 7", {"druid_primal_order": ["druid_warden"]}),
+    ]:
+        old = observed_features(classes, 7, picks, fc.PREVIOUS)
+        saved = old.sheet.model_dump()
+        progression.validate_choices(old.sheet)
+        view, = progression.compare_progression([old])
+        assert any(e.get("choices") for track in view["progression"]["milestones"].values()
+                   for e in track["entries"])
+        assert old.sheet.model_dump() == saved
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+@pytest.mark.parametrize("fault", ["missing", "boolean"])
+def test_compare_earned_options_is_a_read_only_proposal(monkeypatch, fault):
+    from apps.live_control_server.routes.players import FeatureChangeRequest
+    from apps.live_control_server.services import feature_choices as fc
+
+    prior = dict(hunter_prey_choice=["hunter_colossus_slayer"],
+                 hunter_defensive_tactics=["hunter_escape_horde"],
+                 cleric_divine_order=["cleric_protector"])
+    proposal = dict(prior, hunter_prey_choice=["hunter_horde_breaker"],
+                    hunter_defensive_tactics=["hunter_multiattack_defense"])
+    facts = dict(native_world_id="test", binding_version=1, classes="Ranger 7 / Cleric 1",
+                 level=8, branches={"ranger":"hunter"}, view="compare_features",
+                 event="finish_short_rest", before=dict(program=fc.PROGRAM, picks=prior),
+                 after=dict(program=fc.PROGRAM, picks=proposal))
+
+    def check(**override):
+        body = FeatureChangeRequest.model_validate(dict(facts, **override))
+        initial = body.model_dump()
+        reply = progression.compare_features(body)
+        assert body.model_dump() == initial
+        return reply
+
+    for event in ["finish_short_rest", "finish_long_rest"]:
+        assert check(event=event) == dict(event=event, changed=["hunter_defensive_tactics", "hunter_prey_choice"])
+    for change in [
+        dict(branches={}), dict(event="refresh"), dict(event="short_rest"),
+        dict(classes="Ranger 6 / Cleric 2"), dict(before=facts["after"]),
+        dict(after=dict(program=fc.PREVIOUS, picks=proposal)),
+        dict(after=dict(program=fc.PROGRAM, picks=dict(proposal, cleric_divine_order=["cleric_thaumaturge"]))),
+        dict(after=dict(program=fc.PROGRAM, picks=dict(hunter_prey_choice=["hunter_horde_breaker"]))),
+    ]:
+        with pytest.raises(ValueError):
+            check(**change)
+
+    ask = attack_worker.ask
+    def corrupt(data):
+        result = ask(data)
+        if "changed" in result:
+            if fault == "missing":
+                del result["changed"]["hunter_defensive_tactics"]
+            else:
+                result["decisions"]["hunter_prey_choice"]["count"] = True
+        return result
+    monkeypatch.setattr(attack_worker,"ask",corrupt)
+    with pytest.raises(ValueError):
+        check()
