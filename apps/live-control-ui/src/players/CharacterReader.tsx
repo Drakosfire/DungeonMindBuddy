@@ -42,7 +42,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
     void Promise.resolve().then(async()=>{
       if(signal.aborted)return;
       try{
-        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal);
+        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal,undefined,!combat&&record.sheet.level===1);
         const saved=request.preview?null:await combatSheetRead(read,()=>!signal.aborted);
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.
@@ -74,7 +74,9 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
     {combat&&data===null&&<p>Review this revision in Players to enable sheet actions.</p>}
   </>;
   return <>
-    {combatSpells?combatSpells(data.reading):<Spells raw={record.sheet.spellcasting} reading={data.reading}/>}
+    {combatSpells?combatSpells(data.reading):<Spells raw={record.sheet.spellcasting} reading={data.reading}
+      action={id=>data.capabilities?.[id]?{note:<small>{data.capabilities[id]==="bound"?
+        "Sheet match · Check availability in Combat":"No direct cast · Check source, preparation or feature grants"}</small>}:undefined}/>}
     <details key="actions" open><summary>Actions &amp; features</summary>
     <Availability key={data.reading.interpretation.version} world={world} catalog={catalog} record={record} reading={data.reading}/>
     {data.reading.view&&<ReadingView foldGroups inlineNotes={false} {...data}/>}

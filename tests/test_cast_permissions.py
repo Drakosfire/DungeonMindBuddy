@@ -382,3 +382,157 @@ def test_conditions_hold_specialized_offers(monkeypatch, name, ref):
         item.text = {"spellName1": name, "spellPage1": ref}.get(item.id, item.text)
     _, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
     assert run(offers(a))["rows"][0]["state"] == run()["status"] == "hold"
+
+
+@pytest.mark.parametrize(
+    "source,name,page",
+    [
+        ("Druid", "Poison Spray", 153),
+        ("Druid", "Cure Wounds", 121),
+        ("Druid", "Healing Word", 139),
+        ("Druid", "Longstrider", 145),
+        ("Paladin", "Bless", 113),
+        ("Paladin", "Cure Wounds", 121),
+    ],
+)
+def test_first_level_transfer(monkeypatch, source, name, page):
+    saved, a, pair, sheet = actor(name, page, None)
+    stat = "wis" if source == "Druid" else "cha"
+    attack = name == "Poison Spray"
+    sheet.update(
+        classes=source + " 1",
+        level=1,
+        proficiency=2,
+        abilities={stat: 16},
+        attacks="Poison Spray · +5 · 1d12 Poison" if attack else "",
+    )
+    fields = pair[1].evidence.spans
+    fields[:] = [
+        s for s in fields if s.id not in ("spellSlotHeader2", "spellSlotHeader3")
+    ]
+    for s in fields:
+        s.text = {
+            "ProfBonus": "2",
+            "spellCastingClass0": source,
+            "spellSource1": source,
+            "spellCastingAbility0": stat.upper(),
+            "spellAtkBonus0": "+5",
+            "spellSaveHit1": "+5" if attack else "--",
+            "spellPage1": f"SRD 5.2.1 {page}",
+            "spellSaveDC0": "13",
+            "spellSlotHeader1": "2 Slots OO",
+        }.get(s.id, s.text)
+    if not attack:
+        fields.append(
+            NS(
+                id="prep",
+                page=5,
+                text="Yes",
+                locator=Widget(field="spellPrepared1", occurrence=1),
+            )
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
+    prof = next(s for s in fields if s.id == "ProfBonus")
+    sheet["proficiency"], prof.text = 8, "+8"
+    with pytest.raises(c.Conflict):
+        run()
+    sheet["proficiency"], prof.text = 2, "2"
+    if not attack:
+        header = next(s for s in fields if s.id == "spellSlotHeader1")
+        header.locator = Widget(field="spellSlotHeader9", occurrence=1)
+        assert c.sheet_status(pair, sheet) == {a.occurrence: "inspection"}
+        with pytest.raises(c.Conflict):
+            run()
+        header.locator = Widget(field=header.id, occurrence=1)
+        header.text = "4 Slots OOOO"
+        with pytest.raises(c.Conflict):
+            run()
+        header.text = "2 Slots OO"
+        assert latest(None, None, None, None, "slot:9") == (0, None)
+    assert run(offers(a))["rows"] == [
+        dict(occurrence=a.occurrence, name=name, paid=not attack)
+    ]
+    if not attack:
+        a.sequences = {"1": 0}
+        a.adjust = {"1": 1}
+        assert run()["status"] == "saved"
+        a.revision = 2
+        a.adjust = None
+        a.sequences = {"1": 1}
+        a.slot = 1
+    current[0].draft.entities[1].hp = 15
+    quote = run()
+    assert quote["status"] == "ask", quote
+    if not attack:
+        fields[-1].text = "No"
+        with pytest.raises(c.Conflict):
+            run()
+        assert latest(None, None, None, None, "slot:1") == (1, 1)
+        fields[-1].text = "Yes"
+    a.targets = ["b"]
+    a.requirements_checked = True
+    if attack or name in ("Healing Word", "Cure Wounds"):
+        a.rulings = {"b": c.Ruling(scope="character")}
+    for _ in range(4):
+        out = run()
+        if out["status"] == "saved":
+            break
+        kind = out["decision"]["kind"]
+        answer = {
+            "attack": {"d20": [16], "dice": {}},
+            "damage": {"faces": [4], "apply": False},
+            "healing": {"faces": [2, 3]},
+        }[kind]
+        a.answers.append(dict(request=out["request"], value=answer))
+    assert out == run() and out["status"] == "saved"
+    reloaded = c.CombatEncounterRecord.model_validate_json(
+        current[0].model_dump_json(by_alias=True)
+    )
+    if attack or name in ("Healing Word", "Cure Wounds"):
+        assert reloaded.draft.entities[1].hp == (11 if attack else 23)
+    else:
+        assert reloaded.draft.effects.active
+    if not attack:
+        assert latest(None, None, None, None, "slot:1") == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=reloaded.revision))["status"] == "saved"
+    if not attack:
+        assert latest(None, None, None, None, "slot:1") == (3, 1)
+    a.revision = current[0].revision
+    from uuid import uuid4
+
+    a.cast = uuid4()
+    pair[1].interpretation.version = "d" * 64
+    with pytest.raises(c.Conflict):
+        run()
+
+
+def test_players_inspects_current_accepted_revision_only(monkeypatch):
+    from apps.live_control_server.routes import players
+    from contextlib import nullcontext
+    from fastapi import Response
+
+    _, a, pair, sheet = actor("Thunderwave", 334, None)
+    sheet.update(level=1)
+    pair[0].original.base = "b" * 64
+    pair[0].original.exceptions = []
+    pair[0].decisions = []
+    scope = players.store.Scope(world_id="m", native_world_id="w")
+    current = NS(revision=1, sheet=NS(**sheet))
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((NS(subject="owner"), scope, 1))
+    )
+    monkeypatch.setattr(players.store, "history", lambda *_: [current])
+    monkeypatch.setattr(players.readings, "load", lambda *args, **kw: pair)
+
+    def read():
+        return players.reading(
+            None, Response(), "m", "p", 1, "w", 1, inspect_class=True
+        )
+
+    assert read()["capabilities"] == {a.occurrence: "inspection"}
+    current.revision = 2
+    assert "capabilities" not in read()
+    current.revision = 1
+    pair[1].interpretation.review = "pending"
+    assert "capabilities" not in read()

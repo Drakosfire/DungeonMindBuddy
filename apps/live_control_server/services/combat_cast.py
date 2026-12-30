@@ -185,6 +185,19 @@ def applicability(saved, attempt, spec, grant, pools):
     return None
 
 
+def sheet_status(pair, sheet):
+    """Stable occurrence evidence only. No live balance or turn authority."""
+    if not pair or pair[1].interpretation.review != "accepted" or sheet.get("level") != 1:
+        return {}
+    query = Offers(actor="inspection", revision=1, offers=pair[1].interpretation.version)
+    projection = available(pair, sheet, query)
+    status = {r["occurrence"]: "bound" for r in projection["rows"]}
+    for span in _Fields(*pair).spans:
+        if re.fullmatch(r"spellName[0-9]+", span.locator.field or ""):
+            status.setdefault(span.id, "inspection")
+    return status
+
+
 def available(pair, sheet, query, context=None, account=None):
     """Read-only, occurrence-keyed. Rebind against the saved pin on every cast."""
     if (
@@ -380,6 +393,26 @@ def bind(pair, sheet, attempt):
             profile = decision["grant"]
             if origin:
                 ability = profile["ability"][:3].lower()
+        # List membership alone never prepares a class spell.
+        prepared = "spellPrepared" + index[1]
+        supplemental = profile.get("rank") == 1 and profile.get("list") and not prior
+        if not origin and "slots" in spec and (
+            supplemental or any(s.page == span.page and s.locator.field == prepared for s in fields.spans)
+        ):
+            if fields.field(prepared, span.page).text.strip().lower() not in {"yes", "true", "1", "prepared", "on"}:
+                raise Gap("Preparation")
+        if supplemental:
+            if profile["pact"] or sheet["proficiency"] != profile["proficiency"]:
+                raise Gap("Check class progression")
+            if "slots" in spec:
+                caps = paid_slots.capacities(fields, span.page, {"slots": range(1, 10)})
+                if {str(k): v for k, v in caps.items()} != profile["capacities"]:
+                    raise Gap("Check slots against class progression")
+            if not 1 <= sheet["abilities"][ability] <= 30 or int(fields.field("ProfBonus").text) != sheet["proficiency"]:
+                raise Gap("Check printed statistics")
+            if spec.get("roll_grant") or "save" in spec:
+                if int(read("SaveDC0")) != 8 + sheet["proficiency"] + (sheet["abilities"][ability] - 10) // 2:
+                    raise Gap("Check printed save DC")
         spec = {**spec, **profile}
         if "slots" in spec:
             if attempt.selected:
@@ -393,7 +426,7 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         if spec.get("roll_grant"):
-            if mixed or not prior or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+            if mixed or (not prior and not supplemental) or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap("Review the casting grant")
             dc = int(read("SaveDC0"))
             if not 1 <= dc <= 100:
