@@ -2,6 +2,15 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Spell proof** · [The installed route audit](https://github.com/Drakosfire/RulesIngestion/pull/413)
+replayed the twelve accepted sheets unchanged. The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/414)
+separates 45 shared spells from the other 120 constructed offline. Five
+of those 120 have separate funding entries. All 45 reached an isolated
+save across 54 spell and source pairs. Keep the six embedded roll grants
+when reconciling permissions. These tests use in-memory storage. See the
+[signed-in sample](../Reports/REPORT-automatic-binding.md#release-and-signed-in-check)
+for its distinct production scope.
+
 **Verified source scope** · [The creature audit](https://github.com/Drakosfire/RulesIngestion/pull/399)
 found 1,336 named actions and traits in 336 blocks. Six labels share two
 records. The 1,330 individual anchors still need mechanical qualification.
