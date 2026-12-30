@@ -56,12 +56,40 @@ export function ReplacementRules({label,source}:{label:string;source:Pick<Source
   </>;
 }
 
+function BookGains({label,book}:{label:string;book:NonNullable<SourceChoices["book"]>}){
+  const [history,setHistory]=useState(false);
+  const show=(gain:typeof book.gains[number],index:number)=>{
+    const {level,title,count,optional,unresolved,groups}=gain;
+    if(unresolved)return <div key={index}><small>{title} · Level {level} · Ask the GM whether the new spell level also grants an extra pick.</small></div>;
+    return <details key={index}>
+      <summary>{title} · {optional?"May add":"Add"} {count} {count===1?"spell":"spells"}</summary>
+      {groups.map(i=><ChoiceList key={i} group={{...book.groups[i],state:"ordinary"}}/>)}
+    </details>;
+  };
+  const earlier=book.gains.filter(g=>g.level<book.level);
+  const levels=Array.from(new Set(earlier.map(g=>g.level))).sort((a,b)=>b-a);
+  return <details>
+    <summary>Spellbook · {label} level {book.level}</summary>
+    <small>Eligible additions at each level. Your actual picks may differ.</small>
+    {book.gains.filter(g=>g.level===book.level).map(show)}
+    {book.pending&&<div><small>Choose a subclass in Players to include its benefits.</small></div>}
+    {!!levels.length&&<details onToggle={e=>{if(e.target===e.currentTarget)setHistory(e.currentTarget.open);}}>
+      <summary>Earlier levels</summary>
+      {history&&levels.map(level=><details key={level}>
+        <summary>{label} level {level}</summary>
+        {earlier.filter(g=>g.level===level).map(show)}
+      </details>)}
+    </details>}
+  </details>;
+}
+
 function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
     <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
     <ReplacementRules label={label} source={source}/>
+    {source.book&&<BookGains label={label} book={source.book}/>}
     <div><small>Class list only. Other grants apply separately.</small></div>
     {source.options.map(group=><ChoiceList key={group.state+":"+group.tier} group={group}/>)}
   </details>;
