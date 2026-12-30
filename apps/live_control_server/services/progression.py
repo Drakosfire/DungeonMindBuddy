@@ -241,7 +241,8 @@ def _domains(ranks, total):
     data = attack_worker.ask(
         {"rank_lookup": {"ranks": ranks, "total": total, "branch_options": True}}
     )
-    if not isinstance(data, dict) or not data.keys() <= dict(ranks).keys():
+    due = {k for k, row in _milestones(ranks, total).items() if row["pending"]}
+    if not isinstance(data, dict) or data.keys() != due:
         raise _Unsupported
     used = set(dict(ranks))
     for options in data.values():

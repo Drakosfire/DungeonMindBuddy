@@ -644,7 +644,17 @@ def test_distinct_sheet_orders_and_choices():
     )
 
 
-def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(monkeypatch):
+@pytest.mark.parametrize(
+    "extra",
+    [
+        dict(starting_class="fighter"),
+        dict(subclasses={"fighter": "champion"}),
+        dict(starting_class="fighter", subclasses={"fighter": "champion"}),
+    ],
+)
+def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(
+    monkeypatch, extra
+):
     from contextlib import nullcontext
     import json
     from fastapi import HTTPException
@@ -652,7 +662,7 @@ def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(monkeypat
 
     data = snapshot("Fighter 6").sheet.model_dump(mode="json")
     assert not {"starting_class", "subclasses"} & data.keys()
-    populated = dict(data, starting_class="fighter", subclasses={"fighter": "champion"})
+    populated = dict(data, **extra)
     assert Sheet.model_validate(populated).model_dump(mode="json") == populated
     monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, None, 1)))
     request = dict(
@@ -664,9 +674,7 @@ def test_legacy_sheet_omits_empty_observations_and_refuses_early_write(monkeypat
         sheet=populated,
     )
     raw = json.dumps(request).encode() + b"\n%PDF"
-    assert (
-        players.decode_sheet(raw, True)[0].sheet.subclasses == populated["subclasses"]
-    )
+    assert players.decode_sheet(raw, True)[0].sheet.model_dump(mode="json") == populated
     with pytest.raises(HTTPException) as exc:
         players.save(None, "test", raw, True)
     assert exc.value.status_code == 422
@@ -698,3 +706,27 @@ def test_invalid_selected_occurrences(monkeypatch, fault):
         progression._schedule(
             (("pilot", 3),), 3, {"pilot": "blue"}, {"pilot": {"blue": "Blue"}}
         )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_missing_due_domain_retries_while_legitimate_empty_is_cached(monkeypatch):
+    seen = []
+    ask = attack_worker.ask
+
+    def fake(payload):
+        q = payload["rank_lookup"]
+        if "branch_options" in q:
+            seen.append(q["total"])
+            if seen == [3]:
+                return {}
+        return ask(payload)
+
+    monkeypatch.setattr(attack_worker, "ask", fake)
+    s = snapshot("Fighter 3", 3)
+    s.sheet.subclasses = {"fighter": "champion"}
+    a, b = progression.compare_progression([s, s])
+    assert "milestones" not in a["progression"]
+    assert b["progression"]["milestones"]["fighter"]["selected"].endswith("Champion")
+    for _ in range(2):
+        assert progression._domains((("fighter", 2),), 2) == {}
+    assert seen == [3, 3, 2]
