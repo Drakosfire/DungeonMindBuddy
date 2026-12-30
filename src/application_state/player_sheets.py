@@ -110,7 +110,7 @@ class SpellRoster(Record):
     cantrips: list[Name] = Field(max_length=32)
     prepared: list[Name] = Field(min_length=1, max_length=64)
     collection: list[Name] | None = Field(
-        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+        default=None, min_length=1, max_length=512, exclude_if=lambda v: v is None
     )
 
 

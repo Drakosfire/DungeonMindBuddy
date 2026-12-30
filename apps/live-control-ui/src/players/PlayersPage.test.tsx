@@ -2031,3 +2031,32 @@ it.each([false,true])("shows local spellbook gains apart from prepared and casta
   expect(screen.getByText("Study · Add 2 spells")).toBeVisible();
   view.unmount();
 });
+
+it.each([false,true])("keeps unprepared book entries out of actions (combat=%s)",async combat=>{
+  const action=vi.fn();
+  render(<Spells raw="" combat={combat} action={action} record={{
+    ...records[0],sheet:{...records[0].sheet,level:1,spell_rosters:{pilot:{
+      program:"a".repeat(64),rank:1,cantrips:[],prepared:["a"],collection:["a","b"]}}},
+    progression:{total:1,bonus:2,spell_rosters:{pilot:{prepared:["Light"],cantrips:[],unprepared:["Sleep"]}}}
+  }}/>);
+  fireEvent.click(screen.getByText("Pilot · 1 prepared"));
+  expect(screen.getByRole("button",{name:"Light"})).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Sleep"})).toBeNull();
+  fireEvent.click(screen.getByText("In book · 1 unprepared"));
+  expect(await screen.findByRole("button",{name:"Sleep"})).toBeVisible();
+  expect(action).not.toHaveBeenCalled();
+});
+
+it("prevents an older picker from silently dropping saved book evidence",async()=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const saved={program,rank:2,cantrips:[],prepared:["b"],collection:["b","c"]};
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,spell_rosters:{pilot:saved}};
+  const read=vi.spyOn(client,"api").mockClear();
+  render(<SpellChoices world="test" sheet={sheet} set={vi.fn()} mark={vi.fn()} catalog={data}/>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Saving with this book is unavailable");
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.queryByText("Edit Pilot spells")).toBeNull();
+  read.mockRestore();
+});

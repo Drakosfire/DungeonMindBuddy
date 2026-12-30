@@ -56,6 +56,14 @@ export function ReplacementRules({label,source}:{label:string;source:Pick<Source
   </>;
 }
 
+function Unprepared({names}:{names:string[]}){
+  const [open,setOpen]=useState(false);
+  return <details className="pc-choices" onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
+    <summary>In book · {names.length} unprepared</summary>
+    {open&&names.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+  </details>;
+}
+
 function BookGains({label,book}:{label:string;book:NonNullable<SourceChoices["book"]>}){
   const [history,setHistory]=useState(false);
   const show=(gain:typeof book.gains[number],index:number)=>{
@@ -143,6 +151,7 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
         {group.cantrips.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
         <small>{record?.sheet.spell_rosters?.[owner]?.collection?"Prepared from spellbook":"Prepared"}</small>
         {group.prepared.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+        {!!group.unprepared?.length&&<Unprepared names={group.unprepared}/>}
       </details>)}
     {capacity&&record&&Object.entries(record.progression?.selection??{}).map(([owner,source])=>
       <ClassChoices key={JSON.stringify([record.pc_id,record.revision,owner])} owner={owner} source={source}/> )}
