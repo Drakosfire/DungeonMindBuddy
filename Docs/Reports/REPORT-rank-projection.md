@@ -941,3 +941,30 @@ revision 15 with #sheet-timing took 14–25 and 12–21 ms. All
 twelve selections showed Class progression and no later changes.
 This release compares choices only. Mixed training, score
 advancement and gains need separate qualification.
+
+## Live earned history
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/512)
+covered 26,534 mixed histories. Buddy #10315 and #10316 carried
+RulesEngine #129 and #130 to production at 8717071a78ad in run
+52797020013. Independent review covered both heads. All 15 changed
+files matched. Both passed 139 backend checks. Five isolated database
+tests covered eight revisions. Typecheck, 121 UI tests and desktop
+and 360px checks passed. Without a worker 68 tests passed and 38
+skipped. No storage change.
+
+In Players, edit the disposable Rowan Bind Fighter as an unsaved
+Wizard 4 / Fighter 1 at five. Record Wizard, Fighter, then Wizard
+three times. Select Evoker. Leave reported entry scores unknown.
+Use the array 12, 8, 15, 14, 10, 13 in standard order, Soldier
++1 DEX and +2 CON. Choose Alert, Archery and +2 STR. The draft
+showed STR 14 and an unmet Fighter entry at level two. At entry
+STR was 12 and DEX 9. A later increase cannot change that decision.
+Apply fixed gains. The breakdown showed Fighter at two, Wizard at
+three through five and 39 base HP. Close without saving.
+
+Combat initially reported a failed fetch. A reload succeeded.
+Cause undetermined. Two passes through the six disposable Grant
+choices sheets in revision 15 with #sheet-timing took 14–18 and
+15–17 ms with zero later changes at sampling. These timings describe
+warm openings only. Mixed skill and tool training is still separate.

@@ -126,17 +126,23 @@ the exact revision before using its local and total levels.
 confirmed the earlier style was excluded at the later Wizard choice.
 Warm switches took 12–25 ms without later changes.
 
-**Mixed-class history** · [Verified replay](https://github.com/Drakosfire/RulesIngestion/pull/512).
-Replay the starting assignment and earned increases in the
-recorded class order. Compare each new track against the scores
-held immediately before entry. Keep reported observations separate.
-Use the source earned at each step for fixed and rolled gains,
-preserving floors, retroactive credits and pools by die size.
-Try Fighter and Wizard first, then freeze and exercise all
-25,080 ordered rank splits, returns and third-track entry.
-No inferred order, unconditional advancement or current HP edits.
-Show the earned comparison alongside any reported observations.
-Keep training separate and test reordering, stale choices and retry.
+**Mixed-class history** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-history)
+matches the earned order. A later increase left an earlier failed
+entry unmet. Fixed gains used the correct source at each level.
+Reported observations, printed values and current HP stay separate.
+
+**Training on class entry** · [Gold comparison](https://github.com/Drakosfire/RulesIngestion/pull/514)
+and [worker goal](https://github.com/Drakosfire/RulesIngestion/pull/515).
+Distinguish initial training from first entry into a later track.
+Reuse the class skill domains, tool families and training grants.
+Bind every entry source, including explicit empty domains. Test
+Bard and Rogue, then freeze for Ranger and the nine other classes.
+On recorded order, apply a grant before an upgrade at the same
+level. Never borrow later training or award a returning class twice.
+Keep printed values, sources, elected training and earned totals
+distinct. No additional armor, weapon or tool use claims.
+Use the recorded order in Players and show earned training on
+the shared sheet. Preserve manual values and prior revisions.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
