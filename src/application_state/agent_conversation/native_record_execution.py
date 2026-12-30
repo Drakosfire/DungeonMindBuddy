@@ -59,7 +59,8 @@ class _RecordState:
     writer: bool = False
 
 
-def _advance(state, query, events):
+def _advance(state, query, events, *, execution=None):
+    from .native_play_source_settlement import NativePlaySourceStartedV1
     from . import types as t
     from .native_plan_statements import (
         NativePlanQueryV1, NativePlanStatementReadAuthorizedV1,
@@ -116,6 +117,14 @@ def _advance(state, query, events):
             provider, response_received, selection = event.provider_attempt_id, False, None
         elif isinstance(event, t.ProviderOutcomeEventV1) and event.provider_attempt_id == provider:
             response_received = event.outcome == 'response_received'
+        elif type(event) is NativePlaySourceStartedV1 and event.first_read is not None:
+            # Only the original, receipted tool result can reopen retrieval.
+            # The authorization alone could still have produced final prose.
+            from .first_read import witness
+            if (not writer or not response_received or provider != event.first_read.provider_attempt_id
+                    or execution is None or witness(execution) != event.first_read):
+                raise ValueError("Native record continuation requires the original writer tool call")
+            writer = False
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             selection = _Selection.capture(event)
             if isinstance(query, NativeGraphQueryV4):
@@ -178,7 +187,7 @@ class _OwnedRecordPrefix:
             if (query is known_query and len(events) >= len(known_events)
                     and all(old is new for old, new in zip(known_events, events))):
                 state, offset = known_state, len(known_events)
-        next_state = _advance(state, query, events[offset:])
+        next_state = _advance(state, query, events[offset:], execution=execution)
         self._checkpoint = query, tuple(events), next_state
 
     def clear(self):
@@ -187,4 +196,4 @@ class _OwnedRecordPrefix:
 
 def validate(query, execution):
     """One recovery consumer; a pure record fold cannot authorize a full Turn."""
-    _advance(_RecordState(), query, execution.events)
+    _advance(_RecordState(), query, execution.events, execution=execution)
