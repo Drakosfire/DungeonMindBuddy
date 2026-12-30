@@ -49,7 +49,7 @@ def _schema():
     # Use the exact nullable form dispatched by GenerationEngine.
     schema = Creation.model_json_schema()
     schema["properties"]["outline_title"] = {"type": ["string", "null"]}
-    schema["required"].append("outline_title")
+    schema["required"] = list(schema["properties"])
     schema["properties"]["session"] = {"type": ["integer", "null"]}
     schema["properties"]["session_literal"] = {"type": ["string", "null"]}
     schema["properties"]["campaign"] = {"type": ["string", "null"]}
