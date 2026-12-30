@@ -2239,3 +2239,24 @@ it.each([false,true])("shows confirmed equipment once on the current revision (c
   view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
   expect(screen.queryByText(/Equipment training/)).toBeNull();
 });
+
+it.each([false,true])("separates options by grant and clears an old menu (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const choices={title:"Navigation",limit:2,maximum:1,after:"short_rest",incomplete:false};
+  const record={...records[1],sheet:{...records[1].sheet,level:3,classes:"Pilot 2 / Scout 1"},progression:{total:3,bonus:2,milestones:{},equipment_choices:[
+    {...choices,track:"pilot",properties:{Course:["Compass","Sextant"]}},
+    {...choices,track:"scout",incomplete:true,properties:{Course:["Compass"]}}
+  ]}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Class progression"));
+  const first=screen.getByText("Navigation · Pilot · 2 choices");
+  const second=screen.getByText("Navigation · Scout · 2 choices · Incomplete");
+  fireEvent.click(first);
+  expect(first.parentElement).toHaveTextContent("2 eligible");
+  expect(first.parentElement).toHaveTextContent("Replace up to 1 after a short rest.");
+  expect(first.parentElement).toHaveTextContent("Course · Compass, Sextant");
+  expect(second.parentElement).not.toHaveTextContent("Sextant");
+  expect(second.parentElement).toHaveTextContent("Training incomplete");
+  view.rerender(<CharacterSheet pending record={{...record,progression:{total:3,bonus:2,milestones:{}}}} {...props}/>);
+  expect(screen.queryByText(/Navigation · /)).toBeNull();
+});

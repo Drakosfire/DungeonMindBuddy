@@ -170,6 +170,7 @@ def test_worker_comparison():
     )
     equipment = c["progression"].pop("equipment_training")
     assert sum(len(g["items"]) for g in equipment["groups"]) == 14
+    assert a["progression"].pop("equipment_choices")[0]["limit"] == 3
     assert a["progression"] == {"total": 6, "bonus": 3}
     assert "progression" not in b
     assert set(c["progression"].pop("selection")) == {"wizard"}
@@ -1302,6 +1303,7 @@ def test_skill_outage_preserves_limits_and_later_sheets(monkeypatch):
     # The first outage stops retries for all later optional comparisons.
     for view in expected:
         assert view["progression"].pop("equipment_training")["groups"]
+        assert view["progression"].pop("equipment_choices")
     assert expected[0]["progression"]["milestones"]["fighter"]["limits"]
     assert expected[1]["progression"]["bonus"] == 2
     calls = []
@@ -2867,3 +2869,86 @@ def test_equipment_timeout_preserves_all_feature_decisions(monkeypatch):
     monkeypatch.setattr(attack_worker, "ask", timeout)
     assert progression.compare_progression(records) == expected
     assert len(calls) == 1
+
+
+def test_ranked_selection_release():
+    from apps.live_control_server.services import ranked_selection as rs
+
+    raw = (attack_worker.BUNDLE / "ranked_selection.json").read_bytes()
+    assert sha256(raw).hexdigest() == rs.PROGRAM
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_ranked_options_use_local_rank_and_training():
+    specs = {
+        "Fighter": (38, 1, (4, 10, 16), 3),
+        "Barbarian": (28, 1, (4, 10), 2),
+        "Rogue": (19, 2, (), 2),
+        "Paladin": (38, 2, (), 2),
+        "Ranger": (38, 2, (), 2),
+    }
+    for track, (size, changes, gains, initial) in specs.items():
+        rows = [snapshot(f"{track} {level}", level) for level in range(1, 21)]
+        for level, view in enumerate(progression.compare_progression(rows), 1):
+            (menu,) = view["progression"]["equipment_choices"]
+            assert menu["title"] == "Weapon Mastery"
+            assert menu["track"] == track.lower()
+            assert menu["maximum"] == changes and menu["after"] == "long_rest"
+            assert menu["limit"] == initial + sum(level >= gain for gain in gains)
+            assert not menu["incomplete"]
+            items = [v for group in menu["properties"].values() for v in group]
+            assert len(set(items)) == len(items) == size
+            assert "Dagger" in menu["properties"]["Nick"]
+
+    missing = snapshot("Rogue 7 / Fighter 3", 10)
+    first = missing.model_copy(deep=True)
+    first.sheet.starting_class = "fighter"
+    chosen = observed_features(
+        "Cleric 1 / Rogue 2", 3, {"cleric_divine_order": ["cleric_protector"]}
+    )
+    party = [missing, first, chosen, snapshot("Wizard 20", 20)]
+    before = [s.model_dump() for s in party]
+    a, b, c, d = [v["progression"] for v in progression.compare_progression(party)]
+    assert before == [s.model_dump() for s in party]
+    fighter, rogue = a["equipment_choices"]
+    assert fighter["limit"] == 3 and rogue["limit"] == 2
+    assert not fighter["incomplete"] and rogue["incomplete"]
+    assert not rogue["properties"]
+    assert b["equipment_choices"][0] == fighter
+    assert sum(map(len, b["equipment_choices"][1]["properties"].values())) == 38
+    assert not b["equipment_choices"][1]["incomplete"]
+    assert "Longsword" in c["equipment_choices"][0]["properties"]["Sap"]
+    assert "equipment_choices" not in d
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_selection_refusals_preserve_training_and_other_revisions(monkeypatch):
+    ask = attack_worker.ask
+    records = [snapshot("Rogue 2", 2), snapshot("Fighter 8", 8)]
+    clean = progression.compare_progression(records)
+    for result in clean:
+        assert result["progression"].pop("equipment_choices")
+        assert result["progression"]["equipment_training"]["groups"]
+    for fault in ("timeout", "group", "bonus", "grants", "selected", "maximum",
+                  "limit", "eligible", "event", "source", "track"):
+        def broken(data):
+            if "ranked_selection" not in data.get("rank_lookup", {}):
+                return ask(data)
+            if fault == "timeout":
+                raise ApplicationStateConflictError("timeout")
+            result = ask(data)
+            if fault == "group":
+                result["groups"].clear()
+            elif fault == "bonus":
+                result["bonus"] += 1
+            elif fault == "grants":
+                result["grants"]["foreign"] = {}
+            else:
+                group = next(iter(result["groups"].values()))
+                group[fault] = {
+                    "eligible": [], "maximum": True, "limit": 42, "selected": []
+                }.get(fault, "other")
+            return result
+
+        monkeypatch.setattr(attack_worker, "ask", broken)
+        assert progression.compare_progression(records) == clean, fault
