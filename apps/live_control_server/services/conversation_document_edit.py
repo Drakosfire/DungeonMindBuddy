@@ -558,15 +558,13 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 if (mentioned_pages(turn.user_text, titles) or scene.cards.named_plans(conn, turn)
                         or _pending_requests(conn, turn, observed, context["completed_exchanges"]) != []):
                     return ask_title(_EditQuestion.TARGET)
-            schema = _schema()
-            schema["properties"]["operation"]["enum"] = ["insert_at_caret", "clarify"]
-            schema["properties"]["target"]["enum"] = ["cursor", "unresolved"]
+            schema = caret.build_schema(_schema())
             owner._authorize(adapter, turn.world_id)
             args = await create.resolve_arguments(action, context,
-                instructions=caret.INSTRUCTIONS + " Use null for missing campaign, session and session_literal. "
+                instructions=caret.INSTRUCTIONS + caret.OPEN_PAGE + " Use null for missing campaign, session and session_literal. "
                 "Only specify explicit destination qualifiers. List background campaign IDs separately.",
                 document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
-                name="edit_document", effort="low", validate=lambda raw: (caret.CursorArguments.model_validate(raw), {}))
+                name="edit_document", effort="low", validate=lambda raw: (caret.BuildArguments.model_validate(raw), {}))
             if args.target == "unresolved":
                 return ask_title(_EditQuestion.TARGET)
             return await caret.command(adapter, turn, args, context, _matches_destination)

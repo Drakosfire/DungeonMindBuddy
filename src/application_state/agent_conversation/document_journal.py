@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from application_state.play.authored_field import FieldVersion
     from application_state.combat_encounters.authored_field import NoteVersion
     from .conversation_drafts import DraftVersion
-    from .document_caret import InlineInsert
+    from .document_caret import InlineInsert, OpenPageReplacement
     from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
 
@@ -48,7 +48,7 @@ class Write:
     campaign_token: str | None = None
     literal: "LiteralAppend | None" = None
     card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
-    caret: "InlineInsert | None" = None
+    caret: "InlineInsert | OpenPageReplacement | None" = None
     draft: "DraftEdit | None" = None
     play: "Patch | None" = None
     combat: "Patch | None" = None
@@ -231,9 +231,9 @@ def commit(conn, turn, command, subject, reply):
             or command.dispatch.capability != (WRITE if creating else EDIT) or reply != answer(target.title, created=creating)):
         raise Conflict("Document lost its original conversation or reply")
     conn.execute("SET LOCAL lock_timeout = '500ms'")
-    if command.caret is not None and (not isinstance(target, Version) or command.selector != "caret"
+    if command.caret is not None and (not isinstance(target, Version) or command.selector != command.caret.selector
             or command.literal is not None or command.presentation is not None):
-        raise Conflict("Incompatible Build caret target")
+        raise Conflict("Incompatible Build editor target")
     if isinstance(target, PlanVersion):
         if (command.campaign_token or command.literal or command.presentation is not None
                 or command.card is None):
@@ -270,7 +270,7 @@ def commit(conn, turn, command, subject, reply):
             source, _ = located.history(conn)
             if (located != target or command.caret.apply(turn, located, command.pointer_revision,
                                                        source.markdown) != command.markdown):
-                raise Conflict("Build caret insertion changed")
+                raise Conflict("Build editor target changed")
         elif location is not None:
             _authorize(command.principal, turn.world_id, actor)
             location.locked(conn, turn.world_id)
