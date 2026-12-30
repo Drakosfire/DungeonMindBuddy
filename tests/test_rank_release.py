@@ -1945,3 +1945,59 @@ def test_class_order_validation_matches_comparison():
             progression.compare_path(sheet.classes, sheet.level, path)
         with pytest.raises(ValueError):
             progression.validate_choices(sheet)
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_elections_use_earned_tracks_only():
+    from apps.live_control_server.services import elective_choices as service
+    from apps.live_control_server.routes.players import CheckRank
+
+    facts = dict(name="Test", extraction="manual", classes="Wizard 4 / Fighter 1",
+                 level=5, starting_class="wizard", species="Gnome", background="Criminal",
+                 abilities={"str": 19})
+    early = ["wizard","fighter","wizard","wizard","wizard"]
+    late = ["wizard"] * 4 + ["fighter"]
+    sheet = Sheet(**facts, class_path=dict(order=early, observations=[dict(rank=2,scores={"str":18})]))
+    first = service.begin(sheet,None)
+    assert first["next"]["rank"] == 2
+    assert first["next"]["label"].startswith("Fighter 1 · ")
+    choices = [dict(source="fighter_fighting_style",rank=2,choice="feat_archery")]
+
+    def observed(**kw):
+        return Sheet(**{**sheet.model_dump(), "elective_choices":dict(**first["identity"],choices=choices), **kw})
+
+    def offered(s):
+        return {x["key"] for x in service.inspect(s)["next"]["allowed"]}
+
+    assert "feat_defense" in offered(observed())
+    assert not {"feat_archery","feat_grappler"} & offered(observed())
+    assert "feat_defense" not in offered(Sheet(**facts,class_path=dict(order=late)))
+    verify = service.inspect(observed(),CheckRank(rank=5,scores={"dex":13}))
+    assert verify["next"]["label"].startswith("Wizard 4 · ")
+    assert any(x["key"]=="feat_grappler" for x in verify["next"]["allowed"])
+    with pytest.raises(ValueError):
+        service.inspect(observed(), CheckRank(rank=4,scores={"dex":13}))
+    choices.append(dict(source="wizard_ability_feat",rank=5,choice="feat_defense"))
+    result = service.comparison(observed())
+    assert [r["rank"] for r in result["feats"]] == [0,2,5]
+    assert "advancement" not in result
+    for context in [
+        dict(class_path=None),dict(class_path=dict(order=late)),dict(starting_class="fighter"),
+        dict(subclasses={"fighter":"champion"}),dict(starting_scores=starting_assignment()),
+        dict(level=6),dict(class_path=dict(order=early,observations=[dict(rank=4,scores={"dex":14})])),
+    ]:
+        with pytest.raises(ValueError):
+            service.validate(observed(**context))
+    with pytest.raises(ValueError,match="Level 8"):
+        service.begin(Sheet(**{**facts, "classes":"Wizard 1 / Fighter 7","level":8,
+                               "class_path":dict(order=["wizard"]+["fighter"]*7)}),None)
+
+
+def test_mixed_labels_refuse_other_source_or_local_level():
+    from apps.live_control_server.services import elective_choices as service
+
+    rule = {"track":"pilot","ranks":[1],"label":"Seat"}
+    steps = [[1,"scout",1,0],[2,"pilot",1,0],[3,"pilot",2,0]]
+    assert service._label(rule,2,steps)=="Pilot 1 · Seat"
+    for n in (0,1,3,4,True,-1):
+        with pytest.raises(ValueError):
+            service._label(rule,n,steps)
