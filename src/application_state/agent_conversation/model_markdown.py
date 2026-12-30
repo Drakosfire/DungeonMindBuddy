@@ -188,6 +188,11 @@ def _origin_wrapper(children):
 
 
 def _project_retained_source(markdown, *, replacements=None, saved_citations=False):
+    # Only links, images and definitions ([), autolinks (<), or the PDF
+    # identity field (inline code) can change retained text or its offsets.
+    if type(markdown) is str and "[" not in markdown and "<" not in markdown and "`" not in markdown:
+        return markdown
+
     from functools import partial
     navigation_target = partial(_buddy_navigation, saved_citations=saved_citations)
     # Preserve surrounding source exactly. Only owned controls/provenance become
