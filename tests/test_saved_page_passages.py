@@ -764,6 +764,7 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
 
 
 def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from dataclasses import replace
     from types import SimpleNamespace
 
     import psycopg
@@ -772,6 +773,7 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
     from application_state.agent_conversation.jev_retrieval_contract import (
         DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND,
     )
+    from apps.live_control_server.integrations.dungeonmind import native_source_coverage as coverage
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
 
@@ -804,16 +806,33 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
 
     monkeypatch.setattr(view, "get_native_metadata_snapshot", track)
     monkeypatch.setattr(psycopg, "connect", count_core_connections)
-    kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    complete_offers = NativeBodyNavigation(adapter).offered()
+    kinds = {choice.kind for choice in complete_offers}
     assert {DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND} <= kinds
     assert len(connections) == 2 and all(connection.closed for connection in connections)
     page_id, = [item.source_revision.source_revision_id for item in context.admitted_source_metadata
                 if item.origin.object_id == page.document_id]
-    assert len(fetches[0]) == 2 and fetches[1:] == [{page_id}]
+    assert len(fetches) == 1 and len(fetches[0]) == 2
+
+    fresh = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    original_catalog = coverage._catalog
+
+    def incomplete(access, *, pairs=None):
+        catalog = original_catalog(access, pairs=pairs)
+        return replace(catalog, complete=False) if pairs is None else catalog
+
+    with monkeypatch.context() as partial:
+        partial.setattr(coverage, "_catalog", incomplete)
+        offers = NativeBodyNavigation(SimpleNamespace(**(vars(adapter) | {
+            "native_corpus_context": fresh, "native_source_authority": fresh.authority,
+        }))).offered()
+        assert offers == complete_offers
+        assert fetches[1:] == [fetches[0], {page_id}]
+
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
     kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
     assert DIRECT_PAGE_PASSAGE_KIND not in kinds and DIRECT_RECAP_PASSAGE_KIND in kinds
-    assert fetches[1:] == [{page_id}, {page_id}]
+    assert fetches[1:] == [fetches[0], {page_id}, {page_id}]
 
     def unavailable(_repo):
         raise PersistenceUnavailableError("optional offer connection unavailable")
