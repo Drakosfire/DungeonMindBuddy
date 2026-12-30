@@ -1728,6 +1728,8 @@ def test_installed_timeline_respects_prior_allocations():
     option = "feat_ability_score_improvement"
     assert offer["allowed"][option]["allocation"]["patterns"] == [[1, 1], [2]]
     query["steps"].append([[*offer["id"], option, None], {"intelligence": 2}])
-    assert ask()["scores"]["intelligence"] == 19
+    result = ask()
+    assert result["scores"]["intelligence"] == 19
+    assert set(result["eligibility"]) == {"obtained", "complete"}
     query["observations"] = []
     assert ask() == {"status": "invalid"}
