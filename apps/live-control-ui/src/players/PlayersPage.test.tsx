@@ -1024,3 +1024,23 @@ it.each([false,true])("inspects class options separately from recorded spells (c
   view.rerender(show(2));
   expect(screen.queryByText(/Wizard choices/)).toBeNull();
 });
+
+it.each([false,true])("shows only class milestones for this revision (combat=%s)",combat=>{
+  const record={...records[1],sheet:{...records[1].sheet,level:4,classes:"Pilot 3 / Scout 1"},
+    progression:{total:4,bonus:2,milestones:{
+      pilot:{level:3,pending:true,entries:[
+        {level:1,title:"Beacon",repeat:false},{level:1,title:"Radar",repeat:false},
+        {level:3,title:"Beacon",repeat:true}]},
+      scout:{level:1,pending:false,entries:[{level:1,title:"Ambush",repeat:false}]}}}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const summary=screen.getByText("Class progression");
+  expect(summary.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Level 1 · Beacon · Radar");
+  expect(screen.getByText("Pilot 3").parentElement).toHaveTextContent("Level 3 · Beacon (again)");
+  expect(screen.getByText("Scout 1").parentElement).toHaveTextContent("Level 1 · Ambush");
+  expect(screen.getAllByText(/Subclass choice unavailable/)).toHaveLength(1);
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:3}}} {...props}/>);
+  expect(screen.queryByText("Class progression")).toBeNull();
+});
