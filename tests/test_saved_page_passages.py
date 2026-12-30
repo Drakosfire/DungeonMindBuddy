@@ -1181,6 +1181,72 @@ def test_world_open_build_page_uses_only_pinned_core_passages(
     assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
 
 
+@pytest.mark.parametrize("disconnect", [False, True], ids=["reuse", "open-failure"])
+def test_direct_record_checks_observe_new_publication(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, disconnect,
+):
+    from contextlib import ExitStack, contextmanager
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from psycopg.pq import TransactionStatus
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import DirectNativeSourceBatch
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, _ = _committed_source(tmp_path, provisioned=True, markdown="An indexed page.")
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def publish():
+        result = reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None)
+        assert result.acknowledged == 1 and not result.pending
+
+    publish()
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    assert context.record_catalog
+    epoch = context.authority.acquisition_epoch
+    database = context.repository.record_database
+    snapshot = database._retained_record_snapshot
+    checks = []
+
+    @contextmanager
+    def observe():
+        with snapshot() as connection:
+            checks.append(connection)
+            yield connection
+
+    monkeypatch.setattr(database, "_retained_record_snapshot", observe)
+    attempts = []
+    if disconnect:
+        reuse = database.reuse_record_read_connection
+
+        @contextmanager
+        def interrupt_open():
+            attempts.append(True)
+            if len(attempts) == 1:
+                raise PersistenceUnavailableError("record connection unavailable")
+            with reuse():
+                yield
+
+        monkeypatch.setattr(database, "reuse_record_read_connection", interrupt_open)
+
+    with ExitStack() as scope:
+        batch = DirectNativeSourceBatch(context, context.authority, scope)
+        for _ in range(2):
+            assert batch.group_is_current(epoch)
+            if disconnect:
+                assert checks[-1].closed
+            else:
+                assert checks[-1].info.transaction_status == TransactionStatus.IDLE
+        assert len(checks) == 2
+        if disconnect:
+            assert attempts == [True] and checks[0] is not checks[1]
+        else:
+            assert checks[0] is checks[1]
+        _committed_source(tmp_path, world=world, provisioned=True, markdown="A newly saved page.")
+        publish()
+        assert not batch.group_is_current(epoch)
+    assert checks[0].closed
+
+
 def test_background_publication_fences_an_existing_read(
     tmp_path, monkeypatch, application_state_dsn, record_core_dsn,
 ):
