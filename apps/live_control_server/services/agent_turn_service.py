@@ -2647,6 +2647,7 @@ class _PolicyExecutionAdapter:
                 and type(execution.policy.action) is NativeWorldActionV1
                 and type(self.native_source_authority) is NativePlayWorldPendingV1
                 and not execution.events
+                and not provenance.direct_graph_write
             )
             operation = "durable_turn_accept_and_claim" if claim_fresh_world else "durable_turn_accept"
             measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
