@@ -125,6 +125,7 @@ class FeatureChoices(Record):
 
 
 class Sheet(Record):
+    equipment_choices: FeatureChoices | None = Field(default=None, exclude_if=lambda v: v is None)
     feature_choices: FeatureChoices | None = Field(default=None, exclude_if=lambda v: v is None)
     spell_rosters: dict[Name, SpellRoster] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     class_path: ClassPath | None = Field(default=None, exclude_if=lambda v: v is None)
