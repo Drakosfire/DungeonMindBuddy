@@ -255,10 +255,11 @@ def test_item_transaction(application_state_dsn, monkeypatch):
             db.require_uncontested(conn,scope,3,"other","graph:item",saved.placement)
 
 
-@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust", "activate", "free", "standard"])
+@pytest.mark.parametrize("printed", [True, False, "replace", "order", "adjust", "activate", "free", "standard", "owners"])
 def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     """No prior GM reviews. Debit the printed stack exactly once across encounters."""
     import os
+    import shutil
     from datetime import UTC, datetime
     from application_state.combat_encounters import service, repository
     from application_state.combat_encounters.placement import Placement
@@ -271,7 +272,10 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
     )
     from application_state.unit_of_work import checked_unit_of_work
     from apps.live_control_server.services import combat_cast, combat_items as c
-    if not os.environ.get("BUDDY_ATTACK_WORKER"):
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if worker:
+        monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    else:
         monkeypatch.setattr(c.attack_worker, "ask", project_for_storage)
     from tests.test_player_inventory import assertion
 
@@ -287,6 +291,24 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         attacks="Crossbow, Light · +5 · 1d8+2 Piercing",
         inventory="Crossbow, Light\nCrossbow Bolts (20)" if printed else "Crossbow, Light",
     )
+    principal = None
+    if printed == "owners":
+        if not os.environ.get("BUDDY_ATTACK_WORKER"):
+            pytest.skip("installed worker replay")
+        from types import SimpleNamespace
+        from apps.live_control_server.services import ranked_selection
+        principal = SimpleNamespace(subject="owner")
+        sheet.classes = "Fighter 1 / Rogue 5"
+        sheet.starting_class = "fighter"
+        sheet.attacks = "Shortbow · +5 · 1d6+2 Piercing"
+        sheet.inventory = "Shortbow\nArrows (20)"
+        sheet.equipment_choices = sheets.FeatureChoices(
+            program=ranked_selection.PROGRAM,
+            picks=dict(
+                fighter_weapon_mastery=["equipment_weapon_shortbow", "equipment_weapon_dagger", "equipment_weapon_mace"],
+                rogue_weapon_mastery=["equipment_weapon_shortbow", "equipment_weapon_mace"],
+            ),
+        )
     host = sheets.append(
         scope,
         pc_id="pc",
@@ -380,7 +402,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         return c.inventory.read(
             scope,
             3,
-            None,
+            principal,
             s,
             c.inventory.Request(
                 expected_revision=s.revision,
@@ -511,7 +533,46 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         op=op.model_copy(update={"direction":choice})
 
     def run():
-        return c.handle(scope, 3, None, saved.encounter_id, op, lambda: None)
+        return c.handle(scope, 3, principal, saved.encounter_id, op, lambda: None)
+
+    if printed == "owners":
+        from apps.live_control_server.services.player_inventory import display
+        monkeypatch.setattr(display, "sheet_facts", lambda *_: ("g", facts, ["a"]))
+
+        def player_weapon():
+            response = c.inventory.service.read(
+                scope, 3, principal, "pc", scope.native_world_id, 3, 1, "a"
+            )
+            return next(i["recognition"] for i in response["items"] if i["key"] == op.item)
+
+        with monkeypatch.context() as outage:
+            def timeout(*_):
+                raise ApplicationStateConflictError("worker unavailable")
+
+            outage.setattr(c.attack_worker, "ask", timeout)
+            assert "mastery" not in player_weapon()
+            with pytest.raises(ApplicationStateConflictError, match="worker unavailable"):
+                run()
+        assert player_weapon()["mastery"] == "Vex"
+        offered = view(saved)
+        assert offered["training"]
+        weapon = next(i for i in offered["items"] if i["key"] == op.item)
+        assert weapon["recognition"]["mastery"] == "Vex"
+        for value in [15, 2]:
+            ask = run()
+            assert ask["status"] == "ask" and remaining() == 20
+            op.answers.append(c.Answer(request=ask["request"], value=[value]))
+        assert run() == run() and remaining() == 19
+        result = repository_read().draft
+        assert result.entities[1].hp == 8
+        assert [e.standard.kind for e in result.effects.active] == ["against"]
+        undo = combat_cast.Undo(revision=4, undo=op.cast)
+        for _ in range(2):
+            combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
+            restored = repository_read().draft
+            assert not restored.effects.active and restored.entities[1].hp == 12
+            assert remaining() == 20
+        return
 
     if printed=="adjust":
         for value, kind in [([4],"attack"),([1,5],"intervention"),([2],"damage")]:
@@ -578,7 +639,7 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
                 return project_for_storage(data)
             ledger = data["item"]["snapshot"]["ledger"]
             ledger["stock"]["a"]["ammo"]["Bolt"] -= 1
-            return dict(status="settled", ledger=ledger, strike={})
+            return dict(status="settled", ledger=ledger, strike={"critical": False})
 
         monkeypatch.setattr(c.attack_worker, "ask", miss)
     if not printed:

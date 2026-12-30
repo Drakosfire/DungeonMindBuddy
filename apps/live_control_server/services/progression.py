@@ -672,7 +672,7 @@ def compare_path(classes, level, path):
         ) from exc
 
 
-def _equipment(ranks, sheet, milestones, *, editor=False):
+def _equipment_context(ranks, sheet, milestones):
     decisions = feature_choices.resolve(
         ranks, sheet.level, sheet.subclasses, milestones, sheet.feature_choices
     )
@@ -683,6 +683,37 @@ def _equipment(ranks, sheet, milestones, *, editor=False):
         milestones=milestones, equipment_training=view, total=sheet.level,
         bonus=_bonus(ranks, sheet.level),
     )
+    return current, observation, trained
+
+
+def recorded_equipment(sheet):
+    """Resolve explicit observations again on the exact sheet being used."""
+    record = sheet.equipment_choices
+    if record is None:
+        return {}
+    try:
+        rows = _class_rows(sheet.classes, sheet.level)
+        ranks = tuple((row["key"], row["level"]) for row in rows)
+        if sheet.starting_class is not None and len(rows) < 2:
+            return {}
+        milestones = _observed(ranks, sheet.level, sheet, saving=True)
+        current, observation, trained = _equipment_context(ranks, sheet, milestones)
+        if current["bonus"] != sheet.proficiency:
+            return {}
+        ranked_selection.project(ranks, current, observation, trained, record)
+        options = ranked_selection.definition()["options"]
+        return {
+            key: options[key]
+            for values in record.picks.values()
+            for key in values
+            if key in trained
+        }
+    except (_Unsupported, ValueError):
+        return {}
+
+
+def _equipment(ranks, sheet, milestones, *, editor=False):
+    current, observation, trained = _equipment_context(ranks, sheet, milestones)
     return ranked_selection.project(
         ranks, current, observation, trained,
         None if editor else sheet.equipment_choices, editor=editor,

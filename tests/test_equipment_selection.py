@@ -552,3 +552,92 @@ def test_followup_spends_independent_die_and_cannot_reopen_on_restore():
     saved = ordinary()
     saved = ordinary()
     assert m.follow(inspect(saved), items[1])
+
+
+def test_recorded_mixed_owners_share_one_tactical_result(monkeypatch):
+    from application_state.player_sheets import FeatureChoices
+    from tests.test_rank_release import snapshot
+
+    saved, source, x, items = turn()
+    for item in items:
+        item["recognition"].pop("mastery")
+    record = snapshot("Rogue 1 / Fighter 1", 2)
+    sheet = record.sheet
+    sheet.abilities = source.sheet.abilities
+    sheet.starting_class = "fighter"
+    scope = NS(model_dump=lambda: dict(world_id="w", native_world_id="native"))
+    user = NS(subject="reader")
+    monkeypatch.setattr(m.character_storage, "load", lambda pin: None)
+    monkeypatch.setattr(m.character_storage, "_history", lambda conn, pin: None)
+    a, b = "fighter_weapon_mastery", "rogue_weapon_mastery"
+    dagger, mace, axe = ("equipment_weapon_" + k for k in ("dagger", "mace", "handaxe"))
+
+    def pick(values):
+        sheet.equipment_choices = FeatureChoices(
+            program=m.ranked_selection.PROGRAM,
+            picks={a: [mace, dagger, axe], b: values},
+        )
+
+    pick([dagger, axe])
+    pin = m.read(scope, user, record, items)
+    assert pin and pin == m.read(scope, user, record, [], conn=object())
+    assert [i["recognition"]["mastery"] for i in items] == ["Nick", "Nick", "Sap", "Vex"]
+    x = x.model_copy(update=dict(item=items[3]["key"]))
+    draft, *_ = resolve((saved, record, x, items), [15], [2])
+    assert sum(e.standard.kind == "against" for e in draft.effects.active) == 1
+    undo = cast_commit.undo(advance(saved, draft), x.cast)
+    assert undo.entities[1].hp == 12 and not undo.effects.active
+    # Same union, different granting source. A stale stock check must fail.
+    pick([mace, axe])
+    other = m.read(scope, user, record, [])
+    assert other and other != pin
+    sheet.proficiency = 3
+    assert m.read(scope, user, record, []) is None
+    sheet.proficiency = 2
+    sheet.equipment_choices.program = "1"*64
+    assert m.read(scope, user, record, []) is None
+    pick([axe, axe])
+    assert m.read(scope, user, record, []) is None
+    sheet.classes = "Fighter 1 / Wizard 1"
+    sheet.starting_class = None
+    sheet.equipment_choices = FeatureChoices(
+        program=m.ranked_selection.PROGRAM, picks={a: [dagger, mace, axe]}
+    )
+    from apps.live_control_server.services import progression
+    progression.validate_choices(sheet)
+    assert m.read(scope, user, record, []) is None
+    sheet.starting_class = "fighter"
+    assert m.read(scope, user, record, [])
+    sheet.extraction = "widgets"
+    assert m.read(scope, user, record, []) is None
+
+
+def test_explicit_owners_check_accepted_printed_fields(monkeypatch):
+    from application_state.player_sheets import FeatureChoices
+    from tests.test_character_binding import accepted, sheet, widget, NameObject, b
+    from tests.test_rank_release import snapshot
+
+    record = snapshot("Rogue 1 / Fighter 1", 2)
+    record.sheet.starting_class = "fighter"
+    record.sheet.extraction = "widgets"
+    dagger, axe, mace = ("equipment_weapon_" + k for k in ("dagger", "handaxe", "mace"))
+    record.sheet.equipment_choices = FeatureChoices(
+        program=m.ranked_selection.PROGRAM,
+        picks=dict(fighter_weapon_mastery=[dagger, axe, mace], rogue_weapon_mastery=[axe, dagger]),
+    )
+    scope = NS(model_dump=lambda: dict(world_id="w", native_world_id="native"))
+    user = NS(subject="reader")
+    for weapons, ok in [
+        ([], True), (["Handaxe", "Dagger", "Mace"], True),
+        (["Mace", "Dagger", "Handaxe", "Handaxe", "Dagger"], True),
+        (["Mace", "Dagger", "Handaxe", "Mace"], False),
+        (["Dagger", "Club", "Mace"], False), (["Dagger"], False),
+    ]:
+        fields = {"CLASS  LEVEL": record.sheet.classes, "ProfBonus": "+2"}
+        fields.update({f"weaponMastery{i}": v for i, v in enumerate(weapons)})
+        pdf, _ = sheet([widget(k, v, FT=NameObject("/Tx")) for k, v in fields.items()])
+        history, _, _ = accepted(pdf)
+        pair = history, b.replay(history)
+        monkeypatch.setattr(m.character_storage, "load", lambda pin: pair)
+        assert bool(m.read(scope, user, record, [])) == ok
+        assert not m.selection(pair, vars(record.sheet))
