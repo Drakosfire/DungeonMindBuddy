@@ -69,7 +69,9 @@ def run(tmp_path, monkeypatch):
                     reason="ready",
                     axes=dict.fromkeys(fields, 2),
                 )
-        state.mutate(name, result["A1"])
+        state.mutate(
+            name, result[next(iter(result))] if "A1" not in result else result["A1"]
+        )
         folder = root / name
         folder.mkdir()
         prompt = dict(
@@ -102,14 +104,17 @@ def run(tmp_path, monkeypatch):
         return readers.consult(root, name, task, packet, schema, replay=True)
 
     monkeypatch.setattr(review, "consult", consult)
-    state.execute = lambda replay=False, allow=True, lines=False: review.quick_review(
-        tmp_path,
-        None,
-        guide,
-        rows,
-        replay=replay,
-        allow_private_review=allow,
-        select_lines=lines,
+    state.execute = lambda replay=False, allow=True, lines=False, parallel=False: (
+        review.quick_review(
+            tmp_path,
+            None,
+            guide,
+            rows,
+            replay=replay,
+            allow_private_review=allow,
+            select_lines=lines,
+            parallel_groups=parallel,
+        )
     )
     return state
 
@@ -200,3 +205,30 @@ def test_cannot_select_a_blank_or_missing_line(run):
     )
     with pytest.raises(ValidationError, match="is not one of"):
         run.execute(lines=True)
+
+
+def test_parallel_packets_keep_complete_arc_and_reverse_contrasts(run):
+    for k, row in run.rows.items():
+        row["answer"] = "Introduction.\n\nText " + k
+    run.rows["P1b"]["unchanged"] = False
+
+    def edit(name, row):
+        if name == "grades-1-arc":
+            row["grade"] = "Edit"
+
+    run.mutate = edit
+    result, spans = run.execute(lines=True, parallel=True)
+    assert len(spans) == 8
+    assert len(run.calls) == 8
+    assert result["keep"] == 8 and not result["intact_arc"]
+    assert result["effect_vetoes"] == ["P1b"]
+    assert result["intact_pairs"] == ["P5"]
+    for prefix in ("notes", "grades"):
+        assert (
+            run.calls[prefix + "-0-arc"]
+            == run.calls[prefix + "-1-arc"]
+            == list(review.elderwyld.QUICK[0])
+        )
+        assert run.calls[prefix + "-0-contrasts"] == ["P1a", "P1b", "P5a", "P5b"]
+        assert run.calls[prefix + "-1-contrasts"] == ["P5b", "P5a", "P1b", "P1a"]
+    assert run.execute(replay=True, lines=True, parallel=True) == (result, spans)
