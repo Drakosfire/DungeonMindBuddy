@@ -270,7 +270,7 @@ def test_occurrence_evidence_and_precedence_stay_in_campaign(
 
     for scope, evidence in ((None, boat), ("voyage", foot)):
         add("a", "dnd5e:name", {"kind":"literal", "value":"Arrival"}, scope)
-        add("a", "dnd5e:classification", {"kind":"term_ref","term":"dungeonbuddy:event"}, scope)
+        add("a", "dnd5e:classification", {"kind":"term_ref","term":"dnd5e:event"}, scope)
         add("a", "dnd5e:summary", {"kind":"literal","value":"Arrival"}, scope,
             evidence_ref_ids=[evidence], claim_mode="dungeonbuddy.claim:observed_event",
             temporal_scope={"kind":"domain_ref","schema_term":worker.FICTIONAL_ANCHOR,
@@ -294,3 +294,276 @@ def test_occurrence_evidence_and_precedence_stay_in_campaign(
     with pytest.raises(ValueError,match="precedence_would_create_cycle"):
         link("c")
     assert link("d").target.durable_object_id == "a"
+
+
+@pytest.mark.parametrize("edit_earlier", [False, True])
+def test_two_saved_pages_hold_every_revision(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch, edit_earlier,
+):
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_support as support
+
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    earlier = first
+    active = latest
+    space, campaign, binding = first.world_id, fence.campaign, fence.binding
+    groups = tuple(
+        (_span(native.get_committed_page_snapshot(tmp_path, page.document_id).markdown.encode(), passage),)
+        for page, passage in ((active, b"Nera returned the token"), (earlier, b"Nera received a token"))
+    )
+    context, refs = support.register(repo, fence, groups)
+    assert len(refs) == 2
+    assert support.register(repo, fence, groups) == (context, refs)
+    with pytest.raises(ValueError, match="support set"):
+        support.register(repo, replace(fence, pages=(first, first)), groups)
+    with pytest.raises(native.NativeWorldSourceAdmissionError):
+        support.register(repo, replace(fence, storage_owners=(campaign, campaign)), groups)
+    with pytest.raises(ValueError, match="campaign"):
+        support.register(repo, replace(fence, campaign="other"), groups)
+    with pytest.raises(ValueError, match="recap order"):
+        support.register(repo, replace(fence, pages=(first, latest), storage_owners=(space, campaign)), groups[::-1])
+    with psycopg.connect(application_state_dsn) as conn:
+        work_id, = conn.execute(
+            "SELECT max(work_id) FROM ingest.document_revision_work WHERE source_id=%s", (active.document_id,)
+        ).fetchone()
+    head = document.current(repo, binding)
+    meta = worker._metadata(refs, None, head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+    record = SimpleNamespace(node_id="nera", node_type="character", label="Nera")
+    operations = worker._node_operations(record, None, meta, identity_scope=(), supported_summary=None)
+    row = PublicationCandidate(work_id, "node", "nera", "test", "Nera", "deferred", 0, {}, binding["binding_version"])
+    prepared = worker.prepare_automatic_candidate(repo, context, row, operations, refs, binding=binding, assessment={})
+    packet = read_publication_candidates(work_id)["node", "nera"]
+    assert packet.payload["parent"] == prepared.payload["parent"]
+    with pytest.raises(ValueError, match="reviewed saved revisions"):
+        worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=replace(fence, pages=(latest,)))
+    if edit_earlier:
+        snapshot = pages.snapshot_page(earlier.document_id, world_id=space)
+        pages.commit_page(
+            earlier.document_id, "Nera refused the token.\n", world_id=space,
+            expected_revision=first.loaded_revision, expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+        with pytest.raises(native.NativeWorldSourceAdmissionError):
+            worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=fence)
+        assert document.current(repo, binding).revision_id == head.revision_id
+        return
+    from apps.live_control_server.services import automatic_markdown_commit as commit
+    with monkeypatch.context() as patch:
+        def lost(*args, **kwargs):
+            raise ConnectionError("lost journal response")
+        patch.setattr(commit, "save_publication_candidate", lost)
+        with pytest.raises(ConnectionError, match="lost journal"):
+            worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=fence)
+    saved_head = document.current(repo, binding).revision_id
+    assert saved_head != head.revision_id
+    saved = worker.commit_automatic_candidate(repo, packet, binding=binding, source_fence=lambda: pytest.fail("retry"))
+    assert saved.state == "published"
+    assert saved.payload["result"]["child_revision_id"] == document.current(repo, binding).revision_id == saved_head
+
+
+def test_claim_campaign_readback(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch
+):
+    from apps.live_control_server.services import corpus_claim_writer
+    from apps.live_control_server.services.automatic_markdown_commit import PRODUCER
+    from apps.live_control_server.services.automatic_record_identity import select
+    from graph_memory.extraction.corpus_reader import reader
+    from tests.test_corpus_reader import claim, response
+
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    binding = fence.binding
+
+    def source(page, session):
+        snapshot = native.get_committed_page_snapshot(tmp_path, page.document_id)
+        return reader.Source(
+            page.world_id,
+            "voyage",
+            page.document_id,
+            str(page.loaded_revision),
+            page.body_sha256,
+            session,
+            True,
+            snapshot.markdown,
+        )
+
+    def extract(session):
+        outputs = iter(
+            [
+                response({"needs": []}),
+                response(
+                    {
+                        "records": [
+                            claim(
+                                actor="Nera",
+                                predicate="returned",
+                                target="token",
+                                reporter="Sol",
+                                now=[f"{session}.1"],
+                                past=["1.1"],
+                                answers=[],
+                                text="Nera returned the token she received.",
+                                uncertainty="Return location uncertain",
+                            )
+                        ],
+                        "decisions": [],
+                    }
+                ),
+            ]
+        )
+        return reader.read(
+            source(latest, session), [source(first, 1)], respond=lambda _: next(outputs)
+        )
+
+    with pytest.raises(ValueError, match="Source session differs"):
+        corpus_claim_writer.prepare(repo, fence, extract(3), "0", "test:wrong-session")
+    result = extract(2)
+    with pytest.raises(ValueError, match="extra saved document"):
+        corpus_claim_writer.prepare(
+            repo, replace(fence, pages=(latest,)), result, "0", "test:missing"
+        )
+    changed = replace(
+        result,
+        passages={**result.passages, "1.1": replace(result.passages["1.1"], start=3)},
+    )
+    with pytest.raises(ValueError, match="coordinates"):
+        corpus_claim_writer.prepare(repo, fence, changed, "0", "test:stale")
+    context, packet = corpus_claim_writer.prepare(
+        repo, fence, result, "0", "test:statement"
+    )
+    saved = document.commit(
+        repo, binding, context, packet, fence, PRODUCER, "test:statement"
+    )
+    key = saved.object_results[0].durable_object_id
+    _, assertions, _ = select(repo, binding, "voyage")._subject(key)
+    (summary,) = [a for a in assertions if a.predicate == "dnd5e:summary"]
+    assert summary.value.value.startswith("Historical connection · Reported · Sol")
+    structured = summary.metadata.domain_metadata[0].payload
+    assert structured["statement"]["uncertainty"] == "Return location uncertain"
+    assert structured["earlier"] == tuple(
+        context["companion_documents"][0]["evidence_ref_ids"]
+    )
+    assert set(structured["current"] + structured["earlier"]) == set(
+        summary.metadata.evidence_ref_ids
+    )
+    for other in ("other", None):
+        _, assertions, _ = select(repo, binding, other)._subject(key)
+        assert not assertions
+
+
+def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_support as support
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, earlier = _committed_source(tmp_path, markdown="Nera received a token at the harbor.\n")
+    space = world.world_id
+    campaign = "voyage"
+
+    def recap(page, session, owner):
+        saved = pages.snapshot_page(page.document_id, world_id=space)
+        pages.update_page(
+            page.document_id, world_id=space, expected_revision=page.revision,
+            metadata=saved.metadata.model_copy(update={"document_class": "recap"}),
+            recap_campaign_id=campaign, recap_session=session,
+        )
+        selected = native.get_committed_page_snapshot(tmp_path, page.document_id)
+        return native.admit_native_world_source(
+            tmp_path, page.document_id, expected_revision=selected.loaded_revision,
+            expected_body_sha256=selected.content_sha256, expected_campaign_id=owner,
+        )
+
+    first = recap(earlier, 1, space)
+    repo = worker.native.repository()
+    convert_lane(repo.record_database, space, first.published_revision_id)
+    _, active = _committed_source(
+        tmp_path, world=world, provisioned=True, markdown="Nera returned the token she received.\n",
+        campaign_id=campaign,
+    )
+    latest = recap(active, 2, campaign)
+    binding = worker.native.binding(space)
+    def authorize(managed, selected):
+        assert managed == selected == space
+    fence = support.SavedPages(tmp_path, binding, (latest, first), (campaign, space), campaign, authorize)
+    return first, latest, fence, repo
+
+
+def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    from uuid import uuid4
+    from application_state.ingest import processing_operation as ops
+    from apps.live_control_server.services import automatic_markdown_reader as worker_entry
+    from apps.live_control_server.services import corpus_worker, document_readiness, recap_ingest_context
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from apps.live_control_server.services import hosted_native_graph_access
+    from tests.test_corpus_reader import response, statement
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, page = _committed_source(tmp_path, markdown="Fin may be a ghost.\n")
+    admission = _admit(tmp_path, page.document_id)
+    space = world.world_id
+    repo = worker.native.repository()
+    convert_lane(repo.record_database, space, admission.published_revision_id)
+    binding = resolve_managed_world_binding(space)
+    monkeypatch.setattr(hosted_native_graph_access, "_owned_world", lambda subject, world: None)
+    from application_state.content import pages
+    draft=pages.create_page(world_id=space,title="Fin",campaign_id=space,require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"))
+    doc=str(draft.page.work_object_id)
+    saved,rev=pages.commit_page(doc,"Fin may be a ghost.\n", world_id=space, expected_revision=draft.page.object_revision,
+        expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
+    monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+    job = document_readiness.request_processing(
+        world_id=space, document_id=doc, expected_revision=saved.page.object_revision,
+        expected_content_sha256=rev.content_sha256, kind="worldbuilding",campaign_id=space,
+        request_id=uuid4(),subject="owner",binding_token=recap_ingest_context.recap_binding_token(binding),
+    )
+    assert ops.get_operation(job.work_id)["profile"] == corpus_worker.PROFILE
+    calls=[]
+    def fake(req):
+        calls.append(req)
+        return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W1.1"])]})
+    monkeypatch.setattr(corpus_worker,"respond",fake)
+    with monkeypatch.context() as patch:
+        def lost(*args,**kwargs):
+            raise ConnectionError("lost app response")
+        patch.setattr(corpus_worker.commit,"save_publication_candidate",lost)
+        with pytest.raises(ConnectionError,match="lost app"):
+            worker_entry.read_markdown_import(tmp_path,job)
+    def changed_history(*args):
+        raise ValueError("Corpus history changed")
+    monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
+    assert worker_entry.read_markdown_import(tmp_path,job)
+    assert len(calls)==1
+    assert ops.get_operation(job.work_id)["state"]=="finished"
+    assert read_publication_candidates(job.work_id)["source_observation","claim:A1"].state=="published"
+
+
+def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.content import pages
+    from apps.live_control_server.services import corpus_worker as corpus
+    from tests.test_corpus_reader import response
+    first, latest, fence, repo = _claim_pages(tmp_path, monkeypatch, native_core_dsn)
+    world = latest.world_id
+    work = SimpleNamespace(world_id=world,campaign_id="voyage",is_recap=True,work_id=73)
+    operation = dict(operation_id=uuid4(),state="queued",subject="owner",binding="token")
+    with pages.page_read_snapshot() as conn:
+        saved=pages.saved_page_in_transaction(conn, latest.document_id, world_id=world)
+    receipts={}
+    monkeypatch.setattr(corpus.journal,"read_publication_assessment",lambda work,key:receipts.get(key))
+    monkeypatch.setattr(corpus.journal,"save_publication_assessment",lambda work,key,data:receipts.setdefault(key,data))
+    monkeypatch.setattr(corpus.operations,"begin",lambda *args:True)
+    replies=iter([response({"needs":[]}),response({"records":[],"decisions":[]})])
+    monkeypatch.setattr(corpus,"respond",lambda req:next(replies))
+    def run():
+        active, earlier, owners, manifest, verify = corpus._manifest(work,saved,operation)
+        assert [p.document for p in earlier] == [str(first.document_id)]
+        return corpus._read(work,operation,active,earlier,lambda:True,manifest,verify)
+    run()
+    operation["state"]="publishing"
+    original=corpus._inputs
+    def expanded(w,s,o,pinned=None):
+        assert pinned==[str(first.document_id)]
+        return original(w,s,o,pinned)
+    monkeypatch.setattr(corpus,"_inputs",expanded)
+    run()
+    assert len(receipts)==3

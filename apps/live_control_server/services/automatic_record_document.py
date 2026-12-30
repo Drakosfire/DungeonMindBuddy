@@ -166,10 +166,22 @@ def _source(context, binding, ids):
     ) or pin.space_id != binding["native_world_id"]:
         raise ValueError("Document selection differs from publication context")
 
-    def allowed(_, selected, keys):
-        return selected == pin and keys == ids and _allowed(binding)
+    primary = ids
+    companions = []
+    for entry in context.get("companion_documents", ()):
+        other = RecordAdmissionSelection(**entry["selection"])
+        keys = frozenset(entry["evidence_ref_ids"])
+        if (not keys or not keys < primary or len(keys) != len(entry["evidence_ref_ids"])
+                or (other.space_id, other.revision_id, other.source_epoch)
+                != (pin.space_id, pin.revision_id, pin.source_epoch)):
+            raise ValueError("Invalid companion document selection")
+        primary = primary - keys
+        companions.append((other, keys))
 
-    return RecordDocumentUse(pin, ids, allowed, allowed)
+    def allowed(_, selected, keys):
+        return (selected, keys) in ((pin, primary), *companions) and _allowed(binding)
+
+    return RecordDocumentUse(pin, ids, allowed, allowed, companions=tuple(companions))
 
 
 def prepare(repo, binding, context, operation_id, change, ids):
@@ -230,6 +242,10 @@ def commit(repo, binding, context, packet, source_fence, producer, operation_id,
         return past.committed
     if prior is not None or recover_only:
         return prior
+    if source.companions:
+        from .corpus_support import SavedPages
+        if not isinstance(source_fence, SavedPages) or not source_fence.covers(source):
+            raise ValueError("First publication requires the reviewed saved revisions")
     with source_fence():
         head = current(repo, binding)
         if head is None or (head.revision_id, head.source_epoch) != (pin.revision_id, pin.source_epoch):
