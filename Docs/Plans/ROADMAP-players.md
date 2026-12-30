@@ -28,6 +28,20 @@ Next, [use the existing rank sources for Hit Dice and HP](https://github.com/Dra
 Show earned dice separately from remaining uses. A fixed class reference
 cannot replace the recorded maximum, establish rolls or imply a first
 class when multiple classes are present.
+[Live checks](../Reports/REPORT-rank-projection.md#live-growth-checks)
+matched all twelve sheets and a level-six Sorcerer showed 6d6 and a
+fixed base of 44. No balances were changed.
+
+**Starting class and subclass** · [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
+offers the [twelve verified options](https://github.com/Drakosfire/RulesIngestion/pull/464).
+Keep the starting class explicit for mixed builds. Preserve multiple
+features at a single table position. First deliver the shared reader,
+including old snapshots and retry compatibility. Then allow the GM to
+record those choices when reviewing a revision in Players. Validate
+each against this revision before any write. Show the same observations
+on the pinned Combat sheet. No inferred choice or automatic grant.
+Test Fighter and Wizard in both orders, all eligible local ranks,
+partial and stale observations, retry, history and warm switches.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
