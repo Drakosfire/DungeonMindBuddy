@@ -561,8 +561,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
 
 
 @contextmanager
-def _history_snapshot(*, active=False):
-    with (_turn_write() if active else unit_of_work()) as conn:
+def _history_snapshot(*, active=False, saved_outcome=False):
+    with (_turn_write() if active or saved_outcome else unit_of_work()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         # Active reads check the schema in the same statement as the pointer.
         if not active:
@@ -859,7 +859,9 @@ def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversati
     """Read an exact turn by World key without a pointer requirement or dispatch."""
     from . import repository
 
-    with _history_snapshot() as conn:
+    # Reuse only the session. Read the committed result in a fresh snapshot
+    # and keep the schema check independent of the active chat pointer.
+    with _history_snapshot(saved_outcome=True) as conn:
         saved = repository.get_turn_by_world_key(conn, world, idempotency_key)
         if saved is None:
             return None
