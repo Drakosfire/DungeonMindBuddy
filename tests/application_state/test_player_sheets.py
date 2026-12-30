@@ -531,3 +531,36 @@ def test_starting_score_revisions(application_state_dsn, monkeypatch):
     assert path["changes"][0]["increase"] == {"int": 2}
     assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
     assert all("advancement" not in row["progression"] for row in prior)
+
+    # Optional observations belong to this revision only. Printed HP stays independent.
+    growth_choices = [selected[0], dict(selected[1], increase={"con": 2})]
+    observations = dict(rebuilt["elective_choices"], choices=growth_choices)
+    observed = dict(rebuilt, max_hp=40, current_hp=9, elective_choices=observations)
+    ninth = dict(eighth, operation_id=str(uuid4()), expected=8, sheet=observed)
+    for wrong in ([1, 1], [7, 1, 1], [0, 1, 1]):
+        observations["gains"] = wrong
+        with pytest.raises(players.HTTPException) as exc:
+            save(ninth)
+        assert exc.value.status_code == 422
+    observations["gains"] = ["fixed", 1, 1]
+    verified = save(ninth)
+    assert save(ninth) == verified and save(eighth) == replay
+    observations["gains"] = [1, 1, 1]
+    with pytest.raises(ApplicationStateConflictError):
+        save(ninth)
+    latest, prior, *_ = players.compare_progression(history(scope, "pilot"))
+    assert latest["sheet"]["elective_choices"]["gains"] == ["fixed", 1, 1]
+    assert latest["sheet"]["max_hp"] == 40 and latest["sheet"]["current_hp"] == 9
+    assert "growth" not in prior["progression"]["advancement"]
+    assert latest["progression"]["advancement"]["growth"] == {
+        "pools": {"6": 4}, "base": 20,
+        "history": [[2, 5, 0, 12], [3, 2, 0, 14], [4, 2, 4, 20]],
+    }
+    # Replay the minimum case through a fresh snapshot using the printed die.
+    low = dict(baseline, base=dict(baseline["base"], constitution=8, strength=13))
+    tenth = dict(ninth, expected=9, operation_id=str(uuid4()), sheet=dict(observed, starting_scores=low))
+    revised = save(tenth)
+    assert save(tenth) == revised
+    latest, previous, *_ = players.compare_progression(history(scope, "pilot"))
+    assert latest["progression"]["advancement"]["growth"]["history"][-1] == [4, 1, 4, 12]
+    assert previous["progression"]["advancement"]["growth"]["base"] == 20
