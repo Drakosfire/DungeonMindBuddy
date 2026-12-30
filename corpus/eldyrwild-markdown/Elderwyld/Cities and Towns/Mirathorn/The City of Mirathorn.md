@@ -189,7 +189,7 @@ The Grand Market, Stormspire Academy, Lake Mirathorn Docks, The Broken Blade Inn
 
 **Mayor Elara Swiftwind:** Charismatic Gnome leader of the city council.
 
-**Barin Stonefoot** – **Proprietor of the Copper and Quartz Inn**
+**Barin Coppergleam** – **Proprietor of the Copper and Quartz Inn**
 
 **Race:** Dwarf
 

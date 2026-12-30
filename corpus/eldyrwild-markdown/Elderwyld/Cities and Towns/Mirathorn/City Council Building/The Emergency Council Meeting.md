@@ -25,7 +25,7 @@ Players may be called upon to help set up or maintain these magical wards, trave
 
 A malfunction or misplacement of one of the wards could inadvertently speed up the cult’s plans, and the kaiju could be summoned anyway.
 
-### 2. Barin Stonefoot Calls for Covert Ops:
+### 2. Barin Coppergleam Calls for Covert Ops:
 
 **Proposal:** Barin suggests a series of quick, covert operations to root out the cult members without alerting the public. This would involve small, skilled teams (including the players) breaking into suspected guard hideouts and sewers.
 
