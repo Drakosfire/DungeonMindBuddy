@@ -480,6 +480,8 @@ def compare_path(classes, level, path):
 def validate_choices(sheet):
     if sheet.starting_class is None and not sheet.subclasses and sheet.class_path is None:
         return
+    if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
+        raise ValueError("Level order must begin with the starting class.")
     try:
         rows = class_options(sheet.classes, sheet.level)
         ranks = tuple((row["key"], row["level"]) for row in rows)
@@ -487,8 +489,6 @@ def validate_choices(sheet):
             raise ValueError("Only multiclass sheets need a starting class.")
         _observed(ranks, sheet.level, sheet, saving=True)
         if sheet.class_path is not None:
-            if sheet.class_path.order[0] != sheet.starting_class:
-                raise ValueError("Level order must begin with the starting class.")
             compare_path(sheet.classes, sheet.level, sheet.class_path)
     except ApplicationStateConflictError as exc:
         raise ValueError(

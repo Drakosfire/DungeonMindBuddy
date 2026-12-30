@@ -38,22 +38,17 @@ def _context(sheet):
         return training_grants.menu(sheet), None, None
     if path.order[0] != sheet.starting_class:
         raise ValueError("Review the starting class and level order.")
-    if sheet.starting_scores is not None:
-        raise ValueError(
-            "Mixed-class increases cannot yet be derived from starting scores."
-        )
     timeline = compare_path(sheet.classes, sheet.level, path)
     owner = sheet.starting_class
     _, _, domain = starting_skills.context_for(owner, sheet.background)
-    # Skills and HP have separate qualification paths. Do not feed
-    # these mixed selections into their single-track projections.
+    # Mixed training still needs its own qualification.
     menu = dict(owner=owner, domain=domain, electives={})
     route = dict(
         ranks=sorted(ranks.items()),
         order=path.order,
         branches=sorted(sheet.subclasses.items()),
     )
-    return menu, route, timeline["steps"]
+    return menu, route, timeline
 
 
 def _label(award, rank, steps):
@@ -179,7 +174,8 @@ def _present(port, menu, domain, chosen, result, checking, steps=None):
 def inspect(sheet, checking=None):
     if not sheet.species.strip():
         raise ValueError("Enter the species before choosing feats.")
-    menu, path, steps = _context(sheet)
+    menu, path, timeline = _context(sheet)
+    steps = timeline["steps"] if timeline else None
     owner, domain = menu["owner"], menu["domain"]
     port = _profile()
     species = sheet.species.strip()
@@ -222,7 +218,7 @@ def inspect(sheet, checking=None):
         if checking:
             raise ValueError(_REVIEW)
         result, allocations, history = score_history.replay(
-            sheet, query, picks, _PROGRAM
+            sheet, query, picks, _PROGRAM, timeline
         )
     else:
         if (record and record.gains is not None) or any(p.increase for p in picks):

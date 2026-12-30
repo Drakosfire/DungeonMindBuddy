@@ -2001,3 +2001,58 @@ def test_mixed_labels_refuse_other_source_or_local_level():
     for n in (0,1,3,4,True,-1):
         with pytest.raises(ValueError):
             service._label(rule,n,steps)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_history_uses_the_recorded_order_for_scores_and_gains():
+    from apps.live_control_server.services import elective_choices as service, starting_scores
+
+    assignment=starting_assignment()
+    assignment.update(domain="background_criminal",
+        base=dict(strength=12,dexterity=8,constitution=15,intelligence=14,wisdom=10,charisma=13),
+        delta=dict(strength=0,dexterity=0,constitution=2,intelligence=1,wisdom=0,charisma=0))
+    facts=dict(name="Test",extraction="manual",level=5,classes="Wizard 4 / Fighter 1",
+        starting_class="wizard",starting_scores=assignment,background="Criminal",species="Gnome",abilities={"str":19})
+    for level in (2,5):
+        order=["wizard"]*4
+        order.insert(level-1,"fighter")
+        context=dict(**facts,class_path=dict(order=order,observations=[dict(rank=level,scores={"str":18})]))
+        sheet=Sheet(**context)
+        starting_scores.validate_starting(sheet)
+        first=service.begin(sheet,None)
+        assert "entries" not in first["advancement"]
+        style=dict(source="fighter_fighting_style",rank=level,choice="feat_archery")
+        increase=dict(source="wizard_ability_feat",rank=5 if level==2 else 4,
+            choice="feat_ability_score_improvement",increase={"str":2})
+        picks=sorted([style,increase],key=lambda p:p["rank"])
+        def record(**kw):
+            return Sheet(**context,elective_choices={**first["identity"],"choices":picks,**kw})
+        result=service.comparison(record(gains=["fixed",1,2,3]))["advancement"]
+        assert result["scores"]["str"]==14
+        assert result["entries"][0]["level"]==level
+        assert result["entries"][0]["met"] is (level==5)
+        assert result["growth"]["pools"]=={"6":4,"10":1}
+        assert result["growth"]["base"]==(33 if level==2 else 31)
+        assert service.comparison(record())["advancement"]["entries"]==result["entries"]
+        with pytest.raises(ValueError):
+            service.validate(record(gains=[1,7,1,1]))
+        with pytest.raises(ValueError):
+            service.validate(record(choices=[dict(picks[0],scores={"str":18}),picks[1]]))
+
+
+def test_mixed_history_rejects_wrong_binding_or_local_die():
+    from apps.live_control_server.services.score_history import _entry_results, _growth
+
+    row=dict(level=2,met=False,checks={"pilot":dict(fields=["focus"],mode="any",met=False)})
+    timeline=dict(entries=[row])
+    assert _entry_results([row],timeline)==[row]
+    for rows in ([],[row,row],[dict(row,level=3)],[dict(row,met=None)],[dict(row,checks={})],
+                 [dict(row,checks={"pilot":dict(fields=["heat"],mode="any",met=False)})]):
+        with pytest.raises(ValueError):
+            _entry_results(rows,timeline)
+    data=dict(pools={"6":1,"10":1},base=21,history=[[2,10,0,21]])
+    assert _growth(data,[10],["wizard","fighter"])==data
+    with pytest.raises(ValueError):
+        _growth(data,[10],["fighter","wizard"])
+    with pytest.raises(ValueError):
+        _growth(dict(data,pools={"6":2}),[4],["fighter","wizard"])
