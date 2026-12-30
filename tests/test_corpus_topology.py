@@ -126,3 +126,74 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
         "reporter": "Sol",
         "audience": "Iris",
     }
+
+
+def test_cross_batch_cycle_reopens_exact_receipts_after_restart():
+    from dataclasses import asdict
+    from apps.live_control_server.integrations.worldkeeper import (
+        registry_standing_consumer,
+    )
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import (
+        batch_intent,
+        plan_batches,
+    )
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    ev = case.root.bindings[0].evidence_ref_id
+
+    def ref(a, b, line):
+        return Finding(a, statement(a, evidence=[line], links=[b]), (line,), (), (b,))
+
+    claims = (ref("A1", "A2", "W2.1"), ref("A2", "A1", "W2.2"))
+    batches = plan_batches(claims, 1)
+    assert batches == plan_batches(claims[::-1], 1)
+    assert len(batches) == 4
+    receipts = []
+
+    def compile_batch(batch, revision="rev"):
+        return batch_intent(
+            case.space,
+            "reader",
+            batch,
+            document="doc",
+            revision=revision,
+            campaign=None,
+            session=None,
+            audience_schema=False,
+            evidence={a: ev for a in batch.aliases},
+            receipts=tuple(wk.CommittedObjectResult(**r) for r in receipts),
+        )
+
+    with pytest.raises(ValueError, match="receipt"):
+        compile_batch(batches[-1])
+    for batch in batches:
+        runtime = registry_standing_consumer.runtime(
+            case.repo,
+            case.domain,
+            case.profile,
+            now=fixture.NOW,
+            operation_id=batch.key,
+        )
+        if batch.proposals_only:
+            with pytest.raises(ValueError, match="receipt"):
+                compile_batch(batch, "wrong-revision")
+        intent = compile_batch(batch)
+        result = runtime.commit_prepared_change(
+            runtime.prepare_change(intent), confirmed_by="editor"
+        )
+        receipts.extend(map(asdict, result.object_results))
+    stored = case.repo.get_revision(case.space, result.child_revision_id)
+    graph = fixture.decode_native_graph_payload(stored.graph_payload)
+    names = {
+        a.subject_entity_id: a.metadata.domain_metadata[0].payload["local_id"]
+        for a in graph.assertions
+        if a.predicate == "dnd5e:summary"
+    }
+    pairs = [
+        (names[a.subject_entity_id], names[a.value.entity_id])
+        for a in graph.assertions
+        if a.predicate == "dnd5e:associated_with"
+        and a.metadata.domain_metadata[0].payload["kind"] == "proposal"
+    ]
+    assert sorted(pairs) == [("A1", "A2"), ("A2", "A1")]

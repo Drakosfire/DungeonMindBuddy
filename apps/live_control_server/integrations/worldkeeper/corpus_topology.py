@@ -40,7 +40,7 @@ def _roles(record):
             yield role, 0, record[role]
 
 
-def document_intent(
+def _compile(
     space: str,
     producer: str,
     claims: tuple[BoundClaim, ...],
@@ -50,8 +50,10 @@ def document_intent(
     campaign: str | None,
     session: int | None,
     audience_schema: bool,
+    external: frozenset[str],
+    endpoints: Mapping[str, str] | None,
 ) -> wk.WorldChangeIntent:
-    """Only same-revision proposal targets may bind to a local ID."""
+    """The batch planner supplies the complete set of external targets."""
     if not claims or not document.strip() or not revision.strip():
         raise ValueError("Expected a nonempty pinned document")
     root = _key(space, campaign, document, revision)
@@ -71,6 +73,19 @@ def document_intent(
             session=session,
             audience_schema=audience_schema,
         ).operations
+        if endpoints is not None:
+            for other in f.related:
+                if other in external:
+                    links.append(
+                        wk.CreateRelationship(
+                            _key(key, "proposal", other),
+                            wk.DurableObjectRef(endpoints[key]),
+                            "dnd5e:associated_with",
+                            wk.DurableObjectRef(endpoints[_key(root, other)]),
+                            _qualified(obj.facts[0].metadata, kind="proposal"),
+                        )
+                    )
+            continue
         facts = []
         for fact in obj.facts:
             meta = fact.metadata
@@ -121,6 +136,8 @@ def document_intent(
                 )
             )
         for other in f.related:
+            if other in external:
+                continue
             if other not in ids or other == f.local_id or "proposition" not in f.record:
                 raise ValueError("Invalid local proposal")
             links.append(
@@ -133,3 +150,134 @@ def document_intent(
                 )
             )
     return wk.WorldChangeIntent(space, producer, tuple(objects + links))
+
+
+def document_intent(
+    space: str,
+    producer: str,
+    claims: tuple[BoundClaim, ...],
+    *,
+    document: str,
+    revision: str,
+    campaign: str | None,
+    session: int | None,
+    audience_schema: bool,
+) -> wk.WorldChangeIntent:
+    return _compile(
+        space,
+        producer,
+        claims,
+        document=document,
+        revision=revision,
+        campaign=campaign,
+        session=session,
+        audience_schema=audience_schema,
+        external=frozenset(),
+        endpoints=None,
+    )
+
+
+@dataclass(frozen=True)
+class Batch:
+    key: str
+    findings: tuple[Finding, ...]
+    external: frozenset[str]
+    proposals_only: bool = False
+
+    @property
+    def aliases(self):
+        return tuple(
+            dict.fromkeys(
+                alias for f in self.findings for alias in (*f.current, *f.earlier)
+            )
+        )
+
+
+def plan_batches(findings: tuple[Finding, ...], limit: int) -> tuple[Batch, ...]:
+    """Pin the partition before publishing. Group by evidence, never by names."""
+    all_ids = {f.local_id for f in findings}
+    if len(all_ids) != len(findings) or limit < 1:
+        raise ValueError("Invalid corpus partition")
+    groups = []
+    seen = set()
+    for f in sorted(findings, key=lambda f: f.local_id):
+        ids = set(f.related)
+        if ids and (
+            "proposition" not in f.record
+            or not ids <= all_ids
+            or f.local_id in ids
+            or len(ids) != len(f.related)
+        ):
+            raise ValueError("Invalid local proposal")
+        aliases = set(f.current + f.earlier)
+        if not f.current or len(aliases) > limit:
+            raise ValueError("Invalid individual support")
+        if not groups or len(seen | aliases) > limit:
+            seen = set()
+            groups.append([])
+        seen.update(aliases)
+        groups[-1].append(f)
+    creates = []
+    pending = []
+    for group in groups:
+        members = {f.local_id for f in group}
+        external = frozenset(t for f in group for t in f.related if t not in members)
+        k = _key("corpus-batch-v1", sorted(members), sorted(external))
+        creates.append(Batch("objects:" + k, tuple(group), external))
+        if external:
+            sources = tuple(f for f in group if external.intersection(f.related))
+            pending.append(Batch("proposals:" + k, sources, external, True))
+    return tuple(creates + pending)
+
+
+def batch_intent(
+    space: str,
+    producer: str,
+    batch: Batch,
+    *,
+    document: str,
+    revision: str,
+    campaign: str | None,
+    session: int | None,
+    audience_schema: bool,
+    evidence: Mapping[str, str],
+    receipts: tuple[wk.CommittedObjectResult, ...],
+):
+    if set(evidence) != set(batch.aliases):
+        raise ValueError("Incorrect batch support")
+    endpoints = None
+    if batch.proposals_only:
+        root = _key(space, campaign, document, revision)
+        required = {_key(root, i) for i in batch.external} | {
+            _key(root, f.local_id) for f in batch.findings
+        }
+        endpoints = {}
+        for receipt in receipts:
+            if receipt.client_op_id not in required:
+                continue
+            if (
+                receipt.client_op_id in endpoints
+                or not receipt.durable_object_id.strip()
+            ):
+                raise ValueError("Invalid endpoint receipt")
+            endpoints[receipt.client_op_id] = receipt.durable_object_id
+        if endpoints.keys() != required or len(set(endpoints.values())) != len(
+            required
+        ):
+            raise ValueError("Missing or aliased endpoint receipt")
+    claims = tuple(
+        BoundClaim(f, {a: evidence[a] for a in f.current + f.earlier})
+        for f in batch.findings
+    )
+    return _compile(
+        space,
+        producer,
+        claims,
+        document=document,
+        revision=revision,
+        campaign=campaign,
+        session=session,
+        audience_schema=audience_schema,
+        external=batch.external,
+        endpoints=endpoints,
+    )

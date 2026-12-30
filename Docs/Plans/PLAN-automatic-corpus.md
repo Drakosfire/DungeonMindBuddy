@@ -221,3 +221,10 @@ The original claim qualifiers still govern interpretation. See
 snapshot readback checks. The existing worker still uses per-finding publication.
 Record-backed preparation, revision recovery, reviewed identity decisions and
 replacement qualification remain open before activation.
+
+Evidence-limited compilation partitions admitted claims deterministically by
+source-local ID and the union of cited aliases. Each batch binds all of its
+own evidence. Cross-batch proposals follow the object batches and require
+both exact object results for the same revision and scope. A cycle does not
+require speculative lookups. The cyclic snapshot test serializes the receipts
+between commits and reopens the resulting directed links.
