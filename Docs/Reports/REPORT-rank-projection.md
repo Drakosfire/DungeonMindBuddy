@@ -601,3 +601,45 @@ Adrenaline Rush for Dash and 2 temporary HP. Players showed the same
 benefits. A level-six Fighter showed the progression and Tactical
 Shift without the healing-only activation. Only the isolated tests
 establish the higher-rank spend and boundary on accepted inputs.
+
+## Live starting scores
+
+Players → level-one character → Edit sheet → Build starting scores.
+Choose the method, assign the values or observed dice, then choose
+the background increases. Apply fills the draft. Saving a revision
+remains explicit. A later manual edit to a score, background or level
+removes the calculation witness. The accepted reading is independent.
+Combat reads the referenced revision without a separate editor.
+
+[Gold replay](https://github.com/Drakosfire/RulesIngestion/pull/487)
+and [ordered dice](https://github.com/Drakosfire/RulesEngine/pull/120)
+matched the existing comparison byte for byte. Reuse the same worker
+calculation to derive totals from observations and validate the
+ordered assignment again on save. The earlier worker checked a
+multiset, which alone cannot verify which dice went to each ability.
+
+Main #10268 and serving #10269 put the compatible reader in place
+before writes. Run 52751400726 activated 2694404f8748. Initial Combat
+pass 14–23 ms with one later change on the Ranger. Repeat 14–18 ms,
+zero later changes. Main #10270 and serving #10271 then enabled the
+editor. Run 52753751032 activated a1963f2b00ae. Readiness 200, signed
+out 401. Use the reader release for rollback compatibility.
+
+With the installed worker, run test_rank_release.py and
+test_hosted_native_graph_access.py::test_players_owner_routes beside
+test_funding.py and test_item_actions.py. Both heads passed 113 tests,
+97 frontend checks and typecheck. The disposable App DB passed five
+cases, including test_player_sheets.py::test_starting_score_revisions
+with the worker on PATH as buddy-attacks. Replaying either request
+returned that revision. A changed payload on the same key conflicted.
+
+Signed in on the twelve-character test encounter, revision 16. Two
+passes reported 15–20 ms and 15–18 ms with zero later changes. Cold
+loading remains separate. On the disposable Fighter, all three methods
+with Soldier +2 Strength and +1 Constitution gave 17, 14, 14, 8, 12, 10
+in sheet order. Point buy left zero. The dice comparison showed groups,
+totals and increases. Manual fallback restored zero differences. Closed
+without saving. No live witness persisted. In an isolated desktop and
+360 px render, the selected method had a gold outline on dark chrome,
+legible labels, two columns of inputs at narrow width, and stacked
+background controls without clipping. Advancement and complete character construction remain open.
