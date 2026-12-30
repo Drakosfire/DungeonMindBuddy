@@ -193,7 +193,10 @@ def _selection(ranks, total, owners):
         or data["sources"].keys() != owners
     ):
         raise _Unsupported
-    return {k: _selection_block(v) for k, v in data["sources"].items()}
+    result = {k: _selection_block(v) for k, v in data["sources"].items()}
+    for key, row in result.items():
+        row["identified"] = data["sources"][key]["options"]
+    return result
 
 
 @lru_cache(maxsize=512)
@@ -589,10 +592,12 @@ def _limits(ranks, total):
 
 
 def compare_progression(snapshots):
+    from .spell_rosters import comparison as rosters
     from .starting_skills import comparison
     from .elective_choices import comparison as feats
 
     result = []
+    snapshots_with_lists = []
     comparisons = []
     elections = []
     histories = []
@@ -626,7 +631,10 @@ def compare_progression(snapshots):
                         | capacity.independent.keys()
                     )
                     choices = _selection(keys, level, frozenset(owners))
-                    visible = deepcopy(choices)
+                    visible = {
+                        owner: deepcopy({k: v for k, v in row.items() if k != "identified"})
+                        for owner, row in choices.items()
+                    }
                     view["progression"]["selection"] = visible
                     for key, rule in _windows(keys, level, frozenset(owners)).items():
                         visible[key]["change"] = rule.copy()
@@ -642,6 +650,8 @@ def compare_progression(snapshots):
                 view["progression"]["training"] = _training(keys, level, record.sheet)
             except _Unsupported:
                 pass
+            if record.sheet.spell_rosters:
+                snapshots_with_lists.append((view["progression"], record.sheet))
             path = record.sheet.class_path
             if path is not None and path.order[0] == record.sheet.starting_class:
                 histories.append((view["progression"], keys, path))
@@ -668,7 +678,7 @@ def compare_progression(snapshots):
     # Optional comparisons must never starve other sheets of their progression.
     if available:
         try:
-            for check, wanted in ((comparison, comparisons), (feats, elections)):
+            for check, wanted in ((comparison, comparisons), (feats, elections), (rosters, snapshots_with_lists)):
                 for current, sheet in wanted:
                     try:
                         current.update(check(sheet))

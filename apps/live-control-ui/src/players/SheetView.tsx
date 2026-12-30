@@ -27,6 +27,15 @@ function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="spell_rosters"){
+      for(const [owner,choice] of Object.entries(p.spell_rosters??{})){
+        const label=owner.charAt(0).toUpperCase()+owner.slice(1)+" "+choice.rank;
+        const names=(ids:string[])=>ids.map(id=>id.replace(/^spell_/,"").replaceAll("_"," ")).sort().join(", ");
+        if(choice.cantrips.length)fields.set(label+" cantrips",names(choice.cantrips));
+        fields.set(label+" prepared"+(choice.collection?" from book":""),names(choice.prepared));
+      }
+      continue;
+    }
     if(k==="class_path"){
       p.class_path?.order.forEach((owner,i)=>fields.set("Level "+(i+1)+" class",owner));
       for(const {rank,scores} of p.class_path?.observations??[]){
