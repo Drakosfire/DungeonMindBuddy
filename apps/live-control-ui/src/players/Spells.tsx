@@ -57,7 +57,7 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   const printed=lines.filter(line=>!header(line));
   const key=(i:number,name:string)=>JSON.stringify([i,name]);
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
-    <details open><summary>Spells{balance}</summary>
+    <details open data-recorded={rows.length||printed.length?"true":undefined}><summary>Spells{balance}</summary>
     {capacity&&<Capacity value={capacity}/>}
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map((spell,i)=>
