@@ -2065,8 +2065,10 @@ class _DirectSourceGroup:
 
 
 def _reuse_record_checks(prepared, scope: ExitStack) -> None:
+    if not getattr(prepared, "record_catalog", False):
+        return
     database = getattr(prepared.repository, "record_database", None)
-    if prepared.record_catalog and database is not None:
+    if database is not None:
         # Catalog revalidation uses a separate read-only connection. Each
         # grant and release still gets a fresh authorized record snapshot.
         try:
