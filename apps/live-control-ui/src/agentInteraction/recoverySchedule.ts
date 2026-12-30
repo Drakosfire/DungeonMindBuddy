@@ -2,7 +2,12 @@
 // observation and decides whether its evidence settles the original request.
 export const observable = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
 
-export function observeRecovery(read: () => Promise<number|undefined> | void, paused: (value:boolean) => void) {
+const PENDING_INTERVAL_MS = 500;
+const PENDING_WINDOW_MS = 6_000;
+
+export function observeRecovery(read: () => Promise<number|undefined> | void, paused: (value:boolean) => void,
+  {preferRecentPending = false}: {preferRecentPending?: boolean} = {}) {
+  const pendingUntil = preferRecentPending ? performance.now() + PENDING_WINDOW_MS : 0;
   let active = true;
   let reading = false;
   let attempts = 0;
@@ -10,19 +15,26 @@ export function observeRecovery(read: () => Promise<number|undefined> | void, pa
   let revision = 0;
   let timer:number | undefined;
 
-  function schedule() {
+  function schedule(verifiedPending = false) {
     if (!active) return;
     if (!observable() || attempts >= 12) return paused(true);
+    if (verifiedPending && performance.now() + PENDING_INTERVAL_MS <= pendingUntil) {
+      // These extra checks leave the normal backoff and its attempt budget intact.
+      timer = window.setTimeout(() => check(true), PENDING_INTERVAL_MS);
+      return;
+    }
     timer = window.setTimeout(check, delay);
     delay = Math.min(delay * 2, 15000);
   }
-  async function check() {
+  async function check(early = false) {
     if (!active || reading) return;
     if (!observable()) return paused(true);
     reading = true;
-    attempts++;
+    if (!early) attempts++;
+    let verifiedPending = false;
     try {
       const observed = await read();
+      verifiedPending = typeof observed === "number";
       // A renewed worker can still commit for another full lease. Extend
       // observation only on verified progress, without speeding up polling.
       if (typeof observed === "number" && observed > revision) {
@@ -32,7 +44,7 @@ export function observeRecovery(read: () => Promise<number|undefined> | void, pa
     }
     finally {
       reading = false;
-      schedule();
+      schedule(verifiedPending);
     }
   }
   function resume() {

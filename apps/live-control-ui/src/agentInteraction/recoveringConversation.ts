@@ -140,7 +140,7 @@ export function createRecoveringConversation(account:string, world:string, curre
         // A manual check changes the visible result without restarting the clock.
         record.paused=paused;
         owner.note(key,{recovery:paused ? "paused" : undefined});
-      });
+      }, {preferRecentPending:true});
     record.stop=schedule;
     record.wake=schedule.resume;
     if (record.refused) void inspect(key,record);
