@@ -1,8 +1,10 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
+import {LevelOrder} from "./ClassPath";
+import {GainHistory} from "./GainChoices";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {ClassSchedule,EntryCheck} from "./api";
+import type {CoreSkills,ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
-import {abilities, type Sheet} from "./importSheet";
+import {abilities,scoreMethods, type Sheet} from "./importSheet";
 
 const art:Record<string,string>={
  fighter:"M12 2l8 3v7q-1 6-8 10-7-4-8-10V5zM12 5v13M7 9h10",
@@ -20,11 +22,57 @@ export function Emblem({sheet}:{sheet:Sheet}) {
 }
 const signed=(n:number|null)=>n==null?"—":n>=0?"+"+n:String(n);
 export const title=(p:Sheet)=>p.level==null?(p.classes||"Character sheet"):p.classes.replace(/\s+\d+$/,"")+" · Level "+p.level;
-export const labels:Record<string,string>={name:"Character",classes:"Class & level",level:"Level",player:"Player",species:"Species",background:"Background",ac:"Armor class",max_hp:"Max HP",current_hp:"Current HP",initiative:"Initiative",speed:"Speed",proficiency:"Proficiency",attacks:"Attacks",spellcasting:"Spellcasting",inventory:"Inventory",gold:"Gold",abilities:"Ability",saves:"Save",skills:"Skill",senses:"Passive"};
+export const labels:Record<string,string>={name:"Character",classes:"Class & level",starting_class:"Starting class",subclasses:"Subclass",level:"Level",player:"Player",species:"Species",background:"Background",ac:"Armor class",max_hp:"Max HP",current_hp:"Current HP",initiative:"Initiative",speed:"Speed",proficiency:"Proficiency",attacks:"Attacks",spellcasting:"Spellcasting",inventory:"Inventory",gold:"Gold",abilities:"Ability",saves:"Save",skills:"Skill",senses:"Passive"};
 function flatten(p:Sheet) {
   const fields=new Map<string,string>();
   for(const [k,v] of Object.entries(p)) {
     if(k==="extraction") continue;
+    if(k==="spell_rosters"){
+      for(const [owner,choice] of Object.entries(p.spell_rosters??{})){
+        const label=owner.charAt(0).toUpperCase()+owner.slice(1)+" "+choice.rank;
+        const names=(ids:string[])=>ids.map(id=>id.replace(/^spell_/,"").replaceAll("_"," ")).sort().join(", ");
+        if(choice.cantrips.length)fields.set(label+" cantrips",names(choice.cantrips));
+        fields.set(label+" prepared"+(choice.collection?" from book":""),names(choice.prepared));
+      }
+      continue;
+    }
+    if(k==="class_path"){
+      p.class_path?.order.forEach((owner,i)=>fields.set("Level "+(i+1)+" class",owner));
+      for(const {rank,scores} of p.class_path?.observations??[]){
+        for(const [axis,value] of Object.entries(scores))
+          fields.set("Before level "+rank+" · "+axis.toUpperCase(),String(value));
+      }
+      continue;
+    }
+    if(k==="elective_choices"&&p.elective_choices){
+      fields.set("Feat background",p.background);
+      p.elective_choices.gains?.forEach((v,i)=>fields.set("Level "+(i+2)+" HP gain",v==="fixed"?v:"roll "+v));
+      p.elective_choices.choices.forEach((a,i)=>{
+        const name=a.choice.replace(/^(feat|boon)_/,"").replaceAll("_"," ");
+        const facts=Object.entries(a.scores??{}).map(([k,n])=>k.toUpperCase()+" "+n);
+        fields.set("Choice "+(i+1)+" · "+(a.rank?"Level "+a.rank:"Origin"),[name,a.variant,...facts,...Object.entries(a.increase??{}).map(([k,n])=>k.toUpperCase()+" +"+n)].filter(Boolean).join(" · "));
+      });
+      continue;
+    }
+    if(k==="starting_skills"&&p.starting_skills){
+      const trainingName=(key:string)=>key.replace(/^(equipment_tool_|skill_|feat_)/,"").replaceAll("_"," ").replaceAll("/"," · ");
+      p.starting_skills.grants?.awards.forEach((award,i)=>{
+        const source=trainingName(award.source);
+        fields.set("Training "+(i+1)+" · "+source+" · "+(award.rank?"Level "+award.rank:"Origin"),
+          award.selected.map(trainingName).join(", "));
+      });
+      fields.set("Starting skills",p.starting_skills.selected.map(key=>key.replace(/^skill_/,"").replaceAll("_"," ")).join(", "));
+      continue;
+    }
+    if(k==="starting_scores"&&p.starting_scores){
+      const entry=p.starting_scores;
+      fields.set("Starting scores",scoreMethods[entry.method]);
+      abilities.forEach((name,i)=>{
+        const axis=name.toLowerCase(),dice=entry.rolls?.[i];
+        fields.set("Starting "+name,(dice?dice.join(", ")+" → ":"")+entry.base[axis]+" + "+entry.delta[axis]);
+      });
+      continue;
+    }
     if(v && typeof v==="object") {
       for(const [name,value] of Object.entries(v)) if(value!=null) fields.set(labels[k]+" · "+name,String(value));
     } else if(v!=null && v!=="") fields.set(labels[k],String(v));
@@ -40,11 +88,58 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
-function ClassProgression({sources}:{sources:Record<string,ClassSchedule>}){
+function SkillRows({sheet,rows}:{sheet:Sheet;rows?:CoreSkills}){
+  const keys=new Set([...Object.keys(sheet.skills),...Object.keys(rows??{})]);
+  return <>
+    {rows&&<p className="pc-score-source">Core skills include recorded training. Other bonuses may change the sheet values.</p>}
+    {sheet.starting_skills&&!rows&&<span className="pc-score-source">Core skills unavailable. Showing recorded skills.</span>}
+    {[...keys].map(k=>{
+      const row=rows&&Object.hasOwn(rows,k)?rows[k]:undefined;
+      const saved=sheet.skills[k];
+      return <div className="pc-line" key={k}>
+        <span>{k.length===3?k.toUpperCase():k}{!!row?.sources.length&&<span className="pc-score-source"> · {row.sources.join(" + ")}</span>}</span>
+        <b>{!row||row.value===saved?signed(saved):<>{saved!=null&&"Sheet "+signed(saved)+" · "}Core {signed(row.value)}</>}</b>
+      </div>;
+    })}
+  </>;
+}
+
+function SavingThrows({sheet,training}:{sheet:Sheet;training?:ClassTraining}){
+  const values=training?.values;
+  const keys=Array.from(new Set([...Object.keys(sheet.saves),...Object.keys(values??{})]));
+  return <>
+    {training?.hold&&<small>Starting class unknown. Showing sheet saves only.</small>}
+    {values&&<small>Class saves before other bonuses. Sheet values stay unchanged.</small>}
+    {keys.map(k=>{
+      const row=values?.[k],saved=sheet.saves[k];
+      const owners=[...new Set(Object.values(row?.sources??{}))];
+      return <div className="pc-line" key={k}>
+        <span>{k.toUpperCase()}{owners.length>0&&<small> · {owners.map(owner=>owner.charAt(0).toUpperCase()+owner.slice(1)).join(" + ")}</small>}</span>
+        <b>{!row?signed(saved):row.value==null?<>{saved!=null&&"Sheet "}{signed(saved)}</>:
+          saved===row.value?signed(saved):<>{saved!=null&&`Sheet ${signed(saved)} · `}Class {signed(row.value)}</>}</b>
+      </div>;
+    })}
+  </>;
+}
+
+function EarnedDice({growth}:{growth:ClassGrowth}){
+  const dice=Object.entries(growth.pools).map(([faces,count])=>count+"d"+faces);
+  const reason=growth.hold==="initial_source"?"Starting class unknown.":
+    growth.hold==="score"?"Constitution unknown.":"Fixed gain below the supported minimum.";
+  return <div>
+    <b>Hit Dice earned</b> {dice.join(" + ")}
+    {growth.base!=null&&<> · <b>Fixed base HP</b> {growth.base}</>}
+    <div><small>{growth.base==null?"Base HP unavailable. "+reason:
+      "Uses current Constitution and fixed gains, before feature bonuses."}</small></div>
+  </div>;
+}
+
+function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth}){
   return <details>
     <summary>Class progression</summary>
-    <small>SRD 5.2.1 · Eligible features by class level</small>
-    {Object.entries(sources).map(([key,source])=>{
+    {growth&&<EarnedDice growth={growth}/>}
+    {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
+    {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
       for(const {level,title,repeat} of source.entries){
         const labels=levels.get(level)??[];
@@ -52,7 +147,10 @@ function ClassProgression({sources}:{sources:Record<string,ClassSchedule>}){
         levels.set(level,labels);
       }
       return <div key={key}>
-        <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>
+        <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>{source.starting&&<small> · Starting class</small>}
+        {Object.entries(source.limits??{}).map(([id,limit])=>
+          <div key={id}>{limit.column} · <b>Max {limit.capacity}</b></div>)}
+        {source.selected&&<div><b>{source.selected}</b></div>}
         {Array.from(levels,([level,names])=><div key={level}>
           <b>Level {level}</b> · {names.join(" · ")}
         </div>)}
@@ -123,6 +221,8 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const p=record.sheet;
   const progression=record.progression?.total===p.level?record.progression:undefined;
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
+  const earned=p.elective_choices?.advances?progression?.advancement:undefined;
+  const pools=earned?.growth?.pools??progression?.growth?.pools;
   const latest=current?.revision===record.revision&&current.operation_id===record.operation_id;
   const combat=!!props.combatSpells;
   const heading=<div className="pc-row pc-identity">{!combat&&<Emblem sheet={p}/>}<div><h2>{p.name}</h2>
@@ -137,21 +237,50 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.level!=null&&<div>
     {!combat&&stats}
     <details open><summary>Ability scores</summary>
+    {p.level===1&&p.starting_scores&&<span className="pc-score-source">{scoreMethods[p.starting_scores.method]} · {p.background} increases included</span>}
     <div className="pc-abilities">{abilities.map(name=>{
       const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
       return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
     })}</div>
+    {earned&&<details><summary>Scores from advancement</summary>
+      <small>Starting scores and earned increases. The sheet above keeps its printed values.</small>
+      {earned.changes.map((change,i)=><div className="pc-line" key={i}>
+        <span>Level {change.rank} · {change.label}</span>
+        <b>{Object.keys(change.increase).map(k=>k.toUpperCase()+" → "+change.scores[k]).join(" · ")}</b>
+      </div>)}
+      <div className="pc-abilities">{abilities.map(name=>{
+        const k=name.slice(0,3).toLowerCase();
+        return <div key={k}><b>{k}</b><strong>{earned.scores[k]}</strong>{signed(earned.modifiers[k])}</div>;
+      })}</div>
+    </details>}
     <div className="pc-line">Proficiency bonus <b title={progression&&`SRD 5.2.1 · Level ${progression.total}`}>
       {!progression||p.proficiency===progression.bonus?signed(p.proficiency):
         <>{p.proficiency!=null&&`Sheet ${signed(p.proficiency)} · `}SRD {signed(progression.bonus)}</>}
     </b></div>
     <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
+    {p.class_path&&<LevelOrder path={p.class_path} result={progression?.class_path} earned={earned?.entries}/>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
-    {progression?.milestones&&<ClassProgression sources={progression.milestones}/>}
-    <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
-      <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
+    {p.elective_choices?.gains&&<>
+      {earned?.growth?<GainHistory growth={earned.growth} gains={p.elective_choices.gains} order={p.class_path?.order}/>:
+        <small>Recorded HP gains unavailable for comparison.</small>}
+      {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
+    </>}
+    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
+    {p.elective_choices&&<details><summary>Feats & styles</summary>
+      {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
+        <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>
+        <small> · {v.rank?"Level "+v.rank+" · ":""}{v.source}</small></p>):<small>Feat comparison unavailable.</small>}
+    </details>}
+    <details><summary>Saving throws & skills</summary>
+      <SavingThrows sheet={p} training={progression?.training}/>
+      {progression?.training_pending&&<small>Subclass training awaits a choice in Players.</small>}
+      {!!progression?.training_awards?.length&&<details><summary>Additional training</summary>
+        {progression.training_awards.map(({label,rank,items},i)=><p key={i}>
+          <b>{label}</b> · {rank?"Level "+rank:"Origin"} · {items.join(", ")}
+        </p>)}</details>}
+      <SkillRows sheet={p} rows={progression?.core_skills}/></details>
     </div>}
     <div>
     {pending&&p.level!=null&&<details open>

@@ -65,6 +65,8 @@ def _work_receipt(job, run, rows, page):
     extraction = run["status"] if run else "unknown"
     finished = bool(job["completed_at"] and extraction == "reviewable")
     outcome, counts = publication(rows, finished)
+    if finished and not rows and raw == "finished" and run.get("source_domain") == "corpus":
+        outcome = "no_change"
     if extraction == "superseded":
         state = "superseded"
     elif outcome == "failed" or raw == "failed" or (not operation and job["completed_at"] and extraction == "failed"):
@@ -150,6 +152,10 @@ def _attempts(job, binding):
 
 
 def _match(job, binding, runs):
+    from .corpus_worker import PROFILE
+    if job["profile"] == PROFILE and job["run_id"] and job["run_id"] == str(job["operation_id"]):
+        return dict(source_domain="corpus", launch={"request": {}}, status="reviewable", run_id=job["run_id"],
+                    source_artifact_id=None, updated_at=job["updated_at"])
     # The last *attempt* owns the result, even if a previous attempt succeeded.
     match = None
     for key, service in _attempts(job, binding):

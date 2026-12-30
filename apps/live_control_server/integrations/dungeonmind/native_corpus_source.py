@@ -87,6 +87,9 @@ class NativeCorpusContext:
         """Offer metadata pinned to this context's Graph revision and source epoch."""
         if self._selected_metadata is not None:
             return self._selected_metadata
+        if self.record_catalog:
+            with self.access.source_view.read_scope() as source_view:
+                return list_admitted_native_text_sources(replace(self.access, source_view=source_view)).sources
         return list_admitted_native_text_sources(self.access).sources
 
     @cached_property
@@ -98,6 +101,41 @@ class NativeCorpusContext:
         return tuple(item for item in self._core_metadata
                      if (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                      not in omitted)
+
+    def source_offer_metadata(self):
+        """Prepare current source metadata with fresh transactions on borrowed transport."""
+        from .native_source_coverage import current_page_passages
+
+        cached = vars(self).get("admitted_source_metadata")
+        if cached is not None and not any(_registry_page(item) for item in cached):
+            return cached
+
+        with ExitStack() as connections:
+            reuse = getattr(self.repository, "reuse_native_source_read_connection", None)
+            if self.record_catalog and reuse is not None:
+                try:
+                    connections.enter_context(reuse())
+                except PersistenceUnavailableError:
+                    # Connection reuse is optional. Individual reads still own their failures.
+                    pass
+
+            items = self.admitted_source_metadata
+            pages = {
+                (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
+                for item in items if _registry_page(item)
+            }
+            if not pages:
+                return items
+
+            available = {}
+            if self.record_catalog:
+                _reuse_record_checks(self, connections)
+                with self.access.source_view.read_scope() as source_view:
+                    scoped = replace(self, access=replace(self.access, source_view=source_view))
+                    available, _ = current_page_passages(scoped, offered_pairs=pages)
+            return tuple(item for item in items if not _registry_page(item) or (
+                item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
+            ) in available)
 
     @cached_property
     def direct_source_index(self):
@@ -2064,6 +2102,21 @@ class _DirectSourceGroup:
     deferred_slots: frozenset[int] = frozenset()
 
 
+def _reuse_record_checks(prepared, scope: ExitStack) -> None:
+    if not getattr(prepared, "record_catalog", False):
+        return
+    database = getattr(prepared.repository, "record_database", None)
+    if database is not None:
+        # Catalog revalidation uses a separate read-only connection. Each
+        # grant and release still gets a fresh authorized record snapshot.
+        try:
+            scope.enter_context(database.reuse_record_read_connection())
+        except PersistenceUnavailableError:
+            # Only setup is optional. Let each check open its own connection
+            # inside the existing ordered read and recovery path.
+            pass
+
+
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants against the admitted source catalog."""
 
@@ -2085,16 +2138,7 @@ class DirectNativeSourceBatch:
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
-        database = getattr(prepared.repository, "record_database", None)
-        if prepared.record_catalog and database is not None:
-            # Catalog revalidation uses a separate read-only connection. Each
-            # grant and release still gets a fresh authorized record snapshot.
-            try:
-                scope.enter_context(database.reuse_record_read_connection())
-            except PersistenceUnavailableError:
-                # Only setup is optional. Let each check open its own connection
-                # inside the existing ordered read and recovery path.
-                pass
+        _reuse_record_checks(prepared, scope)
         self.fresh_epoch = None
 
     def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
@@ -2318,6 +2362,7 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
                                   captured_passages=None):
     """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
+        _reuse_record_checks(prepared, scope)
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
         allowed = _accessible_recap_refs(fresh, catalogs)
         texts = [None] * len(catalogs)

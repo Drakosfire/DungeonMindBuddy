@@ -116,3 +116,30 @@ def test_replay_second_visible_occurrence_rejects_hidden_substitution(monkeypatc
     check(6)
     with pytest.raises(ValueError, match="outside visible evidence"):
         check(text.rindex("Élan."))
+
+
+@pytest.mark.parametrize("saved_citations", [False, True])
+def test_plain_evidence_keeps_source_offsets_without_parsing(monkeypatch, saved_citations):
+    from application_state.agent_conversation import model_markdown
+
+    def unexpected_parse(*args, **kwargs):
+        pytest.fail("Plain retained text should not require a Markdown parser")
+
+    monkeypatch.setattr(model_markdown, "_retained_parser", unexpected_parse)
+    text = "雪 **Map**\r\n\r\n  The gate opened.  "
+    visible, locate = model_markdown.retained_quote_locator(text, saved_citations=saved_citations)
+    assert visible == text
+    start = text.index("gate")
+    assert locate("gate") == (start, start + 4)
+
+
+@pytest.mark.parametrize(("source", "visible"), [
+    ("![map](dmb-media:private)", "[Image: map]"),
+    ("<https://buddy.dungeonmind.net/build?documentId=00000000-0000-0000-0000-000000000001>",
+     "Saved page navigation"),
+    ("Original PDF SHA-256: `" + "a" * 64 + "`.", ""),
+])
+def test_retained_evidence_still_projects_each_control_syntax(source, visible):
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    assert retained_quote_locator(source, saved_citations=True)[0] == visible

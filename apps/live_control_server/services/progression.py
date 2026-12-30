@@ -193,13 +193,16 @@ def _selection(ranks, total, owners):
         or data["sources"].keys() != owners
     ):
         raise _Unsupported
-    return {k: _selection_block(v) for k, v in data["sources"].items()}
+    result = {k: _selection_block(v) for k, v in data["sources"].items()}
+    for key, row in result.items():
+        row["identified"] = data["sources"][key]["options"]
+    return result
 
 
 @lru_cache(maxsize=512)
-def _windows(ranks, total, owners):
+def _windows(ranks, total, owners, field="windows"):
     data = attack_worker.ask(
-        {"rank_lookup": {"ranks": ranks, "total": total, "windows": True}}
+        {"rank_lookup": {"ranks": ranks, "total": total, field: True}}
     )
     if not isinstance(data, dict) or data.keys() != owners:
         raise _Unsupported
@@ -214,6 +217,22 @@ def _windows(ranks, total, owners):
     return data
 
 
+def _project_windows(ranks, total, choices):
+    """Attach public rules to a fresh projection, never mutate cached menus."""
+    groups = (
+        ("windows", "change", frozenset(choices)),
+        ("free_windows", "cantrip_change", frozenset(k for k, menu in choices.items() if menu["cantrips"])),
+    )
+    for field, label, owners in groups:
+        if not owners:
+            continue
+        try:
+            for key, rule in _windows(ranks, total, owners, field).items():
+                choices[key][label] = rule.copy()
+        except _Unsupported:
+            continue
+
+
 class _Occurrence(BaseModel, extra="forbid", strict=True):
     rank: PositiveInt
     index: int = Field(ge=0)
@@ -226,16 +245,52 @@ class _Occurrence(BaseModel, extra="forbid", strict=True):
 class _Schedule(BaseModel, extra="forbid", strict=True):
     at: PositiveInt
     pending: bool
-    selected: None
+    selected: str | None
     occurrences: list[_Occurrence]
 
 
 @lru_cache(maxsize=512)
 def _milestones(ranks, total):
-    # Sheet revisions currently provide class ranks but no structured
-    # subclass selection. Never promote a printed option into a grant.
+    return _schedule(ranks, total, {}, {})
+
+
+@lru_cache(maxsize=512)
+def _domains(ranks, total):
+    # Only public rank coordinates are cached, never a revision's selections.
+    data = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "branch_options": True}}
+    )
+    due = {k for k, row in _milestones(ranks, total).items() if row["pending"]}
+    if not isinstance(data, dict) or data.keys() != due:
+        raise _Unsupported
+    used = set(dict(ranks))
+    for options in data.values():
+        if not isinstance(options, dict) or not options:
+            raise _Unsupported
+        for option, label in options.items():
+            if (
+                type(option) is not str
+                or not option.strip()
+                or option in used
+                or type(label) is not str
+                or not label.strip()
+            ):
+                raise _Unsupported
+            used.add(option)
+    return data
+
+
+def _schedule(ranks, total, selected, domains):
+    if any(option not in domains.get(k, {}) for k, option in selected.items()):
+        raise _Unsupported
     raw = attack_worker.ask(
-        {"rank_lookup": {"ranks": ranks, "total": total, "branches": []}}
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "branches": sorted(selected.items()),
+            }
+        }
     )
     if not isinstance(raw, dict) or raw.keys() != dict(ranks).keys():
         raise _Unsupported
@@ -245,30 +300,452 @@ def _milestones(ranks, total):
             row = _Schedule.model_validate(raw[key])
         except ValidationError as exc:
             raise _Unsupported from exc
-        if row.pending != (level >= row.at):
+        pick = selected.get(key)
+        due = level >= row.at
+        if (
+            row.selected != pick
+            or row.pending != (due and pick is None)
+            or (pick is not None and not due)
+        ):
             raise _Unsupported
-        seen = set()
+        seen = {}
         previous = (0, 0)
         entries = []
+        found = False
         for item in row.occurrences:
             position = (item.rank, item.index)
+            prior = seen.get(item.anchor)
+            conditional = item.owner != key
             if (
-                item.owner != key
-                or item.rank > level
-                or position <= previous
-                or item.repeat != (item.anchor in seen)
+                item.rank > level
+                or position < previous
                 or not item.title.strip()
+                or (
+                    conditional
+                    and (item.owner != pick or item.rank < row.at or item.repeat)
+                )
+                or (position == previous and not conditional)
+                or item.repeat != (prior is not None)
+                or (
+                    prior
+                    and (prior[0] >= item.rank or prior[1:] != (item.owner, item.title))
+                )
             ):
                 raise _Unsupported
             previous = position
-            seen.add(item.anchor)
+            found |= conditional
+            seen[item.anchor] = (item.rank, item.owner, item.title)
             entries.append(dict(level=item.rank, title=item.title, repeat=item.repeat))
+        if found != (pick is not None):
+            raise _Unsupported
         schedules[key] = dict(level=level, pending=row.pending, entries=entries)
+        if pick is not None:
+            schedules[key]["selected"] = domains[key][pick]
     return schedules
 
 
-def compare_progression(snapshots):
+class _Gain(BaseModel, extra="forbid", strict=True):
+    rank: PositiveInt
+    source: str
+    collection: str
+    owner: str
+    title: str
+    ceiling: PositiveInt
+    count: PositiveInt
+    optional: bool
+    unresolved: bool
+    eligible: list[str]
+    chosen: None
+
+
+class _Gains(BaseModel, extra="forbid", strict=True):
+    pending: bool
+    windows: list[_Gain] = Field(min_length=1)
+
+
+def _book_gains(ranks, total, key, sheet, scope, menu):
+    selected = sheet.subclasses or {}
+    raw = attack_worker.ask({"rank_lookup": {
+        "ranks": ranks, "total": total,
+        "collection": {"source": key, "branches": sorted(selected.items())},
+    }})
+    try:
+        row = _Gains.model_validate(raw)
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if row.pending != scope["pending"]:
+        raise _Unsupported
+    # Intern repeated lists per tier. The worker decides eligibility.
+    groups = {}
+    gains = []
+    seen = set()
+    identities = {}
+    for gain in row.windows:
+        occurrence = (gain.rank, gain.source, gain.unresolved)
+        identity = (gain.owner, gain.title, gain.collection)
+        if (
+            occurrence in seen
+            or gain.rank > scope["level"]
+            or gain.ceiling > menu["ceiling"]
+            or gain.owner not in (key, selected.get(key))
+            or not all(s.strip() for s in (*identity, gain.source))
+            or identities.setdefault(gain.source, identity) != identity
+            or not any(e["level"] <= gain.rank and e["title"] == gain.title for e in scope["entries"])
+            or len(gain.eligible) != len(set(gain.eligible))
+            or (gain.unresolved and (gain.eligible or not gain.optional))
+            or (not gain.unresolved and len(gain.eligible) < gain.count)
+        ):
+            raise _Unsupported
+        seen.add(occurrence)
+        by_tier = {}
+        for uid in gain.eligible:
+            if uid not in menu["identified"]:
+                raise _Unsupported
+            name, tier, status = menu["identified"][uid]
+            if status != "collection" or tier > gain.ceiling:
+                raise _Unsupported
+            by_tier.setdefault(tier, []).append(name)
+        indices = [
+            groups.setdefault((tier, tuple(sorted(names))), len(groups))
+            for tier, names in sorted(by_tier.items())
+        ]
+        gains.append(dict(level=gain.rank, title=gain.title, count=gain.count,
+                          optional=gain.optional, unresolved=gain.unresolved, groups=indices))
+    return dict(level=scope["level"], pending=row.pending, gains=gains,
+                groups=[dict(tier=tier, names=list(names)) for tier, names in groups])
+
+
+class _Addition(BaseModel, extra="forbid", strict=True):
+    source: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    owner: str = Field(min_length=1)
+    rank: PositiveInt
+    choice: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+
+
+class _Additions(BaseModel, extra="forbid", strict=True):
+    pending: bool
+    entries: list[_Addition]
+
+
+def _fixed_lists(ranks, total, sheet, milestones):
+    # The worker owns eligibility. Cross-check the response against the
+    # same revision's earned features before discarding internal keys.
+    selected = sheet.subclasses or {}
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "fixed_choices": sorted(selected.items())}}
+    )
+    if not isinstance(raw, dict) or raw.keys() != dict(ranks).keys():
+        raise _Unsupported
+    result = {}
+    seen = set()
+    sources = {}
+    for key, level in ranks:
+        try:
+            row = _Additions.model_validate(raw[key])
+        except ValidationError as exc:
+            raise _Unsupported from exc
+        scope = milestones[key]
+        if row.pending != scope["pending"]:
+            raise _Unsupported
+        groups = {}
+        for item in sorted(row.entries, key=lambda entry: (entry.rank, entry.label)):
+            pair = (item.source, item.choice)
+            identity = (key, item.owner, item.title)
+            if (
+                item.rank > level
+                or item.owner not in (key, selected.get(key))
+                or pair in seen
+                or sources.setdefault(item.source, identity) != identity
+                or not all(v.strip() for v in (item.source, item.choice, item.title, item.label))
+                or not any(
+                    e["level"] <= item.rank and e["title"] == item.title
+                    for e in scope["entries"]
+                )
+            ):
+                raise _Unsupported
+            seen.add(pair)
+            groups.setdefault(item.source, dict(title=item.title, spells=[]))["spells"].append(item.label)
+        if groups:
+            result[key] = list(groups.values())
+    return result
+
+
+def _observed(ranks, total, sheet, *, saving=False):
+    if sheet.starting_class is not None and sheet.starting_class not in dict(ranks):
+        raise _Unsupported
+    if saving or sheet.subclasses:
+        # A cached public menu alone cannot validate a new revision.
+        result = _schedule(ranks, total, sheet.subclasses or {}, _domains(ranks, total))
+    else:
+        result = deepcopy(_milestones(ranks, total))
+    if sheet.starting_class is not None:
+        result[sheet.starting_class]["starting"] = True
+    return result
+
+
+def _growth(ranks, total, abilities, first=None):
+    # Lists may be sorted for display. They do not establish starting order.
+    if first is not None and first not in dict(ranks):
+        raise _Unsupported
+    if len(ranks) == 1:
+        first = ranks[0][0]
+    score = abilities.get("con")
+    if type(score) is not int or not 1 <= score <= 30:
+        score = None
+    data = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "growth": {"first": first, "score": score},
+            }
+        }
+    )
+    if not isinstance(data, dict) or not isinstance(data.get("pools"), dict):
+        raise _Unsupported
+    pools = data["pools"]
+    if any(
+        not isinstance(k, str)
+        or not 1 <= len(k) <= 5
+        or not k.isascii()
+        or not k.isdecimal()
+        or k.startswith("0")
+        or int(k) > 65535
+        or type(n) is not int
+        or n <= 0
+        for k, n in pools.items()
+    ):
+        raise _Unsupported
+    # This release awards one die per level. Do not use the earned pool
+    # as a recovery balance or substitute a comparison for the sheet max.
+    if sum(pools.values()) != total:
+        raise _Unsupported
+    expected = "initial_source" if first is None else "score" if score is None else None
+    if data.keys() == {"pools", "base", "hold"} and data["base"] is None:
+        if data["hold"] != (expected or "fixed_below_minimum"):
+            raise _Unsupported
+    elif (
+        expected
+        or data.keys() != {"pools", "base"}
+        or type(data["base"]) is not int
+        or data["base"] < 1
+    ):
+        raise _Unsupported
+    return data
+
+
+class _AtEntry(BaseModel, strict=True, extra="forbid"):
+    level: int
+    met: bool | None
+    checks: dict[str, _Group]
+
+
+class _Timeline(BaseModel, strict=True, extra="forbid"):
+    minimum: int
+    steps: list[list[str | int]]
+    entries: list[_AtEntry]
+
+
+def _timeline(ranks, total, path):
+    from collections import Counter
+
+    if len(ranks) < 2 or Counter(path.order) != dict(ranks) or len(path.order) != total:
+        raise _Unsupported
+    facts = [
+        [o.rank, {_ATTRIBUTES[k]: v for k, v in o.scores.items()}]
+        for o in path.observations
+    ]
+    response = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "path": {"order": path.order, "observations": facts},
+            }
+        }
+    )
+    try:
+        reply = _Timeline.model_validate(response)
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if len(reply.steps) != total or len(reply.entries) != len(ranks) - 1:
+        raise _Unsupported
+    # Check the returned level and owner bindings. Never calculate permission here.
+    encountered = Counter()
+    for rank, (owner, step) in enumerate(zip(path.order, reply.steps, strict=True), 1):
+        encountered[owner] += 1
+        if (
+            len(step) != 4
+            or step[:3] != [rank, owner, encountered[owner]]
+            or type(step[3]) is not int
+        ):
+            raise _Unsupported
+        if rank > 1 and encountered[owner] == 1:
+            at = reply.entries[len(encountered) - 2]
+            if at.level != rank or at.checks.keys() != encountered.keys():
+                raise _Unsupported
+            for rule in at.checks.values():
+                if not set(rule.fields) <= set(_ATTRIBUTES.values()) or len(
+                    set(rule.fields)
+                ) != len(rule.fields):
+                    raise _Unsupported
+    return reply.model_dump()
+
+
+def class_options(classes, level):
+    ranks = ranks_for({"classes": classes, "level": level})
+    if not ranks or level is None:
+        raise ValueError(
+            "Enter each class and its level. The levels must add up to the character level."
+        )
+    keys = tuple(sorted(ranks.items()))
+    try:
+        options = _domains(keys, level)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Class choices unavailable for these ranks. Check the class names and levels."
+        ) from exc
+    return [dict(key=k, level=n, options=options.get(k, {}).copy()) for k, n in keys]
+
+
+def compare_path(classes, level, path):
+    ranks = ranks_for({"classes": classes, "level": level})
+    if not ranks or level is None:
+        raise ValueError("Check the classes and their levels.")
+    try:
+        return _timeline(tuple(sorted(ranks.items())), level, path)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Check level order and scores. Only enter relevant scores before a new class."
+        ) from exc
+
+
+def validate_choices(sheet):
+    if sheet.starting_class is None and not sheet.subclasses and sheet.class_path is None:
+        return
+    if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
+        raise ValueError("Level order must begin with the starting class.")
+    try:
+        rows = class_options(sheet.classes, sheet.level)
+        ranks = tuple((row["key"], row["level"]) for row in rows)
+        if sheet.starting_class is not None and len(rows) < 2:
+            raise ValueError("Only multiclass sheets need a starting class.")
+        _observed(ranks, sheet.level, sheet, saving=True)
+        if sheet.class_path is not None:
+            compare_path(sheet.classes, sheet.level, sheet.class_path)
+    except ApplicationStateConflictError as exc:
+        raise ValueError(
+            "Couldn’t verify class choices. Try again or clear them to save without them."
+        ) from exc
+    except _Unsupported as exc:
+        raise ValueError(
+            "Review Class choices. A selection does not apply to these classes or levels."
+        ) from exc
+
+
+class _SaveAxis(BaseModel, strict=True, extra="forbid"):
+    value: int | None
+    sources: dict[str, str]
+
+
+class _Training(BaseModel, strict=True, extra="forbid"):
+    values: dict[str, _SaveAxis]
+
+
+def _training(ranks, total, sheet):
+    first = ranks[0][0] if len(ranks) == 1 else sheet.starting_class
+    scores = {
+        _ATTRIBUTES[k]: v
+        for k, v in sheet.abilities.items()
+        if type(v) is int and 1 <= v <= 30
+    }
+    data = attack_worker.ask(
+        {
+            "rank_lookup": {
+                "ranks": ranks,
+                "total": total,
+                "training": {"first": first, "scores": scores},
+            }
+        }
+    )
+    if first is None:
+        if data != {"hold": "initial_source"}:
+            raise _Unsupported
+        return data
+    if first not in dict(ranks):
+        raise _Unsupported
+    try:
+        axes = _Training.model_validate(data).values
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    if axes.keys() != set(_ATTRIBUTES.values()):
+        raise _Unsupported
+    owners = {}
+    result = {}
+    for short, key in _ATTRIBUTES.items():
+        row = axes[key]
+        if (key in scores) != (row.value is not None):
+            raise _Unsupported
+        for source, owner in row.sources.items():
+            if (
+                not source.strip()
+                or owner not in dict(ranks)
+                or owners.setdefault(source, owner) != owner
+            ):
+                raise _Unsupported
+        result[short] = row.model_dump()
+    return {"values": result}
+
+
+class _Limit(BaseModel, strict=True, extra="forbid", frozen=True):
+    owner: str
+    column: str = Field(min_length=1)
+    capacity: PositiveInt = Field(le=65535)
+
+
+@lru_cache(maxsize=512)
+def _limits(ranks, total):
+    # Cache only the public result for these coordinates. A remaining
+    # balance is private, mutable and bound to another observation.
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "allowances": True}}
+    )
+    if not isinstance(raw, dict):
+        raise _Unsupported
     result = []
+    used = set()
+    for key, payload in raw.items():
+        try:
+            row = _Limit.model_validate(payload)
+        except ValidationError as exc:
+            raise _Unsupported from exc
+        pair = (row.owner, row.column)
+        if (
+            type(key) is not str
+            or not key.strip()
+            or row.owner not in dict(ranks)
+            or not row.column.strip()
+            or pair in used
+        ):
+            raise _Unsupported
+        used.add(pair)
+        result.append((key, row))
+    return tuple(result)
+
+
+def compare_progression(snapshots):
+    from .spell_rosters import comparison as rosters
+    from .starting_skills import comparison
+    from .elective_choices import comparison as feats
+
+    result = []
+    snapshots_with_lists = []
+    comparisons = []
+    elections = []
+    histories = []
+    additions = []
     available = True
     for record in snapshots:
         view = record.model_dump(mode="json")
@@ -287,25 +764,95 @@ def compare_progression(snapshots):
             if entry:
                 view["progression"]["entry"] = entry
             try:
-                view["progression"]["milestones"] = deepcopy(_milestones(keys, level))
+                view["progression"]["milestones"] = _observed(keys, level, record.sheet)
+                additions.append((view["progression"], keys, record.sheet))
             except _Unsupported:
                 pass
-            capacity = _capacity(keys, level)
-            if capacity.shared or capacity.independent:
-                view["progression"]["capacity"] = capacity.model_dump()
-                owners = (
-                    set(capacity.shared.owners if capacity.shared else [])
-                    | capacity.independent.keys()
+            try:
+                capacity = _capacity(keys, level)
+                if capacity.shared or capacity.independent:
+                    view["progression"]["capacity"] = capacity.model_dump()
+                    owners = (
+                        set(capacity.shared.owners if capacity.shared else [])
+                        | capacity.independent.keys()
+                    )
+                    choices = _selection(keys, level, frozenset(owners))
+                    visible = {
+                        owner: deepcopy({k: v for k, v in row.items() if k != "identified"})
+                        for owner, row in choices.items()
+                    }
+                    view["progression"]["selection"] = visible
+                    _project_windows(keys, level, visible)
+            except _Unsupported:
+                pass
+            try:
+                view["progression"]["growth"] = _growth(
+                    keys, level, record.sheet.abilities, record.sheet.starting_class
                 )
-                choices = _selection(keys, level, frozenset(owners))
-                visible = deepcopy(choices)
-                view["progression"]["selection"] = visible
-                for key, rule in _windows(keys, level, frozenset(owners)).items():
-                    visible[key]["change"] = rule.copy()
+            except _Unsupported:
+                pass
+            try:
+                view["progression"]["training"] = _training(keys, level, record.sheet)
+            except _Unsupported:
+                pass
+            if record.sheet.spell_rosters:
+                snapshots_with_lists.append((view["progression"], record.sheet))
+            path = record.sheet.class_path
+            if path is not None and path.order[0] == record.sheet.starting_class:
+                histories.append((view["progression"], keys, path))
+            if record.sheet.elective_choices is not None:
+                elections.append((view["progression"], record.sheet))
+            if record.sheet.starting_skills is not None:
+                comparisons.append((view["progression"], record.sheet))
+            if "milestones" in view["progression"]:
+                try:
+                    limits = _limits(keys, level)
+                except _Unsupported:
+                    limits = ()
+                for key, row in limits:
+                    source = view["progression"]["milestones"][row.owner]
+                    source.setdefault("limits", {})[key] = dict(
+                        column=row.column, capacity=row.capacity
+                    )
         except _Unsupported:
             continue
         except ApplicationStateConflictError:
             # Avoid repeated startup timeouts on the rest of this roster.
             available = False
             continue
+    # Optional comparisons must never starve other sheets of their progression.
+    if available:
+        try:
+            for check, wanted in ((comparison, comparisons), (feats, elections), (rosters, snapshots_with_lists)):
+                for current, sheet in wanted:
+                    try:
+                        current.update(check(sheet))
+                    except ValueError:
+                        continue
+            for current, keys, path in histories:
+                try:
+                    current["class_path"] = _timeline(keys, current["total"], path)
+                except _Unsupported:
+                    continue
+            for current, keys, sheet in additions:
+                try:
+                    groups = _fixed_lists(keys, current["total"], sheet, current["milestones"])
+                    if groups:
+                        current["fixed_lists"] = groups
+                except _Unsupported:
+                    continue
+            for current, keys, sheet in additions:
+                visible = current.get("selection", {})
+                for key, source in visible.items():
+                    if not any(g["state"] == "collection" for g in source["options"]):
+                        continue
+                    try:
+                        menu = _selection(keys, current["total"], frozenset(visible))[key]
+                        source["book"] = _book_gains(
+                            keys, current["total"], key, sheet, current["milestones"][key], menu
+                        )
+                    except _Unsupported:
+                        continue
+        except ApplicationStateConflictError:
+            pass
     return result

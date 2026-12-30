@@ -438,6 +438,31 @@ def test_document_creation(chat, surface):
     assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
 
 
+@pytest.mark.parametrize("kind,session", [("document", 33), ("document", None), ("lore", 33)])
+def test_new_page_uses_only_metadata_for_its_kind(chat, kind, session):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Session 33 Prep", kind=kind,
+                         session=session, session_literal="33" if session else None,
+                         background_campaigns=["C10"] if kind == "lore" else [],
+                         campaign="C20", markdown=OLD)
+    saved = chat.post("build", "Create a page for Session 33 Prep. " + OLD)
+    link = saved["saved_document"]
+    page = pages.snapshot_page(link["document_id"], world_id=WORLD)
+    assert page.markdown == OLD
+    assert page.metadata == pages.PageMetadata(document_class="lore" if kind == "lore" else None)
+    assert chat.post(repeat=True)["saved_document"] == link
+    assert chat.undo(saved) == chat.undo(saved)
+
+
+@pytest.mark.parametrize("metadata", [dict(session_literal="33"), dict(background_campaigns=["C10"])])
+def test_missing_material_cannot_supply_session_evidence(metadata):
+    from apps.live_control_server.services.conversation_document import _materialize
+    args = dict(mode="need_notes", title="", kind="document", session=None,
+                session_literal=None, background_campaigns=[], campaign=None, markdown="")
+    with pytest.raises(ValueError, match="A material request"):
+        _materialize(args | metadata, {})
+
+
 @pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview", "false_save", "mixed_question"])
 def test_document_no_effect(chat, mode):
     chat.vote = "write_document"

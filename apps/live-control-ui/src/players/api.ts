@@ -6,21 +6,47 @@ export interface EntryCheck {
   checks:Record<string,{mode:"all"|"any";fields:string[];met:boolean|null}>;
   candidates:Record<string,boolean|null>;
 }
+export interface Timeline {
+  minimum:number;
+  steps:[number,string,number,number][];
+  entries:{level:number;met:boolean|null;checks:EntryCheck["checks"]}[];
+}
 export interface SlotCapacity {
   shared:null|{owners:string[];held:true}|{owners:string[];rank:number;counts:(number|null)[]};
   independent:Record<string,[number,number]>;
 }
 export interface SourceChoices {
+  book?:{
+    level:number; pending:boolean;
+    groups:{tier:number;names:string[]}[];
+    gains:{level:number;title:string;count:number;optional:boolean;unresolved:boolean;groups:number[]}[];
+  };
   change?:{event:"advance"|"refresh";limit:"one"|"all"};
+  cantrip_change?:SourceChoices["change"];
   ceiling:number; prepared:number; cantrips:number;
   options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
 }
+export type ClassGrowth={pools:Record<string,number>} & (
+  {base:number;hold?:never}|{base:null;hold:"initial_source"|"score"|"fixed_below_minimum"}
+);
+export type ClassTraining={hold:"initial_source";values?:never}|
+  {hold?:never;values:Record<string,{value:number|null;sources:Record<string,string>}>};
 export interface ClassSchedule {
-  level:number; pending:boolean;
+  limits?:Record<string,{column:string;capacity:number}>;
+  level:number; pending:boolean; selected?:string; starting?:boolean;
   entries:{level:number;title:string;repeat:boolean}[];
 }
+type Values=Record<string,number>;
+export type EarnedGrowth={pools:Record<string,number>} & (
+  {base:number;history:[number,number,number,number][]}|{base:null;hold:"fixed_below_minimum"}
+);
+export type Advancement={entries?:Timeline["entries"];growth?:EarnedGrowth;scores:Values;modifiers:Values;
+  changes:{label:string;rank:number;increase:Values;scores:Values}[]};
+export type FeatRow={label:string;rank:number;source:string;variant:string|null};
+export type CoreSkills=Record<string,{sources:string[];value:number}>;
 export interface Snapshot {
-  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
+  progression?:{fixed_lists?:Record<string,{title:string;spells:string[]}[]>;spell_rosters?:Record<string,{prepared:string[];cantrips:string[]}>;class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills;
+    advancement?:Advancement;feats?:FeatRow[];training_awards?:{label:string;rank:number;items:string[]}[];training_pending?:boolean; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

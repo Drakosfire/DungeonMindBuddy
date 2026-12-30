@@ -765,6 +765,9 @@ def test_selected_page_metadata_isolated(tmp_path, monkeypatch, application_stat
 
 def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from types import SimpleNamespace
+
+    import psycopg
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from application_state.content import pages
     from application_state.agent_conversation.jev_retrieval_contract import (
         DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND,
@@ -790,9 +793,20 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
         fetches.append(set(revision_ids))
         return snapshot(self, artifact_ids=artifact_ids, revision_ids=revision_ids)
 
+    connect = psycopg.connect
+    connections = []
+
+    def count_core_connections(conninfo="", **options):
+        connection = connect(conninfo, **options)
+        if conninfo == record_core_dsn:
+            connections.append(connection)
+        return connection
+
     monkeypatch.setattr(view, "get_native_metadata_snapshot", track)
+    monkeypatch.setattr(psycopg, "connect", count_core_connections)
     kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
     assert {DIRECT_PAGE_PASSAGE_KIND, DIRECT_RECAP_PASSAGE_KIND} <= kinds
+    assert len(connections) == 2 and all(connection.closed for connection in connections)
     page_id, = [item.source_revision.source_revision_id for item in context.admitted_source_metadata
                 if item.origin.object_id == page.document_id]
     assert len(fetches[0]) == 2 and fetches[1:] == [{page_id}]
@@ -800,6 +814,13 @@ def test_page_offers_revalidate_only_page_revisions(tmp_path, monkeypatch, appli
     kinds = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
     assert DIRECT_PAGE_PASSAGE_KIND not in kinds and DIRECT_RECAP_PASSAGE_KIND in kinds
     assert fetches[1:] == [{page_id}, {page_id}]
+
+    def unavailable(_repo):
+        raise PersistenceUnavailableError("optional offer connection unavailable")
+
+    monkeypatch.setattr(type(context.repository), "reuse_native_source_read_connection", unavailable)
+    recovered = {choice.kind for choice in NativeBodyNavigation(adapter).offered()}
+    assert recovered == kinds
 
 
 def test_direct_page_cannot_use_whole_body_group(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
@@ -1550,3 +1571,77 @@ def test_incompatible_recap_does_not_extend(
         with pytest.raises(ValueError, match="extent changed"):
             publish()
     assert pending_document_search_work(world_id=world.world_id) == [work]
+
+
+@pytest.mark.parametrize("final", [True, False])
+def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, final):
+    from threading import RLock
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from psycopg.pq import TransactionStatus
+    from application_state.content import pages
+    from application_state.agent_conversation.native_corpus import native_corpus_search_handle, native_direct_source_handle
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services import corpus_source_navigation as navigation
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(tmp_path, provisioned=True, markdown="North.\n\nIndigo arrived.")
+    assert not reconcile_page_search(tmp_path, world_id=world.world_id, authorize_world=lambda _: None).pending
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
+    key, = context.direct_source_index
+    database = context.repository.record_database
+    opened = []
+    connect = database.connect
+
+    def observe():
+        conn = connect()
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(database, "connect", observe)
+    turn = SimpleNamespace(user_text="Indigo", graph_context_execution=None, graph_context_receipt=None)
+    turn.world_id = world.world_id
+    view = SimpleNamespace(turn=turn, authority=context.authority)
+    monkeypatch.setattr(navigation, "_navigation_view", lambda *args, **kw: view)
+    renewer = SimpleNamespace(_lock=RLock(), _turn=turn, _session=None)
+    budget = NativeRecapTransferBudget(lambda: context.access)
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn, renewer=renewer),
+                              native_corpus_context=context, reserve_recap_transfer=budget,
+                              recap_transfer_budget=budget)
+    nav = navigation.NativeBodyNavigation(adapter, view=view)
+    direct = native_direct_source_handle(context.authority, *key, passage_only=True)
+    digest = sha256(b"Indigo").hexdigest()
+    handles = [direct, native_corpus_search_handle(digest)]
+    if not final:
+        handles.append("native-body:later")
+    monkeypatch.setattr(nav, "offered", lambda **kw: [SimpleNamespace(handle=h) for h in handles])
+    monkeypatch.setattr(nav, "_source_choices", lambda: {direct: (key[:2], key[2], None)})
+    captured = []
+
+    def commit(method, **fields):
+        if method == "authorize_native_direct_sources":
+            return [SimpleNamespace(authority=context.authority, **fields["grants"][0])]
+        if method == "observe_native_direct_sources":
+            assert fields["authorize_following_search"] and fields["reads"][0]["result"] is not None
+            assert len(opened) == 2
+            if not final:
+                assert all(c.closed for c in opened)
+                raise RuntimeError("grant refused")
+            assert all(c.info.transaction_status == TransactionStatus.IDLE for c in opened)
+            pages.update_page(page.document_id, world_id=world.world_id,
+                              expected_revision=page.revision, status="discarded")
+            return [SimpleNamespace(event_id=uuid4(), query_sha256=digest)]
+        assert method == "observe_native_body_search"
+        captured.append(fields["capture"])
+
+    monkeypatch.setattr(nav, "_commit", commit)
+    if final:
+        nav.select(handles)
+        assert len(captured) == 1 and not captured[0].published_recaps
+    else:
+        with pytest.raises(RuntimeError, match="grant refused"):
+            nav.select(handles)
+        assert not captured
+    assert len(opened) == 2 and all(c.closed for c in opened)

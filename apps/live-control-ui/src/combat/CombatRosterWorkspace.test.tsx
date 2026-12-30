@@ -565,3 +565,41 @@ it("ends a local timing sample cleanly on cancellation or missing source",async(
   await waitFor(()=>expect(result.textContent).toBe("Sheet unavailable"));
   release();
 });
+
+it("warms unplaced saved readings and balances without asking for World items",async()=>{
+  const value=draft();
+  Object.assign(value.entities[0],{hp:15,mechanics_snapshot:null,player_sheet:{native_world_id:"n",pc_id:"p",revision:2,operation_id:"op",initiative_bonus:null}});
+  const record={pc_id:"p",revision:2,operation_id:"op",digest:"digest",
+    sheet:{...fromFields([]),name:"Scout",level:2,inventory:"Old rope",spellcasting:"Light"},created_at:"2026-01-01"};
+  vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"n",binding_version:4,sheets:[record]} as players.Catalog);
+  const reading=vi.spyOn(players,"readCharacter").mockResolvedValue(null);
+  const gear=vi.spyOn(combatApi,"readEncounterInventory").mockRejectedValue(Error("not placed"));
+  const allowances=vi.fn().mockResolvedValue({balances:[{label:"Action",key:"action",left:1}],active:true,rulings:[],locked:[]});
+  const page=(revision:number,pending=false)=><EncounterInventory.Provider value={{saved:{
+    world_id:"w",encounter_id:"e",revision,draft:value
+  } as CombatEncounterRecord}}>
+    <CombatRosterWorkspace draft={value} playerWorld="w" turnPending={pending} renderRow={row}
+      casting={{key:String(revision),allowances} as unknown as Casting}/>
+  </EncounterInventory.Provider>;
+  const {rerender}=render(page(1));
+  await waitFor(()=>expect(reading).toHaveBeenCalledOnce());
+  for(let i=0;i<2;i++){
+    fireEvent.click(screen.getByText("Project Bridge brute"));
+    expect(screen.getByRole("button",{name:"Action ready"})).toBeVisible();
+    expect(screen.getByText(/Place this encounter/)).toBeInTheDocument();
+    expect(screen.queryByText(/Loading spells|Checking turn/)).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Close projected statblock"}));
+  }
+  expect(allowances).toHaveBeenCalledOnce();
+  expect(reading).toHaveBeenCalledOnce();
+  rerender(page(1,true));
+  fireEvent.click(screen.getByText("Project Bridge brute"));
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+  allowances.mockResolvedValue({balances:[{label:"Action",key:"action",left:0}],active:true,rulings:[],locked:[]});
+  rerender(page(2));
+  expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
+  expect(await screen.findByRole("button",{name:"Action spent"})).toBeVisible();
+  expect(allowances).toHaveBeenCalledTimes(2);
+  expect(reading).toHaveBeenCalledTimes(2);
+  expect(gear).not.toHaveBeenCalled();
+});

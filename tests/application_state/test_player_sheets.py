@@ -293,3 +293,400 @@ def test_player_cleanup_rechecks_authority(application_state_dsn, change):
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
     assert source(scope, "scout", 1) == b"%PDF-same"
+
+def test_class_choice_revisions(application_state_dsn, monkeypatch):
+    import os
+    import json
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from apps.live_control_server.routes import players
+
+    import shutil
+
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed release")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    scope = Scope(world_id="test", native_world_id="one")
+    owner = SimpleNamespace(subject="example")
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((owner, scope, 1))
+    )
+    monkeypatch.setattr(players, "check", lambda *_: None)
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(
+        players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]}
+    )
+
+    def save(request):
+        return players.save(
+            None, "test", json.dumps(request).encode() + b"\n%PDF-test", True
+        )
+
+    sheet = dict(
+        name="Example",
+        level=6,
+        classes="Fighter 3 / Wizard 3",
+        extraction="manual",
+        abilities={"con": 14},
+    )
+    request = dict(
+        native_world_id="one",
+        binding_version=1,
+        graph_revision="r",
+        operation_id=str(uuid4()),
+        expected=0,
+        pc_id="pilot",
+        sheet=sheet,
+    )
+    original = save(request)
+    changed = dict(
+        sheet,
+        starting_class="wizard",
+        subclasses={"wizard": "evoker", "fighter": "champion"},
+    )
+    next_request = dict(request, operation_id=str(uuid4()), expected=1, sheet=changed)
+    current = save(next_request)
+    assert (
+        current.revision == 2
+        and save(next_request) == current
+        and save(request) == original
+    )
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(next_request, sheet=dict(changed, starting_class="fighter")))
+    assert history(scope, "pilot") == [current, original]
+    now, then = players.compare_progression(history(scope, "pilot"))
+    assert now["progression"]["growth"]["base"] == 44
+    assert then["progression"]["growth"]["hold"] == "initial_source"
+    for k in ("wizard", "fighter"):
+        assert now["progression"]["milestones"][k]["selected"]
+        assert then["progression"]["milestones"][k]["pending"]
+
+    path = dict(order=["wizard", "fighter"] * 3)
+    with pytest.raises(players.HTTPException) as mismatch:
+        save(dict(request, expected=2, operation_id=str(uuid4()),
+                  sheet=dict(changed, starting_class="fighter", class_path=path)))
+    assert mismatch.value.status_code == 422
+    assert history(scope, "pilot") == [current, original]
+    previous = [current, original]
+    for version, score in enumerate([None, 12, 13], 3):
+        obs = [] if score is None else [dict(rank=2, scores={"int": score, "dex": 13})]
+        update = dict(request, expected=version-1, operation_id=str(uuid4()),
+                      sheet=dict(changed, class_path=dict(path, observations=obs)))
+        revision = save(update)
+        assert save(update) == revision and revision.revision == version
+        previous.insert(0, revision)
+    snapshots = history(scope, "pilot")
+    assert snapshots == previous
+    views = players.compare_progression(snapshots)
+    assert [v["progression"]["class_path"]["entries"][0]["met"]
+            for v in views[:3]] == [True, False, None]
+    assert all("class_path" not in v["progression"] for v in views[3:])
+    assert all(v["progression"]["growth"]["base"] == 44 for v in views[:4])
+    assert save(request) == original
+
+    mixed = dict(changed, species="Gnome",background="Criminal",class_path=path)
+    from application_state.player_sheets import Sheet
+    initial = players.elective_choices.begin(Sheet(**mixed), None)
+    choices = dict(**initial["identity"], choices=[dict(
+        source="fighter_fighting_style", rank=2, choice="feat_archery")])
+    payload = dict(request, expected=5, operation_id=str(uuid4()),
+                   sheet=dict(mixed, elective_choices=choices))
+    selected = save(payload)
+    assert save(payload)==selected and selected.revision==6
+    stale = dict(payload,expected=6,operation_id=str(uuid4()),sheet=dict(
+        payload["sheet"],class_path=dict(order=["wizard"]*3+["fighter"]*3)))
+    with pytest.raises(players.HTTPException) as invalid:
+        save(stale)
+    assert invalid.value.status_code==422
+    fresh = dict(stale, sheet=dict(stale["sheet"], elective_choices=dict(
+        choices,choices=[dict(source="fighter_fighting_style",rank=4,choice="feat_defense")])))
+    corrected=save(fresh)
+    assert corrected.revision==7 and save(fresh)==corrected
+    revisions=history(scope,"pilot")
+    assert revisions==[corrected,selected,*previous]
+    views=players.compare_progression(revisions)
+    assert [(v["progression"]["feats"][-1]["rank"],v["progression"]["feats"][-1]["label"])
+            for v in views[:2]]==[(4,"Defense"),(2,"Archery")]
+    assert all("feats" not in v["progression"] for v in views[2:])
+
+    # Earned comparisons and an observed roll belong to this revision.
+    assignment=dict(program="4b2f46aa7e9de9463e34b7be0a52e77bf93f0fd06b44823206976fb56e660a90",
+        method="array",domain="background_criminal",
+        base=dict(strength=12,dexterity=8,constitution=15,intelligence=14,wisdom=10,charisma=13),
+        delta=dict(strength=0,dexterity=0,constitution=2,intelligence=1,wisdom=0,charisma=0))
+    earned=dict(fresh["sheet"],starting_scores=assignment)
+    ident=players.elective_choices.begin(Sheet(**{**earned,"elective_choices":None}),None)["identity"]
+    def revision(roll):
+        record=dict(**ident,choices=earned["elective_choices"]["choices"],gains=["fixed",roll,10,1,1])
+        return dict(fresh,expected=7,operation_id=str(uuid4()),sheet=dict(earned,elective_choices=record))
+    with pytest.raises(players.HTTPException) as wrong_die:
+        save(revision(7))
+    assert wrong_die.value.status_code==422
+    trial=revision(6)
+    saved=save(trial)
+    assert saved.revision==8 and save(trial)==saved
+    views=players.compare_progression(history(scope,"pilot"))
+    assert len(views)==8 and all("advancement" not in v["progression"] for v in views[1:])
+    latest=views[0]["progression"]
+    assert latest["advancement"]["growth"]["pools"]=={"6":3,"10":3}
+    assert latest["advancement"]["entries"][0]["met"] is False
+    assert latest["class_path"]["entries"][0]["met"] is None
+
+    # Only decisions are stored. A fixed tool is restored by the worker on replay.
+    from apps.live_control_server.services import training_grants
+    joining=dict(sheet,level=3,classes="Wizard 2 / Rogue 1",starting_class="wizard",
+        class_path=dict(order=["wizard","rogue","wizard"]),species="Gnome",background="Sage",
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10))
+    menu=training_grants.menu(Sheet(**joining))
+    picks=dict(program=menu["program"],owner=menu["owner"],domain=menu["domain"],
+        selected=["skill_arcana","skill_insight"],grants=dict(program=menu["grants"],awards=[
+            dict(source="rogue_multiclass/skill",rank=2,witness="",selected=["skill_stealth"]),
+            dict(source="rogue_expertise",rank=2,witness="",selected=["skill_stealth","skill_insight"]),
+            dict(source="wizard_scholar",rank=3,witness="",selected=["skill_arcana"])]))
+    write=dict(request,expected=8,operation_id=str(uuid4()),sheet=dict(joining,starting_skills=picks))
+    saved=save(write)
+    assert saved.revision==9 and save(write)==saved
+    moved=dict(request,expected=9,operation_id=str(uuid4()),sheet=dict(
+        write["sheet"],class_path=dict(order=["wizard","wizard","rogue"])))
+    with pytest.raises(players.HTTPException) as rejected:
+        save(moved)
+    assert rejected.value.status_code==422
+    pages=players.compare_progression(history(scope,"pilot"))
+    assert len(pages)==9 and "training_awards" not in pages[1]["progression"]
+    assert pages[0]["progression"]["training_awards"][1]["items"]==["Thieves' Tools"]
+    assert pages[0]["progression"]["core_skills"]["Stealth"]["value"]==6
+
+
+def test_starting_score_revisions(application_state_dsn, monkeypatch):
+    import os
+    import json
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from apps.live_control_server.routes import players
+
+    import shutil
+
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed release")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    scope = Scope(world_id="test", native_world_id="one")
+    owner = SimpleNamespace(subject="example")
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((owner, scope, 1))
+    )
+    monkeypatch.setattr(players, "check", lambda *_: None)
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(
+        players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]}
+    )
+
+    def save(request):
+        return players.save(
+            None, "test", json.dumps(request).encode() + b"\n%PDF-test", True
+        )
+
+    from apps.live_control_server.services.starting_scores import options, construct
+    from application_state.player_sheets import StartingScores
+
+    profile = options()
+
+    def revision(order, expected):
+        assignment = StartingScores(
+            program=profile["program"],
+            method="array",
+            domain="background_acolyte",
+            delta=profile["domains"]["background_acolyte"]["adjustments"][order],
+            base=dict(zip(profile["axes"], [8, 14, 13, 15, 12, 10], strict=True)),
+        )
+        sheet = construct(assignment)
+        del sheet["remaining"]
+        sheet.update(
+            name="Pilot",
+            level=1,
+            classes="Wizard 1",
+            extraction="manual",
+            starting_scores=assignment.model_dump(mode="json"),
+        )
+        return dict(
+            native_world_id="one",
+            binding_version=1,
+            graph_revision="r",
+            pc_id="pilot",
+            operation_id=str(uuid4()),
+            expected=expected,
+            sheet=sheet,
+        )
+
+    first, second = revision(0, 0), revision(1, 1)
+    before = save(first)
+    after = save(second)
+    assert save(first) == before and save(second) == after
+    assert history(scope, "pilot") == [after, before]
+    assert after.sheet.starting_scores != before.sheet.starting_scores
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(second, sheet=first["sheet"]))
+
+    from apps.live_control_server.services.starting_skills import options as training
+
+    menu = training("Wizard 1", 1, "Acolyte")
+    third = revision(1, 2)
+    third["sheet"].update(
+        skills={"Insight": 7},
+        starting_skills=dict(
+            program=menu["program"], owner=menu["owner"], domain=menu["domain"],
+            selected=["skill_arcana", "skill_insight"],
+        ),
+    )
+    trained = save(third)
+    fourth = revision(1, 3)
+    fourth["sheet"].update(
+        skills={"Insight": 7},
+        starting_skills=dict(
+            third["sheet"]["starting_skills"], selected=["skill_arcana", "skill_history"]
+        ),
+    )
+    corrected = save(fourth)
+    assert save(fourth) == corrected and save(third) == trained
+    assert save(first) == before
+    latest, earlier, *rest = players.compare_progression(history(scope, "pilot"))
+    assert earlier["progression"]["core_skills"]["Insight"]["sources"] == ["Acolyte", "Wizard"]
+    assert latest["progression"]["core_skills"]["Insight"]["sources"] == ["Acolyte"]
+    assert latest["sheet"]["skills"] == earlier["sheet"]["skills"] == {"Insight": 7}
+    assert all("core_skills" not in row["progression"] for row in rest)
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(fourth, sheet=third["sheet"]))
+
+    from apps.live_control_server.services.training_grants import menu as grants
+
+    fifth = revision(1, 4)
+    base = fourth["sheet"]["starting_skills"]
+    profile = grants(corrected.sheet)
+    origin = dict(source="human_skillful", rank=0, witness="", selected=["skill_history"])
+    award = dict(source="wizard_scholar", rank=2, witness="", selected=["skill_history"])
+
+    def choose(*awards):
+        return dict(base, grants=dict(program=profile["grants"], awards=list(awards)))
+
+    fifth["sheet"].update(species="Human", starting_skills=choose(origin), skills={"Insight": 7})
+    human = save(fifth)
+    advanced = dict(fifth["sheet"], level=2, classes="Wizard 2")
+    del advanced["starting_scores"]
+    sixth = dict(fifth, operation_id=str(uuid4()), expected=5, sheet=advanced)
+    with pytest.raises(players.HTTPException) as exc:
+        save(sixth)
+    assert exc.value.status_code == 422
+    advanced["starting_skills"] = choose(origin, award)
+    scholar = save(sixth)
+    assert save(sixth) == scholar and save(fifth) == human and save(third) == trained
+    latest, previous, *rest = players.compare_progression(history(scope, "pilot"))
+    assert latest["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human", "Scholar"]
+    assert previous["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human"]
+    assert latest["sheet"]["skills"] == previous["sheet"]["skills"] == {"Insight": 7}
+    assert all("training_awards" not in row["progression"] for row in rest)
+
+    from apps.live_control_server.services.elective_choices import inspect
+
+    identity = inspect(scholar.sheet)["identity"]
+    picks = [dict(source="human_versatile", rank=0, choice="feat_alert"),
+             dict(source="wizard_ability_feat", rank=4, choice="feat_grappler")]
+    promoted = dict(advanced, classes="Wizard 4", level=4, elective_choices=dict(**identity, choices=picks))
+    seventh = dict(sixth, operation_id=str(uuid4()), expected=6, sheet=promoted)
+    with pytest.raises(players.HTTPException) as exc:
+        save(seventh)
+    assert exc.value.status_code == 422
+    picks[1]["scores"] = {"str": 13}
+    earned = save(seventh)
+    assert save(seventh) == earned and save(sixth) == scholar
+    latest, *prior = players.compare_progression(history(scope, "pilot"))
+    assert [v["label"] for v in latest["progression"]["feats"]] == ["Magic Initiate", "Alert", "Grappler"]
+    assert all("feats" not in row["progression"] for row in prior)
+    assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
+    assert latest["progression"]["core_skills"]["History"]["sources"] == ["Wizard", "Human", "Scholar"]
+
+    # Reconstruct from the original assignment without importing the later observation.
+    from apps.live_control_server.services import score_history
+    selected = [picks[0], dict(source="wizard_ability_feat", rank=4,
+                              choice="feat_ability_score_improvement", increase={"int": 2})]
+    baseline = fifth["sheet"]["starting_scores"]
+    rebuilt = dict(promoted, starting_scores=baseline,
+                   elective_choices=dict(**identity, advances=score_history._PROGRAM, choices=selected))
+    eighth = dict(seventh, operation_id=str(uuid4()), expected=7, sheet=rebuilt)
+    selected[1]["increase"]["int"] = 3
+    with pytest.raises(players.HTTPException) as exc:
+        save(eighth)
+    assert exc.value.status_code == 422
+    selected[1]["increase"]["int"] = 2
+    replay = save(eighth)
+    assert save(eighth) == replay and save(seventh) == earned and save(fifth) == human
+    latest, *prior = players.compare_progression(history(scope, "pilot"))
+    path = latest["progression"]["advancement"]
+    assert path["scores"]["int"] == latest["sheet"]["abilities"]["int"] + 2
+    assert path["changes"][0]["increase"] == {"int": 2}
+    assert latest["sheet"]["abilities"] == prior[0]["sheet"]["abilities"]
+    assert all("advancement" not in row["progression"] for row in prior)
+
+    # Optional observations belong to this revision only. Printed HP stays independent.
+    growth_choices = [selected[0], dict(selected[1], increase={"con": 2})]
+    observations = dict(rebuilt["elective_choices"], choices=growth_choices)
+    observed = dict(rebuilt, max_hp=40, current_hp=9, elective_choices=observations)
+    ninth = dict(eighth, operation_id=str(uuid4()), expected=8, sheet=observed)
+    for wrong in ([1, 1], [7, 1, 1], [0, 1, 1]):
+        observations["gains"] = wrong
+        with pytest.raises(players.HTTPException) as exc:
+            save(ninth)
+        assert exc.value.status_code == 422
+    observations["gains"] = ["fixed", 1, 1]
+    verified = save(ninth)
+    assert save(ninth) == verified and save(eighth) == replay
+    observations["gains"] = [1, 1, 1]
+    with pytest.raises(ApplicationStateConflictError):
+        save(ninth)
+    latest, prior, *_ = players.compare_progression(history(scope, "pilot"))
+    assert latest["sheet"]["elective_choices"]["gains"] == ["fixed", 1, 1]
+    assert latest["sheet"]["max_hp"] == 40 and latest["sheet"]["current_hp"] == 9
+    assert "growth" not in prior["progression"]["advancement"]
+    assert latest["progression"]["advancement"]["growth"] == {
+        "pools": {"6": 4}, "base": 20,
+        "history": [[2, 5, 0, 12], [3, 2, 0, 14], [4, 2, 4, 20]],
+    }
+    # Replay the minimum case through a fresh snapshot using the printed die.
+    low = dict(baseline, base=dict(baseline["base"], constitution=8, strength=13))
+    tenth = dict(ninth, expected=9, operation_id=str(uuid4()), sheet=dict(observed, starting_scores=low))
+    revised = save(tenth)
+    assert save(tenth) == revised
+    latest, previous, *_ = players.compare_progression(history(scope, "pilot"))
+    assert latest["progression"]["advancement"]["growth"]["history"][-1] == [4, 1, 4, 12]
+    assert previous["progression"]["advancement"]["growth"]["base"] == 20
+
+
+    # A complete source list survives retries and remains separate from printed facts.
+    mixed = dict(name="Pilot", level=3, classes="Wizard 1 / Sorcerer 2",
+                 extraction="manual", spellcasting="Printed spell")
+    menus = players.spell_rosters.menu(mixed["classes"], 3)
+    def observation(owner, offset):
+        menu = menus["sources"][owner]
+        spells = [o["id"] for o in menu["options"] if o["tier"]]
+        free = [o["id"] for o in menu["options"] if not o["tier"]]
+        picks = dict(rank=menu["rank"], program=menus["program"],
+                     cantrips=free[:menu["cantrips"]],
+                     prepared=spells[offset:offset+menu["prepared"]])
+        if menu["book"]:
+            picks["collection"] = picks["prepared"]
+        return picks
+
+    lists = dict(wizard=observation("wizard", 0), sorcerer=observation("sorcerer", 0))
+    eleventh = dict(tenth, expected=10, operation_id=str(uuid4()), sheet=dict(mixed, spell_rosters=lists))
+    recorded = save(eleventh)
+    other = dict(lists, wizard=observation("wizard", 1))
+    twelfth = dict(eleventh, expected=11, operation_id=str(uuid4()), sheet=dict(mixed, spell_rosters=other))
+    changed = save(twelfth)
+    assert save(eleventh) == recorded and save(twelfth) == changed
+    with pytest.raises(ApplicationStateConflictError):
+        save(dict(eleventh, sheet=twelfth["sheet"]))
+    latest, previous, prior, *_ = players.compare_progression(history(scope, "pilot"))
+    assert "spell_rosters" not in prior["sheet"]
+    assert latest["sheet"]["spellcasting"] == previous["sheet"]["spellcasting"] == "Printed spell"
+    now, then = (r["progression"]["spell_rosters"] for r in (latest, previous))
+    assert now["wizard"] != then["wizard"] and now["sorcerer"] == then["sorcerer"]

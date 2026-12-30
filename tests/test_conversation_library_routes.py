@@ -377,6 +377,9 @@ def test_conversation_warmup_only_after_authorized_newest_page(client, monkeypat
         "apps.live_control_server.services.plan_jev_harness",
         "apps.live_control_server.services.play_jev_harness",
         "apps.live_control_server.services.conversation_graph_write",
+        "apps.live_control_server.services.conversation_document_edit",
+        "apps.live_control_server.services.native_authored_references",
+        "application_state.agent_conversation.native_plan_session",
     }.issubset(warmup._MODULES)
     name = warmup._MODULES[0]
     modules = {}

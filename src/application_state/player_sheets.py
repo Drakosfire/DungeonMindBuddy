@@ -32,10 +32,100 @@ class Record(BaseModel):
     )
 
 
+class StartingScores(Record):
+    """Private observations tied to one assignment program and sheet revision."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    method: Literal["array", "budget", "roll"]
+    domain: Name
+    base: dict[Name, Count] = Field(min_length=1, max_length=40)
+    delta: dict[Name, Count] = Field(min_length=1, max_length=40)
+    rolls: list[Annotated[list[Count], Field(min_length=1, max_length=100)]] | None = Field(
+        default=None, min_length=1, max_length=40, exclude_if=lambda v: v is None
+    )
+
+
+class TrainingAward(Record):
+    source: Name
+    rank: Count
+    witness: Text
+    selected: list[Name] = Field(min_length=1, max_length=80)
+
+
+class TrainingGrants(Record):
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    awards: list[TrainingAward] = Field(max_length=80)
+
+
+class StartingSkills(Record):
+    """Selected keys only. The admitted worker derives contributions per revision."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    owner: Name
+    domain: Name
+    selected: list[Name] = Field(min_length=1, max_length=40)
+    grants: TrainingGrants | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class ElectivePick(Record):
+    source: Name
+    rank: Count
+    choice: Name
+    variant: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    increase: dict[Ability, Count] | None = Field(default=None, min_length=1, exclude_if=lambda v: v is None)
+    # Only observations made at this award can establish its prerequisites.
+    scores: dict[Ability, Count] = Field(default_factory=dict, exclude_if=lambda v: not v)
+
+
+class ElectiveChoices(Record):
+    # In acquisition order after the initial level. Never store derived totals.
+    gains: list[Literal["fixed"] | Annotated[int, Field(strict=True, gt=0, le=65535)]] | None = Field(
+        default=None, min_length=1, max_length=19, exclude_if=lambda v: v is None
+    )
+    advances: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = Field(default=None, exclude_if=lambda v: v is None)
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    owner: Name
+    domain: Name
+    species: Name
+    choices: list[ElectivePick] = Field(max_length=80)
+
+
+class EntryObservation(Record):
+    rank: Annotated[int, Field(strict=True, ge=2, le=20)]
+    scores: dict[Ability, Count] = Field(min_length=1)
+
+
+class ClassPath(Record):
+    """Order by total level. Only directly reported facts belong here."""
+
+    order: list[Name] = Field(min_length=2, max_length=20)
+    observations: list[EntryObservation] = Field(default_factory=list, max_length=19)
+
+
+class SpellRoster(Record):
+    """Positive observations from one class at a single local level."""
+
+    program: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    rank: Annotated[int, Field(strict=True, ge=1, le=20)]
+    cantrips: list[Name] = Field(max_length=32)
+    prepared: list[Name] = Field(min_length=1, max_length=64)
+    collection: list[Name] | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+
+
 class Sheet(Record):
+    spell_rosters: dict[Name, SpellRoster] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
+    class_path: ClassPath | None = Field(default=None, exclude_if=lambda v: v is None)
     name: Name
     player: Text = ""
     classes: Text = ""
+    # Omitted observations must preserve pre-existing serialized retries.
+    elective_choices: ElectiveChoices | None = Field(default=None, exclude_if=lambda v: v is None)
+    starting_skills: StartingSkills | None = Field(default=None, exclude_if=lambda v: v is None)
+    starting_scores: StartingScores | None = Field(default=None, exclude_if=lambda v: v is None)
+    starting_class: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    subclasses: dict[Name, Name] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     level: Annotated[int, Field(strict=True, ge=1, le=20)] | None
     species: Text = ""
     background: Text = ""

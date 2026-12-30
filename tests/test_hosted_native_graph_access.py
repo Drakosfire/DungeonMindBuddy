@@ -9158,6 +9158,81 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
     assert hosted.client.request("GET", path, session=session).status_code == expected
     assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    calls = []
+    monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
+    query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)
+    choices = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=query)
+    assert choices.status_code == expected
+    if expected == 200:
+        assert choices.headers["cache-control"] == "no-store"
+        stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
+        assert stale.status_code == 409
+    assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    comparisons = []
+    monkeypatch.setattr(players.spell_rosters, "compare_change", lambda body: comparisons.append(body.owner) or {})
+    sample = dict(rank=3, program="b"*64, cantrips=[], prepared=["x"])
+    def check_spells(version, event="refresh", identity=session):
+        return hosted.client.request("POST", path + "/class-options", session=identity, origin=FRONTEND_ORIGIN,
+            json={**query,"binding_version":version,"view":"compare_spells","owner":"pilot","moment":event,"before":sample,"after":sample})
+    assert check_spells(1, identity=None).status_code == 401
+    assert comparisons == []
+    compared = check_spells(1)
+    assert compared.status_code == expected
+    if expected == 200:
+        assert compared.headers["cache-control"] == "no-store"
+        assert check_spells(2).status_code == 409
+        assert check_spells(1,"unknown").status_code == 422
+    assert comparisons == (["pilot"] if expected == 200 else [])
+    spell_checks = []
+    monkeypatch.setattr(players.spell_rosters, "menu", lambda *a: spell_checks.append(a) or {"sources": {}})
+    def menus(version, **extra):
+        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+            json=dict(query, view="spells",binding_version=version,**extra))
+    menu = menus(1)
+    assert menu.status_code == expected
+    if expected == 200:
+        assert menu.headers["cache-control"] == "no-store" and menu.json() == {"sources": {}}
+        assert menus(2).status_code == 409
+        assert menus(1,class_path=dict(order=["pilot","scout"])).status_code == 422
+        assert hosted.client.request(
+            "POST",path+"/starting-skills",session=session,origin=FRONTEND_ORIGIN,
+            json=dict(query,classes="Wizard 1",level=1,view="spells",background="Sage"),
+        ).status_code == 422
+    assert spell_checks == ([("Pilot 3", 3)] if expected == 200 else [])
+    paths = []
+    monkeypatch.setattr(players, "compare_path", lambda _, level, history: paths.append((level, history.order)) or {})
+    def check_order(version):
+        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+            json=dict(query, classes="Scout 1 / Pilot 2", binding_version=version,
+                      class_path=dict(order=["pilot","scout","pilot"])))
+    checked = check_order(1)
+    assert checked.status_code == expected
+    if expected == 200:
+        assert checked.headers["cache-control"] == "no-store"
+        assert check_order(2).status_code == 409
+    assert paths == ([(3, ["pilot","scout","pilot"])] if expected == 200 else [])
+    def scores(version):
+        return hosted.client.request("POST", path + "/starting-scores", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version))
+    def skills(version):
+        return hosted.client.request("POST", path + "/starting-skills", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version, classes="Wizard 1", level=1, background="Sage"))
+    def feats(version):
+        return hosted.client.request("POST", path + "/elective-choices", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version, classes="Wizard 1", level=1, background="Sage", species="Human"))
+    monkeypatch.setattr(players.elective_choices, "begin", lambda *_: {"feats":[]})
+    awards = feats(1)
+    assert awards.status_code == expected
+    if expected == 200:
+        assert awards.headers["cache-control"] == "no-store"
+        assert feats(2).status_code == 409
+    training = skills(1)
+    assert training.status_code == expected
+    if expected == 200:
+        assert training.headers["cache-control"] == "no-store"
+        assert skills(2).status_code == 409
+    result = scores(1)
+    assert result.status_code == expected
+    if expected == 200:
+        assert result.headers["cache-control"] == "no-store"
+        assert scores(2).status_code == 409
     inventory_path = path + "/inventory"
     assert hosted.client.request("GET", inventory_path + "?pc_id=test&revision=1&native_world_id=test&binding_version=1", session=session).status_code == expected
     correction = dict(pc_id="test", revision=1, native_world_id="test", binding_version=1, campaign="", graph_revision="r", expected=0,

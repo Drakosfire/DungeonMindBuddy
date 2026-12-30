@@ -12,6 +12,76 @@ separate citations in a fresh conversation. Test conversation cleanup is
 verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
+## Corpus ingestion v1.1 · production replacement in progress
+
+The GM should be able to process one saved page and see qualified claims
+with the correct sources, including earlier campaign events. Preserve
+existing manual edits, campaign isolation, held proposals and historical reads.
+
+1. **Reader and admission.** [The reader](../../src/graph_memory/extraction/corpus_reader/reader.py)
+   receives already authorized immutable Markdown revisions. It checks World,
+   campaign, source digest and order before dispatch. Recaps use current-only
+   questions followed by one extraction with earlier same-campaign sources.
+   References use one extraction with whole earlier sections selected newest
+   first within the frozen 32 KiB history allowance. This reproduces the tested
+   reference budget. Older sections may be absent. It does not limit the current
+   source or imply completeness. The reader keeps visible link labels and
+   excludes imported metadata headers, HTML comments, inline destinations
+   and Markdown link definitions. The source owner still opens the original
+   line bytes. This is not a filter for private text pasted into visible prose.
+   Revisit the allowance if a production source
+   needs an omitted section.
+2. **Saved-document processing and publication.** Supply exact revisions under
+   the existing processing lease. Verify the provider wire, retry recovery,
+   evidence registration, target freshness and readback through the product.
+   [Document support](../../apps/live_control_server/services/corpus_support.py)
+   binds an ordered set of admitted pages to one graph revision. Callers select
+   eligible history. The fence checks each page’s storage owner independently,
+   then requires earlier, distinct sessions from the same narrative campaign
+   for recaps. It locks all selected pages in document order for first
+   dispatch. An acknowledged graph write can replay without a second dispatch.
+   A single withdrawn receipt cannot recover a multi-page write. Keep an
+   unresolved packet for reconciliation in that case. The
+   [two-store regression](../../tests/test_automatic_record_document.py) covers
+   edits between preparation and commit, missing pages and lost replies.
+   [Claim preparation](../../apps/live_control_server/services/corpus_claim_writer.py)
+   takes the admitted finding and its cited pages. It checks each line
+   against the immutable input, then uses the actual registered evidence IDs
+   to distinguish current and earlier support. The GM-visible statement
+   carries its typed fields in the summary’s World context. The unmodified
+   response, question answers and blocked links stay with the reader.
+   A report records what the source reports. Hypotheses and proposals use
+   belief and plan modes. Only observed events get an occurrence anchor.
+   A history claim is separate from the events it compares. Approved local
+   reference links remain scoped to the source. They are not durable entity
+   IDs. Claim preparation neither resolves identities nor places events on
+   a timeline. The caller must journal the exact packet before dispatch.
+   Production defaults to Terra for newly requested signed processing on
+   record-backed Worlds. Set `DMB_CORPUS_READER=legacy` to roll back new
+   requests. Snapshot Worlds retain the previous route and retries retain
+   the original reservation, including after rollback.
+   The worker reads earlier eligible recaps in the same campaign, omitting
+   ambiguous duplicate sessions. Reference pages currently run independently.
+   Each reply is retained before the next stage. A lost provider acknowledgement
+   requires inspection. A lost graph acknowledgement reopens the journal.
+   Anonymous imports, existing pages and the historical migration remain separate.
+3. **Existing World cutover.** Reconcile saved pages, duplicate recaps,
+   existing identities, manual relationships and source visibility on an
+   isolated copy. Require paired recovery, a verified parent and signed-in
+   acceptance before replacing the serving graph.
+
+Step 1 changes no live worker. Its [focused tests](../../tests/test_corpus_reader.py)
+exercise the request and response boundary. The private replay decoded 172
+saved responses. All 3,866 admitted records, their evidence sets and 1,623
+related assertion pairs matched. The same 18 records and one edge stayed held.
+The response remains available for audit. Only qualified findings and their
+validated related IDs are eligible for translation. Never use raw model links
+or treat name equality as proof of identity.
+
+Fresh requests keep revision hashes, storage paths and run IDs off the model
+wire. The cue stage selects local line IDs instead of transcribing quotes.
+This changes the production request. Replay establishes admission parity only.
+
 ## Current follow-up · vocabulary consistency
 
 **Migrated and verified 2026-12-28.** [World vocabulary results and recovery](../Reports/REPORT-world-vocabulary.md#production-cutover) cover canonical producers, Core 0055, profile 5, the live copy comparison, history and signed-in inventory. Zero current terms still need replacement. Preserve the 209 historical endpoint exceptions until narrower evidence supports a decision. Old descriptors remain for historical reads and receipt verification only.

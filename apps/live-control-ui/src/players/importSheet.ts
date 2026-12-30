@@ -6,7 +6,25 @@ export const skills = ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "
   "Persuasion", "Religion", "Sleight of Hand", "Stealth", "Survival"];
 export const senses = ["Perception", "Insight", "Investigation"];
 export type Stats = Record<string, number | null>;
+export const scoreMethods={array:"Standard array",budget:"Point buy",roll:"Rolled"};
+export type Assignment={
+  program:string;method:keyof typeof scoreMethods;domain:string;
+  base:Record<string,number>;delta:Record<string,number>;rolls?:number[][];
+};
+export type TrainingAward={source:string;rank:number;witness:string;selected:string[]};
+export type TrainingChoice={program:string;owner:string;domain:string;selected:string[];
+  grants?:{program:string;awards:TrainingAward[]}};
+export type PickAward={source:string;rank:number;choice:string;variant?:string;increase?:Record<string,number>;scores?:Record<string,number>};
+export type Gain="fixed"|number;
+export type Election={program:string;gains?:Gain[];advances?:string;owner:string;domain:string;species:string;choices:PickAward[]};
+export type SpellRoster={program:string;rank:number;cantrips:string[];prepared:string[];collection?:string[]};
 export interface Sheet {
+  spell_rosters?:Record<string,SpellRoster>;
+  elective_choices?:Election;
+  starting_skills?:TrainingChoice;
+  starting_scores?:Assignment;
+  class_path?:{order:string[];observations:{rank:number;scores:Record<string,number>}[]};
+  starting_class?:string; subclasses?:Record<string,string>;
   name: string; player: string; level: number | null; classes: string; species: string; background: string;
   ac: number | null; max_hp: number | null; current_hp: number | null; initiative: number | null;
   speed: string; proficiency: number | null; abilities: Stats; saves: Stats; skills: Stats; senses: Stats;

@@ -1,6 +1,6 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
-from contextlib import ExitStack, closing, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
@@ -315,6 +315,16 @@ def _navigation_query(turn):
     return turn.graph_context_receipt.native_query
 
 
+@contextmanager
+def _direct_transport(source_session, *, retain_for_search):
+    with ExitStack() as direct:
+        yield direct
+        if retain_for_search:
+            # Only idle Core connections survive the direct group. The next
+            # search still needs its committed grant and fresh transactions.
+            source_session.callback(direct.pop_all().close)
+
+
 class NativeBodyNavigation:
     """Native source navigation over committed choices and verified passages."""
     def __init__(self, adapter, *, view=None):
@@ -360,19 +370,9 @@ class NativeBodyNavigation:
             from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
             from ..integrations.dungeonmind.native_corpus_source import _registry_page
-            from ..integrations.dungeonmind.native_source_coverage import current_page_passages
 
-            items = context.admitted_source_metadata
+            items = context.source_offer_metadata()
             self._page_handles = set()
-            page_pairs = {
-                (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
-                for item in items if _registry_page(item)
-            }
-            if page_pairs:
-                pages = current_page_passages(context, offered_pairs=page_pairs)[0] if context.record_catalog else {}
-                items = tuple(item for item in items if not _registry_page(item) or (
-                    item.source_artifact.source_artifact_id, item.source_revision.source_revision_id
-                ) in pages)
             labels = source_display_metadata(items, context.authority)
             from application_state.agent_conversation.native_play_source_settlement import is_comparison_page
             turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
@@ -685,7 +685,7 @@ class NativeBodyNavigation:
                 if not named_bound:
                     cutoff_balance_request = turn.user_text
             with ExitStack() as transport:
-                # Reuse connections only for this authorized search. Core still
+                # Borrow any adjacent direct connections. Core still
                 # opens fresh transactions for each authority and release check.
                 if getattr(context, "record_catalog", False):
                     repo = context.repository
@@ -1153,7 +1153,9 @@ class NativeBodyNavigation:
             if is_direct:
                 reads = []
                 try:
-                    with ExitStack() as direct_scope:
+                    retain = (context.record_catalog and index + len(direct_group) == len(handles) - 1
+                              and handles[-1] == search_handle and search_handle in offered)
+                    with _direct_transport(source_session, retain_for_search=retain) as direct_scope:
                         batch = DirectNativeSourceBatch(
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),

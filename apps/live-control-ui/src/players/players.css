@@ -195,3 +195,32 @@
 .pc .sheet-spells .pc-choices,.pc .pc-choices>details{border:0;margin:4px 0;padding:0}
 .pc .pc-choices>details{padding-left:.8em}
 .pc .pc-choices>summary,.pc .pc-choices>details>summary{font:inherit;font-weight:600;color:#812f27}
+
+.pc dialog .pc-score>summary,.pc dialog .pc-fields .pc-choices>summary{color:var(--gold)}
+.pc-score .pc-row{margin:8px 0;gap:5px}
+.pc-score button{font-size:13px;padding:6px 9px}
+.pc-score button[aria-pressed=true]{color:var(--gold);border-color:currentColor}
+.pc-score-grid,.pc-score-origin{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:0 8px}
+.pc-score-origin{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.pc-score :is(select,input){width:100%;padding:7px}
+.pc .pc-score-source{color:#674220;font-size:13px}
+
+.pc-skill-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:4px 8px;margin:8px 0}
+.pc dialog .pc-skill-list label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ui-text-primary);min-height:32px;cursor:pointer}
+.pc dialog .pc-skill-list input{width:auto}
+.pc dialog .pc-skill-list label:has(input:disabled){cursor:default;color:var(--quiet)}
+
+.pc-path,.pc-before-entry{margin:.5em 0;overflow-wrap:anywhere}
+.pc .pc-path .pc-row{gap:6px;margin:.4em 0}
+.pc-entry-values{display:flex;flex-wrap:wrap;gap:8px}
+.pc .pc-entry-values label{font-size:.85em;width:5em}
+.pc .pc-entry-values input{margin:.15em 0}
+
+.pc .pc-spell-options{max-height:min(17em,38vh);overflow-y:auto;overscroll-behavior:contain}
+.pc .pc-spell-picker label{display:flex;align-items:center;gap:.45em;line-height:1.25;padding:.24em 0}
+.pc .pc-spell-picker input[type="checkbox"]{width:auto;margin:0;flex:none}
+.pc .pc-spell-options small{margin-left:auto;white-space:nowrap}
+.pc .pc-spell-picker .pc-row{margin-top:.5em}
+.pc .pc-spell-picker>small{display:block;margin:.25em 0;color:var(--gold);overflow-wrap:anywhere}
+.pc .pc-spell-picker button{padding:.2em .5em;min-height:28px;font-size:.92em}
+.pc .pc-spell-picker .pc-row{gap:5px}

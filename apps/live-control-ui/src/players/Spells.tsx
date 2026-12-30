@@ -45,15 +45,51 @@ function ChoiceList({group}:{group:SourceChoices["options"][number]}){
   </details>;
 }
 
+export function ReplacementRules({label,source}:{label:string;source:Pick<SourceChoices,"change"|"cantrip_change">}){
+  const {change,cantrip_change}=source;
+  const when=(event:"refresh"|"advance")=>event==="refresh"?"After a Long Rest":"When you gain a "+label+" level";
+  const free=cantrip_change?.limit==="one"?"up to one cantrip":"any number of cantrips";
+  const leveled=change?.limit==="one"?"up to one prepared spell":"any number of prepared spells";
+  return <>
+    {cantrip_change&&cantrip_change.event!==change?.event&&<div><small>{when(cantrip_change.event)}, you can replace {free}.</small></div>}
+    {change&&<div><small>{when(change.event)}, you can replace {leveled}{change.event===cantrip_change?.event?" and "+free:""}.</small></div>}
+  </>;
+}
+
+function BookGains({label,book}:{label:string;book:NonNullable<SourceChoices["book"]>}){
+  const [history,setHistory]=useState(false);
+  const show=(gain:typeof book.gains[number],index:number)=>{
+    const {level,title,count,optional,unresolved,groups}=gain;
+    if(unresolved)return <div key={index}><small>{title} · Level {level} · Ask the GM whether the new spell level also grants an extra pick.</small></div>;
+    return <details className="pc-choices" key={index}>
+      <summary>{title} · {optional?"May add":"Add"} {count} {count===1?"spell":"spells"}</summary>
+      {groups.map(i=><ChoiceList key={i} group={{...book.groups[i],state:"ordinary"}}/>)}
+    </details>;
+  };
+  const earlier=book.gains.filter(g=>g.level<book.level);
+  const levels=Array.from(new Set(earlier.map(g=>g.level))).sort((a,b)=>b-a);
+  return <details className="pc-choices">
+    <summary>Spellbook · {label} level {book.level}</summary>
+    <small>Eligible additions at each level. Your actual picks may differ.</small>
+    {book.gains.filter(g=>g.level===book.level).map(show)}
+    {book.pending&&<div><small>Choose a subclass in Players to include its benefits.</small></div>}
+    {!!levels.length&&<details className="pc-choices" onToggle={e=>{if(e.target===e.currentTarget)setHistory(e.currentTarget.open);}}>
+      <summary>Earlier levels</summary>
+      {history&&levels.map(level=><details className="pc-choices" key={level}>
+        <summary>{label} level {level}</summary>
+        {earlier.filter(g=>g.level===level).map(show)}
+      </details>)}
+    </details>}
+  </details>;
+}
+
 function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
-  const {change}=source;
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
     <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
-    {change&&<div><small>
-      {change.event==="refresh"?"After a Long Rest":"When you gain a "+label+" level"}, you can replace {change.limit==="one"?"up to one prepared spell":"any number of prepared spells"}.
-    </small></div>}
+    <ReplacementRules label={label} source={source}/>
+    {source.book&&<BookGains label={label} book={source.book}/>}
     <div><small>Class list only. Other grants apply separately.</small></div>
     {source.options.map(group=><ChoiceList key={group.state+":"+group.tier} group={group}/>)}
   </details>;
@@ -78,7 +114,10 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   const capacity=record&&record.progression?.total===record.sheet.level?record.progression?.capacity:undefined;
-  if(!rows.length&&!lines.length&&!capacity)return null;
+  const lists=record&&record.progression?.total===record.sheet.level?record.progression?.spell_rosters:undefined;
+  const additions=record&&record.progression?.total===record.sheet.level?record.progression?.fixed_lists:undefined;
+  const recorded=!!Object.keys(record?.sheet.spell_rosters??{}).length;
+  if(!rows.length&&!lines.length&&!capacity&&!additions&&!recorded)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
   // The printed position preserves inspection and keyboard focus only.
   // Every action still comes from the verified span and current offer.
@@ -87,6 +126,24 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
   return <section className={combat?"sheet-spells combat-spells":"sheet-spells"} aria-label="Spells">
     <details open data-recorded={rows.length||printed.length?"true":undefined}><summary>Spells{balance}</summary>
     {capacity&&<Capacity value={capacity}/>}
+    {Object.entries(additions??{}).map(([owner,groups])=>
+      <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner,"fixed"])}>
+        <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} · Always prepared</summary>
+        <small>Outside your preparation limit. Check casting costs separately.</small>
+        {groups.map((group,index)=><div key={index}>
+          <b>{group.title}</b>
+          {group.spells.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+        </div>)}
+      </details>)}
+    {recorded&&!lists&&<small>Spell list comparison unavailable. Review the choices in Players.</small>}
+    {recorded&&Object.entries(lists??{}).map(([owner,group])=>
+      <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner])}>
+        <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} · {group.prepared.length} prepared</summary>
+        {!!group.cantrips.length&&<small>Cantrips</small>}
+        {group.cantrips.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+        <small>{record?.sheet.spell_rosters?.[owner]?.collection?"Prepared from spellbook":"Prepared"}</small>
+        {group.prepared.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
+      </details>)}
     {capacity&&record&&Object.entries(record.progression?.selection??{}).map(([owner,source])=>
       <ClassChoices key={JSON.stringify([record.pc_id,record.revision,owner])} owner={owner} source={source}/> )}
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}

@@ -184,6 +184,9 @@ def _process_reserved(root, work, saved, operation):
 
     from apps.live_control_server.services.document_readiness import processing_profile
     from application_state.ingest.document_publication import read_publication_assessment
+    from . import corpus_worker
+    if operation["profile"] == corpus_worker.PROFILE:
+        return corpus_worker.process(root,work,saved,operation,current)
     if operation["profile"] != processing_profile(work.is_recap):
         return False
     digest = operation["assessment_digest"]

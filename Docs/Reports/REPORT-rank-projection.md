@@ -303,3 +303,779 @@ test_rank_release.py with BUDDY_ATTACK_WORKER, the Players owner
 database checks, PlayersPage tests in both modes and typecheck.
 Repeat the isolated twelve-class check and inspect a higher class
 rank without changing the encounter or sheets.
+
+## Live class progression
+
+[Main #10233](https://github.com/Drakosfire/DungeonMindBuddy/pull/10233)
+and [serving #10234](https://github.com/Drakosfire/DungeonMindBuddy/pull/10234)
+shipped as ed590e7101bf over 0ee85338555d in [run 52724267309](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52724267309).
+Both the served revision and readiness check matched. The first
+Combat load succeeded this time.
+
+In the signed-in automatic binding encounter, the twelve class entries
+matched between two Combat passes and the corresponding Players
+sheets. All 24 Combat samples reported 15–19 ms and no later changes
+at observation. The level-six Sorcerer in Players showed the class
+choice milestone at three, the base features through five and a
+missing-choice explanation. No inferred subclass or invented
+sixth-level benefit. No edits or resource use.
+
+## Earned Hit Dice and fixed base HP
+
+[RulesIngestion #459](https://github.com/Drakosfire/RulesIngestion/pull/459)
+and [worker proof #460](https://github.com/Drakosfire/RulesIngestion/pull/460)
+use [RulesEngine #113](https://github.com/Drakosfire/RulesEngine/pull/113).
+The host passes the normalized ranks and current Constitution, with
+a starting source only for single-class snapshots. Display order
+does not establish starting class. A level in each of Fighter and
+Wizard earns one die of each size in either order. At Constitution
+14 the order changes the fixed base between 18 and 16.
+
+Show the comparison inside Class progression in both hosts. Unknown
+order, score or a low ambiguous gain leaves only the earned dice.
+This does not reconstruct historical rolls, add species or subclass
+bonuses, change HP, grant a rest or establish unspent dice. The
+comparison is read per revision. No character score cache. A previous
+worker or missing port may omit it without affecting the sheet.
+Check test_rank_release.py against the installed worker, the Players
+owner route, both sheet modes and typecheck. Compare all twelve
+binding sheets and a higher rank on the deployed revision.
+
+## Live growth checks
+
+[Main #10240](https://github.com/Drakosfire/DungeonMindBuddy/pull/10240)
+and [serving #10242](https://github.com/Drakosfire/DungeonMindBuddy/pull/10242)
+shipped as 58198ddd4719 over c37de79bccb1 in [run 52728531537](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52728531537).
+Readiness returned 200. Both Combat passes in the isolated binding
+encounter matched Players for all twelve classes. Twenty-four opens
+reported 15–21 ms with zero subsequent changes at observation.
+The level-six Sorcerer showed 6d6 earned and 44 fixed base HP.
+No encounter or character edits. No spending or recovery tested.
+
+A review caught an unrelated spell lookup failure hiding the dice.
+Refusing slot, selection or replacement data now preserves growth.
+The worker regression uses a first-level Wizard with Constitution 14
+and expects 1d6 and 8 in each case.
+
+## Goal · Explicit choices on a sheet revision
+
+1. Reuse [the domain replay](https://github.com/Drakosfire/RulesIngestion/pull/463)
+   and the unchanged compiled program. Load only options eligible at
+   each class rank. Keep duplicate positions when the anchors differ.
+2. Read optional starting source and subclass observations on the
+   immutable sheet. Unchanged records must serialize identically.
+   Release this reader with writes disabled so rollback remains safe.
+3. Expose optional choices during Players review. Bind the menu to
+   the current ranks. Never seed the first class from ordering or pick
+   a singleton subclass. Validate observations through the worker
+   before reserving an operation or creating a PC.
+4. Check that a correction produces a distinct revision, the old one
+   retains its features and HP comparison, an exact retry does not
+   create another revision and mismatched retries fail. Verify the
+   shared view in both hosts. Preserve balance and acquisition holds.
+
+## Reader rollout
+
+The [existing schedule](https://github.com/Drakosfire/RulesIngestion/pull/464)
+is sufficient for eligibility. [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
+adds the request for labels. The compiled program stays at 31a43165ff56.
+The source order and selected keys are observations of this revision.
+An omitted observation emits no new JSON key, preserving earlier
+request digests. Reject writes of populated keys until the rollback
+image understands them. A reader deployment alone does not enable
+the editor.
+
+Previously, strictly increasing table positions discarded valid
+responses. Every eligible singleton here shares a table position.
+Use owner, local level, index and distinct anchor. A later repeated
+anchor must retain its owner and title. Options from another source
+cannot authorize a feature. Only public schedules and menus are cached.
+Read the selected occurrences separately for each revision.
+
+Run the rank release suite with the installed worker, private revision
+lineage and Players owner tests, both sheet modes and typecheck. Keep
+the saved observation gate until the reader has been verified live.
+
+## Saving a starting class and subclass
+
+On a leveled sheet, open Class choices during review. For a split
+character, choose the class taken first only if known. Check an
+eligible subclass only if selected. A single published option does
+not establish that the player chose it. A correction creates a new
+revision. Existing pins and the original PDF retain their identity.
+
+The private menu reads only the proposed class string and level after
+World binding and ownership checks. Reopen it after editing ranks.
+Changes invalidate the outstanding request. A mismatched choice
+requires a correction or explicit clear. Switching to a sheet without
+levels clears the choices on save. The server rechecks the worker
+domains for populated observations even when the menu was never
+opened. A missing worker holds that write. Older sheets with no
+observations still work. No new power or resource is granted here.
+
+Deploy the reader before the editor. The editor's rollback image
+must read both revision shapes. Test with the installed attacks
+worker on PATH for isolated app-db tests. In addition to
+test_players_owner_routes and test_private_revision_lineage, run
+test_class_choice_revisions. Check the revision number on retry,
+reject changed observations under the same operation ID, and reread
+the original revision with the starting class still unknown. Validate
+both the hosted route policy and private handler. Registering just a
+handler leaves the menu inaccessible in hosted mode.
+
+## Live class choices
+
+Reader #10246 and #10247 shipped in [52731378395](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52731378395).
+Both surfaces matched for all twelve test sheets. Combat reported
+15–20 ms and zero later changes at sampling. The level-six Sorcerer
+had 6d6, 44 base HP and an unresolved subclass.
+
+Editor #10248 and #10250 published in [52733753580](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52733753580).
+The connection timed out before staging. The host still ran the
+healthy reader matching its live receipt and lacked the candidate
+image. The protected receipt file was inaccessible to the operator.
+[52734472016](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52734472016)
+activated the same digest without rebuilding. Staged and live image
+IDs matched. Ready 200, signed-out 401. Retain the reader as rollback.
+
+In Players, Edit sheet offered Draconic Sorcery unselected on the
+sixth-level Sorcerer. A disposable Fighter at level one had no
+eligible branch. Changing its draft to Fighter 3 / Wizard 3 gave an
+unknown starting class, both classes as options, and independent
+Champion and Evoker checkboxes. Choosing Wizard and both branches
+changed the draft difference count from two to five. Clear restored
+two. Discarding left revision one untouched. Real persistence was
+tested in isolated Postgres with the worker, including replays.
+
+All twelve Combat sheets showed progression in 14–20 ms. Two of
+those samples recorded one later change each. The opt-in probe
+counts visible text, control geometry and disabled-state changes.
+It cannot identify which one changed. Do not claim zero staged
+changes for the editor run. Repeat on warm switches.
+
+Review found that a cached menu could let a starting-only choice
+through during a worker outage. Always validate a fresh schedule
+before reservation. A first rejection leaves the draft editable.
+If an earlier attempt had an uncertain outcome, retain the identical
+request even if a subsequent validation fails.
+
+## Class saving throws
+
+Use [the compiled terms](https://github.com/Drakosfire/RulesIngestion/pull/466)
+with [RulesEngine #115](https://github.com/Drakosfire/RulesEngine/pull/115)
+and [the previous host replay](https://github.com/Drakosfire/RulesIngestion/pull/468).
+The program and worker must move together. This is the class contribution
+at this revision's current scores. Other sources can legitimately change
+a save. Do not spend resources, turn the class value into an effective
+combat modifier, or replace a sheet observation.
+
+Under Saving throws & skills, show a shared value once. If the two
+differ, label the sheet and class values separately. A missing score
+keeps the contributing class names. A missing first class on a split
+shows only recorded saves. Keep independently verified saves even if
+the growth comparison fails. Use the existing roster projection. No
+new request on switching, expanding a section or viewing a prior pin.
+
+Run the rank release tests with the installed worker, including both
+class orders, an overlapping passive benefit, a missing score, malformed
+responses and absent growth. Run both CharacterSheet contexts in
+PlayersPage.test.tsx and typecheck. Check deployed pairs and repeat warm
+Combat switches before closing the rollout.
+
+## Live class saves
+
+[Main #10253](https://github.com/Drakosfire/DungeonMindBuddy/pull/10253)
+and [serving #10254](https://github.com/Drakosfire/DungeonMindBuddy/pull/10254)
+shipped together in [run 52738066182](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52738066182).
+The live receipt matched 6ec05e62e95f and readiness returned 200.
+
+Open the twelve-class binding encounter in Combat with
+`#sheet-timing`. Open each sheet in initiative order twice without
+interacting with the sheet. First open took 21 ms and showed one
+later change at sampling. The other eleven took 14–17 ms. Repeat
+switches took 15–17 ms, all with zero later changes at sampling.
+The timing tool counts content, geometry and enabled-state changes.
+The first change remains unattributed.
+
+Expand Saving throws & skills and compare the equivalent roster
+entry in Players. The trained pairs, class names and all 72 displayed
+values agreed. A separate level-six Sorcerer showed +6 for Constitution
+and Charisma in Players. No new revision, resource or combat mutation.
+This checks the contribution display. Conditional bonuses, optional
+rerolls and the actual save outcome are separate.
+
+## Class resource limits
+
+Use [the existing progression port](https://github.com/Drakosfire/RulesEngine/pull/116)
+and [the measured resource columns](https://github.com/Drakosfire/RulesIngestion/pull/473).
+The executable and program pin must move together. Keep the previous
+image available. This read introduces no stored format change.
+
+In Players and Combat, expand Class progression. Show the maximum
+below its class name, inside the existing disclosure. Two sources with
+the same heading remain separate. The earlier ranks show no maximum
+until the underlying class rule applies. The source keys survive on
+the revision-bound response. No browser fetch on expansion or switch.
+
+Check the installed worker with test_rank_release.py. Include a mixed
+Cleric and Paladin and an earlier revision, a Fighter and Barbarian,
+a malformed limit and a repeated read after mutating the view. Exercise
+both sheet contexts in PlayersPage.test.tsx. Check the test roster on
+the deployed reader and measure warm switches. Remaining uses, action
+authority and rest decisions continue through their own paths.
+
+## Live resource limits
+
+[Main #10258](https://github.com/Drakosfire/DungeonMindBuddy/pull/10258)
+and [serving #10259](https://github.com/Drakosfire/DungeonMindBuddy/pull/10259)
+shipped in [run 52741366435](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52741366435).
+The live receipt matched 53db9019154e and readiness returned 200.
+
+In the twelve-class binding encounter, open each sheet twice in
+initiative order with `#sheet-timing` before interacting with it.
+First open took 18 ms with two later changes at sampling. Second
+took 14 ms with one change. The other ten took 14–17 ms without
+later changes. Repeat switches took 16–17 ms with zero later changes.
+Check what changes during initial load separately.
+
+Expand Class progression on each and compare the same character in
+Players. All twelve sections agreed. Second Wind, Rages and Favored
+Enemy each showed Max 2. The other nine showed no maximum. Two
+level-six Players records showed Second Wind Max 3 and Sorcery Points
+Max 6. The resource line fit the side panel and a 390 px Players
+viewport. Explanatory notes were faint against parchment. Keep
+contrast and switching issues open. No changes to characters,
+resource balances or encounters.
+
+## Ranked funding
+
+[Terms](https://github.com/Drakosfire/RulesIngestion/pull/476),
+[quantity proof](https://github.com/Drakosfire/RulesIngestion/pull/478),
+[grant dependencies](https://github.com/Drakosfire/RulesIngestion/pull/481)
+and [eligibility proof](https://github.com/Drakosfire/RulesIngestion/pull/483)
+travel with [the payment worker](https://github.com/Drakosfire/RulesEngine/pull/117)
+and [the grant check](https://github.com/Drakosfire/RulesEngine/pull/118).
+Roll back the whole image together. No migration.
+
+A resource limit and a complete activation have different boundaries.
+Tactical Mind shares a pool with Second Wind. Tactical Shift adds a
+movement option on use, so healing alone would lose a consequence from
+Fighter 5. Keep that activation unavailable there. A separate origin
+grant can still qualify. Six other funding sources retain first-rank
+scope. These checks require an accepted reading on the pinned revision.
+They do not certify character legality.
+
+Use the installed worker with test_funding.py, test_rank_release.py
+and test_item_actions.py. The 107 checks include a Wizard 10 / Fighter 4
+with an Orc origin. Three uses and +4 to healing come from Fighter.
+Five uses and 5 temporary HP come from total level. Keeping these numbers
+different catches a swapped basis. A stale quote cannot spend and a
+balance above a revised limit requires a new observation or full
+recovery. Preserve the stored receipt. Unknown classes and a failed
+optional worker read keep inventory and ordinary turn controls available.
+Revalidate before every write.
+
+Use a disposable App database and put the installed worker on PATH as
+`buddy-attacks`. The isolated runner strips the worker variable.
+Run `./run app-db test tests/application_state/test_funding_postgres.py::test_persistent_recovery`.
+Both cases exercised recovery, spending in a second encounter,
+refusal of an older Undo and restoration of the last spend.
+
+## Live ranked funding
+
+[Main #10263](https://github.com/Drakosfire/DungeonMindBuddy/pull/10263)
+and [serving #10264](https://github.com/Drakosfire/DungeonMindBuddy/pull/10264)
+match on all seven files. [Publish](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52748029316)
+built the image. SSH timed out before staging. The host still served
+the healthy prior image and had no candidate image. The
+[activation retry](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52748835152)
+used the identical registry digest. Live revision 5db845a75c66
+and readiness 200 confirmed.
+
+Signed-in check on the twelve-character binding encounter at revision
+16, with no edits. After preparing the encounter, two passes of twelve
+Combat switches returned 15–21 ms and 15–17 ms with zero later
+changes on either pass. This does not rule out cold preparation
+changes. Rowan showed Second Wind healing 1d10 + 1 and Kes showed
+Adrenaline Rush for Dash and 2 temporary HP. Players showed the same
+benefits. A level-six Fighter showed the progression and Tactical
+Shift without the healing-only activation. Only the isolated tests
+establish the higher-rank spend and boundary on accepted inputs.
+
+## Live starting scores
+
+Players → level-one character → Edit sheet → Build starting scores.
+Choose the method, assign the values or observed dice, then choose
+the background increases. Apply fills the draft. Saving a revision
+remains explicit. A later manual edit to a score, background or level
+removes the calculation witness. The accepted reading is independent.
+Combat reads the referenced revision without a separate editor.
+
+[Gold replay](https://github.com/Drakosfire/RulesIngestion/pull/487)
+and [ordered dice](https://github.com/Drakosfire/RulesEngine/pull/120)
+matched the existing comparison byte for byte. Reuse the same worker
+calculation to derive totals from observations and validate the
+ordered assignment again on save. The earlier worker checked a
+multiset, which alone cannot verify which dice went to each ability.
+
+Main #10268 and serving #10269 put the compatible reader in place
+before writes. Run 52751400726 activated 2694404f8748. Initial Combat
+pass 14–23 ms with one later change on the Ranger. Repeat 14–18 ms,
+zero later changes. Main #10270 and serving #10271 then enabled the
+editor. Run 52753751032 activated a1963f2b00ae. Readiness 200, signed
+out 401. Use the reader release for rollback compatibility.
+
+With the installed worker, run test_rank_release.py and
+test_hosted_native_graph_access.py::test_players_owner_routes beside
+test_funding.py and test_item_actions.py. Both heads passed 113 tests,
+97 frontend checks and typecheck. The disposable App DB passed five
+cases, including test_player_sheets.py::test_starting_score_revisions
+with the worker on PATH as buddy-attacks. Replaying either request
+returned that revision. A changed payload on the same key conflicted.
+
+Signed in on the twelve-character test encounter, revision 16. Two
+passes reported 15–20 ms and 15–18 ms with zero later changes. Cold
+loading remains separate. On the disposable Fighter, all three methods
+with Soldier +2 Strength and +1 Constitution gave 17, 14, 14, 8, 12, 10
+in sheet order. Point buy left zero. The dice comparison showed groups,
+totals and increases. Manual fallback restored zero differences. Closed
+without saving. No live witness persisted. In an isolated desktop and
+360 px render, the selected method had a gold outline on dark chrome,
+legible labels, two columns of inputs at narrow width, and stacked
+background controls without clipping. Advancement and complete character construction remain open.
+
+## Live starting skills
+
+The [Gold evidence](https://github.com/Drakosfire/RulesIngestion/pull/489),
+[worker](https://github.com/Drakosfire/RulesEngine/pull/121) and
+[replay](https://github.com/Drakosfire/RulesIngestion/pull/491)
+cover 5,032 starting combinations across twelve classes and four
+backgrounds. In 1,628 combinations at least one selection overlaps a
+fixed grant. Show both sources and count the bonus once. This is the
+class and background subtotal. Leave printed skills unchanged. Check
+each prior revision with its own values.
+
+In Players, edit a sheet with one class at level 1, a supported
+background and all six ability values. Expand Starting skills. Fixed
+awards appear above the class choices. Apply or discard the draft
+before saving. A background, class or level change clears stale
+choices. The server validates the program, owner and selection before
+reserving a revision. Open Saving throws & skills on either surface
+to compare. An outage in these optional lookups preserves the
+existing roster and all class limits. Finish existing lookups first.
+
+Main #10273 and serving #10274 installed a compatible reader before
+enabling writes. Publish 52756827307 succeeded but the activation
+connection timed out. The previous image was healthy and the new
+one absent. Deploy 52757608816 activated the same image at 87735fe21617.
+The signed-in disposable Fighter retained the score editor. All 24
+warm sheet changes on the twelve-class test encounter rev 16 reported
+15–21 ms and zero later changes. Use this reader for rollback.
+
+Main #10275 and serving #10276 enabled the editor. Reuse the test
+commands under Live starting scores with the new worker. Both heads
+passed 118 backend checks, 101 UI checks and typecheck. Five isolated
+database tests passed, including skill and score correction, retry
+and prior revision reads. Local desktop and 360 px checks confirmed
+a two-column list collapsing to one, visible keyboard focus and
+a count on Apply. No encounter resource changes.
+
+Run 52759006663 activated 0fd230a14010 with readiness 200 and
+unauthenticated current-user 401. Repeat on Combat with #sheet-timing
+in the twelve-character test encounter. Two passes showed 15–20 ms
+and 15–18 ms respectively, zero later changes at sampling. On the
+disposable Fighter, Soldier showed Athletics and Intimidation. Selecting
+Athletics and Insight disabled saving until applied. The draft showed
+one change, then zero after clearing. Closed without saving. No live
+skill choice was persisted. This checks the interaction and existing
+revisions. The isolated database checks cover the write path.
+
+## Live additional training
+
+The [Gold relationships](https://github.com/Drakosfire/RulesIngestion/pull/493),
+[worker](https://github.com/Drakosfire/RulesEngine/pull/122) and
+[replay](https://github.com/Drakosfire/RulesIngestion/pull/495) cover
+ten sources and twelve award occurrences. The replay covered 240
+class and level positions and all 26,235 Skilled triples with one
+fixed Fighter example. It treats elective ownership and acquisition
+rank as observations. A proposed feat, including the Human suggestion,
+never establishes ownership. Check the award order and qualification
+for an upgrade before calculating the contribution. Preserve both
+sources on overlap and number repeated grants independently. A tool
+selection records proficiency only.
+
+In Players, edit one ranked class with a background and six scores.
+Expand Starting skills. Report a known feat and when it was earned
+under Other training. Continue through the eligible selections.
+Check Saving throws & skills on the shared sheet. Printed values
+remain authoritative for play. A missing subclass can leave additional
+training pending. Rechoose training after changing the class, level,
+subclass, background or species. Multiclass award order remains open.
+
+Main #10278 and serving #10279 installed the rollback reader at
+db80b261c4a7 in run 52762958900. This preserves the new records
+and refuses new writes. The signed-in Fighter still offered the
+Soldier grants. In the twelve-character test encounter rev 16,
+24 Combat switches took 15–21 ms. Ash had one later change on
+the first pass. The second pass had none at sampling.
+
+Main #10280 added the read-only decision endpoint. Main #10281
+uses it during editing and rechecks the complete sequence before
+reservation. The final response updates only the training field.
+Review reproduced lost inventory edits with a delayed response.
+The regression changes HP during that request and checks the
+saved payload. Re-review checked both fields. Preserve the old
+comparison when reading a revision without grant selections.
+
+Repeat the commands under Live starting scores with the release
+worker. Both heads passed 123 backend checks. Main passed 102 UI
+checks and typecheck. Desktop and 360 px checks covered the list
+and feat chooser. Five isolated PostgreSQL tests exercised retries,
+history and a Human Wizard advancing from 1 to 2. Omitting Scholar
+was refused before reservation. The corrected request preserved
+earlier skill choices and printed values. A separate worker test
+requires Lore training only with its subclass selected.
+
+Serving #10282 and run 52764917460 activated 6088f771ae66 with
+readiness 200. In signed-in Players on the disposable Fighter,
+choose Athletics and Insight, report Skilled at origin, select
+Dice, History and Nature, then Perception for Human. Save stayed
+disabled during selections. Three changes appeared in the draft.
+Clear restored zero changes. Close without saving. No production
+record was written. In Combat with #sheet-timing the same twelve
+subjects took 14–21 ms on pass one. Rowan and Pip each had one
+later change. Pass two took 15–18 ms with zero later changes.
+Ash took 16 ms both times with zero later changes. The earlier
+change was not specific to Ash. Inspect first-pass readiness
+before claiming no visible pop-in. No new live save or combat
+bonus application was tested in this release.
+
+## Live feat choices
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/497) and
+[the worker](https://github.com/Drakosfire/RulesEngine/pull/123)
+compose the prior schedule with the categories, prerequisites and
+selection history. [The installed replay](https://github.com/Drakosfire/RulesIngestion/pull/499)
+covers 17 definitions, 33 sources, 72 occurrences and 240 class
+positions. Candidate tests made 5,032 accepted proposals over 669
+windows. Four exceptional sources remain held. Keep benefits
+separate from qualification. Mixed-class chronology and unsupported
+origins remain open. Unmatched species receive no species feat.
+
+Buddy #10284 and serving #10285 installed a compatible reader in
+run 52769896597. Use that reader as the rollback floor for sheets
+with these records. #10286 checks the exact World binding and
+owner. An initial owner test returned 403 until the endpoint
+was added to the same hosted resolver as starting skills. #10287
+uses that endpoint for review and validates all choices on save.
+Independent review caught a late dependency on the Fighter subclass
+after four selections at level seven. The initial request now
+surfaces that dependency while Class choices is still accessible.
+A test checks the transition from six to seven and the Champion
+selection. An isolated database test checks the seventh Wizard
+revision, refusal without a qualifying acquisition score, retry,
+training and older snapshots. Printed values stay unchanged.
+
+Serving #10288 and run 52771726372 activated ee584a89cb41 with
+public readiness 200. Reproduce on the disposable Human Fighter
+with Soldier in Players. Open Edit sheet, Feats & styles and Choose
+feats. Verify Savage Attacker, pick Skilled and Archery. Save stays
+disabled until Apply feats. Starting skills offers training from
+Skilled without another report. Choose Athletics and Insight, Dice,
+History and Nature for Skilled, then Perception from Human. Review
+six changes. Clear feats and training restores zero. Close without
+saving. This signed-in check wrote no live records.
+
+In Combat on the twelve-character fixture at revision 16 with
+#sheet-timing, pass one took 14–20 ms. Pip had two later changes
+and Tor had one. Pass two took 14–17 ms with zero later changes.
+The reader build had two changes on Mira on pass one. The counter
+does not identify whether they were visible. Do not treat stable
+repeat switches as proof of a pop-in-free first pass. No live
+benefit beyond eligibility and training is established here.
+
+## Live score advancement
+
+[Chronological score changes](https://github.com/Drakosfire/RulesIngestion/pull/504)
+now reach the shared sheet. Reader #10290 shipped via #10291
+in run 52776220609. This is the rollback floor for the saved
+assignment and election history. #10292 and #10293 shipped via
+#10294 in run 52778325507 at a8764e3f180b with public readiness 200.
+
+To repeat the signed-in draft check, edit the disposable Human
+Fighter Rowan in Players. Set Fighter 4 and level 4. Build starting
+scores with 15, 14, 13, 12, 10, 8 in sheet order and the Soldier
+increase of two Strength and one Dexterity. Apply scores. Choose
+Skilled, Archery and Ability Score Improvement. Split the increase
+between Strength and Wisdom. Verify Strength 18 and Wisdom 11.
+Apply feats. Starting skills now includes Skilled. Close without
+saving. The original printed scores remain distinct.
+
+The editor passed 109 UI checks and typecheck, 131 backend checks
+on each head and five isolated database checks including eight
+Wizard revisions. Desktop and 360 px checks used real Fighter
+options. Group split increases by the first choice to avoid showing
+every pair at once. Compare assignment values independent of key
+order so reapplying a choice preserves training and elections.
+
+On the twelve-character automatic binding encounter at revision 16,
+open each sheet in order twice with #sheet-timing. The reader
+recorded one later change each on Tor and Ash during pass one.
+The deployed editor recorded 15–20 ms then 16–17 ms, all 24 with
+class progression and zero later changes. These are warm samples.
+The counter cannot explain the earlier first-pass changes.
+Multiclass histories and unrelated feat benefits remain open.
+
+## Live HP gains
+
+[RulesEngine #126](https://github.com/Drakosfire/RulesEngine/pull/126)
+and the [frozen replay](https://github.com/Drakosfire/RulesIngestion/pull/506)
+use the same score assignment and chronological increases. Gains
+use the preceding modifier. A later increase credits the attained
+levels without erasing earlier minimums. The comparison excludes
+other bonuses and never replaces printed maximum or current HP.
+
+The reader (#10296 and #10297) shipped in run 52782561580 at
+6f9ddf033d9a. Keep this rollback floor after saving observations.
+Both save formats on that release refuse new gain histories.
+Existing Fighter Rowan retained 1d10 and 12 fixed base HP. In the
+disposable twelve-character Combat encounter at revision 16, both
+passes showed progression, 15–20 ms and 16–18 ms respectively,
+with zero later changes.
+
+The writer (#10298 and #10299) passed 132 focused backend checks
+on each head, 113 UI checks, typecheck and five isolated database
+tests. The Wizard test saved ten revisions. The ninth combined a
+fixed gain and two ones, reached 20 base HP, and kept 40 printed
+maximum and 9 current HP. The tenth started with Constitution 8
+and reached 10 at level four after three rolls of one. It gave
+12, while reloading the ninth still gave 20. Invalid or incomplete
+observations failed before saving. Reusing a request with a changed
+roll conflicted. Reviewed desktop and 360 px layouts with real
+Fighter decisions.
+
+A comparison can fail independently of earned Hit Dice. Preserve
+the dice pool without silently replacing a missing history with
+a fixed reference. Reapplying feats or discarding a pending check
+keeps recorded rolls. Changing the assignment or class context
+clears the dependent choices in the draft. The comparison requires
+a complete single-class assignment and election sequence. Missing
+observations stay absent until explicitly applied. A fixed gain
+below the supported minimum remains unresolved.
+
+Run 52784087624 activated a598aa89cf9b with public readiness 200.
+Repeat on the disposable Rowan draft from the score check. Choose
+Constitution +2 at level four instead of splitting the increase.
+Apply feats and open HP gains. Leave level two fixed. Enter 1 at
+levels three and four. Apply rolls and fixed gains. The breakdown
+showed 18, 20 and 26 with four points of credit only at level four.
+The printed maximum stayed 12. Close without saving. Rowan remained
+level one.
+
+The automatic binding encounter had an active editor lock on the
+writer run. Leave that view open. The alternate Grant choices
+encounter at revision 15 showed progression for all six characters,
+14–17 ms then 15–17 ms and zero later changes. Both releases used
+#sheet-timing. The second sample covers fewer characters.
+
+## Live class acquisition order
+
+[The ordered comparison](https://github.com/Drakosfire/RulesIngestion/pull/508)
+uses the observed class at each level. Save order and observations
+on the exact sheet revision. Never reconstruct past scores from the
+current sheet. A failed comparison explains a reported history.
+It cannot grant or remove a feature.
+
+Reader #10302 and #10303 shipped in run 52787471514 at c5f27d402089.
+This is the rollback floor after the first order save. Both write
+formats refused the new field on this release. Each score compares
+individually on rollback. Rowan retained 1d10 and 12 fixed base HP.
+The reader passed 134 backend checks per head and 114 UI checks.
+
+Writer #10304 and #10305 shipped in run 52788939684 at d7e7b2a0f5d8
+with public readiness 200. Both heads passed 135 backend checks.
+The UI passed 117 checks and typechecking. Five isolated database
+tests included five class revisions with retries, the earlier
+unobserved sheet, an unknown, a shortfall and a correction.
+Backtracking now requests the input fields from just the order.
+An invalid score retained from an earlier step stays editable.
+
+Reproduce with an unsaved correction to the test Rowan Bind sheet.
+Enter level 3 and Fighter 2 / Wizard 1. In Class choices select
+Fighter first. Record Wizard then Fighter. Only level two asks for
+entry scores. Empty observations showed Unknown. DEX 13 satisfied
+Fighter with blank STR. INT 12 failed Wizard. Editing INT to 13
+removed the stale decision and Check scores satisfied both. Use
+order showed the three levels and two scores in the comparison.
+Closing without a save left Rowan at Fighter 1.
+
+The twelve-character encounter was locked by another view. Use
+Grant choices revision 15 for both samples with #sheet-timing.
+Two passes across six characters gave 14–18 and 15–16 ms on the
+reader, then 11–16 and 12–16 ms on the writer. All 24 samples
+showed progression and zero later changes. These are warm switch
+samples. They do not measure cold loads or the larger party.
+
+## Live mixed-class awards
+
+[The worker comparison](https://github.com/Drakosfire/RulesIngestion/pull/510)
+places awards on the recorded path. #10311 and #10312 carried
+RulesEngine #128 to production at 917da080a82a in run 52792796609.
+The serving base included #10309. Independent review confirmed all
+nine changed files matched the main patch. Both passed 137 backend
+checks. Typecheck, 118 UI tests and five isolated database tests
+passed. Seven revision cases included a rejected stale award after
+reordering and a correction that preserved the earlier revision.
+
+In Players, edit the disposable Rowan Bind Fighter without saving.
+Enter Wizard 4 / Fighter 1 at level five. Start as Wizard, enter
+Fighter at level two, then return to Wizard for three levels.
+Leave historical scores unknown. Under Feats & styles choose Alert
+for Human, then Archery from Fighter 1 at two. At Wizard 4 the
+next choice correctly showed level five. Defense was available,
+Archery was absent and Grappler needed evidence. Apply feats
+recorded the draft. Closing left the original Fighter 1 unchanged.
+
+Two passes through the six Grant choices sheets in Combat at
+revision 15 with #sheet-timing took 14–25 and 12–21 ms. All
+twelve selections showed Class progression and no later changes.
+This release compares choices only. Mixed training, score
+advancement and gains need separate qualification.
+
+## Live earned history
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/512)
+covered 26,534 mixed histories. Buddy #10315 and #10316 carried
+RulesEngine #129 and #130 to production at 8717071a78ad in run
+52797020013. Independent review covered both heads. All 15 changed
+files matched. Both passed 139 backend checks. Five isolated database
+tests covered eight revisions. Typecheck, 121 UI tests and desktop
+and 360px checks passed. Without a worker 68 tests passed and 38
+skipped. No storage change.
+
+In Players, edit the disposable Rowan Bind Fighter as an unsaved
+Wizard 4 / Fighter 1 at five. Record Wizard, Fighter, then Wizard
+three times. Select Evoker. Leave reported entry scores unknown.
+Use the array 12, 8, 15, 14, 10, 13 in standard order, Soldier
++1 DEX and +2 CON. Choose Alert, Archery and +2 STR. The draft
+showed STR 14 and an unmet Fighter entry at level two. At entry
+STR was 12 and DEX 9. A later increase cannot change that decision.
+Apply fixed gains. The breakdown showed Fighter at two, Wizard at
+three through five and 39 base HP. Close without saving.
+
+Combat initially reported a failed fetch. A reload succeeded.
+Cause undetermined. Two passes through the six disposable Grant
+choices sheets in revision 15 with #sheet-timing took 14–18 and
+15–17 ms with zero later changes at sampling. These timings describe
+warm openings only. Mixed skill and tool training is still separate.
+
+## Live earned training
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/516)
+compared 26,775 paths, including 481 with insufficient choices.
+Buddy #10318 and #10319 brought RulesEngine #131 to production
+at 5df68f451def in run 52802012019. The first publication failed
+registry lookup before activation. The second passed both stages.
+The 12 changed files matched across the two reviewed heads.
+Each passed 142 backend tests. Five isolated database tests covered
+nine revisions. Typecheck, 122 UI tests and desktop and 360px checks
+passed. Without a worker 68 passed and 41 skipped.
+
+In Players, edit the disposable Rowan Bind Fighter at level three.
+Record Wizard → Rogue → Wizard. Select Arcana and Insight from
+Wizard, then History from Human. Take Stealth at Rogue entry. It
+was immediately eligible for Expertise. Select Insight and Stealth
+there, then Arcana for Wizard Scholar. The revision comparison
+showed Rogue skill and Expertise at level two, Scholar at three.
+The four training picks excluded fixed grants. The test closed
+without saving. Existing values and current resources stayed intact.
+
+Two passes through the six Grant choices test sheets at revision
+15 with #sheet-timing took 25 ms on the first opening and 14–17 ms
+on eleven switches. Every sample reported zero later changes.
+
+## Live class spell lists
+
+[Comparison](https://github.com/Drakosfire/RulesIngestion/pull/519)
+covered all 160 ordinary class ranks and 10,223 complete sets.
+Reader #10322 and serving #10324 deployed in run 52806021600
+at b3a571922dc7 before enabling revision writes. Matching Vesper
+choices through level one and two level-one slots appeared in Players
+and Combat. One early Kes opening accumulated four later changes.
+Twelve warm switches after preload took 14–17 ms with no later changes.
+Cold openings remain a separate performance issue.
+
+Revision checks #10325 and Players editor #10326 shipped in serving
+#10328 at 371ec0803da5 in run 52809461100. All nine files matched main
+after the intervening corpus release. Both writer heads passed 144
+backend checks, the UI passed 125 tests and typecheck, and five isolated
+database tests covered 12 revisions. Worker-absent run had 80 passes
+and 64 skips. Checked desktop and 360px layouts locally.
+
+For the signed-in check, start a draft from disposable Rowan Bind.
+Set level three and Wizard 1 / Sorcerer 2. Expand Spell lists and
+select three cantrips and four prepared spells for Wizard. Use list
+remained disabled until confirming the prepared spells were in the
+book. Sorcerer allowed four and four without that confirmation.
+Three shared cantrips appeared on both lists in the draft comparison.
+Escape from search restored focus to Edit Sorcerer spells. Closed
+without saving. The stored list reports a current observation only.
+It grants no actions and establishes no rest or change history.
+
+Grants B showed Fern at 20 ms with no later changes. With #sheet-timing
+on Grants A revision 13, four passes over Fern, Rowan and Tor took
+14–17 ms per opening. All twelve samples had progression visible
+and zero later changes. Grant choices was locked in another editor.
+No live encounters or resources were edited.
+
+## Independent class replacement limits
+
+[Separate clocks](https://github.com/Drakosfire/RulesIngestion/pull/521)
+ship with API #10332, shared sheet and editor #10333, serving #10334.
+Run 52813907314 activated 8c6ef510d1de over 36f632eb4e7c.
+All twelve serving files matched main. Both heads passed 146 backend
+checks. The smaller worker-absent run passed 79 and skipped 65.
+Typecheck and 127 UI tests passed, including late responses.
+The isolated fixture compared one cantrip change against zero allowed
+and one prepared change against five allowed at desktop and 360px.
+
+In a disposable, unsaved Wizard 1 / Cleric 2 draft, Wizard showed
+three cantrips, four prepared and both replacement windows on a Long
+Rest. Cleric showed three and five with separate advance and rest
+windows. Closing left revision 1 unchanged. Combat showed Druid limits
+of two and four and the Warlock advance rule for both groups. A sheet
+correction never asserts that a rest or class advance occurred.
+
+Grants B opened Fern in 18 ms with no later changes. The H59 Wizard
+and Warlock alternated 12 times in 14–22 ms. Every switch recorded
+one or two subsequent changes and one exposed a loading message.
+Measure settling separately from first display. This misses the
+no-pop-in requirement. Leave locked test encounters alone.
+
+## Earned spell grants and warm sheets
+
+[Preload](https://github.com/Drakosfire/DungeonMindBuddy/pull/10336)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10337)
+landed in run 52816784129. Unplaced encounters still need reading
+and balance data. After the change, a twelve-switch sample in H5 Rays
+showed 12–20 ms with no later changes. The earlier H59 baseline was
+14–22 ms with one or two later changes. A lock prevented using H59
+again. These samples cover different encounters.
+
+[Fixed grants](https://github.com/Drakosfire/DungeonMindBuddy/pull/10338)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10339)
+use RulesEngine #134 with the RulesIngestion #523 projection. The
+shared sheet keeps grants outside preparation capacity. Local worker
+checks preserve both sources for Aid on a Paladin 5 / Cleric 3.
+Reading either source confers no additional cast. Both heads passed
+156 backend checks, shared typecheck and 154 UI tests. The separate
+worker-absent run passed 78 and skipped 61.
+
+Run 52818184343 activated 9bbcaeaba012 with readiness 200. Signed in
+at Combat with the sheet timing indicator, open H5 Rays revision 57.
+Cycle the six player sheets twice after preload. All twelve switches
+showed Class progression in 13–17 ms and zero later changes. Open
+Always prepared on Source Test Ranger for Favored Enemy and Hunter’s
+Mark and on Armor Test Druid for Druidic and Speak with Animals.
+Players showed the same Druid grant on Fern - Bind at level one.
+No saves or resource use. These are warm timings only.

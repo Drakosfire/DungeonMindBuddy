@@ -22,6 +22,124 @@ actual list ownership and book contents before editing a roster.
 matched all twelve sheets. Next, show [eligible class features](https://github.com/Drakosfire/RulesIngestion/pull/455)
 by source level and keep subclass features conditional until a choice
 is observed. No grants from headings alone.
+[Live class checks](../Reports/REPORT-rank-projection.md#live-class-progression)
+matched all twelve pairs of sheets with warm measurements of 15–19 ms.
+Next, [use the existing rank sources for Hit Dice and HP](https://github.com/Drakosfire/RulesIngestion/pull/458).
+Show earned dice separately from remaining uses. A fixed class reference
+cannot replace the recorded maximum, establish rolls or imply a first
+class when multiple classes are present.
+[Live checks](../Reports/REPORT-rank-projection.md#live-growth-checks)
+matched all twelve sheets and a level-six Sorcerer showed 6d6 and a
+fixed base of 44. No balances were changed.
+
+**Starting class and subclass** · [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
+offers the [twelve verified options](https://github.com/Drakosfire/RulesIngestion/pull/464).
+Keep the starting class explicit for mixed builds. Preserve multiple
+features at a single table position. [Live reader and editor](../Reports/REPORT-rank-projection.md#live-class-choices)
+verified on existing sheets and an unsaved split draft. Save and
+retry verified in isolation. No inferred choice or automatic grant.
+Twelve switches took 14–20 ms. Recheck two later changes.
+
+**Class saving throws** · Use [the Gold sources](https://github.com/Drakosfire/RulesIngestion/pull/466)
+and [worker replay](https://github.com/Drakosfire/DungeonOverMind/pull/734)
+to compare the class contribution under Saving throws & skills.
+Preserve recorded values on the exact revision and surface missing
+starting order. Verify single and split characters, overlapping
+proficiencies and missing scores. No new sheet fetch during a switch.
+
+[Production checks](../Reports/REPORT-rank-projection.md#live-class-saves)
+matched 72 save rows across twelve paired sheets. Repeat switches
+took 15–17 ms without later changes. One change followed first open.
+
+**Class resources** · Use [the eight limits](https://github.com/Drakosfire/RulesIngestion/pull/471)
+and [the registered host check](https://github.com/Drakosfire/DungeonOverMind/pull/738)
+to show capacities at the pinned class ranks. Keep identical labels
+separate across classes. An earned limit cannot reset an observed
+balance. Verify the shared sheet, unavailable ranks, transfer and
+warm switching. Gate live spending separately on the complete
+grant, payment, recovery and effect relationships.
+[Live checks](../Reports/REPORT-rank-projection.md#live-resource-limits)
+matched all twelve paired sheets. Repeat switches took 16–17 ms.
+Investigate the first two opens and faint notes on parchment.
+[Payment quantities](https://github.com/Drakosfire/RulesIngestion/pull/476)
+have independent local and total sources. Require worker replay and
+complete grant checks before extending eligibility. Keep remaining
+uses bound to observed receipts across revisions.
+[Ranked uses](../Reports/REPORT-rank-projection.md#live-ranked-funding)
+shipped for Second Wind through Fighter 4 and Adrenaline Rush.
+Keep later riders, manual outcomes and spell payments held.
+The paired controls matched and 24 prepared switches took 15–21 ms
+with no later changes. Cold opens remain a separate check.
+
+**Starting scores** · [Compiled assignments](https://github.com/Drakosfire/RulesIngestion/pull/485)
+and [worker replay plan](https://github.com/Drakosfire/RulesIngestion/pull/486)
+cover the three generation methods and four background domains.
+[Starting values are live](../Reports/REPORT-rank-projection.md#live-starting-scores)
+in Players. All three methods matched on the test Fighter. Keep manual
+values and existing revisions separate. The shared Combat reader
+showed zero later changes across 24 prepared switches.
+
+**Starting skill training** · [Source comparison](https://github.com/Drakosfire/RulesIngestion/pull/489)
+and [host plan](https://github.com/Drakosfire/RulesIngestion/pull/490).
+Offer class choices and show fixed background grants together. Keep
+both owners on overlap. Compare the baseline beside printed values.
+Preserve higher levels, manual skills and all accepted readings.
+Keep Expertise and other sources separate.
+[Live verification](../Reports/REPORT-rank-projection.md#live-starting-skills)
+covered the level-one editor and 24 warm switches in Combat.
+
+[Additional grants](https://github.com/Drakosfire/RulesIngestion/pull/493)
+cover ten sources and twelve award occurrences.
+[Live checks](../Reports/REPORT-rank-projection.md#live-additional-training)
+verified the mixed Skilled and Human draft in Players. Compare
+the earned training alongside printed values on the shared sheet.
+Tested one class at a time. Preserve earlier revisions and hold
+mixed-class chronology. Repeat switches took 15–18 ms with no
+later changes. Two first-pass sheets changed again.
+
+**Feat eligibility** · [Check all seventeen definitions](https://github.com/Drakosfire/RulesIngestion/pull/496).
+Require the award source, prerequisites and earlier choices at
+acquisition. Keep explicitly reported selections separate from
+verified eligibility. Never infer a feat from a recommendation.
+[Live checks](../Reports/REPORT-rank-projection.md#live-feat-choices)
+verified a Human Fighter choosing Skilled and Archery. Starting
+skills used the earned selection directly. Warm repeat switches
+took 14–17 ms with no later changes. Investigate first-pass changes.
+
+**Advancement scores** · [Seven compiled rules](https://github.com/Drakosfire/RulesIngestion/pull/501)
+cover eleven grants. [Live score advancement](../Reports/REPORT-rank-projection.md#live-score-advancement)
+verified on a level-four Fighter draft with split increases and
+training. All 24 warm switches took 15–20 ms with no later changes.
+
+**Gains through advancement** · [Goal](https://github.com/Drakosfire/RulesIngestion/pull/505).
+[Live HP gains](../Reports/REPORT-rank-projection.md#live-hp-gains)
+compare recorded rolls and fixed gains through earned score changes.
+Keep printed HP, current HP and earned Hit Dice independent.
+
+**Class acquisition order** · [Verified comparisons](https://github.com/Drakosfire/RulesIngestion/pull/508).
+[The shared sheet](../Reports/REPORT-rank-projection.md#live-class-acquisition-order)
+now compares reported order and historical entry scores. Verify
+the exact revision before using its local and total levels.
+
+**Mixed-class awards** · [Verified worker](https://github.com/Drakosfire/RulesIngestion/pull/510).
+[Live checks](../Reports/REPORT-rank-projection.md#live-mixed-class-awards)
+confirmed the earlier style was excluded at the later Wizard choice.
+Warm switches took 12–25 ms without later changes.
+
+**Mixed-class history** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-history)
+matches the earned order. A later increase left an earlier failed
+entry unmet. Fixed gains used the correct source at each level.
+Reported observations, printed values and current HP stay separate.
+
+**Training on class entry** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-training)
+uses the recorded class order to grant each entry once. A skill
+earned on entry can supply Expertise at that same level. Keep
+printed scores and manual skills separate.
+
+**Class spell lists** · [Earned spells and preload verification](../Reports/REPORT-rank-projection.md#earned-spell-grants-and-warm-sheets)
+are live in Players and Combat. Preserve independent grants. Next,
+show [collection gains](https://github.com/Drakosfire/RulesIngestion/pull/524)
+by local rank and earned specialization. Leave unrecorded picks unknown.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

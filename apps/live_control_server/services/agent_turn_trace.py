@@ -51,6 +51,9 @@ MAX_APP_STORAGE_OPERATIONS = 96
 MAX_RETRIEVAL_WORK_INTERVALS = 128
 CLAIM_LOCK_WAIT_RESOLUTION_SECONDS = 0.0001
 _APP_STORAGE_INTERVAL_OPERATIONS = frozenset({
+    "authorize_plan_jev_provider",
+    "capture_prepared_prompt",
+    "record_provider_outcome",
     "authorize_native_direct_sources",
     "observe_native_direct_sources",
     "conclude_native_read_batch",

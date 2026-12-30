@@ -3,8 +3,14 @@ import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {ReadingView,type Preview as UploadPreview} from "./Reading";
-import {acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
+import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
+import {SkillChoices,untrained} from "./SkillChoices";
+import {ScoreBuilder,manual,sameAssignment} from "./ScoreBuilder";
+import {FeatChoices,withoutFeats} from "./FeatChoices";
+import {SpellChoices} from "./SpellChoices";
+import {ClassPath} from "./ClassPath";
+import {GainChoices} from "./GainChoices";
 import {Changes,labels} from "./SheetView";
 
 export type Mode="add"|"update"|"source"|"correct";
@@ -31,19 +37,90 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
     <button type="button" disabled={page===pdf.numPages} onClick={()=>setPage(page+1)} aria-label="Next page">→</button>
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
-function Fields({sheet:p,set,extras=false}:{sheet:Sheet;extras?:boolean;set:(s:Sheet)=>void}) {
+type ClassRow={key:string;level:number;options:Record<string,string>};
+
+function withoutChoices(sheet:Sheet){
+  const next={...sheet};
+  delete next.class_path;
+  delete next.starting_class;
+  delete next.subclasses;
+  return next;
+}
+
+// Keyed by World binding and rank fields. A response for an old draft
+// must never offer choices for a new one.
+function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
+  ordering:boolean;markOrder:(v:boolean)=>void;
+  world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void
+}){
+  const [rows,show]=useState<ClassRow[]>(),[error,fail]=useState("");
+  const [attempt,load]=useState(0);
+  const {native_world_id,binding_version}=catalog;
+  const {classes,level,starting_class,subclasses}=sheet;
+  const recorded=!!starting_class||!!Object.keys(subclasses??{}).length;
+  useEffect(()=>{
+    if(!attempt)return;
+    const controller=new AbortController();
+    const signal=controller.signal;
+    fail("");
+    void api(world,"/class-options",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({native_world_id,binding_version,classes,level}),signal})
+      .then(r=>r.json()).then(data=>{if(!signal.aborted)show(data);})
+      .catch(e=>{if(!signal.aborted)fail(message(e));});
+    return ()=>controller.abort();
+  },[attempt,world,native_world_id,binding_version,classes,level]);
+  if(!recorded&&(!classes.trim()||!level))return null;
+  const unavailable=rows&&((starting_class&&(rows.length<2||!rows.some(r=>r.key===starting_class)))||
+    Object.entries(subclasses??{}).some(([k,v])=>!rows.some(r=>r.key===k&&Object.hasOwn(r.options,v))));
+  const change=(owner:string,value:string)=>{
+    const next={...sheet}, picks={...subclasses};
+    if(value)picks[owner]=value;
+    else delete picks[owner];
+    if(Object.keys(picks).length)next.subclasses=picks;
+    else delete next.subclasses;
+    set(next);
+  };
+  const title=(key:string)=>key.charAt(0).toUpperCase()+key.slice(1);
+  return <details className="pc-choices" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
+    <summary>Class choices{recorded?" · recorded":""}</summary>
+    {error?<div>{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
+      !rows?<small>Checking class levels…</small>:<>
+        {unavailable&&<p role="alert">The recorded choices don’t fit these levels. Restore the previous levels or clear the choices.</p>}
+        {rows.length>1&&<label>Starting class
+          <select disabled={ordering} value={starting_class??""} onChange={e=>{
+            const next={...sheet};
+            if(e.target.value)next.starting_class=e.target.value;
+            else delete next.starting_class;
+            set(next);
+          }}>
+            <option value="">Unknown</option>
+            {rows.map(r=><option key={r.key} value={r.key}>{title(r.key)}</option>)}
+          </select></label>}
+        {rows.length>1&&starting_class&&rows.some(r=>r.key===starting_class)&&
+          <ClassPath world={world} catalog={catalog} sheet={sheet} rows={rows} set={set} mark={markOrder}/>}
+        {rows.map(({key,options})=>Object.entries(options).map(([value,label])=>
+          <label key={value}><input type="checkbox" disabled={ordering} checked={subclasses?.[key]===value}
+            onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
+        {rows.length===1&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
+      </>}
+    {recorded&&<button type="button" disabled={ordering} onClick={()=>set(withoutChoices(sheet))}>Clear class choices</button>}
+  </details>;
+}
+
+function Fields({sheet:p,set,extras=false,choices,building}:{sheet:Sheet;building?:boolean;set:(s:Sheet)=>void;extras?:boolean;choices?:React.ReactNode}) {
   const numbers=["level","ac","max_hp","current_hp","initiative","proficiency","gold"];
   return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].filter(k=>!extras||!["name","player","level"].includes(k)).map(k=>{
     const number=numbers.includes(k);
     return <label key={k}>{labels[k]}{["name","level"].includes(k)?" *":""}
-      <input type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
+      <input disabled={building&&(k==="level"||k==="background"||k==="classes"||k==="species")} type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
         min={k==="level"?1:number && !["initiative","proficiency"].includes(k)?0:undefined}
         max={k==="level"?20:undefined} placeholder={k==="player"?"Optional":"Unknown"}
-        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...p,[k]:number?numeric(e.target.value):e.target.value})}/></label>;
+        value={String(p[k as keyof Sheet]??"")} onChange={e=>set({...(k==="background"?manual(p):p),[k]:number?numeric(e.target.value):e.target.value})}/></label>;
   })}
+  {choices}
   {(["abilities","saves","senses","skills"] as const).map(k=><details key={k}><summary>{labels[k]} values</summary>
     <div className="pc-fields">{Object.entries(p[k]).map(([field,n])=><label key={field}>{field}
-      <input type="number" value={n??""} onChange={e=>set({...p,[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
+      <input type="number" disabled={building&&k==="abilities"} value={n??""} onChange={e=>set({...(k==="abilities"&&p.level===1?manual(p):p),[k]:{...p[k],[field]:numeric(e.target.value)}})}/></label>)}</div>
   </details>)}
   {(["attacks","spellcasting","inventory"] as const).map(k=><label className="pc-wide" key={k}>{labels[k]}
     <textarea rows={3} maxLength={k==="spellcasting"?16000:8000} value={p[k]} onChange={e=>set({...p,[k]:e.target.value})}/></label>)}</div>;
@@ -56,6 +133,12 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const [trace,inspect]=useOperationTrace(world);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
+  const [building,mark]=useState(false),[selecting,markSkills]=useState(false);
+  const [electing,markFeats]=useState(false);
+  const [gaining,markGains]=useState(false);
+  const [ordering,markOrder]=useState(false);
+  const [picking,markPicking]=useState(false);
+  const choosing=picking||building||selecting||electing||gaining||ordering;
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
@@ -122,10 +205,10 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     catch(e){fail(message(e));}finally{work("");}
   }
   async function submit(){
-    if(!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
+    if(choosing||!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:levelFree?{...draft,level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),spell_rosters:undefined,level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -136,15 +219,26 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         catch{notice="Reading unconfirmed. Check Actions & features on this revision. Do not upload again.";}
       }
       done(saved,notice);
-    }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
+    }catch(e){if(!retry&&e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
+  }
+  function update(next:Sheet){
+    if(draft&&(next.classes!==draft.classes||next.level!==draft.level||next.starting_class!==draft.starting_class)){
+      next={...next};delete next.class_path;
+    }
+    const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
+      next.species!==draft.species||JSON.stringify(next.class_path?.order)!==JSON.stringify(draft.class_path?.order)||
+      JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
+    const revised=draft&&next.level!==1&&next.elective_choices&&
+      !sameAssignment(next.starting_scores,draft.starting_scores);
+    setDraft(changed||revised?withoutFeats(untrained(next)):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
-  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
+  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();if(!picking)cancel();}}>
     <div className="pc-row"><h2>{{add:"Add player",source:"Sheet source",update:"Review new version",correct:"Correct sheet"}[mode]}</h2>
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){inspect(undefined);chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
+      <input disabled={!!busy||retry||choosing} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){inspect(undefined);chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     {trace?.world_id===world&&<OperationDiagnostics trace={trace}/>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
@@ -155,7 +249,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           {choices.map(c=><option key={c.id} value={c.id}>{c.name} · {c.id.slice(-8)}</option>)}</select></label>}
         <p>{draft.extraction==="manual"?"No recognized fields. Enter values or use Luna.":"Check the values against the PDF. Blank means unknown."}</p>
         <details><summary>Read with Luna</summary><p>Send all visible pages to OpenAI for extraction. This replaces your edits except the player label.</p>
-          <button type="button" onClick={scan}>Send pages to Luna</button></details>
+          <button type="button" disabled={choosing} onClick={scan}>Send pages to Luna</button></details>
         {!preview?<button type="button" onClick={previewReading}>Preview actions &amp; features</button>:
           <section className="pc-paper upload-reading">
             <h3>Printed actions &amp; features</h3>
@@ -164,21 +258,56 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               <label><input type="checkbox" checked={approve} onChange={e=>confirmReading(e.target.checked)}/>
                 Accept this reading when saving the sheet</label>}
           </section>}
-        <label><input type="checkbox" checked={levelFree} onChange={e=>chooseProfile(e.target.checked)}/>
+        <label><input type="checkbox" disabled={choosing} checked={levelFree} onChange={e=>chooseProfile(e.target.checked)}/>
           This sheet has no level</label>
         {levelFree?<div className="pc-fields">
           <p>Keep the PDF and its reading. History will use revision numbers.</p>
+          {draft.elective_choices&&<p>Feat choices won’t carry over to a sheet without levels.</p>}
+          {draft.starting_skills&&<p>Starting skill choices won’t carry over to a sheet without levels.</p>}
+          {draft.starting_scores&&<p>Starting scores will become manual values.</p>}
+          {(draft.starting_class||draft.subclasses)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
           <label>Character *<input required maxLength={256} value={draft.name}
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
             onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
-          <details><summary>Other saved fields</summary><Fields sheet={draft} set={setDraft} extras/></details>
-        </div>:<Fields sheet={draft} set={setDraft}/>}
-        {prior&&<Changes before={prior.sheet} after={levelFree?{...draft,level:null}:draft}/>}
+          <details><summary>Other saved fields</summary><Fields sheet={draft} set={update} extras/></details>
+        </div>:<Fields sheet={draft} set={update} building={choosing} choices={<><fieldset className="pc-wide" disabled={picking||building||selecting||electing||gaining}><ClassChoices ordering={ordering} markOrder={markOrder} world={world} catalog={catalog} sheet={draft} set={update}
+          key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/></fieldset>
+          {!!draft.level&&
+            <fieldset className="pc-wide" disabled={picking||ordering||selecting||electing||gaining}><ScoreBuilder world={world} catalog={catalog} sheet={draft} set={update} mark={mark}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version])}/></fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={picking||ordering||building||selecting||gaining}><FeatChoices world={world} catalog={catalog} sheet={draft} mark={markFeats}
+              set={updateFeats=>setDraft(current=>current&&updateFeats(current))}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.class_path])}/></fieldset>}
+          {draft.elective_choices?.advances&&<fieldset className="pc-wide" disabled={picking||ordering||building||electing||selecting}>
+            <GainChoices world={world} catalog={catalog} sheet={draft} mark={markGains}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.starting_scores,
+                draft.level,draft.classes,draft.background,draft.species,draft.subclasses,draft.class_path,draft.elective_choices.choices])}
+              set={gains=>setDraft(current=>current?.elective_choices?
+                {...current,elective_choices:{...current.elective_choices,gains}}:current)}/>
+          </fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={picking||ordering||building||electing||gaining}><SkillChoices world={world} catalog={catalog} sheet={draft} mark={markSkills}
+              set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.starting_class,draft.class_path,draft.elective_choices])}/></fieldset>}
+          {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||selecting||electing||gaining}>
+            <SpellChoices baseline={mode==="correct"?prior?.sheet.spell_rosters:undefined} sheet={draft} world={world} catalog={catalog} mark={markPicking} set={update}
+              key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>
+          </fieldset>}</>}/>}
+        {(prior?.sheet.spell_rosters||draft.spell_rosters)&&(levelFree||!draft.spell_rosters)&&<p>Spell lists removed. Printed spells stay separate.</p>}
+        {prior?.sheet.class_path&&(levelFree||!draft.class_path)&&<p>Level order removed from this revision.</p>}
+        {prior?.sheet.elective_choices?.gains&&(levelFree||!draft.elective_choices?.gains)&&<p>HP gains removed from this revision.</p>}
+        {!levelFree&&prior?.sheet.elective_choices&&!draft.elective_choices&&<p>Feat choices removed. Choose again or keep only printed values.</p>}
+        {!levelFree&&prior?.sheet.starting_skills&&!draft.starting_skills&&<p>Training choices removed. Choose skills again or keep only printed values.</p>}
+        {prior&&<Changes before={prior.sheet} after={levelFree?{...manual(untrained(withoutFeats(withoutChoices(draft)))),spell_rosters:undefined,level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}
-      <button className="pc-gold" disabled={!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
+      {picking&&<p role="status">Apply or cancel your spell choices to save.</p>}
+      {building&&<p role="status">Apply or discard your starting scores to save.</p>}
+      {gaining&&<p role="status">Apply or discard HP gains to save.</p>}
+      {electing&&<p role="status">Apply or discard your feats to save.</p>}
+      {selecting&&<p role="status">Apply or discard your starting skills to save.</p>}
+      <button className="pc-gold" disabled={choosing||!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
         {retry?"Retry save":prior?"Save new version":"Save to roster"}</button>
     </form>}</div>
   </dialog>;

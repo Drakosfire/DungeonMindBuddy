@@ -6,9 +6,12 @@
 
 **Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
+**Verified on isolated copies · Saving a brainstorm.** Earlier ordinary pages incorrectly included recap identifiers. Keep session and campaign binding exclusive to recaps. The [authoring check](https://github.com/Drakosfire/DungeonOverMind/pull/806) passed all seven requests with the Make candidate, including implicit and explicit saves, chat only, append, replace and both Undo operations. The earlier baseline stopped during Undo verification and remains diagnostic only.
+
 This is the single delivery plan for Think With Me. Reconciled against main `61c3554ce`. The scores below belong to the recorded builds. The [original experiment plan](ROADMAP-think-with-me.md) preserves prior decisions and protocols.
 
-**Candidate · Make.** On ordinary World openings offering Graph Add and document creation, ask where the result belongs. Keep requested responses in conversation and create a page for a request to make the document itself. Preserve prior recorded menus. In isolated Elderwyld checks the candidate kept 21/28 creative replies versus 19/28 and removed one unintended save. Neither full arc passed. Check actual saves separately. All new eligible opening receipts, including non-Make selections, require a reader that understands `reply_scope_v2`.
+**Candidate · Make.** On ordinary World openings offering Graph Add and document creation, distinguish a reply in chat from a request to create a persistent document. Preserve previously recorded menus. All new eligible opening receipts, including non-Make selections, require a reader that understands `reply_scope_v2`. After new writes, recover forward with compatible readers.
+On the isolated `371ec080` snapshot, [Quick](https://github.com/Drakosfire/DungeonOverMind/pull/803) and the [remaining creative cases](https://github.com/Drakosfire/DungeonOverMind/pull/804) together improved from 15 to 23 of 28 unanimous Keeps. Eight turns received the changed wording, improving from four to seven Keeps with no losses and eliminating both unintended saves. One other answer lost a Keep with identical requests. Neither six-turn planning arc passed. Median completion was 3.35 s versus 3.33 s and estimated product cost rose 1.5%. These are single observations. Keep the release decision separate from the isolated scores.
 
 | Phase | What shipped or was demonstrated | What remains |
 | --- | --- | --- |

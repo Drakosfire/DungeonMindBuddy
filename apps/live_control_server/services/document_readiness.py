@@ -59,8 +59,18 @@ def request_processing(
         if binding_token != recap_ingest_context.recap_binding_token(binding):
             raise ApplicationStateConflictError("World binding changed")
         recap_binding = (binding.native_world_id, binding.binding_version)
+    from .corpus_worker import PROFILE
+    import os
+    active = os.environ.get("DMB_CORPUS_READER") == "v1.1"
+    profile = processing_profile(kind == "recap")
+    if active and subject and request_id and binding_token:
+        from dataclasses import asdict
+        from . import automatic_record_document as records
+        from ..integrations.dungeonmind import native_registry_source as native
+        if records.current(native.repository(), asdict(binding)) is not None:
+            profile = PROFILE
     return schedule_verified_page(
-        request_id=request_id, subject=subject, binding=binding_token, profile=processing_profile(kind == "recap"),
+        request_id=request_id, subject=subject, binding=binding_token, profile=profile,
         world_id=world_id, document_id=UUID(document_id), expected_revision=expected_revision,
         expected_content_sha256=expected_content_sha256, campaign_id=campaign_id, session=session,
         recap_binding=recap_binding, validate_worldbuilding_class=_validate_worldbuilding_class,

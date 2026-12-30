@@ -1,3 +1,4 @@
+import {WorldReplyTiming} from "./worldReplyTiming";
 import {observeDocumentReceipt} from "./documentReceipt";
 import {isWorldSelection} from "./authoredGraphReferences";
 import type {AgentConversationTurnLifecycleV1, AuthoredReference, WorldConversationSubmission} from "../api/types";
@@ -141,6 +142,7 @@ export function createConversation(
   // A fresh empty selection can release distinct sends. The original key
   // stays uncertain and can only be inspected, never selected by pump.
   const unassigned = new Set<string>();
+  const timings = new Map<string, WorldReplyTiming>();
   const readers = new Map<string, DraftReader>();
   const deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   const publish = (next: readonly Row[]) => {
@@ -198,6 +200,7 @@ export function createConversation(
     }
     readers.delete(row.key);
     const done = terminal(reply.status);
+    if (reply.status === "completed") timings.get(row.key)?.mark("completed");
     const observing = active?.key === row.key;
     replace({...row, text:reply.text, lookupOnly:undefined, saved:{...reply, origin:row.origin},
       observation:done ? "settled" : observing ? "checking" : "uncertain",
@@ -237,10 +240,13 @@ export function createConversation(
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
     try {
+      timings.get(key)?.mark("submit");
       const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply, ...(references && {references})}, baseline},
         abort.signal, preview => {
           if (disposed || active?.key !== key) return;
           const current = rows.find(item => item.key === key)!;
+          const timing = timings.get(key);
+          if (timing && timing.elapsed.preview === undefined && preview.trim()) timing.mark("preview");
           replace({...current, preview});
         });
       if (reply.key !== key || !reconcile(reply)) uncertain(key);
@@ -272,6 +278,7 @@ export function createConversation(
     const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
       ...(retry && {retryDiscussion:Object.freeze({...retry})}),
       ...(answer && {questionAnswer:Object.freeze({...answer})})};
+    if (!originalKey) timings.set(key, new WorldReplyTiming());
     if (reader && !answer) readers.set(key,reader);
     deadlines.set(key, setTimeout(() => {
       deadlines.delete(key);
@@ -285,6 +292,7 @@ export function createConversation(
 
   return {
     snapshot: () => rows,
+    timing: (key: string) => timings.get(key),
     pointer: () => thread && {...thread},
     subscribe(listener: () => void) {
       if (!disposed) listeners.add(listener);
@@ -361,6 +369,7 @@ export function createConversation(
       deadlines.forEach(timer => clearTimeout(timer));
       deadlines.clear();
       readers.clear();
+      timings.clear();
       publish([]);
       listeners.clear();
     },

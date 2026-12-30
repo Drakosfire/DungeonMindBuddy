@@ -12,7 +12,9 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
-from apps.live_control_server.services.progression import compare_progression
+from apps.live_control_server.services import spell_rosters, starting_scores, starting_skills, training_grants, elective_choices
+from application_state.errors import ApplicationStateConflictError
+from apps.live_control_server.services.progression import class_options, compare_path, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
@@ -123,6 +125,141 @@ def roster(
         return {**catalog(scope, version, principal), "sheets": sheets}
 
 
+class ClassRanks(store.Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0, strict=True)
+    classes: store.Text
+    level: int = Field(ge=1, le=20, strict=True)
+
+
+class SpellChangeRequest(ClassRanks):
+    view: Literal["compare_spells"]
+    owner: store.Name
+    moment: Literal["advance", "refresh"]
+    before: store.SpellRoster
+    after: store.SpellRoster
+
+
+class ClassOptionRequest(ClassRanks):
+    class_path: store.ClassPath | None = None
+
+
+class ClassViewRequest(ClassOptionRequest):
+    view: Literal["classes", "spells"] = "classes"
+
+
+@router.post("/class-options")
+def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellChangeRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            if isinstance(body, SpellChangeRequest):
+                return spell_rosters.compare_change(body)
+            if body.view == "spells":
+                if body.class_path is not None:
+                    raise ValueError("Choose one comparison at a time.")
+                return spell_rosters.menu(body.classes, body.level)
+            if body.class_path is not None:
+                return compare_path(body.classes, body.level, body.class_path)
+            return class_options(body.classes, body.level)
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Couldn’t check class options. Try again.") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+class CheckRank(store.Record):
+    rank: store.Count
+    scores: dict[store.Ability, store.Count] = Field(min_length=1)
+
+
+class ElectiveRequest(ClassRanks):
+    class_path: store.ClassPath | None = None
+    starting_class: store.Name | None = None
+    starting_scores: store.StartingScores | None = None
+    background: store.Text
+    species: store.Text
+    subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
+    elective_choices: store.ElectiveChoices | None = None
+    checking: CheckRank | None = None
+
+
+@router.post("/elective-choices")
+def electives(request: Request, response: Response, world_id: str, body: ElectiveRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            return elective_choices.begin(body, body.checking)
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Feat choices unavailable. Retry or keep the printed sheet.") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+class SkillRequest(ClassOptionRequest):
+    starting_class: store.Name | None = None
+    starting_scores: store.StartingScores | None = None
+    elective_choices: store.ElectiveChoices | None = None
+    background: store.Text
+    species: store.Text = ""
+    abilities: dict[store.Ability, store.Count | None] = Field(default_factory=dict)
+    subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
+    starting_skills: store.StartingSkills | None = None
+    electives: list[tuple[store.Name, store.Count, store.Name]] = Field(default_factory=list, max_length=80)
+
+
+@router.post("/starting-skills")
+def skills(request: Request, response: Response, world_id: str, body: SkillRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            if body.elective_choices is None:
+                if body.starting_skills is not None:
+                    return training_grants.inspect(body, body.electives)
+                return training_grants.menu(body)
+            view = elective_choices.inspect(body)
+            if "next" in view or "pending_branch" in view:
+                raise ValueError("Finish choosing feats before training.")
+            if body.starting_skills is None:
+                return dict(training_grants.menu(body), earned=view["electives"])
+            return training_grants.inspect(body, view["electives"])
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Training unavailable. Try again.") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+class ScoreInput(store.StartingScores):
+    # In the editor, observed groups replace totals. Saved sheets always carry both.
+    base: dict[store.Name, store.Count] = Field(default_factory=dict, max_length=40)
+
+
+class ScoreRequest(store.Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0, strict=True)
+    entry: ScoreInput | None = None
+
+
+@router.post("/starting-scores")
+def scores(request: Request, response: Response, world_id: str, body: ScoreRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            if body.entry is None:
+                return starting_scores.options()
+            return starting_scores.construct(body.entry)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
 @router.get("/source")
 def source(request: Request, world_id: str, pc_id: str, revision: int):
     with authorized(request, world_id) as (_, scope, _version):
@@ -216,6 +353,14 @@ def save(request, world_id, raw, binary=False):
             version,
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            spell_rosters.validate(body.sheet)
+            elective_choices.validate(body.sheet)
+            starting_skills.validate(body.sheet)
+            starting_scores.validate_starting(body.sheet)
+            validate_choices(body.sheet)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         validate_pdf(pdf)
         canonical = json.dumps(
             [
