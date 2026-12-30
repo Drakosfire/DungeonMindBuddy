@@ -1051,3 +1051,31 @@ and Warlock alternated 12 times in 14–22 ms. Every switch recorded
 one or two subsequent changes and one exposed a loading message.
 Measure settling separately from first display. This misses the
 no-pop-in requirement. Leave locked test encounters alone.
+
+## Earned spell grants and warm sheets
+
+[Preload](https://github.com/Drakosfire/DungeonMindBuddy/pull/10336)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10337)
+landed in run 52816784129. Unplaced encounters still need reading
+and balance data. After the change, a twelve-switch sample in H5 Rays
+showed 12–20 ms with no later changes. The earlier H59 baseline was
+14–22 ms with one or two later changes. A lock prevented using H59
+again. These samples cover different encounters.
+
+[Fixed grants](https://github.com/Drakosfire/DungeonMindBuddy/pull/10338)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10339)
+use RulesEngine #134 with the RulesIngestion #523 projection. The
+shared sheet keeps grants outside preparation capacity. Local worker
+checks preserve both sources for Aid on a Paladin 5 / Cleric 3.
+Reading either source confers no additional cast. Both heads passed
+156 backend checks, shared typecheck and 154 UI tests. The separate
+worker-absent run passed 78 and skipped 61.
+
+Run 52818184343 activated 9bbcaeaba012 with readiness 200. Signed in
+at Combat with the sheet timing indicator, open H5 Rays revision 57.
+Cycle the six player sheets twice after preload. All twelve switches
+showed Class progression in 13–17 ms and zero later changes. Open
+Always prepared on Source Test Ranger for Favored Enemy and Hunter’s
+Mark and on Armor Test Druid for Druidic and Speak with Animals.
+Players showed the same Druid grant on Fern - Bind at level one.
+No saves or resource use. These are warm timings only.
