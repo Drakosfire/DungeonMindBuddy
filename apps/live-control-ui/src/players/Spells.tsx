@@ -45,15 +45,23 @@ function ChoiceList({group}:{group:SourceChoices["options"][number]}){
   </details>;
 }
 
+export function ReplacementRules({label,source}:{label:string;source:Pick<SourceChoices,"change"|"cantrip_change">}){
+  const {change,cantrip_change}=source;
+  const when=(event:"refresh"|"advance")=>event==="refresh"?"After a Long Rest":"When you gain a "+label+" level";
+  const free=cantrip_change?.limit==="one"?"up to one cantrip":"any number of cantrips";
+  const leveled=change?.limit==="one"?"up to one prepared spell":"any number of prepared spells";
+  return <>
+    {cantrip_change&&cantrip_change.event!==change?.event&&<div><small>{when(cantrip_change.event)}, you can replace {free}.</small></div>}
+    {change&&<div><small>{when(change.event)}, you can replace {leveled}{change.event===cantrip_change?.event?" and "+free:""}.</small></div>}
+  </>;
+}
+
 function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
-  const {change}=source;
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
     <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
-    {change&&<div><small>
-      {change.event==="refresh"?"After a Long Rest":"When you gain a "+label+" level"}, you can replace {change.limit==="one"?"up to one prepared spell":"any number of prepared spells"}.
-    </small></div>}
+    <ReplacementRules label={label} source={source}/>
     <div><small>Class list only. Other grants apply separately.</small></div>
     {source.options.map(group=><ChoiceList key={group.state+":"+group.tier} group={group}/>)}
   </details>;

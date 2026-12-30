@@ -132,6 +132,14 @@ class ClassRanks(store.Record):
     level: int = Field(ge=1, le=20, strict=True)
 
 
+class SpellChangeRequest(ClassRanks):
+    view: Literal["compare_spells"]
+    owner: store.Name
+    moment: Literal["advance", "refresh"]
+    before: store.SpellRoster
+    after: store.SpellRoster
+
+
 class ClassOptionRequest(ClassRanks):
     class_path: store.ClassPath | None = None
 
@@ -141,12 +149,14 @@ class ClassViewRequest(ClassOptionRequest):
 
 
 @router.post("/class-options")
-def options(request: Request, response: Response, world_id: str, body: ClassViewRequest):
+def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellChangeRequest):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (_, scope, version):
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if isinstance(body, SpellChangeRequest):
+                return spell_rosters.compare_change(body)
             if body.view == "spells":
                 if body.class_path is not None:
                     raise ValueError("Choose one comparison at a time.")

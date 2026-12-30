@@ -290,7 +290,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               set={skills=>setDraft(current=>current&&(skills?{...current,starting_skills:skills}:untrained(current)))}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.background,draft.level,draft.species,draft.subclasses,draft.starting_scores,draft.starting_class,draft.class_path,draft.elective_choices])}/></fieldset>}
           {!!draft.level&&<fieldset className="pc-wide" disabled={ordering||building||selecting||electing||gaining}>
-            <SpellChoices sheet={draft} world={world} catalog={catalog} mark={markPicking} set={update}
+            <SpellChoices baseline={mode==="correct"?prior?.sheet.spell_rosters:undefined} sheet={draft} world={world} catalog={catalog} mark={markPicking} set={update}
               key={JSON.stringify([world,catalog.native_world_id,catalog.binding_version,draft.classes,draft.level])}/>
           </fieldset>}</>}/>}
         {(prior?.sheet.spell_rosters||draft.spell_rosters)&&(levelFree||!draft.spell_rosters)&&<p>Spell lists removed. Printed spells stay separate.</p>}
