@@ -1,18 +1,31 @@
 """Use the existing disposable APP clone. No Elderwyld data."""
 
 import os
+import shutil
 import pytest
 from application_state.combat_encounters.service import create_encounter
 from application_state.combat_encounters.types import CreateCombatEncounterRequest
 from application_state.unit_of_work import checked_unit_of_work
-from tests.test_funding import fixture, apply, Conflict, f
+from tests.test_funding import fixture, ranked, apply, Conflict, f
 
 
-@pytest.mark.skipif(
-    not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed worker replay"
-)
-def test_persistent_recovery(application_state_dsn):
-    saved, stats, state = fixture(left=None)
+@pytest.mark.parametrize("scaled", [False, True])
+def test_persistent_recovery(application_state_dsn, monkeypatch, scaled):
+    worker = os.getenv("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed worker replay")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    if scaled:
+        saved, stats, state = ranked("Fighter 4 / Wizard 10", 14, "Orc", left=None)
+        pool, limit, other, capacity = (
+            "fighter_second_wind_uses",
+            3,
+            "orc_adrenaline_rush",
+            5,
+        )
+    else:
+        saved, stats, state = fixture(left=None)
+        pool, limit, other, capacity = "slot:1", 2, "gnome_forest", 2
 
     def encounter():
         base = create_encounter(
@@ -43,11 +56,11 @@ def test_persistent_recovery(application_state_dsn):
         save(conn, first, rested)
     with checked_unit_of_work() as conn:
         full = read(conn)
-        assert full[2] == {"slot:1": (1, 2), "gnome_forest": (1, 2)}
-        cast = apply(second, stats, full, pool="slot:1")
+        assert full[2] == {pool: (1, limit), other: (1, capacity)}
+        cast = apply(second, stats, full, pool=pool, face=2 if scaled else None)
         save(conn, second, cast)
     with checked_unit_of_work() as conn:
-        assert read(conn)[2] == {"slot:1": (2, 1), "gnome_forest": (1, 2)}
+        assert read(conn)[2] == {pool: (2, limit - 1), other: (1, capacity)}
         with pytest.raises(Conflict):
             f.undo(
                 conn,
@@ -59,4 +72,4 @@ def test_persistent_recovery(application_state_dsn):
         draft = f.cast_commit.undo(cast, identity)
         f.undo(conn, cast, identity, draft)
         f.cast_commit.save(conn, cast, draft, lambda: None)
-        assert read(conn)[2] == {"slot:1": (3, 2), "gnome_forest": (1, 2)}
+        assert read(conn)[2] == {pool: (3, limit), other: (1, capacity)}

@@ -73,6 +73,17 @@ def release():
     )
 
 
+class _QuoteUnavailable(Conflict):
+    pass
+
+
+def _lookup(data):
+    try:
+        return attack_worker.ask(data)
+    except Conflict as exc:
+        raise _QuoteUnavailable(str(exc)) from exc
+
+
 def sources(stats, pair=None):
     ranks = action_economy.ranks_for(stats)
     total = stats.get("level")
@@ -85,7 +96,7 @@ def sources(stats, pair=None):
     )
     # Check the track even for first-rank species grants. An unsupported
     # sheet can still open its inventory and ordinary turn controls.
-    result = attack_worker.ask(dict(funding_sources=context))
+    result = _lookup(dict(funding_sources=context))
     if result.get("status") == "invalid":
         return {}
     qualified = result.get("qualified")
@@ -140,13 +151,13 @@ def quote(grants, stock):
         for k, left in balances.items()
     ):
         unknown = dict(query, balances=dict.fromkeys(stock))
-        initial = attack_worker.ask(dict(funding=unknown))
+        initial = _lookup(dict(funding=unknown))
         check("offers" in initial)
         for k, left in balances.items():
             limit = initial["quantities"].get(k, spec["accounts"][k])["capacity"]
             if left is not None and left > limit:
                 balances[k] = None
-    reply = attack_worker.ask(dict(funding=query))
+    reply = _lookup(dict(funding=query))
     check("offers" in reply and "quantities" in reply)
     return query, reply
 
@@ -247,11 +258,15 @@ def bind(conn, scope, sheet, owner):
 
 
 def view(scope, sheet, principal, turn=None):
-    if not principal or not (release()[2] or sources(vars(sheet.sheet))):
+    if not principal:
         return None
-    with checked_unit_of_work() as conn:
-        state = bind(conn, scope, sheet, principal.subject)
-    return project(*state, turn=turn) if state else None
+    try:
+        with checked_unit_of_work() as conn:
+            state = bind(conn, scope, sheet, principal.subject)
+        return project(*state, turn=turn) if state else None
+    except _QuoteUnavailable:
+        # Discovery is optional. Writes always bind and quote again.
+        return None
 
 
 def settle(saved, row, x, turn, state):
