@@ -6,6 +6,7 @@ import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
 import {savedStatblockHref} from "../statblocks/savedStatblockLocation";
 import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {AdventureSuggestion,type AdventureReviewTarget} from "./AdventureSuggestion";
+import {WorldReplyBody} from "./WorldReplyBody";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
@@ -399,18 +400,19 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   function renderReply(id:string,item:typeof transcript[number][1]) {
     const preview=item.result.citation_preview;
     const outcome=item.suggestion?.plan_review_state ?? outcomes.get(id+":"+item.suggestion?.plan_suggestion_id);
-    const reply=outcome ? undefined : "";
+    const timing=!outcome && item.row ? owner.timing(item.row.key) : undefined;
     const answer=item.status==="completed" && item.answer && preview?.status==="ready"
       && preview.answer_segments.some(s=>[
         "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_record_claim","session_summary",
       ].includes(s.kind))
-      ? <div data-conversation-reply={reply}><CitedAnswer preserveReply preview={preview} answer={item.answer} worldId={world} turnId={id}/></div>
-      : <div data-conversation-reply={reply}><WorldPlanAgentAnswer answer={item.answer ?? item.row?.preview ?? ""}/></div>;
-    if (!outcome) return answer;
+      ? <CitedAnswer preserveReply preview={preview} answer={item.answer} worldId={world} turnId={id}/>
+      : <WorldPlanAgentAnswer answer={item.answer ?? item.row?.preview ?? ""}/>;
+    if (!outcome) return <WorldReplyBody content={item.answer ?? item.row?.preview ?? ""} timing={timing} completed={item.status==="completed"}
+      visible={expanded && !library.open}>{answer}</WorldReplyBody>;
     return <>
       <p data-conversation-reply="">{outcome==="applied"
         ? "Suggestion saved in the Adventure." : "Suggestion discarded."}</p>
-      {item.answer && <details><summary>Original suggestion</summary>{answer}</details>}
+      {item.answer && <details><summary>Original suggestion</summary><div>{answer}</div></details>}
     </>;
   }
   function retryButton(id:string,item:typeof transcript[number][1]) {
@@ -585,14 +587,17 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             turn_id:id,...item.result.retry_lineage}}/>}
         {expanded && item.conversation && isConversationLifecycle(item.status) &&
           <WorldReplyTrace key={id} worldId={world}
-            conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
+            conversationId={item.conversation} turnId={id} lifecycle={item.status}
+            timing={item.row && owner.timing(item.row.key)}/>}
       </li>)}
       {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-conversation-state="local">
         {!row.retryDiscussion && !row.lookupOnly && <p data-conversation-request="">{row.text}</p>}
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}
-        <div data-conversation-reply=""><WorldPlanAgentAnswer answer={row.preview ?? ""}/></div>
+        <WorldReplyBody content={row.preview ?? ""} timing={owner.timing(row.key)} completed={false} visible={expanded && !library.open}>
+          <WorldPlanAgentAnswer answer={row.preview ?? ""}/>
+        </WorldReplyBody>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol></DraftEditors>
