@@ -189,7 +189,7 @@ def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeyp
         search.require_request(world_id=captured.world_id, original_message="Check again",
             conversation_id=UUID(int=10), submission_id=UUID(int=6))
 
-    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+    execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
         contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
     )))
     turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution, graph_context_receipt=None)
@@ -265,6 +265,7 @@ def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(
         graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
     view = SimpleNamespace(turn=turn, query=SimpleNamespace())
     navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     navigation._source_display = {
         (str(n), "r"): {"label": f"Session {n}", "session_id": f"session-{n}", "kind": "recap",
             "status": "available", "origin_matches_current_metadata": True, "campaign_id": "c1"}
@@ -541,3 +542,59 @@ def test_short_reference_can_bind_an_empty_answer_only_with_its_actual_question(
     result.require_input(original)
     with pytest.raises(ValueError, match="changed"):
         result.require_input(capture(["Played", "Notes"]))
+
+
+@pytest.mark.parametrize("failure", [None, "setup", "capture"])
+def test_search_transport_is_bounded_by_grant_and_observation(monkeypatch, failure):
+    from contextlib import contextmanager
+
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    events = []
+
+    @contextmanager
+    def transport(name):
+        events.append(name)
+        if failure == "setup" and name == "record":
+            raise PersistenceUnavailableError("setup")
+        try:
+            yield
+        finally:
+            events.append("close " + name)
+
+    repository = SimpleNamespace(
+        reuse_native_source_read_connection=lambda: transport("source"),
+        record_database=SimpleNamespace(reuse_record_read_connection=lambda: transport("record")),
+    )
+    context = SimpleNamespace(principal=None, repository=repository, record_catalog=True)
+    turn = SimpleNamespace(user_text="Lantern", graph_context_execution=None, graph_context_receipt=None)
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    grant = SimpleNamespace(event_id=UUID(int=7), query_sha256=sha256(b"Lantern").hexdigest())
+
+    def capture(**fields):
+        assert fields["prepared"] is context
+        events.append("capture")
+        if failure == "capture":
+            raise PersistenceUnavailableError("capture")
+        return SimpleNamespace(published_recaps=())
+
+    monkeypatch.setattr(native_corpus_source, "capture_native_sources", capture)
+    monkeypatch.setattr(navigation, "_commit", lambda method, **kw: events.append(method))
+    with pytest.raises(ValueError, match="differs from its grant"):
+        navigation._capture_search(SimpleNamespace(query_sha256="wrong"), "world", context)
+    assert events == []
+    if failure == "capture":
+        with pytest.raises(PersistenceUnavailableError, match="capture"):
+            navigation._capture_search(grant, "world", context)
+    else:
+        navigation._capture_search(grant, "world", context)
+    expected = ["source", "record", "capture"]
+    if failure != "setup":
+        expected.append("close record")
+    expected.append("close source")
+    if failure != "capture":
+        expected.append("observe_native_body_search")
+    assert events == expected
