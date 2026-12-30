@@ -177,6 +177,21 @@ it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
   expect(bytes.every((value,i)=>sent[line.length+i]===value)).toBe(true);
 });
 
+it("shows the accepted occurrence status inside the expanded spell",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({
+    base:"base",exceptions:[],capabilities:{s:"bound"},reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+        spans:[{id:"s",page:2,text:"Bless",locator:{field:"spellName1"}}]},
+      interpretation:{version:"v",review:"accepted",links:[],unresolved:[],entries:[]},
+      view:{groups:[]}
+    }});
+  render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
+  fireEvent.click(await screen.findByText("Bless"));
+  expect(await screen.findByText(/Sheet match/)).toBeVisible();
+});
+
 it("reads a reviewed sheet without PDF downloads and suppresses stale failures",async()=>{
   const {CharacterReader}=await import("./CharacterReader");
   const api=await import("./api");
