@@ -1063,3 +1063,20 @@ it.each([false,true])("separates earned dice from estimates and balances (combat
   view.rerender(<CharacterSheet pending record={{...record,progression:{...mixed,total:3}}} {...props}/>);
   expect(screen.queryByText("Hit Dice earned")).toBeNull();
 });
+
+it.each([false,true])("reads explicit choices only from this revision (combat=%s)",combat=>{
+  const record={...records[1],sheet:{...records[1].sheet,level:4,classes:"Pilot 3 / Scout 1",
+    starting_class:"scout",subclasses:{pilot:"blue"}},
+    progression:{total:4,bonus:2,milestones:{
+      pilot:{level:3,pending:false,selected:"Blue wing",entries:[
+        {level:3,title:"Beacon",repeat:false},{level:3,title:"Radar",repeat:false}]},
+      scout:{level:1,pending:false,starting:true,entries:[]}}}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Class progression"));
+  expect(screen.getByText("Blue wing").parentElement?.parentElement).toHaveTextContent("Beacon · Radar");
+  expect(screen.getByText("Scout 1").parentElement).toHaveTextContent("Starting class");
+  expect(screen.queryByText(/Subclass choice unavailable/)).toBeNull();
+  view.rerender(<CharacterSheet pending record={records[1]} {...props}/>);
+  expect(screen.queryByText("Blue wing")).toBeNull();
+});

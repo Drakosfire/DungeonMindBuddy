@@ -36,6 +36,9 @@ class Sheet(Record):
     name: Name
     player: Text = ""
     classes: Text = ""
+    # Omitted observations must preserve pre-existing serialized retries.
+    starting_class: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    subclasses: dict[Name, Name] = Field(default_factory=dict, max_length=20, exclude_if=lambda v: not v)
     level: Annotated[int, Field(strict=True, ge=1, le=20)] | None
     species: Text = ""
     background: Text = ""

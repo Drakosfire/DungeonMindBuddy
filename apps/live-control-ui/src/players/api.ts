@@ -19,7 +19,7 @@ export type ClassGrowth={pools:Record<string,number>} & (
   {base:number;hold?:never}|{base:null;hold:"initial_source"|"score"|"fixed_below_minimum"}
 );
 export interface ClassSchedule {
-  level:number; pending:boolean;
+  level:number; pending:boolean; selected?:string; starting?:boolean;
   entries:{level:number;title:string;repeat:boolean}[];
 }
 export interface Snapshot {
