@@ -1,7 +1,7 @@
 """Make request wording v2 for World openings with document creation available."""
 
 DESCRIPTIONS = {
-    "write_document": "Create a new Build page, recap, outline, brief or other named document. "
+    "write_document": "Create a playable Adventure with scene cards from a saved outline, or a new Build page, recap, outline, brief or other named document. "
                       "Write it from scratch, supplied notes or ideas developed together. "
                       "Choose this when asked to create the document or save an existing draft as a new page.",
     "discuss": "Respond in chat. Give ideas, ask questions or write prose when conversation is the "

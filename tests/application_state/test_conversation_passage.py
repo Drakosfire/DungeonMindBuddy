@@ -137,6 +137,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 first = ids[0] if ids else None
                 reply.update(first_id=first, last_id=first + 1 if first and quote.endswith(".") else first)
             return validate(reply)[0]
+        if kwargs.get("name") == "create_adventure":
+            scenario.source_outline = state["outline"]
+            return validate(scenario.scenes)[0]
         if kwargs.get("name") == "create_document":
             return validate(scenario.creation)[0]
         if callable(scenario.replacement):
@@ -145,6 +148,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
 
     from apps.live_control_server.services import conversation_document
     scenario.resolve = conversation_document.resolve_arguments
+    from apps.live_control_server.services import adventure_from_outline
+    monkeypatch.setattr(adventure_from_outline, "resolve_arguments", write)
     monkeypatch.setattr(conversation_document, "resolve_arguments", write)
     monkeypatch.setattr(passage_wording, "resolve_arguments", write)
     with hosted_discussion(monkeypatch) as (app, headers):
@@ -3393,3 +3398,62 @@ def test_edit_front_matter_guard():
     assert _unsafe_edit(original, original.replace("---", "----"))
     assert _unsafe_edit(original, prefix + "Mist.\n\n---\n")
     assert _unsafe_edit(original, prefix + "<b>Mist.</b>")
+
+
+@pytest.mark.parametrize("selector", ["previous", "named"])
+def test_create_playable_adventure(chat, selector):
+    from application_state.agent_conversation.document_receipt import PlanVersion, Version
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.plan_scene_location import outline
+    from uuid import UUID
+
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Day Shift", kind="document", session=None, session_literal=None,
+                        background_campaigns=[], campaign=None, markdown=OLD)
+    first = chat.post("workspace", "Save the outline as Day Shift. " + OLD)
+    doc = first["saved_document"]["document_id"]
+    chat.creation.update(mode="adventure_" + selector, title="On Duty", kind="adventure", markdown="")
+    chat.scenes = dict(scenes=[dict(title=t, prose="Watch the crowd.") for t in ("Opening", "Choice", "Fight", "Ritual")])
+    source = "Day Shift" if selector == "named" else "that outline"
+    saved = chat.post("workspace", f"Turn {source} into a playable Adventure called On Duty.", previous=first)
+    assert saved["assistant_text"] == "Created “On Duty”."
+    assert chat.source_outline == dict(title="Day Shift", markdown=OLD)
+    link = saved["saved_document"]
+    assert link["document_id"] != doc
+    with checked_unit_of_work() as conn:
+        plan = PlanVersion.locked(conn, WORLD, UUID(link["document_id"]))
+        cards = outline(plan.history(conn)[0].markdown)
+    assert cards[1].identity == link["plan_scene_id"]
+    assert [card.title for card in cards[1:]] == ["Opening", "Choice", "Fight", "Ritual"]
+    assert chat.post(repeat=True)["saved_document"] == link
+    assert library.read_active_messages(WORLD)["messages"][-1]["saved_document"] == link
+    assert chat.undo(saved) == chat.undo(saved)
+    with checked_unit_of_work() as conn:
+        source = Version.locked(conn, WORLD, UUID(doc))
+        assert str(source.work_revision_id) == first["saved_document"]["work_revision_id"]
+        assert source.history(conn)[0].markdown == OLD
+
+
+@pytest.mark.parametrize("case", ["missing", "changed", "marker", "empty"])
+def test_reject_unbound_adventure(chat, monkeypatch, case):
+    from apps.live_control_server.services import adventure_from_outline as creator
+    from application_state.content import repository
+    chat.vote = "write_document"
+    chat.creation = dict(mode="adventure_named", kind="adventure", title="On Duty", session=None,
+                         session_literal=None, background_campaigns=[], campaign=None, markdown="")
+    chat.scenes = dict(scenes=[] if case == "empty" else [dict(title="Watch", prose=(
+        "<!-- dmb-playable-element:v2 kind=scene id=scene:extra -->" if case == "marker" else OLD))])
+    original = creator.resolve_arguments
+
+    async def changed(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        chat.save(NEW)
+        return result
+
+    if case == "changed":
+        monkeypatch.setattr(creator, "resolve_arguments", changed)
+    source = "Absent" if case == "missing" else "Mirathorn"
+    saved = chat.post("workspace", f"Create Adventure On Duty from {source}.")
+    assert "saved_document" not in saved
+    with pages.page_read_snapshot() as conn:
+        assert not list(repository.list_world_plan_options(conn, world_id=WORLD))
