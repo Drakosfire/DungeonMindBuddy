@@ -105,7 +105,13 @@ def validate_starting(sheet):
         # A later printed value may already include temporary or external changes.
         from .starting_skills import options as ranks
 
-        ranks(sheet.classes, sheet.level, sheet.background, ranked=True)
+        try:
+            ranks(sheet.classes, sheet.level, sheet.background, ranked=True)
+        except ValueError:
+            raise ValueError(
+                "Score history needs one supported class at the sheet level and a matching background. "
+                "Remove the starting assignment to save printed values."
+            ) from None
     if sheet.background != result["background"] or (
         sheet.level == 1 and sheet.abilities != result["abilities"]
     ):

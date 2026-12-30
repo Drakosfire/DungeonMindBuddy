@@ -13,6 +13,14 @@ const short=(axis:string)=>axis.slice(0,3).toUpperCase();
 function changes(p:Profile,d:Assignment["delta"]){
   return p.axes.filter(a=>d[a]).map(a=>"+"+d[a]+" "+short(a)).join(" · ");
 }
+export function sameAssignment(a?:Assignment,b?:Assignment){
+  if(!a||!b)return a===b;
+  const same=(x:Assignment["base"],y:Assignment["base"])=>Object.keys(x).length===Object.keys(y).length&&
+    Object.keys(x).every(k=>x[k]===y[k]);
+  return a.program===b.program&&a.domain===b.domain&&a.method===b.method&&same(a.base,b.base)&&same(a.delta,b.delta)&&
+    JSON.stringify(a.rolls??null)===JSON.stringify(b.rolls??null);
+}
+
 export function manual(s:Sheet){
   const next={...s};
   delete next.starting_scores;
@@ -36,7 +44,7 @@ export function ScoreBuilder(props:Props){
   const discard=()=>{mark(false);reset(n=>n+1);};
   return <details className="pc-score" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
     <summary>Build starting scores{sheet.starting_scores?" · applied":""}</summary>
-    {sheet.level!==1&&<small>Reconstruct level 1. Printed scores stay as entered.
+    {sheet.level!==1&&<small>Reconstruct level 1 for a single class. Printed scores stay as entered.
       {sheet.elective_choices?" Changing the assignment clears feats and training.":""}</small>}
     {error?<div role="alert">{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
       profile?<AssignmentForm key={JSON.stringify([version,sheet.background,sheet.abilities,sheet.starting_scores])} {...props} left={left} remainder={remainder} profile={profile} discard={discard}/>:<small>Loading choices…</small>}
