@@ -150,6 +150,10 @@ def _attempts(job, binding):
 
 
 def _match(job, binding, runs):
+    from .corpus_worker import PROFILE
+    if job["profile"] == PROFILE and job["run_id"] and job["run_id"] == str(job["operation_id"]):
+        return dict(launch={"request": {}}, status="reviewable", run_id=job["run_id"],
+                    source_artifact_id=None, updated_at=job["updated_at"])
     # The last *attempt* owns the result, even if a previous attempt succeeded.
     match = None
     for key, service in _attempts(job, binding):

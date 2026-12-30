@@ -1,0 +1,224 @@
+"""Run an explicitly reserved saved-page extraction under the existing worker lease."""
+
+from dataclasses import replace
+from uuid import uuid5, NAMESPACE_URL
+
+from application_state.content import pages
+from application_state.ingest import processing_operation as operations
+from application_state.ingest import document_publication as journal
+from application_state.ingest.document_work import complete_document_work
+from graph_memory.extraction.corpus_reader import reader
+
+from ..integrations.dungeonmind import native_registry_source as native
+from ..integrations.dungeonmind import native_world_source_admission as sources
+from ..integrations.worldkeeper.registry_standing_consumer import digest
+from . import automatic_markdown_commit as commit
+from . import automatic_record_document as document
+from . import corpus_claim_writer
+from .corpus_support import SavedPages
+
+PROFILE = "buddy-corpus-v1.1:" + reader.MODEL
+
+
+def respond(request):
+    from bootstrap_env import load_openai_api_key
+    from openai import OpenAI
+
+    key = load_openai_api_key()
+    if not key:
+        raise ValueError("Missing configured extraction credential")
+    with OpenAI(
+        api_key=key, base_url="https://api.openai.com/v1", max_retries=0
+    ) as client:
+        return client.responses.create(**request).model_dump(mode="json")
+
+
+def _inputs(work, saved):
+    world = work.world_id
+    scope = work.campaign_id if work.campaign_id != world else None
+    ordinal = saved.metadata.recap_session
+    if work.is_recap and (
+        not scope or not ordinal or scope != saved.metadata.recap_campaign_id
+    ):
+        raise ValueError("Invalid recap target")
+    if not work.is_recap and ordinal is not None:
+        raise ValueError("Unexpected recap")
+    owners = {}
+
+    def source(page, number):
+        obj = page.page
+        if (
+            obj.world_id != world
+            or obj.campaign_id not in (None, world, scope)
+            or obj.kind != "worldbuilding_source"
+            or obj.status != "active"
+        ):
+            raise ValueError("Invalid saved source")
+        key = str(obj.work_object_id)
+        owners[key] = obj.campaign_id
+        return reader.Source(
+            world,
+            scope,
+            key,
+            str(obj.object_revision),
+            page.revision.content_sha256,
+            number,
+            work.is_recap,
+            page.revision.markdown,
+        )
+
+    prior = {}
+    ambiguous = set()
+    # Only earlier active recaps are eligible. Never guess between competing saves.
+    if work.is_recap:
+        with pages.page_read_snapshot() as conn:
+            rows = conn.execute(
+                """SELECT w.work_object_id FROM content.work_object w
+                JOIN content.page_metadata m USING(work_object_id)
+                WHERE w.world_id=%s AND w.kind='worldbuilding_source' AND w.status='active'
+                AND w.current_revision_id IS NOT NULL AND m.document_class='recap'
+                AND m.recap_campaign_id=%s AND m.recap_session < %s
+                AND m.visibility_state IN ('internal','player_safe')
+                ORDER BY m.recap_session,w.work_object_id""",
+                (world, scope, ordinal),
+            ).fetchall()
+            for (key,) in rows:
+                page = pages.saved_page_in_transaction(conn, key, world_id=world)
+                number = page.metadata.recap_session
+                item = source(page, number)
+                if number in prior and prior[number].digest != item.digest:
+                    ambiguous.add(number)
+                prior[number] = item
+    return (
+        source(saved, ordinal or 1),
+        [s for n, s in prior.items() if n not in ambiguous],
+        owners,
+    )
+
+
+def _read(work, operation, active, earlier, current):
+    attempt = uuid5(NAMESPACE_URL, str(operation["operation_id"]) + PROFILE)
+    dispatch = operation["state"] == "queued" and operations.begin(
+        work.work_id, attempt
+    )
+
+    def ask(request):
+        if not current():
+            raise ValueError("Saved page changed")
+        key = digest([PROFILE, str(attempt), request])
+        stored = journal.read_publication_assessment(work.work_id, key)
+        if stored is None:
+            if not dispatch:
+                raise ValueError("Unresolved extraction attempt")
+            stored = {"response": respond(request)}
+            journal.save_publication_assessment(work.work_id, key, stored)
+        return stored["response"]
+
+    try:
+        return reader.read(active, earlier, respond=ask)
+    except Exception:
+        operations.transition(work.work_id, "unknown")
+        raise
+
+
+def process(root, work, saved, operation, current):
+    if operation["state"] in {"finished", "failed"} or not current():
+        return False
+    binding = native.binding(work.world_id)
+    repo = native.repository()
+    if document.current(repo, binding) is None:
+        raise ValueError("Corpus worker requires record storage")
+    active, earlier, owners = _inputs(work, saved)
+    result = _read(work, operation, active, earlier, current)
+    run = str(operation["operation_id"])
+    version = binding["binding_version"]
+    operations.transition(work.work_id, "publishing", run)
+    rows = journal.read_publication_candidates(work.work_id, binding_version=version)
+
+    def authorize(world, space=None):
+        if (
+            world != work.world_id
+            or space not in (None, binding["native_world_id"])
+            or not current()
+        ):
+            raise ValueError("Extraction authority changed")
+
+    def candidate(key):
+        row = rows.get(("source_observation", key))
+        if row and row.run_id != run:
+            raise ValueError("Publication belongs to another extraction")
+        return row or journal.PublicationCandidate(
+            work.work_id,
+            "source_observation",
+            key,
+            run,
+            "Corpus statement",
+            "deferred",
+            0,
+            {},
+            version,
+        )
+
+    for i, hold in enumerate(result.admission.holds):
+        row = candidate(f"hold:{i}")
+        if not row.generation:
+            journal.save_publication_candidate(
+                replace(row, state="rejected", payload={"reason": hold.reason})
+            )
+    admissions = {}
+    for finding in result.admission.findings:
+        authorize(work.world_id)
+        row = candidate("claim:" + finding.local_id)
+        if row.state == "published":
+            continue
+        selected = {}
+        for address in finding.current + finding.earlier:
+            page = result.passages[address].source
+            selected[page.document] = page
+            if page.document not in admissions:
+                admissions[page.document] = sources.admit_native_world_source(
+                    root,
+                    page.document,
+                    expected_revision=int(page.revision),
+                    expected_body_sha256=page.digest,
+                    expected_campaign_id=owners[page.document],
+                    authorize_world=authorize,
+                )
+        fence = SavedPages(
+            root,
+            binding,
+            tuple(admissions[k] for k in selected),
+            tuple(owners[k] for k in selected),
+            active.campaign,
+            authorize,
+        )
+        if row.state == "deferred":
+            op = commit._operation_id(row, row.generation, binding["native_world_id"])
+            parent, packet = corpus_claim_writer.prepare(
+                repo, fence, result, finding.local_id, op
+            )
+            row = journal.save_publication_candidate(
+                replace(
+                    row,
+                    state="prepared",
+                    payload={
+                        "parent": parent,
+                        "binding": binding,
+                        "prepared": packet,
+                    },
+                )
+            )
+        try:
+            commit.commit_automatic_candidate(
+                repo, row, binding=binding, source_fence=fence
+            )
+        except commit.AutomaticPublicationBindingChanged:
+            raise
+        except commit.AutomaticPublicationPinChanged:
+            journal.save_publication_candidate(
+                replace(row, state="deferred", payload={"reason": "native_pin_changed"})
+            )
+            return False
+    return current() and complete_document_work(
+        work, lambda conn, _: operations.transition(work.work_id, "finished", run, conn)
+    )
