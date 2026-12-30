@@ -913,6 +913,20 @@ it.each(placements)("reopens only the saved statblock revision and requested pas
   expect(read).toHaveBeenCalledOnce();
 });
 
+it("shows local Send timing in the saved reply Inspector",async ()=>{
+  render(shell("plan"));
+  send("Time this reply");
+  await screen.findByText("Reply saved.");
+  const turn=String(saved[0].turn_id);
+  vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce({
+    schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:turn,attempts:[]});
+  fireEvent.click(screen.getByText("Trace"));
+  fireEvent.click(await screen.findByText("Browser reply timing"));
+  expect(screen.getByText("Saved reply confirmed").nextElementSibling).toHaveTextContent(/ms/);
+  fireEvent.click(screen.getByRole("tab",{name:"Evidence"}));
+  expect(screen.queryByText("Browser reply timing")).not.toBeVisible();
+});
+
 it.each(placements)("opens the shared trace only for the saved turn after navigation and reload from %s",async place=>{
   const view=render(placed(place));
   let release!:()=>void;
@@ -940,6 +954,7 @@ it.each(placements)("opens the shared trace only for the saved turn after naviga
   const evidence=screen.getByRole("tab",{name:"Evidence"});
   fireEvent.keyDown(evidence,{key:"ArrowRight"});
   expect(screen.getByRole("tab",{name:"Inspector"})).toHaveFocus();
+  expect(screen.queryByText("Browser reply timing")).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button",{name:"Close trace"}));
   await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
