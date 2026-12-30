@@ -71,7 +71,8 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
   vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
   const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
-    .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
+    .mockRejectedValueOnce(Error("Uncertain"))
+    .mockRejectedValueOnce(new api.InvalidSheet("Worker unavailable")).mockResolvedValueOnce(records[0]);
   const done=vi.fn();
   const {unmount}=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
   fireEvent.click(await screen.findByText("Save new version"));
@@ -83,7 +84,11 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   await screen.findByText("Uncertain");
   expect(name).toBeDisabled();
   fireEvent.click(screen.getByText("Retry save"));
+  await screen.findByText("Worker unavailable");
+  expect(name).toBeDisabled();
   expect(write.mock.calls[2][1]).toBe(write.mock.calls[1][1]);
+  fireEvent.click(screen.getByText("Retry save"));
+  expect(write.mock.calls[3][1]).toBe(write.mock.calls[1][1]);
   unmount();
   Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
 });
@@ -1079,4 +1084,70 @@ it.each([false,true])("reads explicit choices only from this revision (combat=%s
   expect(screen.queryByText(/Subclass choice unavailable/)).toBeNull();
   view.rerender(<CharacterSheet pending record={records[1]} {...props}/>);
   expect(screen.queryByText("Blue wing")).toBeNull();
+});
+
+it("offers authorized choices on demand and saves only explicit observations",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:3,options:{blue:"Blue wing"}},{key:"scout",level:2,options:{}}
+  ]));
+  const write=vi.spyOn(api,"save").mockClear()
+    .mockRejectedValueOnce(new api.InvalidSheet("Couldn’t verify class choices."))
+    .mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 3 / Scout 2"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Class choices");
+  expect(offer).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  const choice=await screen.findByLabelText("Blue wing");
+  expect(offer.mock.calls[0][1]).toBe("/class-options");
+  expect(JSON.parse(String(offer.mock.calls[0][2]?.body))).toEqual({level:5,classes:"Pilot 3 / Scout 2",native_world_id:"space",binding_version:1});
+  expect(choice).not.toBeChecked();
+  expect(screen.getByLabelText("Starting class")).toHaveValue("");
+  fireEvent.click(choice);
+  fireEvent.change(screen.getByLabelText("Starting class"),{target:{value:"scout"}});
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  expect(JSON.parse(body.split("\n")[0]).sheet).toMatchObject({starting_class:"scout",subclasses:{pilot:"blue"}});
+  await screen.findByText("Couldn’t verify class choices.");
+  expect(choice).toBeChecked();
+  expect(screen.getByLabelText("Starting class")).toHaveValue("scout");
+  fireEvent.click(screen.getByText("Clear class choices"));
+  expect(choice).not.toBeChecked();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(2));
+  expect(write.mock.calls[1][1]).not.toBe(write.mock.calls[0][1]);
+  write.mockRestore();offer.mockRestore();
+});
+
+it("discards a late menu after a rank edit and allows clearing stale choices",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  let finish!:(v:Response)=>void;
+  const late=new Promise<Response>(resolve=>{finish=resolve;});
+  const offer=vi.spyOn(api,"api").mockClear().mockReturnValueOnce(late)
+    .mockResolvedValueOnce(Response.json([{key:"scout",level:5,options:{}}]));
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 5",subclasses:{pilot:"blue"}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices · recorded"));
+  await waitFor(()=>expect(offer).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText("Class & level"),{target:{value:"Scout 5"}});
+  expect(offer.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  fireEvent.click(screen.getByText("Class choices · recorded"));
+  await screen.findByText(/don’t fit/);
+  finish(Response.json([{key:"pilot",level:5,options:{blue:"Blue wing"}}]));
+  fireEvent.click(screen.getByText("Clear class choices"));
+  expect(screen.queryByText("Blue wing")).toBeNull();
+  expect(screen.getByText("Class choices")).toBeTruthy();
+  offer.mockRestore();
 });
