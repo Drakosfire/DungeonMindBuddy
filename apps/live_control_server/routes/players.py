@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
-from apps.live_control_server.services import starting_scores, starting_skills, training_grants, elective_choices
+from apps.live_control_server.services import spell_rosters, starting_scores, starting_skills, training_grants, elective_choices
 from application_state.errors import ApplicationStateConflictError
 from apps.live_control_server.services.progression import class_options, compare_path, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
@@ -136,18 +136,26 @@ class ClassOptionRequest(ClassRanks):
     class_path: store.ClassPath | None = None
 
 
+class ClassViewRequest(ClassOptionRequest):
+    view: Literal["classes", "spells"] = "classes"
+
+
 @router.post("/class-options")
-def options(request: Request, response: Response, world_id: str, body: ClassOptionRequest):
+def options(request: Request, response: Response, world_id: str, body: ClassViewRequest):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (_, scope, version):
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
+            if body.view == "spells":
+                if body.class_path is not None:
+                    raise ValueError("Choose one comparison at a time.")
+                return spell_rosters.menu(body.classes, body.level)
             if body.class_path is not None:
                 return compare_path(body.classes, body.level, body.class_path)
             return class_options(body.classes, body.level)
         except ApplicationStateConflictError:
-            raise HTTPException(503, "Couldn’t check level order. Try again.") from None
+            raise HTTPException(503, "Couldn’t check class options. Try again.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -336,8 +344,7 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            if body.sheet.spell_rosters:
-                raise ValueError("Spell lists are read-only during the upgrade.")
+            spell_rosters.validate(body.sheet)
             elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
