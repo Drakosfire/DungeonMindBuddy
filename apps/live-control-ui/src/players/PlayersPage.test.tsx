@@ -993,3 +993,32 @@ it.each([false,true])("separates slot capacity from remaining uses (combat=%s)",
   view.rerender(show(null,4));
   expect(screen.queryByText("SRD Warlock slot capacity")).toBeNull();
 });
+
+it.each([false,true])("inspects class options separately from recorded spells (combat=%s)",async combat=>{
+  const action=vi.fn();
+  const show=(total:number)=><Spells raw="" combat={combat} action={action} record={{
+    ...records[0],sheet:{...records[0].sheet,level:3},
+    progression:{total,bonus:2,capacity:{shared:{owners:["wizard","bard"],rank:3,counts:[4,2]},independent:{}},
+      selection:{
+        wizard:{cantrips:3,prepared:4,ceiling:1,options:[
+          {state:"collection",tier:1,names:["Sleep"]},{state:"higher",tier:2,names:["Darkness"]},
+          {state:"conflicting_classification",tier:null,names:["Flaming Sphere"]}]},
+        bard:{cantrips:2,prepared:5,ceiling:1,options:[{state:"ordinary",tier:1,names:["Bane"]}]}
+      }}
+  }}/>;
+  const view=render(show(3));
+  expect(view.container.querySelector("[data-recorded]")).toBeNull();
+  expect(screen.getByText(/Bard choices/)).toBeVisible();
+  fireEvent.click(screen.getByText("Wizard choices · through level 1"));
+  expect(screen.getByText(/3 cantrips · 4 prepared/)).toBeVisible();
+  expect(screen.getByText(/Sources disagree/)).toBeVisible();
+  expect(screen.queryByText(/Level 2/)).toBeNull();
+  expect(screen.queryByText("Sleep")).toBeNull();
+  fireEvent.click(screen.getByText("Level 1 · 1 · Spellbook required"));
+  fireEvent.click(await screen.findByRole("button",{name:"Sleep"}));
+  expect(await screen.findByText(/^SRD 5\.2\.1 · p\. \d+$/,{selector:"div"})).toBeInTheDocument();
+  expect(action).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button",{name:/Cast/})).toBeNull();
+  view.rerender(show(2));
+  expect(screen.queryByText(/Wizard choices/)).toBeNull();
+});

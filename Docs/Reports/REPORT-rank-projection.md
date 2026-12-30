@@ -148,3 +148,60 @@ Warlock L1 × 2 below. At 360 pixels the unresolved rounding text
 wrapped without obscuring the separate schedule. At 1150 pixels both
 capacity lines stayed together above the spell list. Changing from
 the temporary sheet to a saved reading needs no extra capacity fetch.
+
+## Live capacity checks
+
+[Main #10215](https://github.com/Drakosfire/DungeonMindBuddy/pull/10215)
+and [serving #10218](https://github.com/Drakosfire/DungeonMindBuddy/pull/10218)
+reached production at c443aec75f4a in [52710557682](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52710557682).
+The live readiness probe returned 200. Independent reviews cleared
+020d10cfaa82 and 85662c330a8a. The Magic shortcut now distinguishes
+a capacity-only panel from a populated list while the reading settles.
+
+Use Combat with #sheet-timing and the binding test encounter at
+revision 16. Open the twelve sheets in order and repeat. Seven
+displayed two first-tier slots, one displayed one independent slot
+and four had no slot line. The initial pass measured 15–20 ms with
+one later change each on the Paladin and Wizard. The repeated pass
+measured 15–18 ms with zero changes at sampling. The counter alone
+cannot attribute individual changes to a component. Players matched
+the Wizard and Warlock. A level-six Sorcerer showed 4, 3 and 3.
+No encounter or resource edits. No live multiclass claim.
+
+Two existing recovery tests also failed on unmodified main. The
+server omits empty change history. [#10216](https://github.com/Drakosfire/DungeonMindBuddy/pull/10216)
+aligned the generated validator while retaining checks on present
+receipts. The serving line lacked that field. The combined main
+tree passed 105 focused UI tests and type checking. Serving passed
+79 UI, 25 backend and two isolated database checks.
+
+## Class choices
+
+Open a saved sheet in Players or Combat. Under Spells, expand a class
+then a level. Inspecting a name opens its reference. Only the original
+sheet rows can carry an action. A book requirement does not establish
+ownership. A class limit does not tell us what has been prepared.
+Additional grants, replacements and acquisition history need separate
+proof. Unknown or malformed responses leave the existing sheet intact.
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/446),
+[worker comparison](https://github.com/Drakosfire/RulesIngestion/pull/447),
+[catalog](https://github.com/Drakosfire/RulesIngestion/pull/448)
+and [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/110)
+agree on 54,240 decisions for 339 spells across eight sources and
+twenty ranks. Seven source pairs have unresolved evidence, affecting
+140 decisions. Keep those visible apart from ordinary options. The
+other four classes have no ordinary list. No new spell execution claim.
+
+Pin the release worker with progression.json
+`fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14`.
+Run tests/test_rank_release.py with BUDDY_ATTACK_WORKER set to the
+built attacks binary. For Ranger 4 and Sorcerer 3 verify ceilings
+one and two even though the shared pool reaches three. Check the
+book requirement on Wizard 1 and independent Warlock capacity.
+The comparison uses only the rank vector. Retain the printed spells
+and actual balances. Run PlayersPage, combatSheetRead, importSheet
+and SummonAction with the UI type checks. Main passed 29 backend
+checks, two isolated route tests and 81 UI tests. Inspected mixed
+capacity, source differences and nested lists at 340, 360 and
+1,150 pixels with synthetic input. No horizontal overflow observed.
