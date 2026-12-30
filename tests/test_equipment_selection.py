@@ -210,3 +210,224 @@ def test_next_then_back_still_uses_processed_start():
         t.model_copy(update=dict(id="third", actor="b", kind="turn.start"))
     )
     assert state.latest_actor() == "b"
+
+
+@pytest.mark.parametrize("level", [5, 11, 20])
+def test_one_light_followup_across_all_regular_attacks(level):
+    from apps.live_control_server.services.standard_actions import terms
+
+    saved, sheet, x, items = turn()
+    s = sheet.sheet
+    s.classes = f"Fighter {level}"
+    s.level = level
+    s.proficiency = {5: 3, 11: 4, 20: 6}[level]
+    s.attacks = s.attacks.replace("+5 ·", f"+{s.proficiency + 3} ·")
+    for item in items:
+        item.pop("recognition")
+    rec.recognize(items, sheet, [])
+    options = ["Mace", "Handaxe", "Dagger", "Longsword", "Club", "Longbow"]
+    n = {5: 4, 11: 5, 20: 6}[level]
+    choices = selected(s, options[:n])
+    assert len(choices) == n
+    m.apply(items, choices)
+    assert items[0]["recognition"]["mastery"] == "Nick"
+
+    def strike(now, index):
+        return x.model_copy(
+            update=dict(
+                item=items[index]["key"],
+                cast=uuid4(),
+                revision=now.revision,
+                answers=[],
+            )
+        )
+
+    count = {5: 2, 11: 3, 20: 4}[level]
+    for i in range(count):
+        draft, _, _, linkage = resolve((saved, sheet, strike(saved, i % 2), items), [1])
+        assert linkage == "Action"
+        saved = advance(saved, draft)
+        turn_view = c.economy.Turn(saved, x.actor, vars(s), [], "inspect")
+        assert len(m.openings(turn_view)) == i + 1
+        assert bool(m.follow(turn_view, items[1])) == (i + 1 == count)
+    op = strike(saved, 1)
+    extra, _, _, linkage = resolve((saved, sheet, op, items), [17], [3])
+    assert linkage.startswith("followup:light:")
+    assert extra.entities[1].hp == 9
+    assert not terms(extra, x.actor, "light")
+    assert extra.expenditures == saved.draft.expenditures
+    final = advance(saved, extra)
+    with pytest.raises(c.Conflict):
+        c.resolve(final, sheet, strike(final, 0), items, [])
+    prior = cast_commit.undo(final, op.cast)
+    assert prior.effects == saved.draft.effects
+    assert prior.expenditures == saved.draft.expenditures
+    assert prior.entities == saved.draft.entities
+
+
+def test_ranked_form_matches_only_complete_single_source(monkeypatch):
+    from apps.live_control_server.services import attack_worker
+
+    s = NS(classes="Rogue 12", level=12, proficiency=4)
+    assert not selected(s, ["Shortbow", "Greatsword"])
+    assert not selected(s, ["Shortbow"])
+    assert not selected(s, ["Shortbow", "Dagger", "Mace"])
+    assert not selected(s, ["Shortbow", "Shortbow"])
+    assert len(selected(s, ["Shortbow", "Dagger"])) == 2
+    s.classes = "Fighter 10 / Rogue 2"
+    assert not selected(s, ["Shortbow", "Dagger"])
+    s.classes = "Rogue 12"
+    s.proficiency = 3
+    assert not selected(s, ["Shortbow", "Dagger"])
+    s.proficiency = 4
+    s.level = 13
+    assert not selected(s, ["Shortbow", "Dagger"])
+    s.level = 12
+    ask = attack_worker.ask
+    for fault in ("extra", "property", "source", "count", "selected"):
+
+        def corrupt(data):
+            reply = ask(data)
+            if "ranked_selection" in data.get("rank_lookup", {}):
+                row = next(iter(reply["groups"].values()))
+                item = reply["grants"]["equipment_weapon_dagger"]
+                if fault == "extra":
+                    reply["grants"]["foreign"] = item
+                if fault == "property":
+                    item["definition"]["property"] = "Other"
+                if fault == "source":
+                    item["sources"] = ["other"]
+                if fault == "count":
+                    row["limit"] = True
+                if fault == "selected":
+                    row["selected"] = None
+            return reply
+
+        monkeypatch.setattr(attack_worker, "ask", corrupt)
+        assert not selected(s, ["Shortbow", "Dagger"])
+
+
+def test_revision_pins_higher_rank_accepted_fields_and_holds_missing_sources(
+    monkeypatch,
+):
+    from tests.test_character_binding import accepted, sheet, widget, NameObject, b
+    from tests.test_rank_release import snapshot
+
+    _, _, _, items = turn()
+    for item in items:
+        item["recognition"].pop("mastery")
+    record = snapshot("Fighter 4", 4)
+    fields = {
+        "CLASS  LEVEL": "Fighter 4",
+        "ProfBonus": "+2",
+        "weaponMastery1": "Dagger",
+        "weaponMastery2": "Handaxe",
+        "weaponMastery3": "Mace",
+        "weaponMastery4": "Light Crossbow",
+    }
+    pdf, _ = sheet([widget(k, v, FT=NameObject("/Tx")) for k, v in fields.items()])
+    history, _, _ = accepted(pdf)
+    pair = history, b.replay(history)
+    scope = NS(model_dump=lambda: dict(world_id="w", native_world_id="native"))
+    user = NS(subject="reader")
+    seen = []
+
+    def load(pin):
+        seen.append(pin)
+        return pair
+
+    monkeypatch.setattr(m.character_storage, "load", load)
+    monkeypatch.setattr(m.character_storage, "_history", lambda conn, pin: load(pin))
+    token = m.read(scope, user, record, items)
+    assert token and token == m.read(scope, user, record, [], conn=object())
+    assert (
+        seen[0]
+        == seen[1]
+        == m.character_storage.Pin(
+            world_id="w",
+            native_world_id="native",
+            owner_id="reader",
+            pc_id=record.pc_id,
+            revision=record.revision,
+        )
+    )
+    assert [i["recognition"]["mastery"] for i in items] == [
+        "Nick",
+        "Nick",
+        "Sap",
+        "Vex",
+    ]
+    assert m.read(scope, user, snapshot("Wizard 4", 4), []) is None
+    assert m.read(scope, user, snapshot("Fighter 2 / Rogue 2", 4), []) is None
+    assert len(seen) == 2
+    assert m.read(scope, user, snapshot("Fighter 3", 3), []) != token
+    assert not m.selection(pair, vars(snapshot("Fighter 3", 3).sheet))
+
+
+def test_loading_cannot_be_bypassed_by_another_light_strike():
+    saved, sheet, x, items = printed(
+        "Hand Crossbow\nCrossbow Bolts (3)\nDagger",
+        "Hand Crossbow · +6 · 1d6+3 Piercing\nDagger · +6 · 1d4+3 Piercing",
+    )
+    s = sheet.sheet
+    s.classes, s.level, s.proficiency = "Fighter 5", 5, 3
+    s.abilities = dict(str=14, dex=17)
+    rec.recognize(items, sheet, [])
+    m.apply(items, selected(s, ["Dagger", "Hand Crossbow", "Mace", "Handaxe"]))
+    first, *_ = resolve((saved, sheet, x, items), [1])
+    saved = advance(saved, first)
+
+    def op():
+        return x.model_copy(
+            update=dict(cast=uuid4(), revision=saved.revision, answers=[])
+        )
+
+    dagger = op().model_copy(
+        update=dict(item=items[2]["key"], mode="melee", ammunition=None, feet=5)
+    )
+    second, *_ = resolve((saved, sheet, dagger, items), [1])
+    saved = advance(saved, second)
+    view = c.economy.Turn(saved, x.actor, vars(s), [], "inspect")
+    assert m.follow(view, items[2])
+    assert not m.follow(view, items[0])
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, sheet, op(), items, [])
+
+
+def test_single_class_rotation_against_previous_independent_item_domains():
+    # Domain membership stays fixed for a starting class. Only the size changes.
+    import json
+    from apps.live_control_server.services import attack_worker
+
+    old = json.loads((attack_worker.BUNDLE / "binding.json").read_bytes())["selection"]
+    trials = 0
+    projected = set()
+    for track, prior in old.items():
+        gains = {"fighter": (4, 10, 16), "barbarian": (4, 10)}.get(track, ())
+        options = prior["allowed"]
+        ring = sorted(options)
+        for level in range(1, 21):
+            sheet = NS(
+                classes=f"{track.capitalize()} {level}",
+                level=level,
+                proficiency=2 + (level - 1) // 4,
+            )
+            n = prior["limit"] + sum(level >= gain for gain in gains)
+            for i in range(len(ring)):
+                keys = (ring[i:] + ring[:i])[:n]
+                answer = selected(sheet, [options[k]["name"] for k in keys])
+                assert answer == {k: options[k] for k in keys}
+                item = dict(
+                    recognition=dict(
+                        binding=dict(definition=keys[0], ready=True, trained=True)
+                    )
+                )
+                m.apply([item], answer)
+                if "mastery" in item["recognition"]:
+                    projected.add(keys[0])
+                    assert (
+                        item["recognition"]["mastery"] == options[keys[0]]["property"]
+                    )
+                trials += 1
+    assert trials == 3220
+    assert len(projected) == 18
