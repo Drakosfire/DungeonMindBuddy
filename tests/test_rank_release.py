@@ -755,7 +755,7 @@ def test_invalid_picks_never_reserve_or_create(monkeypatch):
     for classes, extra in [
         ("Cleric 6", dict(feature_choices=dict(
             program="cf5cd818124bcef72c0fbfcc3f3cf61b8b734413b7f9f86f7ceac247555d0f75",
-            picks={"cleric_divine_order": ["cleric_protector"]},
+            picks={"cleric_divine_order": ["druid_magician"]},
         ))),
         ("Fighter 6", dict(starting_class="fighter")),
         ("Fighter 6", dict(subclasses={"fighter": "evoker"})),
@@ -2622,3 +2622,42 @@ def test_unavailable_features_preserve_every_schedule(monkeypatch):
     for view, owner in zip(views, ("cleric", "druid"), strict=True):
         entries = view["progression"]["milestones"][owner]["entries"]
         assert entries and all(set(e) == {"level", "title", "repeat"} for e in entries)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_menus_cover_every_level_with_no_default():
+    from apps.live_control_server.services.feature_choices import PROGRAM
+
+    for level in range(1, 21):
+        for name in ("Cleric", "Druid"):
+            classes = f"{name} {level}"
+            row, = progression.class_options(classes, level)
+            groups = row["features"]
+            assert [g["rank"] for g in groups] == ([1] if level < 7 else [1, 7])
+            for group in groups:
+                assert group["program"] == PROGRAM and group["count"] == 1
+                assert len(group["options"]) == 2 and "selected" not in group
+                for key in group["options"]:
+                    record = observed_features(classes, level, {group["key"]: [key]})
+                    progression.validate_choices(record.sheet)
+    cleric, druid = progression.class_options("Druid 7 / Cleric 6", 13)
+    assert len(cleric["features"]) == 1 and len(druid["features"]) == 2
+    assert "features" not in progression.class_options("Fighter 20", 20)[0]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_menu_rechecks_schedule_after_independent_eviction(monkeypatch):
+    assert progression.class_options("Druid 7", 7)[0]["features"]
+    progression._milestones.cache_clear()
+    calls = []
+
+    def broken(query):
+        calls.append(query["rank_lookup"])
+        return {"status": "invalid"}
+
+    with monkeypatch.context() as context:
+        context.setattr(attack_worker, "ask", broken)
+        with pytest.raises(ValueError, match="verify class features"):
+            progression.class_options("Druid 7", 7)
+    assert len(calls) == 1 and calls[0]["branches"] == []
+    assert progression.class_options("Druid 7", 7)[0]["features"]

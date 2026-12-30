@@ -225,3 +225,10 @@
 .pc .pc-spell-picker button{padding:.2em .5em;min-height:28px;font-size:.92em}
 .pc .pc-spell-picker .pc-row{gap:5px}
 .pc .pc-spell-picker .pc-choice{width:auto;margin:0}
+
+.pc .pc-paper .pc-progression small{color:#674220}
+.pc dialog .pc-feature-picks fieldset{margin:8px 0 0}
+.pc .pc-feature-picks legend{padding:0;font-size:14px;font-weight:600}
+.pc .pc-feature-picks fieldset>div{display:flex;flex-wrap:wrap;gap:0 14px}
+.pc dialog label.pc-subclass-pick,.pc dialog .pc-feature-picks label{display:flex;align-items:center;gap:5px;min-height:28px;margin:0;color:inherit;cursor:pointer}
+.pc dialog .pc-subclass-pick input[type=checkbox],.pc dialog .pc-feature-picks input[type=checkbox]{width:16px;height:16px}
