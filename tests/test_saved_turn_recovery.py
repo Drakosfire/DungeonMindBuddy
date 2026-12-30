@@ -532,6 +532,43 @@ def test_saved_turn_outcome_is_registered_as_a_hosted_world_read():
     assert HOSTED_WORLD_SCOPE_RESOLVERS[("GET", url)] is resolve_hosted_conversation_world
 
 
+def test_saved_reply_reuses_session_with_fresh_checked_snapshot(world_chat, monkeypatch):
+    from application_state.agent_conversation import library, repository
+
+    read = library.read_saved_outcome
+    lookup = repository.get_turn_by_world_key
+    check = library.assert_connection_at_head
+    observed = []
+
+    def observe(*args, **kwargs):
+        with library._turn_write() as session:
+            previous = session.execute("SELECT txid_current()").fetchone()[0]
+
+        def checked(conn):
+            check(conn)
+            observed.append(conn)
+
+        def lookup_saved(conn, *params, **options):
+            assert observed == [session] and conn is session
+            assert conn.execute("SHOW transaction_isolation").fetchone()[0] == "repeatable read"
+            assert conn.execute("SHOW transaction_read_only").fetchone()[0] == "on"
+            assert conn.execute("SELECT txid_current()").fetchone()[0] != previous
+            return lookup(conn, *params, **options)
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(library, "assert_connection_at_head", checked)
+            scoped.setattr(repository, "get_turn_by_world_key", lookup_saved)
+            saved = read(*args, **kwargs)
+        assert session.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        return saved
+
+    monkeypatch.setattr(library, "read_saved_outcome", observe)
+    response = world_chat.client.post(TURN_URL, json=world_chat.payload, headers=PREFER_COMPACT)
+    assert response.status_code == 200, response.text
+    assert response.json()["saved_turn"]["assistant_text"] == "A simple answer."
+    assert len(observed) == 1
+
+
 def test_compact_saved_discussion_mismatch_recovers_by_original_key(world_chat, monkeypatch):
     from application_state.agent_conversation import library
 

@@ -2287,3 +2287,22 @@ expiry, cookies, denial, cancellation and shutdown. Check dispatch to
 upload on the same hosted pairs and measure first text and completion
 separately. The library follow-up repeated a prior scene answer on both
 previous revisions, so keep it in the comparison.
+
+### Reuse the Send session for saved reply delivery
+
+The terminal reply opens another App connection after the answer commits.
+In a hosted read-only process, alternating fresh and reused connections
+on 18 saved test turns over three passes returned identical projections
+in all 54 pairs. Median readback fell from 29.55 to 12.93 ms. Median
+paired saving was 15.53 ms. This measures only the final read.
+
+Use the existing turn session for that lookup with a fresh repeatable
+read, read-only transaction. Keep the independent schema check, World
+access, conversation match, source withdrawal check and compact answer
+comparison. Outside the session or inside another transaction the normal
+independent connection fallback still applies.
+
+Verify recovery and withdrawal on disposable PostgreSQL. Check streamed
+and reopened replies on hosted Adventure, including overlapping Sends.
+Measure terminal delivery separately from first text, which precedes
+the changed read. Browser impact remains unverified.
