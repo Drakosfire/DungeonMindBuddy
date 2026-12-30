@@ -1045,13 +1045,13 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
             assert "Remove the starting assignment" in exc.value.detail
     for binary in (True, False):
         sheet = dict(snapshot("Fighter 1 / Wizard 1", 2).sheet.model_dump(mode="json"),
-                     starting_class="wizard", class_path=dict(order=["wizard", "fighter"]))
+                     starting_class="fighter", class_path=dict(order=["wizard", "fighter"]))
         payload = dict(request, sheet=sheet)
         if not binary:
             payload["pdf"] = "JVBERg=="
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
-        assert exc.value.status_code == 422 and "upgrade" in exc.value.detail
+        assert exc.value.status_code == 422 and "starting class" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1924,3 +1924,24 @@ def test_chronology_uses_only_the_observations_before_each_entry(monkeypatch):
     monkeypatch.setattr(attack_worker,"ask",malformed)
     comparison = observe()
     assert "class_path" not in comparison and comparison["bonus"] == 2
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_class_order_validation_matches_comparison():
+    from application_state.player_sheets import ClassPath
+
+    sheet = snapshot("Fighter 2 / Wizard 1", 3).sheet
+    sheet.class_path = ClassPath(order=["fighter", "wizard", "fighter"])
+    with pytest.raises(ValueError):
+        progression.validate_choices(sheet)
+    sheet.starting_class = "fighter"
+    progression.validate_choices(sheet)
+    for path in (
+        ClassPath(order=["fighter","wizard","wizard"]),
+        ClassPath(order=["fighter","wizard","fighter"], observations=[dict(rank=3,scores={"dex":13})]),
+        ClassPath(order=["fighter","wizard","fighter"], observations=[dict(rank=2,scores={"int":0})]),
+    ):
+        sheet.class_path = path
+        with pytest.raises(ValueError):
+            progression.compare_path(sheet.classes, sheet.level, path)
+        with pytest.raises(ValueError):
+            progression.validate_choices(sheet)
