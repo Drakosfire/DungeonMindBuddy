@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {LevelOrder} from "./ClassPath";
 import {GainHistory} from "./GainChoices";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {CoreSkills,ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
+import type {CoreSkills,ClassTraining,EquipmentTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities,scoreMethods, type Sheet} from "./importSheet";
 
@@ -141,10 +141,24 @@ function EarnedDice({growth}:{growth:ClassGrowth}){
   </div>;
 }
 
-function ClassProgression({sources,growth}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth}){
+function TrainedEquipment({training}:{training:EquipmentTraining}){
+  const count=training.groups.reduce((n,g)=>n+g.items.length,0);
+  return <details className="pc-entry">
+    <summary>Equipment training{count>0&&" · "+count}{(training.missing_first||training.pending.length>0)&&" · Incomplete"}</summary>
+    {training.missing_first&&<div>Starting class unknown. Only confirmed choices are shown.</div>}
+    {training.pending.map(name=><div key={name}>{name} · choice unrecorded</div>)}
+    {training.groups.map((g,i)=><div key={i}>
+      <b>{g.category} {g.kind}</b> <small>· {g.sources.join(" · ")}</small>
+      <div>{g.items.join(", ")}</div>
+    </div>)}
+  </details>;
+}
+
+function ClassProgression({sources,growth,training}:{sources?:Record<string,ClassSchedule>;growth?:ClassGrowth;training?:EquipmentTraining}){
   return <details className="pc-progression">
     <summary>Class progression</summary>
     {growth&&<EarnedDice growth={growth}/>}
+    {training&&<TrainedEquipment training={training}/>}
     {sources&&<small>SRD 5.2.1 · Eligible features by class level</small>}
     {Object.entries(sources??{}).map(([key,source])=>{
       const levels=new Map<number,string[]>();
@@ -278,7 +292,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     </>}
     {p.feature_choices&&!Object.values(progression?.milestones??{}).some(s=>s.entries.some(e=>e.choices?.length))&&
       <small>Recorded feature choices couldn’t be verified for this revision.</small>}
-    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
+    {(progression?.milestones||(!p.elective_choices?.gains&&progression?.growth))&&<ClassProgression training={progression.equipment_training} sources={progression.milestones} growth={p.elective_choices?.gains?undefined:progression.growth}/>}
     {p.elective_choices&&<details><summary>Feats & styles</summary>
       {progression?.feats?.length?progression.feats.map((v,i)=><p key={i}>
         <strong>{v.label}{v.variant?" · "+v.variant:""}</strong>

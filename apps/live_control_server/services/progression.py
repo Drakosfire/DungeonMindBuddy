@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, PositiveInt, ValidationError
 
 from application_state.errors import ApplicationStateConflictError
 
-from . import attack_worker, feature_choices
+from . import attack_worker, equipment_training, feature_choices
 from .action_economy import ranks_for
 
 
@@ -903,7 +903,12 @@ def compare_progression(snapshots):
                         continue
             for current, keys, sheet in additions:
                 try:
-                    feature_choices.annotate(keys, current["total"], sheet, current["milestones"])
+                    decisions = feature_choices.annotate(
+                        keys, current["total"], sheet, current["milestones"]
+                    )
+                    current["equipment_training"] = equipment_training.project(
+                        keys, current["total"], sheet, decisions
+                    )
                 except feature_choices.Unverified:
                     continue
         except ApplicationStateConflictError:

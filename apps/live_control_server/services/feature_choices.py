@@ -178,6 +178,7 @@ def annotate(ranks, total, sheet, milestones):
             entries[rule["consequences"][k]["anchor"]].setdefault(
                 "improvements", []
             ).append(row.options[q.option])
+    return decisions
 
 
 def compare(ranks, total, branches, milestones, event, before, after):
