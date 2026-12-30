@@ -375,7 +375,13 @@ class IdleTurnConnection:
                 conn.execute("SET TRANSACTION READ ONLY")
                 conn.execute("SET LOCAL statement_timeout = '2s'")
                 assert_connection_at_head(conn)
-                conn.execute("SELECT agent.validate_turn_row('INSERT', NULL::agent.turn, NULL::agent.turn)")
+                # With automatic planning PostgreSQL can compare a generic plan
+                # after five custom plans. Reach that decision during warmup,
+                # keeping all six read-only calls under one statement timeout.
+                conn.execute("""
+                    SELECT agent.validate_turn_row('INSERT', NULL::agent.turn, NULL::agent.turn)
+                    FROM generate_series(1, 6)
+                """)
             # A real request may already have returned its session during startup.
             self.release(target, conn)
         except BaseException:
