@@ -962,12 +962,13 @@ def test_direct_page_context_only_fills_a_confirmed_no_match(
     assert read(followup, target.model_copy(update={"document_title": "Another Page"})) is None
     assert calls == original_terms
 
-    with monkeypatch.context() as incomplete:
-        incomplete.setattr(reader, "search_admitted_native_spans",
-                            lambda *args, **kwargs: replace(search(*args, **kwargs), complete=False))
-        calls.clear()
-        assert read(followup, target) is None
-        assert calls == original_terms
+    for incomplete_result in ({"complete": False}, {"scanned_spans": 0}):
+        with monkeypatch.context() as incomplete:
+            incomplete.setattr(reader, "search_admitted_native_spans",
+                                lambda *args, **kwargs: replace(search(*args, **kwargs), **incomplete_result))
+            calls.clear()
+            assert read(followup, target) is None
+            assert calls == original_terms
 
     pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision, title="Moved")
     calls.clear()

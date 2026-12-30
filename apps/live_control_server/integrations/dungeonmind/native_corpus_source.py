@@ -1968,9 +1968,10 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
     if prefetched_matches is None and fallback_query:
         searches = tuple(_direct_term_searches(fresh.access, published, term_batches))
         prefetched_matches = tuple(match for search in searches for match in search.matches)
-        # A partial term lookup is not a verified miss. Preserve any original
-        # hits, including ones the transfer budget will later reject.
-        if searches and not prefetched_matches and all(search.complete for search in searches):
+        # A filtered or partial lookup is not a verified miss. Preserve any
+        # original hits, including ones the transfer budget will later reject.
+        all_scanned = sum(search.scanned_spans for search in searches) == len(published) * len(term_batches)
+        if all_scanned and not prefetched_matches and all(search.complete for search in searches):
             fallback_batches = _direct_recap_term_batches(fresh, source_key, fallback_query)
             prefetched_matches = _direct_term_matches(fresh.access, published, fallback_batches)
     if prefetched_matches is None:
