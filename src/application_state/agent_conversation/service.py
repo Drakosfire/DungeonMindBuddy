@@ -864,6 +864,12 @@ def _retained_authored_authorizer(conn, world_id):
 
 
 @dataclass(frozen=True)
+class FreshWorldTurnClaim:
+    receipt: TurnClaimReceipt
+    checkpoint: tuple[Turn, repo.RetrievalCheckpointImage]
+
+
+@dataclass(frozen=True)
 class TurnContinuation:
     conversation_id: UUID
     turn_id: UUID
@@ -1628,6 +1634,20 @@ class AgentConversationService:
     def accept_turn(
         self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None
     ) -> TurnReadModel:
+        return self._accept_turn(submission, build_retry_capability=build_retry_capability)
+
+    def accept_and_claim_fresh_world_turn(
+        self, submission: TurnSubmission, *, lease_seconds: int,
+    ) -> TurnReadModel | FreshWorldTurnClaim:
+        """Claim only the World opening inserted by this transaction."""
+        _validate_turn_claim_lease(lease_seconds)
+        return self._accept_turn(submission, fresh_world_lease_seconds=lease_seconds)
+
+    def _accept_turn(
+        self, submission: TurnSubmission, *,
+        build_retry_capability: BuildWriteCapability | None = None,
+        fresh_world_lease_seconds: int | None = None,
+    ) -> TurnReadModel | FreshWorldTurnClaim:
         if self.continuation is not None:
             raise ApplicationStateConflictError("Continuation cannot create a turn")
         # StrictModel/model_copy is mutable. Re-run the submission owner before
@@ -1649,6 +1669,17 @@ class AgentConversationService:
             raise ApplicationStateValidationError(
                 "submitted intent World/message must match the turn"
             )
+        if fresh_world_lease_seconds is not None:
+            from .native_context import NativePlayWorldPendingV1
+            from .native_execution import NativeWorldActionV1, SurfaceNativeExecutionV1
+
+            execution = submission.graph_context_execution
+            if (type(execution) is not SurfaceNativeExecutionV1
+                    or type(execution.policy.action) is not NativeWorldActionV1
+                    or type(getattr(submission.graph_context_receipt, "native_query", None)) is not NativePlayWorldPendingV1
+                    or execution.events or submission.play_context_receipt is not None
+                    or submission.provenance.direct_graph_write):
+                raise ApplicationStateValidationError("A fresh World discussion opening is required")
         now = _now()
         fingerprint = request_fingerprint(submission)
         stable_fingerprint = turn_idempotency_fingerprint(
@@ -1825,7 +1856,21 @@ class AgentConversationService:
             from .work_plan import retain_bound_intent
             retain_bound_intent(conn, admitted, submitted_intent_v2)
             retain_edge(conn, admitted, retry_parent)
-            return admitted
+            if fresh_world_lease_seconds is None:
+                return admitted
+
+            # The insert owns the row lock. This turn cannot have a recorded successor.
+            claimed = repo.claim_turn(
+                conn, world_id=world_id, turn_id=admitted.turn_id,
+                expected_revision=admitted.revision, lease_seconds=fresh_world_lease_seconds,
+                locked_turn=admitted,
+            )
+            if claimed is None:
+                raise ApplicationStateConflictError("Fresh World turn could not be claimed")
+            view, checkpoint = self._retain_shared_opening_claim(conn, admitted, claimed)
+            if checkpoint is None:
+                raise ApplicationStateIntegrityError("Fresh World claim requires an opening checkpoint")
+            return FreshWorldTurnClaim(TurnClaimReceipt(disposition="claimed", turn=view), checkpoint)
 
     def reconcile_turn(
         self,
