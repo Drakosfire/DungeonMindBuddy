@@ -118,8 +118,16 @@ def project(sheet, port, rows):
     return output
 
 
+def comparison(sheet):
+    if sheet.starting_skills and sheet.starting_skills.grants is not None:
+        from . import training_grants
+
+        return training_grants.comparison(sheet)
+    return dict(core_skills=baseline(sheet))
+
+
 def validate(sheet):
     try:
-        baseline(sheet)
+        comparison(sheet)
     except ApplicationStateConflictError:
         raise ValueError(_UNAVAILABLE) from None

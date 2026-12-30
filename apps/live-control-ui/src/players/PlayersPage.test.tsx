@@ -1278,10 +1278,13 @@ it.each([false,true])("retains printed skills and discards stale class compariso
   const sheet={...records[1].sheet,level:1,skills:{Athletics:6},starting_skills:{
     owner:"fighter",program:"a".repeat(64),domain:"soldier",selected:["skill_athletics","skill_insight"]}};
   const record={...records[1],sheet,progression:{total:1,bonus:2,
+    training_awards:[{label:"Course",rank:0,items:["Dice"]}],training_pending:true,
     core_skills:{Athletics:{value:4,sources:["Fighter","Soldier"]},Insight:{value:3,sources:["Fighter"]}}}};
   const view=render(<CharacterSheet pending record={record} {...props}/>);
   const section=screen.getByText("Saving throws & skills");
   fireEvent.click(section);
+  expect(section.parentElement).toHaveTextContent("Course · Origin · Dice");
+  expect(section.parentElement).toHaveTextContent("Subclass training awaits");
   expect(section.parentElement).toHaveTextContent("Athletics · Fighter + Soldier");
   expect(section.parentElement).toHaveTextContent("Sheet +6 · Core +4");
   expect(section.parentElement).toHaveTextContent("Core +3");
@@ -1306,4 +1309,72 @@ it("detaches skill choices if the background changed while temporarily hiding le
   fireEvent.click(screen.getByLabelText("This sheet has no level"));
   expect(screen.queryByText("Starting skills · recorded")).toBeNull();
   expect(screen.getByLabelText("Background")).toHaveValue("Sage");
+});
+
+it("uses earned choices in order, retaining the reported feat through Back and a failed check",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const prior={...records[0],sheet:{...records[0].sheet,level:2,background:"Sage",species:"Human",classes:"Wizard 2"}};
+  const menu={program:"a".repeat(64),owner:"wizard",domain:"sage",allowed:["skill_arcana"],fixed:["skill_history"],
+    labels:{skill_arcana:"Arcana",skill_history:"History",tool:"Dice"},count:1,
+    grants:"f".repeat(64),electives:{course:{label:"Course",repeatable:true}}};
+  const human={id:["lineage",0,""],label:"Human",count:1,allowed:["skill_history"]};
+  const reply=(next:unknown)=>Response.json({next});
+  let finish!:()=>void;
+  const last=new Promise<void>(resolve=>{finish=resolve;});
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
+    if(path!=="/starting-skills")return Response.json([]);
+    const {starting_skills:p,electives}=JSON.parse(String(init?.body));
+    if(!p)return Response.json(menu);
+    if(!p.grants.awards.length)return reply(human);
+    if(p.grants.awards.length===1)return reply({id:electives[0],label:"Course",count:1,allowed:["tool"]});
+    if(p.grants.awards.length===2)return reply({id:["scholar",2,""],label:"Scholar",count:1,allowed:["skill_history"]});
+    await last;
+    return Response.json({complete:{training_pending:false}});
+  });
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Starting skills");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const panel=within(summary.parentElement!);
+  const select=async(name:string)=>fireEvent.click(await panel.findByRole("checkbox",{name}));
+  const next=()=>fireEvent.click(panel.getByText("Continue · 1/1"));
+  await select("Arcana");
+  fireEvent.click(panel.getByText("Other training"));
+  fireEvent.click(panel.getByText("+ Course"));
+  fireEvent.change(panel.getByRole("combobox"),{target:{value:"1"}});
+  expect(screen.getByLabelText("Species")).toBeDisabled();
+  offer.mockRejectedValueOnce(new Error("Connection failed"));
+  next();await panel.findByRole("alert");
+  next();await select("History");next();
+  await select("Dice");
+  fireEvent.click(panel.getByText("Back"));
+  expect(panel.getByRole("checkbox",{name:"History"})).toBeChecked();
+  next();await select("Dice");next();
+  await panel.findByText("Scholar");
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  await select("History");next();
+  await panel.findByText("Checking…");
+  fireEvent.change(screen.getByLabelText("Current HP"),{target:{value:"6"}});
+  finish();
+  await screen.findByText("Starting skills · recorded");
+  expect(screen.getByLabelText("Current HP")).toHaveValue(6);
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledOnce());
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.current_hp).toBe(6);
+  expect(saved.starting_skills.grants).toEqual({program:menu.grants,awards:[
+    {source:"lineage",rank:0,witness:"",selected:["skill_history"]},
+    {source:"course",rank:1,witness:expect.stringMatching(/.+/),selected:["tool"]},
+    {source:"scholar",rank:2,witness:"",selected:["skill_history"]}]});
+  expect(saved.skills).toEqual(prior.sheet.skills);
+  write.mockRestore();offer.mockRestore();
 });

@@ -515,7 +515,7 @@ def _limits(ranks, total):
 
 
 def compare_progression(snapshots):
-    from .starting_skills import baseline
+    from .starting_skills import comparison
 
     result = []
     comparisons = []
@@ -587,7 +587,7 @@ def compare_progression(snapshots):
     if available:
         for current, sheet in comparisons:
             try:
-                current["core_skills"] = baseline(sheet)
+                current.update(comparison(sheet))
             except ValueError:
                 continue
             except ApplicationStateConflictError:
