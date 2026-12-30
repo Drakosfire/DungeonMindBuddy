@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
+matches all 25,320 rank inputs. Pin the paired program and worker
+together, then compare the saved sheet's proficiency on the existing
+shared line. Preserve discrepancies and original facts. No changes
+to eligibility or resource use. Signed-in verification remains open.
+
 **Progression** · [The joint graph replay](https://github.com/Drakosfire/RulesIngestion/pull/426)
 recovers the original 174 program bodies, including six partial rows.
 The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/427)
