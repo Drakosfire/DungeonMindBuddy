@@ -684,11 +684,27 @@ class NativeBodyNavigation:
                     for owner in owners for field in ('native_query', 'query'))
                 if not named_bound:
                     cutoff_balance_request = turn.user_text
-            capture = capture_native_sources(managed_world_id=world_id,
-                principal=context.principal, prepared=context, user_text=query,
-                source_scope_text=contextual.query if contextual is not None else query,
-                recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
-                reserve_transfer=reserve_transfer, page_basis=self._page_basis())
+            with ExitStack() as transport:
+                # Reuse connections only for this authorized search. Core still
+                # opens fresh transactions for each authority and release check.
+                if getattr(context, "record_catalog", False):
+                    repo = context.repository
+                    for database, method in (
+                        (repo, "reuse_native_source_read_connection"),
+                        (getattr(repo, "record_database", None), "reuse_record_read_connection"),
+                    ):
+                        reuse = getattr(database, method, None)
+                        if reuse is not None:
+                            try:
+                                transport.enter_context(reuse())
+                            except PersistenceUnavailableError:
+                                # Only setup is optional. Never replay a failed capture.
+                                pass
+                capture = capture_native_sources(managed_world_id=world_id,
+                    principal=context.principal, prepared=context, user_text=query,
+                    source_scope_text=contextual.query if contextual is not None else query,
+                    recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
+                    reserve_transfer=reserve_transfer, page_basis=self._page_basis())
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         if isinstance(reserve_transfer, NativeRecapTransferBudget):
