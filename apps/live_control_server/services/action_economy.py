@@ -290,6 +290,7 @@ class Turn:
                     r.actor == self.actor
                     and r.pool == key
                     and r.window == balance["window"]
+                    and r.operation != "light_followup"
                 ):
                     r.voided = True
         draft.expenditures.append(

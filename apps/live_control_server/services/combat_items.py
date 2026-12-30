@@ -218,7 +218,9 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         raise Conflict(reason)
     if follow:
         marker, receipt = follow
-        consumed.append(marker.id)
+        # Several strikes can witness the same Light opportunity. Settle all
+        # of this turn's alternatives together. Undo restores all of them.
+        consumed.extend(mastery.openings(account))
         spend=receipt.model_dump()
     else:
         spend=account.choices[operation][0]["receipts"][0]
@@ -332,6 +334,8 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         )
         data.update(mode=x.mode, hands=rule["grip"])
         q["clock"]={x.actor:{"start":turn}}
+        if mastery.used(account):
+            q["ledger"]["light_used"] = {x.actor: turn}
         if follow:
             data["followup"]=True
             q["ledger"]["available"]={}
@@ -460,7 +464,7 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     if attack and not offer and not reaction:
         if follow:
             check(result["ledger"]["light_used"][x.actor] == turn)
-        light=result["ledger"].get("light") if not follow and mastery.light(item) is not None and sheet.sheet.level==1 and any(mastery.light(other) for other in items) else None
+        light=result["ledger"].get("light") if not follow and not mastery.used(account) and mastery.light(item) is not None and any(mastery.light(other) for other in items) else None
         receipt["equipment_effects"]=mastery.consequences(result,item,x,consumed,draft,light)
     changed = cast_commit.change(saved, x, receipt)
     changed.last_cast.item_pc = sheet.pc_id
@@ -469,7 +473,9 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
     if "intervention" in result:
         check(adjustment)
         interventions.charge(account, data["intervention"], result["intervention"])
-    if not follow:
+    if follow:
+        mastery.settle(account, follow[1], changed)
+    else:
         account.commit(changed,operation)
     return changed, debit, units, ("followup:" + marker.id if follow else activation)
 
