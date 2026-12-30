@@ -18,12 +18,14 @@ export interface SourceChoices {
 export type ClassGrowth={pools:Record<string,number>} & (
   {base:number;hold?:never}|{base:null;hold:"initial_source"|"score"|"fixed_below_minimum"}
 );
+export type ClassTraining={hold:"initial_source";values?:never}|
+  {hold?:never;values:Record<string,{value:number|null;sources:Record<string,string>}>};
 export interface ClassSchedule {
   level:number; pending:boolean; selected?:string; starting?:boolean;
   entries:{level:number;title:string;repeat:boolean}[];
 }
 export interface Snapshot {
-  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
+  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {

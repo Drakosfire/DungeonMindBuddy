@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "31a43165ff56357ae394f8f5a5c86915759efc6e9850aba3ff6e96ecb773bea3"
+        == "e6a99904b8da18e1cf6fb9f1a75e4e1d1f359f0bd69f7017029ad50dc715a352"
     )
 
 
@@ -71,6 +71,8 @@ def test_project_only_public_bonus_and_preserve_each_source(monkeypatch):
     seen = []
 
     def lookup(data):
+        if "training" in data["rank_lookup"]:
+            return None
         seen.append(data)
         if data["rank_lookup"].get("pools"):
             return {"shared": None, "independent": {}}
@@ -118,7 +120,7 @@ def test_incomplete_never_looks_up(monkeypatch):
     ],
 )
 def test_invalid_is_absent_and_not_cached(monkeypatch, bad):
-    answers = iter([bad, {"total": 6, "bonus": 3}, *[{"status": "invalid"}] * 3])
+    answers = iter([bad, {"total": 6, "bonus": 3}, *[{"status": "invalid"}] * 4])
     monkeypatch.setattr(attack_worker, "ask", lambda _: next(answers))
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert "progression" not in first
@@ -157,6 +159,10 @@ def test_worker_comparison():
     assert set(c["progression"].pop("milestones")) == {"wizard"}
     assert set(a["progression"].pop("selection")) == {"bard"}
     assert a["progression"].pop("capacity")["shared"]["counts"][:3] == [4, 3, None]
+    assert a["progression"].pop("training") == {"hold": "initial_source"}
+    training = c["progression"].pop("training")["values"]
+    assert all(item["value"] is None for item in training.values())
+    assert {k for k, item in training.items() if item["sources"]} == {"int", "wis"}
     assert a["progression"] == {"total": 6, "bonus": 3}
     assert "progression" not in b
     assert set(c["progression"].pop("selection")) == {"wizard"}
@@ -295,7 +301,11 @@ def test_slot_refusal_retries_without_losing_other_fields(monkeypatch, bad):
     monkeypatch.setattr(
         attack_worker,
         "ask",
-        lambda payload: None if "growth" in payload["rank_lookup"] else next(responses),
+        lambda payload: (
+            None
+            if {"training", "growth"} & payload["rank_lookup"].keys()
+            else next(responses)
+        ),
     )
     first, second = progression.compare_progression([snapshot(), snapshot()])
     assert first["progression"] == dict(total=6, bonus=3)
@@ -776,10 +786,76 @@ def test_invalid_picks_never_reserve_or_create(monkeypatch):
 
     monkeypatch.setattr(attack_worker, "ask", unavailable)
     for extra in [dict(starting_class="wizard"), dict(subclasses={"wizard": "evoker"})]:
-        request["sheet"] = dict(snapshot(classes).sheet.model_dump(mode="json"), **extra)
+        request["sheet"] = dict(
+            snapshot(classes).sheet.model_dump(mode="json"), **extra
+        )
         with pytest.raises(HTTPException) as exc:
             players.save(
                 None, "example", json.dumps(request).encode() + b"\n%PDF", True
             )
         assert exc.value.status_code == 422
         assert "verify class choices" in exc.value.detail
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_training_keeps_source_membership_and_sheet_values():
+    base = snapshot("Wizard 1 / Rogue 15", 16)
+    base.sheet.abilities = {"wis": 14, "dex": 12, "str": 0}
+    base.sheet.saves = {"wis": 9}
+    before = base.model_dump(mode="json")
+    a, b = base.model_copy(deep=True), base.model_copy(deep=True)
+    a.sheet.starting_class = "wizard"
+    b.sheet.starting_class = "rogue"
+    mixed, reverse, unknown = [
+        x["progression"]["training"]
+        for x in progression.compare_progression([a, b, base])
+    ]
+    assert unknown == {"hold": "initial_source"}
+    first, second = mixed["values"], reverse["values"]
+    assert first["wis"]["value"] == second["wis"]["value"] == 7
+    assert sorted(first["wis"]["sources"].values()) == ["rogue", "wizard"]
+    assert list(second["wis"]["sources"].values()) == ["rogue"]
+    assert first["dex"]["value"] == 1 and second["dex"]["value"] == 6
+    assert first["str"]["value"] is None
+    assert a.sheet.saves == {"wis": 9} and before == base.model_dump(mode="json")
+    monk = snapshot("Monk 14", 14)
+    monk.sheet.abilities = {"dex": 14}
+    values = progression._training((("monk", 14),), 14, monk.sheet)["values"]
+    assert len(values) == 6 and all(v["sources"] for v in values.values())
+    assert values["dex"]["value"] == 7 and len(values["dex"]["sources"]) == 2
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"value": True, "sources": {}},
+        {"value": 1, "sources": {"origin": "unknown"}},
+        {"value": 1, "sources": {"": "bard"}},
+        {"value": None, "sources": {}},
+    ],
+)
+def test_training_rejects_malformed_axes(monkeypatch, bad):
+    sheet = snapshot("Bard 1", 1).sheet
+    sheet.abilities = {"str": 12}
+    axes = {
+        key: dict(value=None, sources={}) for key in progression._ATTRIBUTES.values()
+    }
+    axes["strength"] = bad
+    monkeypatch.setattr(attack_worker, "ask", lambda _: {"values": axes})
+    with pytest.raises(progression._Unsupported):
+        progression._training((("bard", 1),), 1, sheet)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_save_training_survives_unsupported_growth(monkeypatch):
+    worker = attack_worker.ask
+    monkeypatch.setattr(
+        attack_worker,
+        "ask",
+        lambda data: None if "growth" in data["rank_lookup"] else worker(data),
+    )
+    snap = snapshot("Wizard 1", 1)
+    snap.sheet.abilities = {"wis": 14}
+    (view,) = progression.compare_progression([snap])
+    assert "growth" not in view["progression"]
+    assert view["progression"]["training"]["values"]["wis"]["value"] == 4
