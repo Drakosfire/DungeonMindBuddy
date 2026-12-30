@@ -16,7 +16,7 @@ type Bank=ReturnType<typeof useEncounterSources>;
 // Only store returned data. Never retain dialogs, command closures with
 // write authority, or draft edits in a background copy of the sheet.
 function prepare(scope:string,id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
-    {directions,offers}:Pick<Casting,"directions"|"offers">,paid:boolean){
+    {directions,offers,allowances}:Pick<Casting,"directions"|"offers"|"allowances">,paid:boolean){
   const world=saved.world_id;
   const reading=cell(async()=>{
     const {catalog,record}=await paper.read();
@@ -26,6 +26,9 @@ function prepare(scope:string,id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
     const {record}=await paper.read();
     return checkedInventory(await readEncounterInventory(saved,record),saved);
   });
+  // Without a time placement only the printed gear is available. The
+  // allowance endpoint still supplies balances for the saved revision.
+  const balance=!saved.placement&&allowances?cell(()=>allowances(id)):undefined;
   const actions=directions&&cell(async()=>{
     const result=await directions(id);
     if(result.status!=="directions")throw Error("Unexpected response");
@@ -48,13 +51,13 @@ function prepare(scope:string,id:string,paper:Cell<Paper>,saved:AnyCombatRecord,
 
   async function warm(current:()=>boolean){
     if(!current())return;
-    await Promise.allSettled([inventory.read(),actions?.read(),(async()=>{
+    await Promise.allSettled([saved.placement?inventory.read():balance?.read(),actions?.read(),(async()=>{
       const saved=await reading.read();
       if(!current()||saved?.reading.interpretation.review!=="accepted")return;
       await Promise.allSettled([summon.read(),pool?.read(),spells?.read()]);
     })()]);
   }
-  return {id,scope,reading,inventory,actions,summon,pool,spells,warm};
+  return {id,scope,reading,inventory,balance,actions,summon,pool,spells,warm};
 }
 export const PreparedActor=createContext<ReturnType<typeof prepare>|undefined>(undefined);
 
@@ -92,9 +95,9 @@ export function usePreparedTurn(bank:Bank,draft:CombatEncounterDraft,world:strin
   },[]);
   // A cast callback is recreated on every draft edit. Its read identity
   // changes only with the saved revision, unlike the live mutation guard.
-  const enabled=!!(saved?.placement&&saved.world_id===world&&casting&&!encounter?.run&&!pending);
+  const enabled=!!(saved&&saved.world_id===world&&casting&&!encounter?.run&&!pending);
   const version=JSON.stringify([enabled,saved?.world_id,saved?.encounter_id,saved?.revision,
-    saved?.placement,casting?.key,!!casting?.directions,!!casting?.offers,paid,refresh,resumeVersion]);
+    saved?.placement,casting?.key,!!casting?.directions,!!casting?.offers,!!casting?.allowances,paid,refresh,resumeVersion]);
   const prepared=useMemo(()=>{
     const actors=new Map<string,ReturnType<typeof prepare>>();
     if(enabled&&saved&&casting){

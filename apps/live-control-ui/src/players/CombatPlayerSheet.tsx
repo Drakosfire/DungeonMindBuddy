@@ -25,7 +25,7 @@ function Pinned({world,pin,paper,commands,turnPending,...action}:Props){
   const {value:data,error}=useSource(paper??local);
   const [turn,setTurn]=useState<{key?:string;value:Allowances}>();
   const prepared=useContext(PreparedActor);
-  const initial=prepared?.inventory.peek()?.economy??prepared?.actions?.peek()?.economy;
+  const initial=prepared?.inventory.peek()?.economy??prepared?.actions?.peek()?.economy??prepared?.balance?.peek();
   const key=JSON.stringify([action.casting?.key,prepared?.scope]);
   return <div className="pc combat-player">
     <ItemHost.Provider value={{...action,publish:value=>setTurn({key,value})}}>

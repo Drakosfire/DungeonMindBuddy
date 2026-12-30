@@ -186,7 +186,7 @@ export function Inventory(props:Props){
     <div className="pending-section">Inventory</div>
   </>;
   if(unplaced||props.historical&&!combat)return <>
-    {unplaced&&props.toolbar&&host?.casting?.allowances&&createPortal(<FallbackTurn key={host.casting.key}/>,props.toolbar)}
+    {unplaced&&props.toolbar&&host?.casting?.allowances&&createPortal(<FallbackTurn key={JSON.stringify([host.casting.key,prepared?.scope])}/>,props.toolbar)}
     {props.showAttacks&&<Attacks raw={record.sheet.attacks}/>}
     {props.toolbar&&createPortal(<button type="button" aria-controls={id} onClick={()=>jumpTo(printed.current)}>↓ Inventory</button>,props.toolbar)}
     <details key={record.operation_id} id={id} ref={printed} className="pc-inventory">
@@ -203,14 +203,15 @@ export function Inventory(props:Props){
 // Unplaced encounters have no World inventory request to carry the balance.
 function FallbackTurn(){
   const host=useContext(ItemHost)!;
-  const [turn,set]=useState<Allowances|null>();
+  const balance=useContext(PreparedActor)?.balance;
+  const [turn,set]=useState<Allowances|null|undefined>(()=>balance?.peek());
   useEffect(()=>{
     let current=true;
-    void host.casting!.allowances!(host.actor.id).then(value=>{
+    void (balance?.read()??host.casting!.allowances!(host.actor.id)).then(value=>{
       if(current){set(value);host.publish?.(value);}
     }).catch(()=>{if(current)set(null);});
     return ()=>{current=false;};
-  },[host.actor.id,host.casting?.key]);
+  },[host.actor.id,host.casting?.key,balance]);
   return turn?<AllowanceBar value={turn} casting={host.casting!} actor={host.actor.id}/>:
     <PendingTurn effects={host.draft.effects} failed={turn===null}/>;
 }
