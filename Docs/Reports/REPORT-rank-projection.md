@@ -277,3 +277,29 @@ on advancement for three sources, one after a Long Rest for two and
 any number after a Long Rest for three. Four sheets showed no policy.
 Caelynn at level six showed the Sorcerer rule through spell level
 three in Players. Read only. No roster, encounter or resource edits.
+
+## Class progression
+
+[Compiler](https://github.com/Drakosfire/RulesIngestion/pull/455)
+and [worker replay](https://github.com/Drakosfire/RulesIngestion/pull/456)
+matched 240 local coordinates and 25,080 ordered pairs. [RulesEngine #112](https://github.com/Drakosfire/RulesEngine/pull/112)
+admits progression.json
+`6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4`.
+
+Expand Class progression between Ability scores and Saving throws & skills. Compare by class
+level. An entry may repeat at a later level. A printed heading is
+insufficient to establish every benefit behind it. The worker accepts
+explicit subclass observations but these snapshots have no structured
+choice field. Send an empty observation list even for a source with
+only one printed option. This leaves subclass features out of the
+comparison. It does not invalidate features on the sheet.
+
+The shared view uses the saved class ranks and the existing batch
+response. Cache immutable answers by rank vector, copy the answer
+per view and exclude actor identifiers, attachments and balances.
+Never use this display to authorize an action. Failed schedule
+validation must leave the rest of the snapshot usable. Exercise
+test_rank_release.py with BUDDY_ATTACK_WORKER, the Players owner
+database checks, PlayersPage tests in both modes and typecheck.
+Repeat the isolated twelve-class check and inspect a higher class
+rank without changing the encounter or sheets.

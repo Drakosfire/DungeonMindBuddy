@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
-import type {EntryCheck} from "./api";
+import type {ClassSchedule,EntryCheck} from "./api";
 import {Inventory} from "./Inventory";
 import {abilities, type Sheet} from "./importSheet";
 
@@ -40,6 +40,28 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
 // Both hosts pass the exact sheet occurrence. Only the current occurrence
 // can read and review World inventory, even when opened from an old encounter.
 type SheetProps=(ReaderProps|{opening:string;unavailable:boolean})&{pending?:boolean;turnPending?:boolean;commands?:ReactNode};
+function ClassProgression({sources}:{sources:Record<string,ClassSchedule>}){
+  return <details>
+    <summary>Class progression</summary>
+    <small>SRD 5.2.1 · Eligible features by class level</small>
+    {Object.entries(sources).map(([key,source])=>{
+      const levels=new Map<number,string[]>();
+      for(const {level,title,repeat} of source.entries){
+        const labels=levels.get(level)??[];
+        labels.push(repeat?title+" (again)":title);
+        levels.set(level,labels);
+      }
+      return <div key={key}>
+        <strong>{key.charAt(0).toUpperCase()+key.slice(1)} {source.level}</strong>
+        {Array.from(levels,([level,names])=><div key={level}>
+          <b>Level {level}</b> · {names.join(" · ")}
+        </div>)}
+        {source.pending&&<small>Subclass choice unavailable here. Only base class features are shown.</small>}
+      </div>;
+    })}
+  </details>;
+}
+
 function EntryScores({entry}:{entry:EntryCheck}){
   const {minimum,checks,candidates}=entry;
   const title=(key:string)=>key.charAt(0).toUpperCase()+key.slice(1);
@@ -127,6 +149,7 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
+    {progression?.milestones&&<ClassProgression sources={progression.milestones}/>}
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     </div>}
