@@ -2960,3 +2960,73 @@ def test_selection_refusals_preserve_training_and_other_revisions(monkeypatch):
 
         monkeypatch.setattr(attack_worker, "ask", broken)
         assert progression.compare_progression(records) == clean, fault
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_recorded_equipment_is_owned_by_source(monkeypatch):
+    from application_state.player_sheets import FeatureChoices
+    from apps.live_control_server.services import ranked_selection as rs
+
+    source = snapshot("Rogue 7 / Fighter 3", 10)
+    sheet = source.sheet
+    sheet.starting_class = "fighter"
+    assert all(r["equipment"] for r in progression.class_options(sheet.classes, 10))
+    assert "equipment" not in progression.class_options("Wizard 4", 4)[0]
+    left, right = progression.equipment_options(sheet)
+    a, b = left["key"], right["key"]
+    assert left["limit"] == 3 and right["limit"] == 2
+    assert len(left["options"]) == len(right["options"]) == 38
+    assert right["program"] == left["program"] == rs.PROGRAM
+    dagger, axe, club = ("equipment_weapon_" + k for k in ("dagger", "battleaxe", "club"))
+    assert "Dagger · Nick" == left["options"][dagger]
+    good = {a: [dagger, axe, club], b: [axe, dagger]}
+
+    def record(picks, program=rs.PROGRAM):
+        sheet.equipment_choices = FeatureChoices(program=program, picks=picks)
+        progression.validate_choices(sheet)
+
+    record({b: good[b]})
+    first, second = progression.compare_progression([source])[0]["progression"]["equipment_choices"]
+    assert "selected" not in first and second["selected"] == ["Battleaxe", "Dagger"]
+    record(good)
+    first, second = progression.compare_progression([source])[0]["progression"]["equipment_choices"]
+    assert first["selected"] == ["Battleaxe", "Club", "Dagger"]
+    assert second["selected"] == ["Battleaxe", "Dagger"]
+    for wrong in ({a: [axe]}, {b: [club, club]}, {b: [club, "extra"]}, {"missing": [axe]}):
+        with pytest.raises(ValueError):
+            record(wrong)
+    with pytest.raises(ValueError):
+        record(good, "f"*64)
+    sheet.starting_class = None
+    with pytest.raises(ValueError):
+        record(good)
+    sheet.starting_class = "fighter"
+    record(good)
+    ask = attack_worker.ask
+
+    def disputed(query):
+        response = ask(query)
+        if "ranked_selection" in query["rank_lookup"] and response.get("grants"):
+            response["grants"][axe]["sources"] = [b]
+        return response
+
+    monkeypatch.setattr(attack_worker, "ask", disputed)
+    with pytest.raises(ValueError):
+        record(good)
+    view = progression.compare_progression([source])[0]["progression"]
+    assert view.get("equipment_training") and "equipment_choices" not in view
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_unavailable_equipment_does_not_disable_other_choices(monkeypatch):
+    from apps.live_control_server.services import ranked_selection as rs
+
+    def unavailable():
+        raise rs.Unverified
+
+    monkeypatch.setattr(rs, "definition", unavailable)
+    cleric, fighter = progression.class_options("Fighter 3 / Cleric 1", 4)
+    assert cleric["features"] and fighter["options"]
+    assert "equipment" not in fighter
+    with pytest.raises(ValueError):
+        progression.equipment_options(snapshot("Fighter 1", 1).sheet)

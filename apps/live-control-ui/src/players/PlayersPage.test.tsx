@@ -2260,3 +2260,46 @@ it.each([false,true])("separates options by grant and clears an old menu (combat
   view.rerender(<CharacterSheet pending record={{...record,progression:{total:3,bonus:2,milestones:{}}}} {...props}/>);
   expect(screen.queryByText(/Navigation · /)).toBeNull();
 });
+
+it("loads equipment on demand and records the same pick for two owners",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="a".repeat(64);
+  const offer=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:3,options:{},equipment:true},
+    {key:"scout",level:2,options:{},equipment:true},
+  ])).mockResolvedValueOnce(Response.json([
+    {key:"deck",track:"pilot",program,title:"Tools",limit:1,options:{a:"Compass",b:"Map"}},
+    {key:"field",track:"scout",program,title:"Tools",limit:1,options:{a:"Compass",c:"Charts"}},
+  ]));
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  const prior={...records[0],sheet:{...records[0].sheet,classes:"Pilot 3 / Scout 2"}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Class choices"));
+  const toggle=await screen.findByText("Equipment choices");
+  expect(offer).toHaveBeenCalledTimes(1);
+  fireEvent.click(toggle);
+  const [a,c]=await screen.findAllByLabelText("Compass");
+  fireEvent.click(a);
+  expect(c).not.toBeChecked();
+  expect(screen.getByLabelText("Map")).toBeDisabled();
+  fireEvent.click(c);
+  const search=screen.getByLabelText("Filter equipment");
+  fireEvent.change(search,{target:{value:"chart"}});
+  expect(fireEvent.keyDown(search,{key:"Enter",cancelable:true})).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.getAllByLabelText("Compass")).toHaveLength(2);
+  expect(screen.queryByLabelText("Map")).toBeNull();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  expect(JSON.parse(body.split("\n")[0]).sheet.equipment_choices).toEqual({program,picks:{deck:["a"],field:["a"]}});
+  expect(offer).toHaveBeenCalledTimes(2);
+  write.mockRestore();offer.mockRestore();
+});

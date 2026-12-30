@@ -9168,6 +9168,19 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    equipment_checks = []
+    monkeypatch.setattr(players, "equipment_options", lambda body: equipment_checks.append(body.classes) or [])
+    def equipment(version, identity=session, **extra):
+        return hosted.client.request("POST", path + "/class-options", session=identity, origin=FRONTEND_ORIGIN,
+            json={**query, "binding_version":version, "view":"equipment", **extra})
+    assert equipment(1, identity=None).status_code == 401
+    options = equipment(1)
+    assert options.status_code == expected
+    if expected == 200:
+        assert options.headers["cache-control"] == "no-store"
+        assert equipment(2).status_code == 409
+        assert equipment(1, trained=["x"]).status_code == 422
+    assert equipment_checks == (["Pilot 3"] if expected == 200 else [])
     feature_checks = []
     monkeypatch.setattr(players, "compare_features", lambda body: feature_checks.append(body.event) or {})
     def check_features(version, identity=session, **extra):
