@@ -9181,6 +9181,19 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         assert equipment(2).status_code == 409
         assert equipment(1, trained=["x"]).status_code == 422
     assert equipment_checks == (["Pilot 3"] if expected == 200 else [])
+    swaps = []
+    monkeypatch.setattr(players, "compare_equipment", lambda body: swaps.append(body.event) or {})
+    swap = dict(view="compare_equipment", event="finish_watch",
+                before=dict(program="a"*64, picks={"crew":["map"]}),
+                after=dict(program="a"*64, picks={"crew":["compass"]}))
+    assert equipment(1, identity=None, **swap).status_code == 401
+    checked = equipment(1, **swap)
+    assert checked.status_code == expected
+    if expected == 200:
+        assert checked.headers["cache-control"] == "no-store"
+        assert equipment(2, **swap).status_code == 409
+        assert equipment(1, trained=["x"], **swap).status_code == 422
+    assert swaps == (["finish_watch"] if expected == 200 else [])
     feature_checks = []
     monkeypatch.setattr(players, "compare_features", lambda body: feature_checks.append(body.event) or {})
     def check_features(version, identity=session, **extra):
