@@ -201,3 +201,26 @@ def test_refuse_partial_or_ambiguous_results():
         admission.decode(good, reader.MODEL)
     with pytest.raises(ValueError):
         admission.recap({"records": []}, {}, {})
+
+
+@pytest.mark.parametrize("recap", [True, False])
+def test_host_destinations_do_not_escape_multiline_source_or_history(recap):
+    md = "Ø [Name](\r\ndmb-node:sentinel)\r\n![Pic]( dmb-media:sentinel )\n![Card](<dmb-media:sentinel>)\nEnd"
+    requests = []
+
+    def send(req):
+        requests.append(json.dumps(req))
+        if not recap:
+            return response({"brief": "Review", "assertions": []})
+        return response(
+            {"needs": []} if len(requests) == 1 else {"records": [], "decisions": []}
+        )
+
+    result = reader.read(page(2, md, recap), [page(1, md, recap)], respond=send)
+    for text in requests:
+        assert "sentinel" not in text
+        assert "[Name]" in text and "[Pic]" in text
+    for prefix in ("1", "2") if recap else ("W1", "W2"):
+        assert prefix + ".2" not in result.passages
+        p = result.passages[prefix + ".5"]
+        assert md.encode()[p.start : p.end] == b"End"

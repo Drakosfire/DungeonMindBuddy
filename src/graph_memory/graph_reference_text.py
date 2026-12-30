@@ -11,13 +11,13 @@ _INLINE_DESTINATION_START = re.compile(r"(?<=\])\([ \t\n\r]*")
 _WHITESPACE = re.compile(r"[ \t\n\r]*")
 
 
-def _typed_destination_ranges(text: str):
+def _typed_destination_ranges(text: str, *, prefixes=("#dmb-ref:graph-node:", "dmb-node:")):
     last = 0
     for opening in _INLINE_DESTINATION_START.finditer(text):
         if opening.start() < last:
             continue
         destination = _MARKDOWN.helpers.parseLinkDestination(text, opening.end(), len(text))
-        if not destination.ok or not _MARKDOWN.normalizeLink(destination.str).startswith(("#dmb-ref:graph-node:", "dmb-node:")):
+        if not destination.ok or not _MARKDOWN.normalizeLink(destination.str).lower().startswith(prefixes):
             continue
         end = _WHITESPACE.match(text, destination.pos).end()
         if end > destination.pos and end < len(text) and text[end] != ")":
@@ -27,6 +27,19 @@ def _typed_destination_ranges(text: str):
         if end < len(text) and text[end] == ")":
             last = end + 1
             yield opening.start(), last
+
+
+def corpus_source_lines(text: str) -> list[str]:
+    """Project host links as labels without shifting physical line IDs."""
+    chunks = []
+    cursor = 0
+    for start, end in _typed_destination_ranges(text, prefixes=("#dmb-ref:", "dmb-")):
+        chunks.append(text[cursor:start])
+        # Keep a space on hidden lines to avoid coalescing a CR and LF.
+        chunks.append(re.sub(r"[^\r\n]+", " ", text[start:end]))
+        cursor = end
+    chunks.append(text[cursor:])
+    return re.split(r"\r\n?|\n", "".join(chunks))
 
 
 def _mask_ranges(text, destinations):

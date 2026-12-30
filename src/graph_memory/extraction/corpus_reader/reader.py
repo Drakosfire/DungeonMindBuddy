@@ -4,9 +4,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
-import re
 
-from graph_memory.graph_reference_text import mask_graph_reference_destinations
+from graph_memory.graph_reference_text import corpus_source_lines
 
 from . import admission, profiles
 
@@ -56,14 +55,14 @@ def _lines(s: Source):
         raise ValueError("Invalid source revision")
     alias = str(s.ordinal) if s.recap else f"W{s.ordinal}"
     lines = {}
-    for i, match in enumerate(re.finditer(rb"[^\r\n]*(?:\r\n?|\n|$)", raw), 1):
-        data = match.group().rstrip(b"\r\n")
-        text = mask_graph_reference_destinations(data.decode())
-        text = re.sub(r"(?<=\]\()dmb-media:[^)]*(?=\))", "", text)
+    offset = 0
+    for i, text in enumerate(corpus_source_lines(s.markdown), 1):
+        end = offset
+        while end < len(raw) and raw[end] not in (10, 13):
+            end += 1
         if text.strip():
-            lines[f"{alias}.{i}"] = Passage(
-                s, match.start(), match.start() + len(data), text
-            )
+            lines[f"{alias}.{i}"] = Passage(s, offset, end, text)
+        offset = end + (2 if raw[end : end + 2] == b"\r\n" else 1)
     if not lines:
         raise ValueError("No source content")
     return lines
