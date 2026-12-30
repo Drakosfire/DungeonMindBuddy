@@ -15,8 +15,12 @@ export interface SourceChoices {
   ceiling:number; prepared:number; cantrips:number;
   options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
 }
+export interface ClassSchedule {
+  level:number; pending:boolean;
+  entries:{level:number;title:string;repeat:boolean}[];
+}
 export interface Snapshot {
-  progression?:{total:number; bonus:number; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
+  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {
