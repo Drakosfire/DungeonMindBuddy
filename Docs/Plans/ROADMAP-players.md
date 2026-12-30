@@ -22,6 +22,12 @@ actual list ownership and book contents before editing a roster.
 matched all twelve sheets. Next, show [eligible class features](https://github.com/Drakosfire/RulesIngestion/pull/455)
 by source level and keep subclass features conditional until a choice
 is observed. No grants from headings alone.
+[Live class checks](../Reports/REPORT-rank-projection.md#live-class-progression)
+matched all twelve pairs of sheets with warm measurements of 15–19 ms.
+Next, [use the existing rank sources for Hit Dice and HP](https://github.com/Drakosfire/RulesIngestion/pull/458).
+Show earned dice separately from remaining uses. A fixed class reference
+cannot replace the recorded maximum, establish rolls or imply a first
+class when multiple classes are present.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)
