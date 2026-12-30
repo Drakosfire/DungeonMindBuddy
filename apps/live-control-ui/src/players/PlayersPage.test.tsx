@@ -3,7 +3,7 @@ import * as live from "../api/liveApi";
 import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Players} from "./PlayersPage";
-import {CharacterSheet} from "./SheetView";
+import {Changes,CharacterSheet} from "./SheetView";
 import {fromFields} from "./importSheet";
 import {Spells} from "./Spells";
 import {roster,type Catalog,type SlotCapacity} from "./api";
@@ -1641,4 +1641,13 @@ it("retains saved HP rolls through feat edits and a discarded request until clea
   expect(screen.getByText("HP gains removed from this revision.")).toBeInTheDocument();
   expect(screen.getByText("Level 3 HP gain").parentElement).toHaveTextContent("roll 3 → —");
   offer.mockRestore();
+});
+
+it("compares individual class entries even when only the reported score changed",()=>{
+  const sheet=(int:number,last:string)=>({...records[0].sheet,
+    class_path:{order:["pilot","scout",last],observations:[{rank:2,scores:{int}}]}});
+  const {container}=render(<Changes before={sheet(12,"pilot")} after={sheet(13,"scout")}/>);
+  expect(container).toHaveTextContent("Before level 2 · INT 12 → 13");
+  expect(container).toHaveTextContent("Level 3 class pilot → scout");
+  expect(container).not.toHaveTextContent(/undefined|object Object/);
 });

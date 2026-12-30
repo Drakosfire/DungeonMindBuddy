@@ -21,6 +21,7 @@ export interface Sheet {
   elective_choices?:Election;
   starting_skills?:TrainingChoice;
   starting_scores?:Assignment;
+  class_path?:{order:string[];observations:{rank:number;scores:Record<string,number>}[]};
   starting_class?:string; subclasses?:Record<string,string>;
   name: string; player: string; level: number | null; classes: string; species: string; background: string;
   ac: number | null; max_hp: number | null; current_hp: number | null; initiative: number | null;
