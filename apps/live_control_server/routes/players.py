@@ -164,7 +164,7 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            return elective_choices.inspect(body, body.checking)
+            return elective_choices.begin(body, body.checking)
         except ApplicationStateConflictError:
             raise HTTPException(503, "Feat choices unavailable. Retry or keep the printed sheet.") from None
         except ValueError as exc:
@@ -172,6 +172,7 @@ def electives(request: Request, response: Response, world_id: str, body: Electiv
 
 
 class SkillRequest(ClassRanks):
+    elective_choices: store.ElectiveChoices | None = None
     background: store.Text
     species: store.Text = ""
     abilities: dict[store.Ability, store.Count | None] = Field(default_factory=dict)
@@ -187,9 +188,18 @@ def skills(request: Request, response: Response, world_id: str, body: SkillReque
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            if body.starting_skills is not None:
-                return training_grants.inspect(body, body.electives)
-            return training_grants.menu(body)
+            if body.elective_choices is None:
+                if body.starting_skills is not None:
+                    return training_grants.inspect(body, body.electives)
+                return training_grants.menu(body)
+            view = elective_choices.inspect(body)
+            if "next" in view or "pending_branch" in view:
+                raise ValueError("Finish choosing feats before training.")
+            if body.starting_skills is None:
+                return dict(training_grants.menu(body), earned=view["electives"])
+            return training_grants.inspect(body, view["electives"])
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Training unavailable. Try again.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -313,8 +323,7 @@ def save(request, world_id, raw, binary=False):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
-            if body.sheet.elective_choices is not None:
-                raise ValueError("Feat changes are unavailable during the upgrade.")
+            elective_choices.validate(body.sheet)
             starting_skills.validate(body.sheet)
             starting_scores.validate_starting(body.sheet)
             validate_choices(body.sheet)

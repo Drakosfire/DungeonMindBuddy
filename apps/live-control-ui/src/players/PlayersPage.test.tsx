@@ -1378,3 +1378,80 @@ it("uses earned choices in order, retaining the reported feat through Back and a
   expect(saved.skills).toEqual(prior.sheet.skills);
   write.mockRestore();offer.mockRestore();
 });
+
+it("checks past scores, binds awarded training and keeps concurrent edits",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const prior={...records[0],sheet:{...records[0].sheet,level:4,background:"Sage",species:"Human",classes:"Wizard 4"}};
+  const identity={program:"b".repeat(64),owner:"wizard",domain:"sage",species:"Human"};
+  const earned=[["course",0,"extra@0"]];
+  const fixed={source:"Sage",rank:0,label:"Magic Initiate",variant:"Wizard"};
+  const start={identity,origin:true,feats:[fixed],electives:[]};
+  const menu={program:"a".repeat(64),owner:"wizard",domain:"sage",allowed:["skill_arcana"],fixed:["skill_history"],
+    labels:{skill_arcana:"Arcana",skill_history:"History"},count:1,earned,
+    grants:"f".repeat(64),electives:{course:{label:"Course",repeatable:true}}};
+  let finish!:()=>void;
+  const last=new Promise<void>(resolve=>{finish=resolve;});
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
+    if(path==="/starting-skills")return Response.json(menu);
+    if(path!=="/elective-choices")return Response.json([]);
+    const {elective_choices:p,checking}=JSON.parse(String(init?.body));
+    if(!p?.choices.length)return Response.json({...start,next:{source:"extra",label:"Human",rank:0,
+      allowed:[{key:"course",label:"Course",variants:[]}],missing:[]}});
+    if(p.choices.length===1)return Response.json({...start,next:{source:"later",label:"Choice",rank:4,
+      allowed:checking?[{key:"lift",label:"Lift",variants:["Strong","Swift"]}]:[],
+      missing:checking?[]:[{label:"Lift",minimum:13,axes:["str"]}]}});
+    await last;
+    return Response.json({...start,electives:earned});
+  });
+  const write=vi.spyOn(api,"save").mockClear().mockResolvedValueOnce(records[0]);
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Feats & styles");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const panel=within(summary.parentElement!);
+  fireEvent.click(panel.getByText("Choose feats"));
+  fireEvent.click(await panel.findByText("Course"));
+  expect(screen.getByLabelText("Species")).toBeDisabled();
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  fireEvent.click(await panel.findByText("Lift · Level 4 scores"));
+  fireEvent.change(panel.getByLabelText("STR at level 4"),{target:{value:"13"}});
+  fireEvent.click(panel.getByText("Check scores"));
+  fireEvent.click(await panel.findByText("Lift · Strong"));
+  fireEvent.change(screen.getByLabelText("Current HP"),{target:{value:"5"}});
+  finish();
+  fireEvent.click(await panel.findByText("Apply feats"));
+  fireEvent.click(screen.getByText("Starting skills"));
+  await screen.findByText("Also choosing training from Course.");
+  expect(screen.queryByText("Other training")).toBeNull();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(write).toHaveBeenCalledOnce());
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  const saved=JSON.parse(body.split("\n")[0]).sheet;
+  expect(saved.current_hp).toBe(5);
+  expect(saved.elective_choices).toEqual({...identity,choices:[
+    {source:"extra",rank:0,choice:"course"},{source:"later",rank:4,choice:"lift",variant:"Strong",scores:{str:13}}]});
+  expect(saved.abilities).toEqual(prior.sheet.abilities);
+  write.mockRestore();offer.mockRestore();
+});
+
+it.each([false,true])("projects earned choices only at this level (combat=%s)",combat=>{
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const sheet={...records[1].sheet,level:1,elective_choices:{
+    owner:"fighter",program:"a".repeat(64),domain:"soldier",species:"Human",choices:[]}};
+  const record={...records[1],sheet,progression:{total:1,bonus:2,
+    feats:[{label:"Course",rank:0,source:"Background",variant:"Music"}]}};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  const section=screen.getByText("Feats & styles");
+  fireEvent.click(section);
+  expect(section.parentElement).toHaveTextContent("Course · Music · Background");
+  view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:2}}} {...props}/>);
+  expect(section.parentElement).toHaveTextContent("Feat comparison unavailable.");
+  expect(section.parentElement).not.toHaveTextContent("Music");
+});
