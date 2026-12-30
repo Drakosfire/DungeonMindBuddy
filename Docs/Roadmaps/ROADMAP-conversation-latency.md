@@ -2118,3 +2118,28 @@ existing nonblocking lease, target check, disconnect probe and reset.
 Discard both connections on failed turns. Keep history separate. Check
 revocation between turns, peer changes, nested reads and shutdown, then
 compare live connection counts separately from latency.
+
+### Warm the validator through the automatic planning decision
+
+The first hosted Adventure follow-up spent 357 ms in acceptance mutations
+and 1.3 ms committing. This alone does not identify the cause. On independent
+read-only hosted connections the existing typed-null warmup took 202–216 ms.
+The fifth subsequent probe took 122–148 ms. Six calls in one startup statement
+took 442–452 ms, with the next six probes each taking 11–25 ms. Keep the
+two-second timeout and the existing cold fallback. Leave PostgreSQL settings
+unchanged. Forcing generic plans on fresh local sessions delayed writer dispatch.
+
+On disposable PostgreSQL, alternate the original statement (A) and six calls
+(B) in BAABBAABABBA order. Use the direct Adventure streaming fixture with
+test providers and a freshly warmed idle session per Send. Verify that turn
+writes use that session and one completed turn is saved. Including the first
+process-cold B outlier (858 ms), median dispatch was 160/144 ms and request
+completion 255/204 ms. Background warmup took 68/125 ms. Expect a benefit
+only while a retained session is reaching its first planning decision.
+
+Compare cold and repeated hosted Sends separately. The three-case Adventure
+baseline (opening, follow-up, ambiguous question) had median first visible
+text at 3012 ms and saved UI at 3409 ms. Provisional median budgets are
+2500/3000 ms and p95 budgets 3500/4000 ms. Three cases cannot measure p95.
+Verify overlap, citation resolution and recovery alongside timing. Measure
+populated recall separately before setting its budget.
