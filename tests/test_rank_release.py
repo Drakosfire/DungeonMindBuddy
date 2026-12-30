@@ -16,7 +16,7 @@ def test_reviewed_progression():
     artifact = (attack_worker.BUNDLE / "progression.json").read_bytes()
     assert (
         sha256(artifact).hexdigest()
-        == "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14"
+        == "09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166"
     )
 
 
@@ -53,9 +53,11 @@ def snapshot(classes="Bard 4 / Fighter 2", level=6, proficiency=2):
 @pytest.fixture(autouse=True)
 def release():
     progression._bonus.cache_clear()
+    progression._windows.cache_clear()
     progression._selection.cache_clear()
     progression._capacity.cache_clear()
     yield
+    progression._windows.cache_clear()
     progression._bonus.cache_clear()
     progression._capacity.cache_clear()
     progression._selection.cache_clear()
@@ -342,3 +344,73 @@ def test_malformed_choices_preserve_capacity_and_retry(monkeypatch, omit):
         "ranks",
         "total",
     }
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_change_windows_follow_exact_sources():
+    handle = snapshot("Ranger 2 / Sorcerer 2 / Wizard 2", 6)
+    view = progression.compare_progression([handle])[0]
+    changes = {
+        owner: group["change"]
+        for owner, group in view["progression"]["selection"].items()
+    }
+    assert changes == {
+        "ranger": {"event": "refresh", "limit": "one"},
+        "sorcerer": {"event": "advance", "limit": "one"},
+        "wizard": {"event": "refresh", "limit": "all"},
+    }
+    changes["wizard"]["event"] = "altered"
+    assert (
+        progression.compare_progression([handle])[0]["progression"]["selection"][
+            "wizard"
+        ]["change"]["event"]
+        == "refresh"
+    )
+    assert "progression" not in handle.model_dump()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {},
+        {"other": {"event": "refresh", "limit": "one"}},
+        {"bard": {"event": "unknown", "limit": "all"}},
+        {"bard": {"event": "advance", "limit": False}},
+    ],
+)
+def test_window_failure_keeps_choices_and_retries(monkeypatch, bad):
+    good = {"bard": {"event": "advance", "limit": "one"}}
+    answers = iter([bad, good])
+
+    def lookup(data):
+        query = data["rank_lookup"]
+        if "windows" in query:
+            assert query == dict(
+                ranks=(("bard", 4), ("fighter", 2)), total=6, windows=True
+            )
+            return next(answers)
+        if "selection" in query:
+            return dict(
+                otherwise="outside",
+                sources=dict(
+                    bard=dict(
+                        prepared=4,
+                        cantrips=2,
+                        ceiling=2,
+                        options={"x": ["Example", 1, "ordinary"]},
+                    )
+                ),
+            )
+        if "pools" in query:
+            return dict(
+                shared=dict(rank=4, owners=["bard"], counts=[4, 3]), independent={}
+            )
+        return dict(total=6, bonus=3)
+
+    monkeypatch.setattr(attack_worker, "ask", lookup)
+    a, b, c = [
+        x["progression"]["selection"]["bard"]
+        for x in progression.compare_progression([snapshot() for _ in range(3)])
+    ]
+    assert "change" not in a and a["options"] == b["options"]
+    assert b["change"] == good["bard"] == c["change"]

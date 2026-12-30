@@ -196,6 +196,24 @@ def _selection(ranks, total, owners):
     return {k: _selection_block(v) for k, v in data["sources"].items()}
 
 
+@lru_cache(maxsize=512)
+def _windows(ranks, total, owners):
+    data = attack_worker.ask(
+        {"rank_lookup": {"ranks": ranks, "total": total, "windows": True}}
+    )
+    if not isinstance(data, dict) or data.keys() != owners:
+        raise _Unsupported
+    if any(
+        not isinstance(row, dict)
+        or set(row) != {"event", "limit"}
+        or row["event"] not in ("advance", "refresh")
+        or row["limit"] not in ("one", "all")
+        for row in data.values()
+    ):
+        raise _Unsupported
+    return data
+
+
 def compare_progression(snapshots):
     result = []
     available = True
@@ -223,7 +241,10 @@ def compare_progression(snapshots):
                     | capacity.independent.keys()
                 )
                 choices = _selection(keys, level, frozenset(owners))
-                view["progression"]["selection"] = deepcopy(choices)
+                visible = deepcopy(choices)
+                view["progression"]["selection"] = visible
+                for key, rule in _windows(keys, level, frozenset(owners)).items():
+                    visible[key]["change"] = rule.copy()
         except _Unsupported:
             continue
         except ApplicationStateConflictError:

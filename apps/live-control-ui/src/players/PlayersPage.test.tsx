@@ -1000,17 +1000,19 @@ it.each([false,true])("inspects class options separately from recorded spells (c
     ...records[0],sheet:{...records[0].sheet,level:3},
     progression:{total,bonus:2,capacity:{shared:{owners:["wizard","bard"],rank:3,counts:[4,2]},independent:{}},
       selection:{
-        wizard:{cantrips:3,prepared:4,ceiling:1,options:[
+        wizard:{cantrips:3,prepared:4,ceiling:1,change:{event:"refresh",limit:"all"},options:[
           {state:"collection",tier:1,names:["Sleep"]},{state:"higher",tier:2,names:["Darkness"]},
           {state:"conflicting_classification",tier:null,names:["Flaming Sphere"]}]},
-        bard:{cantrips:2,prepared:5,ceiling:1,options:[{state:"ordinary",tier:1,names:["Bane"]}]}
+        bard:{cantrips:2,prepared:5,ceiling:1,change:{event:"advance",limit:"one"},options:[{state:"ordinary",tier:1,names:["Bane"]}]}
       }}
   }}/>;
   const view=render(show(3));
   expect(view.container.querySelector("[data-recorded]")).toBeNull();
-  expect(screen.getByText(/Bard choices/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Bard choices/));
+  expect(screen.getByText("When you gain a Bard level, you can replace up to one prepared spell.")).toBeVisible();
   fireEvent.click(screen.getByText("Wizard choices · through level 1"));
   expect(screen.getByText(/3 cantrips · 4 prepared/)).toBeVisible();
+  expect(screen.getByText("After a Long Rest, you can replace any number of prepared spells.")).toBeVisible();
   expect(screen.getByText(/Sources disagree/)).toBeVisible();
   expect(screen.queryByText(/Level 2/)).toBeNull();
   expect(screen.queryByText("Sleep")).toBeNull();
