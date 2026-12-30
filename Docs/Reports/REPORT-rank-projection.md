@@ -877,3 +877,119 @@ writer run. Leave that view open. The alternate Grant choices
 encounter at revision 15 showed progression for all six characters,
 14–17 ms then 15–17 ms and zero later changes. Both releases used
 #sheet-timing. The second sample covers fewer characters.
+
+## Live class acquisition order
+
+[The ordered comparison](https://github.com/Drakosfire/RulesIngestion/pull/508)
+uses the observed class at each level. Save order and observations
+on the exact sheet revision. Never reconstruct past scores from the
+current sheet. A failed comparison explains a reported history.
+It cannot grant or remove a feature.
+
+Reader #10302 and #10303 shipped in run 52787471514 at c5f27d402089.
+This is the rollback floor after the first order save. Both write
+formats refused the new field on this release. Each score compares
+individually on rollback. Rowan retained 1d10 and 12 fixed base HP.
+The reader passed 134 backend checks per head and 114 UI checks.
+
+Writer #10304 and #10305 shipped in run 52788939684 at d7e7b2a0f5d8
+with public readiness 200. Both heads passed 135 backend checks.
+The UI passed 117 checks and typechecking. Five isolated database
+tests included five class revisions with retries, the earlier
+unobserved sheet, an unknown, a shortfall and a correction.
+Backtracking now requests the input fields from just the order.
+An invalid score retained from an earlier step stays editable.
+
+Reproduce with an unsaved correction to the test Rowan Bind sheet.
+Enter level 3 and Fighter 2 / Wizard 1. In Class choices select
+Fighter first. Record Wizard then Fighter. Only level two asks for
+entry scores. Empty observations showed Unknown. DEX 13 satisfied
+Fighter with blank STR. INT 12 failed Wizard. Editing INT to 13
+removed the stale decision and Check scores satisfied both. Use
+order showed the three levels and two scores in the comparison.
+Closing without a save left Rowan at Fighter 1.
+
+The twelve-character encounter was locked by another view. Use
+Grant choices revision 15 for both samples with #sheet-timing.
+Two passes across six characters gave 14–18 and 15–16 ms on the
+reader, then 11–16 and 12–16 ms on the writer. All 24 samples
+showed progression and zero later changes. These are warm switch
+samples. They do not measure cold loads or the larger party.
+
+## Live mixed-class awards
+
+[The worker comparison](https://github.com/Drakosfire/RulesIngestion/pull/510)
+places awards on the recorded path. #10311 and #10312 carried
+RulesEngine #128 to production at 917da080a82a in run 52792796609.
+The serving base included #10309. Independent review confirmed all
+nine changed files matched the main patch. Both passed 137 backend
+checks. Typecheck, 118 UI tests and five isolated database tests
+passed. Seven revision cases included a rejected stale award after
+reordering and a correction that preserved the earlier revision.
+
+In Players, edit the disposable Rowan Bind Fighter without saving.
+Enter Wizard 4 / Fighter 1 at level five. Start as Wizard, enter
+Fighter at level two, then return to Wizard for three levels.
+Leave historical scores unknown. Under Feats & styles choose Alert
+for Human, then Archery from Fighter 1 at two. At Wizard 4 the
+next choice correctly showed level five. Defense was available,
+Archery was absent and Grappler needed evidence. Apply feats
+recorded the draft. Closing left the original Fighter 1 unchanged.
+
+Two passes through the six Grant choices sheets in Combat at
+revision 15 with #sheet-timing took 14–25 and 12–21 ms. All
+twelve selections showed Class progression and no later changes.
+This release compares choices only. Mixed training, score
+advancement and gains need separate qualification.
+
+## Live earned history
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/512)
+covered 26,534 mixed histories. Buddy #10315 and #10316 carried
+RulesEngine #129 and #130 to production at 8717071a78ad in run
+52797020013. Independent review covered both heads. All 15 changed
+files matched. Both passed 139 backend checks. Five isolated database
+tests covered eight revisions. Typecheck, 121 UI tests and desktop
+and 360px checks passed. Without a worker 68 tests passed and 38
+skipped. No storage change.
+
+In Players, edit the disposable Rowan Bind Fighter as an unsaved
+Wizard 4 / Fighter 1 at five. Record Wizard, Fighter, then Wizard
+three times. Select Evoker. Leave reported entry scores unknown.
+Use the array 12, 8, 15, 14, 10, 13 in standard order, Soldier
++1 DEX and +2 CON. Choose Alert, Archery and +2 STR. The draft
+showed STR 14 and an unmet Fighter entry at level two. At entry
+STR was 12 and DEX 9. A later increase cannot change that decision.
+Apply fixed gains. The breakdown showed Fighter at two, Wizard at
+three through five and 39 base HP. Close without saving.
+
+Combat initially reported a failed fetch. A reload succeeded.
+Cause undetermined. Two passes through the six disposable Grant
+choices sheets in revision 15 with #sheet-timing took 14–18 and
+15–17 ms with zero later changes at sampling. These timings describe
+warm openings only. Mixed skill and tool training is still separate.
+
+## Live earned training
+
+[Offline replay](https://github.com/Drakosfire/RulesIngestion/pull/516)
+compared 26,775 paths, including 481 with insufficient choices.
+Buddy #10318 and #10319 brought RulesEngine #131 to production
+at 5df68f451def in run 52802012019. The first publication failed
+registry lookup before activation. The second passed both stages.
+The 12 changed files matched across the two reviewed heads.
+Each passed 142 backend tests. Five isolated database tests covered
+nine revisions. Typecheck, 122 UI tests and desktop and 360px checks
+passed. Without a worker 68 passed and 41 skipped.
+
+In Players, edit the disposable Rowan Bind Fighter at level three.
+Record Wizard → Rogue → Wizard. Select Arcana and Insight from
+Wizard, then History from Human. Take Stealth at Rogue entry. It
+was immediately eligible for Expertise. Select Insight and Stealth
+there, then Arcana for Wizard Scholar. The revision comparison
+showed Rogue skill and Expertise at level two, Scholar at three.
+The four training picks excluded fixed grants. The test closed
+without saving. Existing values and current resources stayed intact.
+
+Two passes through the six Grant choices test sheets at revision
+15 with #sheet-timing took 25 ms on the first opening and 14–17 ms
+on eleven switches. Every sample reported zero later changes.

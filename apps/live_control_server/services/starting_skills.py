@@ -17,6 +17,10 @@ def _context(classes, level, background, *, ranked=False):
     if level is None or (level != 1 and not ranked) or len(ranks) != 1:
         raise ValueError("Enter one class with its level to choose skills.")
     (owner,) = ranks
+    return context_for(owner, background)
+
+
+def context_for(owner, background):
     try:
         raw = (attack_worker.BUNDLE / "starting_skills.json").read_bytes()
     except OSError:
@@ -43,6 +47,10 @@ def _context(classes, level, background, *, ranked=False):
 
 def options(classes, level, background, *, ranked=False):
     port, owner, domain = _context(classes, level, background, ranked=ranked)
+    return options_for(port, owner, domain)
+
+
+def options_for(port, owner, domain):
     offer = port["choices"][owner]
     return dict(
         owner=owner,
@@ -73,10 +81,14 @@ def baseline(sheet):
 
 
 def observations(sheet, *, ranked=False):
-    picks = sheet.starting_skills
     port, owner, domain = _context(
         sheet.classes, sheet.level, sheet.background, ranked=ranked
     )
+    return observations_for(sheet, port, owner, domain)
+
+
+def observations_for(sheet, port, owner, domain):
+    picks = sheet.starting_skills
     if (picks.program, picks.owner, picks.domain) != (_PROGRAM, owner, domain):
         raise ValueError("Choose starting skills again for this class and background.")
     if not all(sheet.abilities.get(k) is not None for k in _ATTRIBUTES):

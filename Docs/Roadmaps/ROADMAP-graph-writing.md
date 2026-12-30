@@ -25,7 +25,11 @@ existing manual edits, campaign isolation, held proposals and historical reads.
    References use one extraction with whole earlier sections selected newest
    first within the frozen 32 KiB history allowance. This reproduces the tested
    reference budget. Older sections may be absent. It does not limit the current
-   source or imply completeness. Revisit the allowance if a production source
+   source or imply completeness. The reader keeps visible link labels and
+   excludes imported metadata headers, HTML comments, inline destinations
+   and Markdown link definitions. The source owner still opens the original
+   line bytes. This is not a filter for private text pasted into visible prose.
+   Revisit the allowance if a production source
    needs an omitted section.
 2. **Saved-document processing and publication.** Supply exact revisions under
    the existing processing lease. Verify the provider wire, retry recovery,

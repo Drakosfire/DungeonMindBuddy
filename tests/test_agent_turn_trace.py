@@ -976,7 +976,13 @@ def test_app_storage_is_log_only_bounded_and_never_double_counts_nested_scopes(m
 
 
 @pytest.mark.parametrize("limit", [2, 192])
-def test_direct_source_app_child_intervals_are_bounded_and_yield_to_base_trace(monkeypatch, limit):
+@pytest.mark.parametrize("operation", [
+    "authorize_native_direct_sources",
+    "authorize_plan_jev_provider",
+    "capture_prepared_prompt",
+    "record_provider_outcome",
+])
+def test_app_child_intervals_are_bounded_and_yield_to_base_trace(monkeypatch, limit, operation):
     from types import SimpleNamespace
 
     from application_state import storage_observation as storage
@@ -992,7 +998,7 @@ def test_direct_source_app_child_intervals_are_bounded_and_yield_to_base_trace(m
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
         runtime="test", backend="test", mode="graph")
     with pytest.raises(ValueError):
-        with trace.measure_app_storage("authorize_native_direct_sources"), storage.storage_phase("locked_load"):
+        with trace.measure_app_storage(operation), storage.storage_phase("locked_load"):
             with trace.measure_app_storage("nested"), storage.storage_phase("sql_select"):
                 pass
             with storage.storage_phase(PRIVACY_SENTINEL):
@@ -1053,8 +1059,8 @@ def test_app_interval_overflow_keeps_the_primary_trace_and_reported_joins(monkey
     from apps.live_control_server.services import agent_turn_trace as module
 
     rows = [{"operation": "writer_reply_capture", "metrics": {}}]
-    operations = ("authorize_native_direct_sources", "observe_native_direct_sources",
-                  "authorize_native_writer", "record_native_source_progress")
+    operations = ("authorize_plan_jev_provider", "capture_prepared_prompt",
+                  "record_provider_outcome", "authorize_native_writer")
     for index, operation in enumerate(operations):
         start = 30_000 + 4500 * index
         rows.append({

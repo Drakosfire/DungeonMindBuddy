@@ -1651,3 +1651,215 @@ it("compares individual class entries even when only the reported score changed"
   expect(container).toHaveTextContent("Level 3 class pilot → scout");
   expect(container).not.toHaveTextContent(/undefined|object Object/);
 });
+
+function comparedOrder(met:boolean|null):import("./api").Timeline{
+  return {minimum:11,steps:[[1,"pilot",1,2],[2,"scout",1,2],[3,"pilot",2,2]],
+    entries:[{level:2,met,checks:{
+      pilot:{mode:"any",fields:["strength","dexterity"],met},
+      scout:{mode:"all",fields:["intelligence"],met}
+    }}]};
+}
+
+it.each([true,false])("shares class history and never applies it to an earlier sheet (Combat %s)",combat=>{
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
+  const record={...records[0],sheet:{...records[0].sheet,level:3,classes:"Pilot 2 / Scout 1",class_path:path},
+    progression:{total:3,bonus:2,class_path:comparedOrder(false)}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Level order"));
+  expect(screen.getByText("Pilot 1 → Scout 1 → Pilot 2")).toBeVisible();
+  expect(screen.getByText("Scout · INT ≥ 11 · Unmet")).toBeVisible();
+  expect(screen.getByText("INT 10")).toBeVisible();
+  view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
+  expect(screen.getByText("Entry comparisons unavailable.")).toBeVisible();
+  expect(screen.queryByText(/Unmet/)).toBeNull();
+  view.rerender(<CharacterSheet pending record={records[1]} {...props}/>);
+  expect(screen.queryByText("Level order")).toBeNull();
+});
+
+it("checks just the historical scores, isolates draft edits and clears stale orders",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const query=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json([
+    {key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}
+  ])).mockResolvedValueOnce(Response.json(comparedOrder(null)))
+    .mockResolvedValueOnce(Response.json(comparedOrder(null))).mockRejectedValueOnce(Error("Check interrupted"))
+    .mockResolvedValueOnce(Response.json(comparedOrder(false)));
+  const write=vi.spyOn(api,"save").mockClear().mockRejectedValueOnce(new api.InvalidSheet("Try this again."));
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Scout 1 / Pilot 2",abilities:{int:20}}};
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const click=(name:string)=>fireEvent.click(screen.getByText(name));
+  const summary=await screen.findByText("Class choices");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const select=await screen.findByLabelText("Starting class");
+  expect(screen.queryByText("Record level order")).toBeNull();
+  fireEvent.change(select,{target:{value:"pilot"}});
+  click("Record level order");
+  expect(select).toBeDisabled();
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  click("Pilot · 1 left");
+  click("Back one level");
+  click("Scout · 1 left");
+  click("Pilot · 1 left");
+  expect(await screen.findByText("Scout · INT ≥ 11 · Unknown")).toBeVisible();
+  const score=screen.getByLabelText("Level 2 INT before entry");
+  expect(score).toHaveValue(null);
+  fireEvent.change(score,{target:{value:"31"}});
+  click("Back one level");
+  click("Pilot · 1 left");
+  const restored=await screen.findByLabelText("Level 2 INT before entry");
+  expect(restored).toHaveValue(31);
+  expect(JSON.parse(String(query.mock.calls[2][2]?.body)).class_path.observations).toEqual([]);
+  expect(screen.queryByText("Use order")).toBeNull();
+  fireEvent.change(restored,{target:{value:"10"}});
+  expect(screen.queryByText("Use order")).toBeNull();
+  click("Check scores");
+  fireEvent.click(await screen.findByText("Retry check"));
+  await screen.findByText("Scout · INT ≥ 11 · Unmet");
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
+  expect(JSON.parse(String(query.mock.calls[4][2]?.body))).toEqual({level:3,classes:prior.sheet.classes,
+    native_world_id:"space",binding_version:1,class_path:path});
+  click("Use order");
+  expect(select).toBeEnabled();
+  click("Save new version");
+  await screen.findByText("Try this again.");
+  const body=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;
+    reader.readAsText(write.mock.calls[0][1]);
+  });
+  expect(JSON.parse(body.split("\n")[0]).sheet.class_path).toEqual(path);
+  query.mockImplementationOnce(()=>new Promise(()=>{}));
+  click("Edit level order");
+  click("Cancel order");
+  expect(query.mock.calls[5][2]?.signal?.aborted).toBe(true);
+  expect(screen.getByText("Edit level order")).toBeEnabled();
+  fireEvent.change(select,{target:{value:"scout"}});
+  expect(screen.queryByText("Edit level order")).toBeNull();
+  expect(screen.getByText("Record level order")).toBeEnabled();
+  query.mockRestore();write.mockRestore();
+});
+
+it("binds feat requests to the observed order and clears them if the order is removed",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:13}}]};
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Pilot 2 / Scout 1",species:"Human",
+    background:"Yard",starting_class:"pilot",class_path:path}};
+  const identity={program:"d".repeat(64),species:"Human",owner:"pilot",domain:"yard"};
+  const award={label:"Scout 1 · Style",source:"style",rank:2,missing:[],allowed:[{key:"rescue",label:"Rescue",variants:[]}]};
+  const base={identity,origin:false,feats:[{label:"Ready",source:"Yard",rank:0}],electives:[]};
+  const ask=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json({...base,next:award}))
+    .mockResolvedValueOnce(Response.json({...base,feats:[...base.feats,{label:"Rescue",rank:2,source:award.label}]}))
+    .mockResolvedValueOnce(Response.json([{key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}]));
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const open=await screen.findByText("Feats & styles");
+  open.closest("dialog")!.open=true;
+  fireEvent.click(open);
+  const panel=within(open.parentElement!);
+  fireEvent.click(panel.getByText("Choose feats"));
+  expect(await panel.findByText("Scout 1 · Style · Level 2")).toBeVisible();
+  fireEvent.click(panel.getByText("Rescue"));
+  fireEvent.click(await panel.findByText("Apply feats"));
+  expect(JSON.parse(String(ask.mock.calls[1][2]?.body))).toMatchObject({class_path:path,starting_class:"pilot",
+    elective_choices:{...identity,choices:[{source:"style",rank:2,choice:"rescue"}]}});
+  expect(screen.getByText("Feats & styles · recorded")).toBeVisible();
+  expect(screen.getByText("Starting skills")).toBeVisible();
+  expect(screen.getByText("Build starting scores")).toBeVisible();
+  fireEvent.click(screen.getByText("Skill values"));
+  fireEvent.change(screen.getByLabelText("Arcana"),{target:{value:"3"}});
+  expect(screen.getByLabelText("Arcana")).toHaveValue(3);
+  expect(ask).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Clear order"));
+  expect(screen.getByText("Feats & styles")).toBeVisible();
+  expect(screen.queryByText("Clear feats")).toBeNull();
+  ask.mockRestore();
+});
+
+it.each([true,false])("separates reported and earned entries, preserving the gain source (Combat %s)",combat=>{
+  const path={order:["pilot","scout","pilot"],observations:[{rank:2,scores:{int:10}}]};
+  const s={...records[0].sheet,classes:"Pilot 2 / Scout 1",level:3,class_path:path,starting_class:"pilot",
+    elective_choices:{program:"a",advances:"b",owner:"pilot",domain:"yard",species:"Human",choices:[],gains:[4,3]}};
+  const progression={total:3,bonus:2,class_path:comparedOrder(false),advancement:{
+    scores:{int:13},modifiers:{int:1},changes:[],entries:comparedOrder(true).entries,
+    growth:{pools:{"8":2,"6":1},base:16,history:[[2,4,0,13],[3,3,0,16]] as [number,number,number,number][]}}};
+  const record={...records[0],sheet:s,progression};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Level order"));
+  expect(screen.getByText("Level 2 · Scout entry from advancement · Met")).toBeVisible();
+  expect(screen.getByText("Scout · INT ≥ 11 · Unmet")).toBeVisible();
+  fireEvent.click(screen.getByText("Base HP by level · 16"));
+  expect(screen.getByText("Level 2 · Scout · roll 4")).toBeVisible();
+  view.rerender(<CharacterSheet pending record={{...record,progression:undefined}} {...props}/>);
+  expect(screen.queryByText(/entry from advancement/)).toBeNull();
+  expect(screen.queryByText(/Scout · roll/)).toBeNull();
+});
+
+it("sends the acquisition order with HP rolls",async()=>{
+  const api=await import("./api");
+  const {GainChoices}=await import("./GainChoices");
+  const path={order:["pilot","scout"],observations:[]};
+  const sheet={...records[0].sheet,level:2,classes:"Pilot 1 / Scout 1",starting_class:"pilot",class_path:path,
+    starting_scores:{program:"c",method:"array" as const,domain:"yard",base:{int:12},delta:{int:1}},
+    elective_choices:{program:"a",advances:"b",owner:"pilot",domain:"yard",species:"Human",choices:[]}};
+  const ask=vi.spyOn(api,"api").mockClear().mockResolvedValueOnce(Response.json({
+    advancement:{growth:{base:15,history:[[2,5,0,15]]}}}));
+  const set=vi.fn();
+  render(<GainChoices world="test" catalog={data} sheet={sheet} set={set} mark={vi.fn()}/>);
+  fireEvent.click(screen.getByText("HP gains"));
+  fireEvent.change(screen.getByLabelText("Level 2 HP roll"),{target:{value:"5"}});
+  fireEvent.click(screen.getByText("Apply rolls"));
+  await waitFor(()=>expect(set).toHaveBeenCalledWith([5]));
+  expect(JSON.parse(String(ask.mock.calls[0][2]?.body))).toMatchObject({class_path:path,starting_class:"pilot",
+    elective_choices:{gains:[5]}});
+  ask.mockRestore();
+});
+
+it("asks for training in earned order and clears it when the path changes",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const path={order:["pilot","scout","pilot"],observations:[]};
+  const prior={...records[0],sheet:{...records[0].sheet,level:3,classes:"Pilot 2 / Scout 1",species:"Human",
+    background:"Yard",starting_class:"pilot",class_path:path}};
+  const menu={program:"a".repeat(64),owner:"pilot",domain:"yard",count:1,fixed:["watch"],allowed:["nav"],
+    labels:{nav:"Navigation",radio:"Radio",watch:"Watch"},grants:"b".repeat(64),electives:{}};
+  const requests:Record<string,unknown>[]=[];
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,url,init)=>{
+    if(url!=="/starting-skills")return Response.json([{key:"pilot",level:2,options:{}},{key:"scout",level:1,options:{}}]);
+    const request=JSON.parse(String(init?.body));
+    requests.push(request);
+    if(!request.starting_skills)return Response.json(menu);
+    if(!request.starting_skills.grants.awards.length)return Response.json({
+      next:{id:["join",2,""],label:"Scout · Course",count:1,allowed:["radio"]}});
+    return Response.json({complete:{training_pending:false}});
+  });
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Starting skills");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const panel=within(summary.parentElement!);
+  expect(await panel.findByText(/Choose 1 from Pilot\./)).toBeVisible();
+  fireEvent.click(panel.getByRole("checkbox",{name:"Navigation"}));
+  fireEvent.click(panel.getByText("Continue · 1/1"));
+  expect(await panel.findByText("Scout · Course")).toBeVisible();
+  fireEvent.click(panel.getByRole("checkbox",{name:"Radio"}));
+  fireEvent.click(panel.getByText("Continue · 1/1"));
+  await screen.findByText("Starting skills · recorded");
+  expect(requests).toHaveLength(3);
+  for(const request of requests)expect(request).toMatchObject({class_path:path,starting_class:"pilot"});
+  expect(requests[2]).toMatchObject({starting_skills:{grants:{awards:[{source:"join",rank:2,witness:"",selected:["radio"]}]}}});
+  fireEvent.click(screen.getByText("Class choices · recorded"));
+  fireEvent.click(await screen.findByText("Clear order"));
+  expect(screen.getByText("Starting skills")).toBeVisible();
+  expect(screen.queryByText("Starting skills · recorded")).toBeNull();
+  offer.mockRestore();
+});

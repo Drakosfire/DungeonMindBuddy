@@ -6,6 +6,11 @@ export interface EntryCheck {
   checks:Record<string,{mode:"all"|"any";fields:string[];met:boolean|null}>;
   candidates:Record<string,boolean|null>;
 }
+export interface Timeline {
+  minimum:number;
+  steps:[number,string,number,number][];
+  entries:{level:number;met:boolean|null;checks:EntryCheck["checks"]}[];
+}
 export interface SlotCapacity {
   shared:null|{owners:string[];held:true}|{owners:string[];rank:number;counts:(number|null)[]};
   independent:Record<string,[number,number]>;
@@ -29,12 +34,12 @@ type Values=Record<string,number>;
 export type EarnedGrowth={pools:Record<string,number>} & (
   {base:number;history:[number,number,number,number][]}|{base:null;hold:"fixed_below_minimum"}
 );
-export type Advancement={growth?:EarnedGrowth;scores:Values;modifiers:Values;
+export type Advancement={entries?:Timeline["entries"];growth?:EarnedGrowth;scores:Values;modifiers:Values;
   changes:{label:string;rank:number;increase:Values;scores:Values}[]};
 export type FeatRow={label:string;rank:number;source:string;variant:string|null};
 export type CoreSkills=Record<string,{sources:string[];value:number}>;
 export interface Snapshot {
-  progression?:{total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills;
+  progression?:{class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; core_skills?:CoreSkills;
     advancement?:Advancement;feats?:FeatRow[];training_awards?:{label:string;rank:number;items:string[]}[];training_pending?:boolean; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }

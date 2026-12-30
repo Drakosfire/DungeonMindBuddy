@@ -463,15 +463,31 @@ def class_options(classes, level):
     return [dict(key=k, level=n, options=options.get(k, {}).copy()) for k, n in keys]
 
 
+def compare_path(classes, level, path):
+    ranks = ranks_for({"classes": classes, "level": level})
+    if not ranks or level is None:
+        raise ValueError("Check the classes and their levels.")
+    try:
+        return _timeline(tuple(sorted(ranks.items())), level, path)
+    except _Unsupported as exc:
+        raise ValueError(
+            "Check level order and scores. Only enter relevant scores before a new class."
+        ) from exc
+
+
 def validate_choices(sheet):
-    if sheet.starting_class is None and not sheet.subclasses:
+    if sheet.starting_class is None and not sheet.subclasses and sheet.class_path is None:
         return
+    if sheet.class_path is not None and sheet.class_path.order[0] != sheet.starting_class:
+        raise ValueError("Level order must begin with the starting class.")
     try:
         rows = class_options(sheet.classes, sheet.level)
         ranks = tuple((row["key"], row["level"]) for row in rows)
         if sheet.starting_class is not None and len(rows) < 2:
             raise ValueError("Only multiclass sheets need a starting class.")
         _observed(ranks, sheet.level, sheet, saving=True)
+        if sheet.class_path is not None:
+            compare_path(sheet.classes, sheet.level, sheet.class_path)
     except ApplicationStateConflictError as exc:
         raise ValueError(
             "Couldn’t verify class choices. Try again or clear them to save without them."

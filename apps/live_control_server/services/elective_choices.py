@@ -25,7 +25,28 @@ def _profile():
     return port
 
 
-def _decision(port, row, known):
+def _context(sheet):
+    (_, owner, domain), path, timeline = training_grants.context(sheet)
+    menu = dict(owner=owner, domain=domain, electives=training_grants.electives())
+    return menu, path, timeline
+
+
+def _label(award, rank, steps):
+    if type(rank) is not int or rank < 0:
+        raise ValueError(_UNAVAILABLE)
+    if not steps or not rank:
+        if rank not in award.get("ranks", [0]):
+            raise ValueError(_UNAVAILABLE)
+        return award["label"]
+    if rank > len(steps):
+        raise ValueError(_UNAVAILABLE)
+    _, track, local, _ = steps[rank - 1]
+    if track != award.get("track") or local not in award.get("ranks", []):
+        raise ValueError(_UNAVAILABLE)
+    return f"{track.title()} {local} · {award['label']}"
+
+
+def _decision(port, row, known, steps=None):
     if type(row) is not dict or set(row) != {
         "id",
         "label",
@@ -40,7 +61,6 @@ def _decision(port, row, known):
         type(rank) is not int
         or award["label"] != row["label"]
         or award.get("alternative") != row["alternative"]
-        or rank not in award.get("ranks", [0])
     ):
         raise ValueError(_UNAVAILABLE)
     if known and rank != known.rank:
@@ -78,7 +98,11 @@ def _decision(port, row, known):
             )
         )
     return dict(
-        source=source, rank=rank, label=row["label"], allowed=choices, missing=missing
+        source=source,
+        rank=rank,
+        label=_label(award, rank, steps),
+        allowed=choices,
+        missing=missing,
     )
 
 
@@ -86,7 +110,7 @@ def _alternative(award, key):
     return key.removeprefix(award["owner"] + "_").replace("_", " ").title()
 
 
-def _present(port, menu, domain, chosen, result, checking):
+def _present(port, menu, domain, chosen, result, checking, steps=None):
     if type(result) is not dict or "obtained" not in result:
         raise ValueError(_UNAVAILABLE)
     fixed = port["awards"][domain]
@@ -103,13 +127,18 @@ def _present(port, menu, domain, chosen, result, checking):
             else port["options"][key]["label"]
         )
         rows.append(
-            dict(source=award["label"], rank=rank, label=label, variant=variant)
+            dict(
+                source=_label(award, rank, steps),
+                rank=rank,
+                label=label,
+                variant=variant,
+            )
         )
         if key in menu["electives"]:
             training.append([key, rank, f"{source}@{rank}"])
     view = dict(feats=rows, electives=training)
     if set(result) == {"obtained", "next"}:
-        view["next"] = _decision(port, result["next"], checking)
+        view["next"] = _decision(port, result["next"], checking, steps)
     elif checking:
         raise ValueError(_REVIEW)
     elif (
@@ -125,7 +154,8 @@ def _present(port, menu, domain, chosen, result, checking):
 def inspect(sheet, checking=None):
     if not sheet.species.strip():
         raise ValueError("Enter the species before choosing feats.")
-    menu = training_grants.menu(sheet)
+    menu, path, timeline = _context(sheet)
+    steps = timeline["steps"] if timeline else None
     owner, domain = menu["owner"], menu["domain"]
     port = _profile()
     species = sheet.species.strip()
@@ -134,7 +164,7 @@ def inspect(sheet, checking=None):
     if historical:
         identity["advances"] = score_history._PROGRAM
     record = sheet.elective_choices
-    if set(sheet.subclasses) - {owner} or (
+    if (path is None and set(sheet.subclasses) - {owner}) or (
         record and record.model_dump(exclude={"choices", "gains"}) != identity
     ):
         raise ValueError(_REVIEW)
@@ -161,11 +191,14 @@ def inspect(sheet, checking=None):
         observations=observations,
         chosen=chosen,
     )
+    if path:
+        query.pop("branch")
+        query["path"] = path
     if historical:
         if checking:
             raise ValueError(_REVIEW)
         result, allocations, history = score_history.replay(
-            sheet, query, picks, _PROGRAM
+            sheet, query, picks, _PROGRAM, timeline
         )
     else:
         if (record and record.gains is not None) or any(p.increase for p in picks):
@@ -174,7 +207,7 @@ def inspect(sheet, checking=None):
     if result == {"status": "invalid"}:
         raise ValueError(_REVIEW)
     try:
-        view = _present(port, menu, domain, chosen, result, checking)
+        view = _present(port, menu, domain, chosen, result, checking, steps)
     except (TypeError, KeyError, AttributeError, IndexError, ValueError) as exc:
         if str(exc) == _REVIEW:
             raise
@@ -192,21 +225,23 @@ def inspect(sheet, checking=None):
 
 def begin(sheet, checking):
     view = inspect(sheet, checking)
-    # The worker asks in acquisition order. Surface any later branch dependency
-    # before locking the class fields for that sequence of decisions.
+    # Warn before the UI locks class choices. The worker still verifies
+    # the exact award, branch and all prior selections on every request.
     if sheet.elective_choices is None:
-        owner = view["identity"]["owner"]
-        if owner not in sheet.subclasses:
-            dependent = [
-                rank
-                for award in _profile()["awards"].values()
-                if award.get("track") == owner and award["owner"] != owner
-                for rank in award["ranks"]
-                if rank <= sheet.level
-            ]
-            if dependent:
+        path = getattr(sheet, "class_path", None)
+        order = path.order if path else [view["identity"]["owner"]] * sheet.level
+        pending = {
+            (a["track"], rank)
+            for a in _profile()["awards"].values()
+            if a["kind"] == "rank" and a["track"] != a["owner"]
+            for rank in a["ranks"]
+        }
+        levels = {}
+        for i, track in enumerate(order, 1):
+            levels[track] = levels.get(track, 0) + 1
+            if track not in sheet.subclasses and (track, levels[track]) in pending:
                 raise ValueError(
-                    f"Select a subclass in Class choices first. Level {min(dependent)} depends on it."
+                    f"Select a subclass in Class choices first. Level {i} depends on it."
                 )
     return view
 

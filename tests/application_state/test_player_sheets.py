@@ -362,6 +362,101 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
         assert now["progression"]["milestones"][k]["selected"]
         assert then["progression"]["milestones"][k]["pending"]
 
+    path = dict(order=["wizard", "fighter"] * 3)
+    with pytest.raises(players.HTTPException) as mismatch:
+        save(dict(request, expected=2, operation_id=str(uuid4()),
+                  sheet=dict(changed, starting_class="fighter", class_path=path)))
+    assert mismatch.value.status_code == 422
+    assert history(scope, "pilot") == [current, original]
+    previous = [current, original]
+    for version, score in enumerate([None, 12, 13], 3):
+        obs = [] if score is None else [dict(rank=2, scores={"int": score, "dex": 13})]
+        update = dict(request, expected=version-1, operation_id=str(uuid4()),
+                      sheet=dict(changed, class_path=dict(path, observations=obs)))
+        revision = save(update)
+        assert save(update) == revision and revision.revision == version
+        previous.insert(0, revision)
+    snapshots = history(scope, "pilot")
+    assert snapshots == previous
+    views = players.compare_progression(snapshots)
+    assert [v["progression"]["class_path"]["entries"][0]["met"]
+            for v in views[:3]] == [True, False, None]
+    assert all("class_path" not in v["progression"] for v in views[3:])
+    assert all(v["progression"]["growth"]["base"] == 44 for v in views[:4])
+    assert save(request) == original
+
+    mixed = dict(changed, species="Gnome",background="Criminal",class_path=path)
+    from application_state.player_sheets import Sheet
+    initial = players.elective_choices.begin(Sheet(**mixed), None)
+    choices = dict(**initial["identity"], choices=[dict(
+        source="fighter_fighting_style", rank=2, choice="feat_archery")])
+    payload = dict(request, expected=5, operation_id=str(uuid4()),
+                   sheet=dict(mixed, elective_choices=choices))
+    selected = save(payload)
+    assert save(payload)==selected and selected.revision==6
+    stale = dict(payload,expected=6,operation_id=str(uuid4()),sheet=dict(
+        payload["sheet"],class_path=dict(order=["wizard"]*3+["fighter"]*3)))
+    with pytest.raises(players.HTTPException) as invalid:
+        save(stale)
+    assert invalid.value.status_code==422
+    fresh = dict(stale, sheet=dict(stale["sheet"], elective_choices=dict(
+        choices,choices=[dict(source="fighter_fighting_style",rank=4,choice="feat_defense")])))
+    corrected=save(fresh)
+    assert corrected.revision==7 and save(fresh)==corrected
+    revisions=history(scope,"pilot")
+    assert revisions==[corrected,selected,*previous]
+    views=players.compare_progression(revisions)
+    assert [(v["progression"]["feats"][-1]["rank"],v["progression"]["feats"][-1]["label"])
+            for v in views[:2]]==[(4,"Defense"),(2,"Archery")]
+    assert all("feats" not in v["progression"] for v in views[2:])
+
+    # Earned comparisons and an observed roll belong to this revision.
+    assignment=dict(program="4b2f46aa7e9de9463e34b7be0a52e77bf93f0fd06b44823206976fb56e660a90",
+        method="array",domain="background_criminal",
+        base=dict(strength=12,dexterity=8,constitution=15,intelligence=14,wisdom=10,charisma=13),
+        delta=dict(strength=0,dexterity=0,constitution=2,intelligence=1,wisdom=0,charisma=0))
+    earned=dict(fresh["sheet"],starting_scores=assignment)
+    ident=players.elective_choices.begin(Sheet(**{**earned,"elective_choices":None}),None)["identity"]
+    def revision(roll):
+        record=dict(**ident,choices=earned["elective_choices"]["choices"],gains=["fixed",roll,10,1,1])
+        return dict(fresh,expected=7,operation_id=str(uuid4()),sheet=dict(earned,elective_choices=record))
+    with pytest.raises(players.HTTPException) as wrong_die:
+        save(revision(7))
+    assert wrong_die.value.status_code==422
+    trial=revision(6)
+    saved=save(trial)
+    assert saved.revision==8 and save(trial)==saved
+    views=players.compare_progression(history(scope,"pilot"))
+    assert len(views)==8 and all("advancement" not in v["progression"] for v in views[1:])
+    latest=views[0]["progression"]
+    assert latest["advancement"]["growth"]["pools"]=={"6":3,"10":3}
+    assert latest["advancement"]["entries"][0]["met"] is False
+    assert latest["class_path"]["entries"][0]["met"] is None
+
+    # Only decisions are stored. A fixed tool is restored by the worker on replay.
+    from apps.live_control_server.services import training_grants
+    joining=dict(sheet,level=3,classes="Wizard 2 / Rogue 1",starting_class="wizard",
+        class_path=dict(order=["wizard","rogue","wizard"]),species="Gnome",background="Sage",
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10))
+    menu=training_grants.menu(Sheet(**joining))
+    picks=dict(program=menu["program"],owner=menu["owner"],domain=menu["domain"],
+        selected=["skill_arcana","skill_insight"],grants=dict(program=menu["grants"],awards=[
+            dict(source="rogue_multiclass/skill",rank=2,witness="",selected=["skill_stealth"]),
+            dict(source="rogue_expertise",rank=2,witness="",selected=["skill_stealth","skill_insight"]),
+            dict(source="wizard_scholar",rank=3,witness="",selected=["skill_arcana"])]))
+    write=dict(request,expected=8,operation_id=str(uuid4()),sheet=dict(joining,starting_skills=picks))
+    saved=save(write)
+    assert saved.revision==9 and save(write)==saved
+    moved=dict(request,expected=9,operation_id=str(uuid4()),sheet=dict(
+        write["sheet"],class_path=dict(order=["wizard","wizard","rogue"])))
+    with pytest.raises(players.HTTPException) as rejected:
+        save(moved)
+    assert rejected.value.status_code==422
+    pages=players.compare_progression(history(scope,"pilot"))
+    assert len(pages)==9 and "training_awards" not in pages[1]["progression"]
+    assert pages[0]["progression"]["training_awards"][1]["items"]==["Thieves' Tools"]
+    assert pages[0]["progression"]["core_skills"]["Stealth"]["value"]==6
+
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):
     import os

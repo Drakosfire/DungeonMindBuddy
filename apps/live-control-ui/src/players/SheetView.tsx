@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState, type ReactNode} from "react";
+import {LevelOrder} from "./ClassPath";
 import {GainHistory} from "./GainChoices";
 import {CharacterReader, type ReaderProps} from "./CharacterReader";
 import type {CoreSkills,ClassTraining,ClassGrowth,ClassSchedule,EntryCheck} from "./api";
@@ -249,10 +250,11 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
     </b></div>
     <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
+    {p.class_path&&<LevelOrder path={p.class_path} result={progression?.class_path} earned={earned?.entries}/>}
     {progression?.entry&&<EntryScores entry={progression.entry}/>}
     </details>
     {p.elective_choices?.gains&&<>
-      {earned?.growth?<GainHistory growth={earned.growth} gains={p.elective_choices.gains}/>:
+      {earned?.growth?<GainHistory growth={earned.growth} gains={p.elective_choices.gains} order={p.class_path?.order}/>:
         <small>Recorded HP gains unavailable for comparison.</small>}
       {pools&&<small>{earned?.growth&&"Before other bonuses · "}Hit Dice earned {Object.entries(pools).map(([die,count])=>count+"d"+die).join(" + ")}</small>}
     </>}

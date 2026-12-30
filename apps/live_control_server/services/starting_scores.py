@@ -100,18 +100,24 @@ def construct(entry: StartingScores):
 def validate_starting(sheet):
     if sheet.starting_scores is None:
         return
-    result = construct(sheet.starting_scores)
     if sheet.level != 1:
         # A later printed value may already include temporary or external changes.
         from .starting_skills import options as ranks
 
         try:
-            ranks(sheet.classes, sheet.level, sheet.background, ranked=True)
+            if getattr(sheet, "class_path", None) is None:
+                ranks(sheet.classes, sheet.level, sheet.background, ranked=True)
+            else:
+                # Validate the path itself in validate_choices on every write.
+                from .starting_skills import context_for
+
+                context_for(sheet.starting_class, sheet.background)
         except ValueError:
             raise ValueError(
-                "Score history needs one supported class at the sheet level and a matching background. "
+                "Score history needs a supported class or recorded order and a matching background. "
                 "Remove the starting assignment to save printed values."
             ) from None
+    result = construct(sheet.starting_scores)
     if sheet.background != result["background"] or (
         sheet.level == 1 and sheet.abilities != result["abilities"]
     ):

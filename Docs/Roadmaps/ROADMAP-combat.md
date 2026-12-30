@@ -117,14 +117,31 @@ compare recorded rolls and fixed gains through earned score changes.
 Keep printed HP, current HP and earned Hit Dice independent.
 
 **Class acquisition order** · [Verified comparisons](https://github.com/Drakosfire/RulesIngestion/pull/508).
-Use the reported class at each level to recover local rank and total
-level in order. Test entry into a new track against the held tracks
-and the scores at that point only. Keep unknown, failed and satisfied
-requirements distinct. Test Fighter and Wizard in both orders and
-interleaved, freeze, then cover all ordered pairs, thresholds,
-three-track returns and an unrelated configuration. Keep the existing
-class totals, printed values and live resources unchanged. No claim
-of whole-build legality follows from an entry decision.
+[The shared sheet](../Reports/REPORT-rank-projection.md#live-class-acquisition-order)
+now compares reported order and historical entry scores. Verify
+the exact revision before using its local and total levels.
+
+**Mixed-class awards** · [Verified worker](https://github.com/Drakosfire/RulesIngestion/pull/510).
+[Live checks](../Reports/REPORT-rank-projection.md#live-mixed-class-awards)
+confirmed the earlier style was excluded at the later Wizard choice.
+Warm switches took 12–25 ms without later changes.
+
+**Mixed-class history** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-history)
+matches the earned order. A later increase left an earlier failed
+entry unmet. Fixed gains used the correct source at each level.
+Reported observations, printed values and current HP stay separate.
+
+**Training on class entry** · [Live comparison](../Reports/REPORT-rank-projection.md#live-earned-training)
+uses the recorded class order to grant each entry once. A skill
+earned on entry can supply Expertise at that same level. Keep
+printed scores and manual skills separate.
+
+**Ordinary spell rosters** · [Source comparison](https://github.com/Drakosfire/RulesIngestion/pull/519)
+verified 10,223 sets across eight classes. First deploy a compatible
+reader on the shared sheet, then the Players editor. Check the
+Wizard book evidence and independent cantrip limits with a mixed
+class, preserve existing printed spells and refuse invalid choices
+before saving. No automatic rest, replacement or new cast grant.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

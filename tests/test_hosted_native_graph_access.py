@@ -9168,6 +9168,18 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         stale = hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN, json=dict(query, binding_version=2))
         assert stale.status_code == 409
     assert calls == ([("Pilot 3", 3)] if expected == 200 else [])
+    paths = []
+    monkeypatch.setattr(players, "compare_path", lambda _, level, history: paths.append((level, history.order)) or {})
+    def check_order(version):
+        return hosted.client.request("POST", path + "/class-options", session=session, origin=FRONTEND_ORIGIN,
+            json=dict(query, classes="Scout 1 / Pilot 2", binding_version=version,
+                      class_path=dict(order=["pilot","scout","pilot"])))
+    checked = check_order(1)
+    assert checked.status_code == expected
+    if expected == 200:
+        assert checked.headers["cache-control"] == "no-store"
+        assert check_order(2).status_code == 409
+    assert paths == ([(3, ["pilot","scout","pilot"])] if expected == 200 else [])
     def scores(version):
         return hosted.client.request("POST", path + "/starting-scores", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version))
     def skills(version):

@@ -1045,13 +1045,13 @@ def test_assignment_writer_refuses_before_reservation(monkeypatch):
             assert "Remove the starting assignment" in exc.value.detail
     for binary in (True, False):
         sheet = dict(snapshot("Fighter 1 / Wizard 1", 2).sheet.model_dump(mode="json"),
-                     starting_class="wizard", class_path=dict(order=["wizard", "fighter"]))
+                     starting_class="fighter", class_path=dict(order=["wizard", "fighter"]))
         payload = dict(request, sheet=sheet)
         if not binary:
             payload["pdf"] = "JVBERg=="
         with pytest.raises(HTTPException) as exc:
             players.save(None, "example", json.dumps(payload).encode() + (b"\n%PDF" if binary else b""), binary)
-        assert exc.value.status_code == 422 and "upgrade" in exc.value.detail
+        assert exc.value.status_code == 422 and "starting class" in exc.value.detail
     for timeline in (False, True):
         pick = dict(source="wizard_ability_feat", rank=4, choice="feat_ability_score_improvement")
         awards = dict(program=players.elective_choices._PROGRAM, owner="wizard",
@@ -1924,3 +1924,247 @@ def test_chronology_uses_only_the_observations_before_each_entry(monkeypatch):
     monkeypatch.setattr(attack_worker,"ask",malformed)
     comparison = observe()
     assert "class_path" not in comparison and comparison["bonus"] == 2
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_class_order_validation_matches_comparison():
+    from application_state.player_sheets import ClassPath
+
+    sheet = snapshot("Fighter 2 / Wizard 1", 3).sheet
+    sheet.class_path = ClassPath(order=["fighter", "wizard", "fighter"])
+    with pytest.raises(ValueError):
+        progression.validate_choices(sheet)
+    sheet.starting_class = "fighter"
+    progression.validate_choices(sheet)
+    for path in (
+        ClassPath(order=["fighter","wizard","wizard"]),
+        ClassPath(order=["fighter","wizard","fighter"], observations=[dict(rank=3,scores={"dex":13})]),
+        ClassPath(order=["fighter","wizard","fighter"], observations=[dict(rank=2,scores={"int":0})]),
+    ):
+        sheet.class_path = path
+        with pytest.raises(ValueError):
+            progression.compare_path(sheet.classes, sheet.level, path)
+        with pytest.raises(ValueError):
+            progression.validate_choices(sheet)
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_elections_use_earned_tracks_only():
+    from apps.live_control_server.services import elective_choices as service
+    from apps.live_control_server.routes.players import CheckRank
+
+    facts = dict(name="Test", extraction="manual", classes="Wizard 4 / Fighter 1",
+                 level=5, starting_class="wizard", species="Gnome", background="Criminal",
+                 abilities={"str": 19})
+    early = ["wizard","fighter","wizard","wizard","wizard"]
+    late = ["wizard"] * 4 + ["fighter"]
+    sheet = Sheet(**facts, class_path=dict(order=early, observations=[dict(rank=2,scores={"str":18})]))
+    first = service.begin(sheet,None)
+    assert first["next"]["rank"] == 2
+    assert first["next"]["label"].startswith("Fighter 1 · ")
+    choices = [dict(source="fighter_fighting_style",rank=2,choice="feat_archery")]
+
+    def observed(**kw):
+        return Sheet(**{**sheet.model_dump(), "elective_choices":dict(**first["identity"],choices=choices), **kw})
+
+    def offered(s):
+        return {x["key"] for x in service.inspect(s)["next"]["allowed"]}
+
+    assert "feat_defense" in offered(observed())
+    assert not {"feat_archery","feat_grappler"} & offered(observed())
+    assert "feat_defense" not in offered(Sheet(**facts,class_path=dict(order=late)))
+    verify = service.inspect(observed(),CheckRank(rank=5,scores={"dex":13}))
+    assert verify["next"]["label"].startswith("Wizard 4 · ")
+    assert any(x["key"]=="feat_grappler" for x in verify["next"]["allowed"])
+    with pytest.raises(ValueError):
+        service.inspect(observed(), CheckRank(rank=4,scores={"dex":13}))
+    choices.append(dict(source="wizard_ability_feat",rank=5,choice="feat_defense"))
+    result = service.comparison(observed())
+    assert [r["rank"] for r in result["feats"]] == [0,2,5]
+    assert "advancement" not in result
+    for context in [
+        dict(class_path=None),dict(class_path=dict(order=late)),dict(starting_class="fighter"),
+        dict(subclasses={"fighter":"champion"}),dict(starting_scores=starting_assignment()),
+        dict(level=6),dict(class_path=dict(order=early,observations=[dict(rank=4,scores={"dex":14})])),
+    ]:
+        with pytest.raises(ValueError):
+            service.validate(observed(**context))
+    with pytest.raises(ValueError,match="Level 8"):
+        service.begin(Sheet(**{**facts, "classes":"Wizard 1 / Fighter 7","level":8,
+                               "class_path":dict(order=["wizard"]+["fighter"]*7)}),None)
+
+
+def test_mixed_labels_refuse_other_source_or_local_level():
+    from apps.live_control_server.services import elective_choices as service
+
+    rule = {"track":"pilot","ranks":[1],"label":"Seat"}
+    steps = [[1,"scout",1,0],[2,"pilot",1,0],[3,"pilot",2,0]]
+    assert service._label(rule,2,steps)=="Pilot 1 · Seat"
+    for n in (0,1,3,4,True,-1):
+        with pytest.raises(ValueError):
+            service._label(rule,n,steps)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_earned_history_uses_the_recorded_order_for_scores_and_gains():
+    from apps.live_control_server.services import elective_choices as service, starting_scores
+
+    assignment=starting_assignment()
+    assignment.update(domain="background_criminal",
+        base=dict(strength=12,dexterity=8,constitution=15,intelligence=14,wisdom=10,charisma=13),
+        delta=dict(strength=0,dexterity=0,constitution=2,intelligence=1,wisdom=0,charisma=0))
+    facts=dict(name="Test",extraction="manual",level=5,classes="Wizard 4 / Fighter 1",
+        starting_class="wizard",starting_scores=assignment,background="Criminal",species="Gnome",abilities={"str":19})
+    for level in (2,5):
+        order=["wizard"]*4
+        order.insert(level-1,"fighter")
+        context=dict(**facts,class_path=dict(order=order,observations=[dict(rank=level,scores={"str":18})]))
+        sheet=Sheet(**context)
+        starting_scores.validate_starting(sheet)
+        first=service.begin(sheet,None)
+        assert "entries" not in first["advancement"]
+        style=dict(source="fighter_fighting_style",rank=level,choice="feat_archery")
+        increase=dict(source="wizard_ability_feat",rank=5 if level==2 else 4,
+            choice="feat_ability_score_improvement",increase={"str":2})
+        picks=sorted([style,increase],key=lambda p:p["rank"])
+        def record(**kw):
+            return Sheet(**context,elective_choices={**first["identity"],"choices":picks,**kw})
+        result=service.comparison(record(gains=["fixed",1,2,3]))["advancement"]
+        assert result["scores"]["str"]==14
+        assert result["entries"][0]["level"]==level
+        assert result["entries"][0]["met"] is (level==5)
+        assert result["growth"]["pools"]=={"6":4,"10":1}
+        assert result["growth"]["base"]==(33 if level==2 else 31)
+        assert service.comparison(record())["advancement"]["entries"]==result["entries"]
+        with pytest.raises(ValueError):
+            service.validate(record(gains=[1,7,1,1]))
+        with pytest.raises(ValueError):
+            service.validate(record(choices=[dict(picks[0],scores={"str":18}),picks[1]]))
+
+
+def test_mixed_history_rejects_wrong_binding_or_local_die():
+    from apps.live_control_server.services.score_history import _entry_results, _growth
+
+    row=dict(level=2,met=False,checks={"pilot":dict(fields=["focus"],mode="any",met=False)})
+    timeline=dict(entries=[row])
+    assert _entry_results([row],timeline)==[row]
+    for rows in ([],[row,row],[dict(row,level=3)],[dict(row,met=None)],[dict(row,checks={})],
+                 [dict(row,checks={"pilot":dict(fields=["heat"],mode="any",met=False)})]):
+        with pytest.raises(ValueError):
+            _entry_results(rows,timeline)
+    data=dict(pools={"6":1,"10":1},base=21,history=[[2,10,0,21]])
+    assert _growth(data,[10],["wizard","fighter"])==data
+    with pytest.raises(ValueError):
+        _growth(data,[10],["fighter","wizard"])
+    with pytest.raises(ValueError):
+        _growth(dict(data,pools={"6":2}),[4],["fighter","wizard"])
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_first_entry_training_follows_earned_order(monkeypatch, tmp_path):
+    from apps.live_control_server.services import training_grants as grants
+    from apps.live_control_server.routes.players import SkillRequest
+
+    facts = dict(native_world_id="test", binding_version=1, classes="Wizard 2 / Rogue 1",
+        starting_class="wizard", level=3, species="Gnome", background="Sage",
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10),
+        class_path=dict(order=["wizard","rogue","wizard"]))
+    menu = grants.menu(SkillRequest(**facts))
+    assert menu["owner"]=="wizard" and menu["count"]==2 and menu["grants"]==grants._JOINING
+    awards = []
+    def request(**overrides):
+        selection=dict(skill_assignment(), grants=dict(program=menu["grants"],awards=awards))
+        return SkillRequest(**{**facts,"starting_skills":selection,**overrides})
+
+    def pick(source,at,*items):
+        awards.append(dict(source=source,rank=at,witness="",selected=items))
+
+    first=grants.inspect(request(),[])["next"]
+    assert first["label"]=="Rogue · Skill" and first["id"]==["rogue_multiclass/skill",2,""]
+    assert "skill_stealth" in first["allowed"] and "skill_arcana" not in first["allowed"]
+    pick("rogue_multiclass/skill",2,"skill_stealth")
+    upgrade=grants.inspect(request(),[])["next"]
+    assert upgrade["label"]=="Rogue · Expertise" and "skill_stealth" in upgrade["allowed"]
+    pick("rogue_expertise",2,"skill_stealth","skill_insight")
+    assert grants.inspect(request(),[])["next"]["id"]==["wizard_scholar",3,""]
+    pick("wizard_scholar",3,"skill_arcana")
+    view=grants.inspect(request(),[])["complete"]
+    assert view==grants.comparison(request())
+    assert [a["label"] for a in view["training_awards"]]==[
+        "Rogue · Skill","Rogue · Tools","Rogue · Expertise","Wizard · Scholar"]
+    assert view["training_awards"][1]["items"]==["Thieves' Tools"]
+    assert view["core_skills"]["Stealth"]==dict(value=6,sources=["Rogue · Skill","Rogue · Expertise"])
+    assert len(request().starting_skills.grants.awards)==3
+    core, port, selected, result = grants._proposal(request(), None)
+    fixed = result["awards"][1]
+    mistimed = [[fixed[0][0], 3, ""], fixed[1]]
+    for replacement in [[], [fixed, fixed], [mistimed]]:
+        changed = [result["awards"][0], *replacement, *result["awards"][2:]]
+        with pytest.raises(ValueError, match="unavailable"):
+            grants._complete(request(), core, port, selected, dict(result, awards=changed))
+    for fields in [dict(class_path=None),dict(starting_class="rogue"),
+                   dict(class_path=dict(order=["wizard","wizard","rogue"])),
+                   dict(subclasses={"rogue":"thief"}),
+                   dict(starting_skills=dict(skill_assignment(), grants=dict(program=grants._PROGRAM,awards=awards)))]:
+        with pytest.raises(ValueError):
+            grants.comparison(request(**fields))
+    pick("rogue_multiclass/tools",2,"equipment_tool_thieves_tools")
+    with pytest.raises(ValueError):
+        grants.inspect(request(),[])
+    awards.clear()
+    for track,key in [("bard","bard_multiclass/instrument"),("ranger","ranger_multiclass/skill")]:
+        step=grants.inspect(request(classes=f"Wizard 2 / {track} 1",
+            class_path=dict(order=["wizard",track,"wizard"])),[])["next"]
+        assert step["id"]==[key,2,""]
+    import shutil
+    for filename in ["training_grants.json","starting_skills.json","starting_scores.json"]:
+        shutil.copy(attack_worker.BUNDLE/filename,tmp_path)
+    initial=grants.context(request())
+    port=grants._profile()
+    monkeypatch.setattr(grants,"context",lambda sheet:initial)
+    monkeypatch.setattr(grants,"_profile",lambda:port)
+    monkeypatch.setattr(attack_worker,"BUNDLE",tmp_path)
+    for broken in [False,True]:
+        if broken:
+            (tmp_path/"joining.json").write_text("{}")
+        with pytest.raises(ValueError,match="Training choices unavailable"):
+            grants.menu(request())
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_origin_training_is_bound_to_election_witness():
+    from apps.live_control_server.services import elective_choices as feats
+    facts=dict(name="Test",extraction="manual",classes="Wizard 1 / Ranger 1",level=2,starting_class="wizard",
+        class_path=dict(order=["wizard","ranger"]),background="Sage",species="Human")
+    first=feats.begin(Sheet(**facts),None)
+    source=first["next"]["source"]
+    record=dict(**first["identity"],choices=[dict(source=source,rank=0,choice="feat_skilled")])
+    sheet=Sheet(**facts,elective_choices=record)
+    assert feats.inspect(sheet)["electives"]==[["feat_skilled",0,source+"@0"]]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_training_timeout_stops_optional_roster_reads(monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import training_grants
+    record = snapshot("Wizard 1 / Fighter 1", 2)
+    record.sheet = Sheet.model_validate(dict(record.sheet.model_dump(),
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10), skills={"Arcana": 9},
+        background="Sage",species="Gnome",starting_class="wizard",
+        class_path=dict(order=["wizard","fighter"]),
+        starting_skills=dict(skill_assignment(),grants=dict(program=training_grants._JOINING,awards=[]))))
+    revisions=[record.model_copy(update={"revision":2}),record]
+    assert all("core_skills" in r["progression"] for r in progression.compare_progression(revisions))
+    timeouts=[]
+    real=attack_worker.ask
+    def fail_first_path(query):
+        assert not timeouts, "another lookup after timeout"
+        if "path" in query.get("rank_lookup", {}):
+            timeouts.append(query)
+            raise ApplicationStateConflictError("worker unavailable")
+        return real(query)
+    monkeypatch.setattr(attack_worker,"ask",fail_first_path)
+    views=progression.compare_progression(revisions)
+    assert len(timeouts)==1 and len(views)==2
+    for view in views:
+        assert view["sheet"]["skills"]=={"Arcana":9}
+        assert view["progression"]["bonus"]==2
+        assert "core_skills" not in view["progression"]
