@@ -122,6 +122,34 @@ def light(item):
     return None
 
 
+def used(turn):
+    return any(
+        r.turn == turn.windows["turn"] and r.operation == "light_followup"
+        for r in turn.receipts
+    )
+
+
+def settle(turn, debit, draft):
+    from application_state.combat_encounters.types import Expenditure
+
+    # Save independent costs (including an adjustment) and the worker's
+    # turn marker. A restored action does not refund this occurrence.
+    draft.expenditures.extend(turn.prior)
+    draft.expenditures.append(
+        Expenditure(
+            actor=turn.actor,
+            event=turn.event,
+            pool=debit.pool,
+            operation="light_followup",
+            units=0,
+            parent=debit.parent,
+            window=turn.windows["turn"],
+            turn=turn.windows["turn"],
+            own=turn.windows["own"],
+        )
+    )
+
+
 def _openings(turn):
     from .standard_actions import terms
 
@@ -151,6 +179,7 @@ def follow(turn, item):
     saved, actor = turn.saved, turn.actor
     if (
         turn.choices.get("Attack")
+        or used(turn)
         or turn.blocked
         or turn.replay
         or "incapacitated" in turn.features
