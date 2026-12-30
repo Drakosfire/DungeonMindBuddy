@@ -2321,3 +2321,17 @@ Use independent reads when a write is open. Preserve the standalone path
 and leave reconciliation writes unchanged. Verify committed edits, hidden
 and discarded sources, nested writes, and saved Page citations. Check the
 effect on hosted first text and saved delivery separately after release.
+
+### Search metadata after direct Page access
+
+Two alternating hosted read-only experiments on a synthetic Page question
+and follow-up reduced connection opens from five to two during search.
+Each improved seven of eight pairs with identical results and two release
+checks per search. Median search time went from 207 to 185 ms with broader
+reuse and 346 to 179 ms with reuse limited to metadata. The baseline varied
+substantially. These observations exclude generation and browser delivery.
+
+Scope reuse to admitted sources and current Page passages during record
+search. Keep transactions separate and verify that discarding a Page between
+searches hides it immediately. Compare first text and saved delivery on the
+same hosted question and follow-up after release.
