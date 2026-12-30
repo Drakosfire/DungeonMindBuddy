@@ -2207,6 +2207,12 @@ def test_roster_reader_is_scoped_and_fail_closed(monkeypatch):
         assert view() is None
     sheet.spell_rosters["wizard"]=a
     assert view()==ok
+    for state in ("conflicting_classification", "missing_row", "higher"):
+        withheld=next(k for k,v in sources["sorcerer"]["identified"].items() if v[2]==state)
+        sheet.spell_rosters["sorcerer"]=b.model_copy(update={"prepared":[withheld,*b.prepared[1:]]})
+        assert view() is None
+    sheet.spell_rosters["sorcerer"]=b
+    assert view()==ok
     original=attack_worker.ask
     def broken(data):
         result=original(data)
