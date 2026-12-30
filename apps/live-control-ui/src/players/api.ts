@@ -11,6 +11,7 @@ export interface SlotCapacity {
   independent:Record<string,[number,number]>;
 }
 export interface SourceChoices {
+  change?:{event:"advance"|"refresh";limit:"one"|"all"};
   ceiling:number; prepared:number; cantrips:number;
   options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
 }

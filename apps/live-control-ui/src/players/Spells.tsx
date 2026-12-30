@@ -46,9 +46,14 @@ function ChoiceList({group}:{group:SourceChoices["options"][number]}){
 }
 
 function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
+  const label=owner.charAt(0).toUpperCase()+owner.slice(1);
+  const {change}=source;
   return <details className="pc-choices">
-    <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} choices · through level {source.ceiling}</summary>
+    <summary>{label} choices · through level {source.ceiling}</summary>
     <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    {change&&<div><small>
+      {change.event==="refresh"?"After a Long Rest":"When you gain a "+label+" level"}, you can replace {change.limit==="one"?"up to one prepared spell":"any number of prepared spells"}.
+    </small></div>}
     <div><small>Class list only. Other grants apply separately.</small></div>
     {source.options.map(group=><ChoiceList key={group.state+":"+group.tier} group={group}/>)}
   </details>;
