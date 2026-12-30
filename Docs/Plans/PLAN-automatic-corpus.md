@@ -208,3 +208,16 @@ old committed receipts remain recoverable, saved evidence opens and there is
 no second publisher. Keep specialized workflows with unmatched capabilities.
 On regression pause new jobs for the affected reader, retain saved sources
 and resume idempotently after forward repair. Never bulk-approve old drafts.
+
+### C5 implementation checkpoint — document topology
+
+The document compiler in
+[corpus_topology.py](../../apps/live_control_server/integrations/worldkeeper/corpus_topology.py)
+accepts admitted findings with bound evidence for one immutable source. Role
+occurrences have distinct scoped locators. Equal labels never authorize a merge.
+Directed associations preserve roles or reference proposals with claim metadata.
+The original claim qualifiers still govern interpretation. See
+[test_corpus_topology.py](../../tests/test_corpus_topology.py) for transaction and
+snapshot readback checks. The existing worker still uses per-finding publication.
+Record-backed preparation, revision recovery, reviewed identity decisions and
+replacement qualification remain open before activation.
