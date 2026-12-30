@@ -10,35 +10,6 @@ from application_state.errors import (
 from application_state.player_sheets import Scope, Sheet, append, history, source
 
 
-def test_equipment_reader_preserves_revisions_without_enabling_writes(application_state_dsn, monkeypatch):
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-    import json
-    from apps.live_control_server.routes import players
-
-    scope = Scope(world_id="test", native_world_id="one")
-    plain = dict(name="Scout", level=4, extraction="manual")
-    record = dict(program="a"*64, picks=dict(crew=["compass"]))
-    observed = dict(plain, equipment_choices=record)
-    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((SimpleNamespace(subject="gm"), scope, 1)))
-    monkeypatch.setattr(players.store, "reserve", lambda *_: pytest.fail("Unexpected write"))
-    def refused(sheet, expected):
-        body = dict(native_world_id="one", binding_version=1, graph_revision="r",
-                    operation_id=str(uuid4()), expected=expected, pc_id="pc1", sheet=sheet)
-        with pytest.raises(players.HTTPException) as held:
-            players.save(None, "test", json.dumps(body).encode()+b"\n%PDF-test", True)
-        assert held.value.status_code == 409 and "read-only" in held.value.detail
-    refused(observed, 0)
-    for index, data in enumerate([plain, observed]):
-        append(scope, pc_id="pc1", expected=index, operation_id=uuid4(),
-               sheet=Sheet(**data), pdf=b"%PDF-test")
-    refused(plain, 2)
-    latest, original = history(scope, "pc1")
-    assert history(scope) == [latest]
-    assert latest.sheet.model_dump()["equipment_choices"] == record
-    assert "equipment_choices" not in original.sheet.model_dump()
-
-
 def test_private_revision_lineage(application_state_dsn):
     scope = Scope(world_id="test", native_world_id="one")
     sheet = Sheet(name="Scout", level=4, extraction="widgets", current_hp=0)
@@ -513,6 +484,24 @@ def test_class_choice_revisions(application_state_dsn, monkeypatch):
                 for e in row["entries"] if "improvements" in e]
     assert improvements(pages[0]) == [["Potent Spellcasting"]]
     assert improvements(pages[1]) == []
+
+    from apps.live_control_server.services import ranked_selection
+    picks = dict(fighter_weapon_mastery=["equipment_weapon_dagger", "equipment_weapon_club",
+                                        "equipment_weapon_battleaxe"],
+                 rogue_weapon_mastery=["equipment_weapon_battleaxe", "equipment_weapon_dagger"])
+    mixed = dict(sheet, level=6, classes="Rogue 3 / Fighter 3", starting_class="fighter",
+                 equipment_choices=dict(program=ranked_selection.PROGRAM, picks=picks))
+    draft = dict(request, expected=11, operation_id=str(uuid4()), sheet=mixed)
+    saved = save(draft)
+    assert saved.revision == 12 and saved == save(draft)
+    with pytest.raises(players.HTTPException) as stale:
+        save(dict(draft, expected=12, operation_id=str(uuid4()), sheet=dict(
+            mixed, classes="Rogue 2 / Fighter 4")))
+    assert stale.value.status_code == 422
+    pages = players.compare_progression(history(scope, "pilot"))
+    assert len(pages) == 12 and pages[0]["sheet"]["equipment_choices"]["picks"] == picks
+    assert all("equipment_choices" not in p["sheet"] for p in pages[1:])
+    assert pages[0]["progression"]["equipment_choices"][1]["selected"] == ["Battleaxe", "Dagger"]
 
 
 def test_starting_score_revisions(application_state_dsn, monkeypatch):

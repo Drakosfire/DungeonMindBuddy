@@ -38,7 +38,7 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
 type Feature={program:string;branch?:string;previous?:string;replace?:Record<string,string>;key:string;rank:number;title:string;count:number;options:Record<string,string>};
-type ClassRow={key:string;level:number;options:Record<string,string>;features?:Feature[]};
+type ClassRow={key:string;level:number;options:Record<string,string>;features?:Feature[];equipment?:boolean};
 
 function FeatureComparison({world,body,groups}:{
   world:string;body:Pick<Catalog,'native_world_id'|'binding_version'>&{
@@ -143,12 +143,78 @@ function FeaturePicks({world,catalog,rows,sheet,set,disabled}:{
   </div>;
 }
 
+type EquipmentGroup={title:string;track:string;key:string;limit:number;program:string;options:Record<string,string>};
+function EquipmentPicks({world,catalog,sheet,set,disabled}:{
+  world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;disabled:boolean
+}){
+  const [menus,show]=useState<EquipmentGroup[]>(),[error,fail]=useState("");
+  const [attempt,load]=useState(0),[filter,search]=useState("");
+  const {native_world_id,binding_version}=catalog;
+  const {classes,level,starting_class,subclasses,feature_choices,equipment_choices:saved}=sheet;
+  const body=JSON.stringify({view:"equipment",native_world_id,binding_version,classes,level,
+    starting_class,subclasses,feature_choices});
+  useEffect(()=>{
+    if(!attempt)return;
+    const controller=new AbortController();
+    const signal=controller.signal;
+    fail("");
+    void api(world,"/class-options",{method:"POST",headers:{"Content-Type":"application/json"},body,signal})
+      .then(r=>r.json()).then(data=>{if(!signal.aborted)show(data);})
+      .catch(e=>{if(!signal.aborted)fail(message(e));});
+    return ()=>controller.abort();
+  },[world,body,attempt]);
+  const picks=saved?.picks??{};
+  const stale=saved&&menus&&Object.entries(picks).some(([key,values])=>!menus.some(m=>
+    m.key===key&&saved.program===m.program&&values.length<=m.limit&&values.every(id=>Object.hasOwn(m.options,id))));
+  function update(program:string,next:Record<string,string[]>){
+    const copy={...sheet};
+    if(Object.keys(next).length)copy.equipment_choices={program,picks:next};
+    else delete copy.equipment_choices;
+    set(copy);
+  }
+  return <details className="pc-feature-picks" onToggle={e=>{if(e.currentTarget.open&&!attempt)load(1);}}>
+    <summary>Equipment choices{saved?" · recorded":""}</summary>
+    {error?<div>{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
+      !menus?<small>Checking training…</small>:
+      stale?<div role="alert">These choices no longer match the levels or training. Restore them or clear the choices.</div>:
+      <>
+        <input type="search" aria-label="Filter equipment" placeholder="Find a weapon or property"
+          value={filter} onChange={e=>search(e.target.value)}
+          onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}}/>
+        {menus.map(m=>{
+          const selected=picks[m.key]??[];
+          const options=Object.entries(m.options).filter(([id,label])=>
+            selected.includes(id)||label.toLowerCase().includes(filter.trim().toLowerCase()));
+          return <fieldset key={m.key} disabled={disabled}>
+            <legend>{m.track.charAt(0).toUpperCase()+m.track.slice(1)} · {m.title} · {selected.length} of {m.limit}</legend>
+            {!options.length&&<small>{filter?"No matches.":"Check the starting class and training first."}</small>}
+            <div>{options.map(([id,label])=>{
+              const checked=selected.includes(id);
+              return <label key={id}><input type="checkbox" checked={checked}
+                disabled={!checked&&selected.length>=m.limit}
+                onChange={()=>{
+                  const next={...picks};
+                  const values=checked?selected.filter(v=>v!==id):[...selected,id];
+                  if(values.length)next[m.key]=values.sort();
+                  else delete next[m.key];
+                  update(m.program,next);
+                }}/> {label}</label>;
+            })}</div>
+          </fieldset>;
+        })}
+        <small>Choose the full set for each class you know. Leave the others blank.</small>
+      </>}
+    {saved&&<button type="button" disabled={disabled} onClick={()=>update(saved.program,{})}>Clear equipment choices</button>}
+  </details>;
+}
+
 function withoutChoices(sheet:Sheet){
   const next={...sheet};
   delete next.class_path;
   delete next.starting_class;
   delete next.subclasses;
   delete next.feature_choices;
+  delete next.equipment_choices;
   return next;
 }
 
@@ -162,7 +228,7 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
   const [attempt,load]=useState(0);
   const {native_world_id,binding_version}=catalog;
   const {classes,level,starting_class,subclasses}=sheet;
-  const recorded=!!starting_class||!!sheet.feature_choices||!!Object.keys(subclasses??{}).length;
+  const recorded=!!starting_class||!!sheet.equipment_choices||!!sheet.feature_choices||!!Object.keys(subclasses??{}).length;
   useEffect(()=>{
     if(!attempt)return;
     const controller=new AbortController();
@@ -207,7 +273,10 @@ function ClassChoices({world,catalog,sheet,set,ordering,markOrder}:{
           <label key={value} className="pc-subclass-pick"><input type="checkbox" disabled={ordering} checked={subclasses?.[key]===value}
             onChange={e=>change(key,e.target.checked?value:"")}/> {label}</label>))}
         <FeaturePicks world={world} catalog={catalog} rows={rows} sheet={sheet} set={set} disabled={ordering}/>
-        {rows.length===1&&!rows[0].features?.length&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
+        {(sheet.equipment_choices||rows.some(r=>r.equipment))&&<EquipmentPicks
+          key={JSON.stringify([starting_class,subclasses,sheet.feature_choices])}
+          world={world} catalog={catalog} sheet={sheet} set={set} disabled={ordering}/>}
+        {rows.length===1&&!rows[0].equipment&&!rows[0].features?.length&&!Object.keys(rows[0].options).length&&<small>No subclass choice at this level.</small>}
       </>}
     {recorded&&<button type="button" disabled={ordering} onClick={()=>set(withoutChoices(sheet))}>Clear class choices</button>}
   </details>;
@@ -371,7 +440,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
           {draft.elective_choices&&<p>Feat choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_skills&&<p>Starting skill choices won’t carry over to a sheet without levels.</p>}
           {draft.starting_scores&&<p>Starting scores will become manual values.</p>}
-          {(draft.starting_class||draft.subclasses||draft.feature_choices)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
+          {(draft.starting_class||draft.subclasses||draft.equipment_choices||draft.feature_choices)&&<p>Class choices won’t carry over to a sheet without levels.</p>}
           <label>Character *<input required maxLength={256} value={draft.name}
             onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Player<input maxLength={256} value={draft.player}
