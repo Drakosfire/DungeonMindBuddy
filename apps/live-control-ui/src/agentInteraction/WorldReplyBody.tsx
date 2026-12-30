@@ -1,20 +1,25 @@
 import {useLayoutEffect, useRef, type ReactNode} from "react";
 import type {WorldReplyTiming} from "./worldReplyTiming";
 
-export function WorldReplyBody({timing, completed, visible, children}: {
+export function WorldReplyBody({timing, completed, visible, content, children}: {
   timing?: WorldReplyTiming;
   completed: boolean;
   visible: boolean;
+  content: string;
   children: ReactNode;
 }) {
   const body = useRef<HTMLDivElement>(null);
+  const showing = useRef(visible);
   const pending = useRef<number | undefined>(undefined);
-  useLayoutEffect(() => () => {
-    if (pending.current !== undefined) cancelAnimationFrame(pending.current);
-    pending.current = undefined;
+  useLayoutEffect(() => {
+    showing.current = visible;
+    return () => {
+      if (pending.current !== undefined) cancelAnimationFrame(pending.current);
+      pending.current = undefined;
+    };
   }, [timing, completed, visible]);
   useLayoutEffect(() => {
-    if (pending.current !== undefined || !timing || !visible || timing.elapsed[completed ? "saved" : "first"] !== undefined) return;
+    if (pending.current !== undefined || !timing || !showing.current || !content || timing.elapsed[completed ? "saved" : "first"] !== undefined) return;
     const node = body.current;
     if (!node?.textContent?.trim()) return;
     pending.current = requestAnimationFrame(() => {
@@ -38,6 +43,6 @@ export function WorldReplyBody({timing, completed, visible, children}: {
         }
       }
     });
-  });
+  }, [timing, completed, content]);
   return <div ref={body} data-conversation-reply="">{children}</div>;
 }

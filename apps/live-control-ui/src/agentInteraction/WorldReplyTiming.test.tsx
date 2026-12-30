@@ -1,4 +1,5 @@
-import {cleanup, render} from "@testing-library/react";
+import {WorldTimingDetails} from "./WorldReplyTrace";
+import {act, cleanup, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import {WorldReplyBody} from "./WorldReplyBody";
 import {WorldReplyTiming} from "./worldReplyTiming";
@@ -18,7 +19,7 @@ function fixture() {
   vi.spyOn(document,"createRange").mockImplementation(()=>Object.assign(create(),{getClientRects:rects}));
   const row=(text:string,completed=false,visible=true)=>
     <div className="world-conversation-history">
-      <WorldReplyBody timing={timing} completed={completed} visible={visible}>{text}</WorldReplyBody>
+      <WorldReplyBody content={text} timing={timing} completed={completed} visible={visible}>{text}</WorldReplyBody>
     </div>;
   return {timing,row,rects};
 }
@@ -52,4 +53,24 @@ it("ignores offscreen, hidden and unmounted bodies and allows a saved-only answe
   render(row("Final",true));
   vi.advanceTimersByTime(16);
   expect(timing.elapsed).toEqual({first:64,saved:64});
+});
+
+it("does not attribute later scrolling or unrelated renders to delivery",()=>{
+  const {timing,row,rects}=fixture();
+  rects.mockReturnValueOnce([new DOMRect(0,200,100,30)]);
+  const view=render(row("Final",true));
+  vi.advanceTimersByTime(16);
+  view.rerender(row("Final",true));
+  vi.advanceTimersByTime(16);
+  expect(rects).toHaveBeenCalledTimes(1);
+  expect(timing.elapsed).toEqual({});
+});
+
+it("refreshes an open Inspector when a render mark arrives",()=>{
+  const timing=new WorldReplyTiming();
+  render(<WorldTimingDetails timing={timing}/>);
+  const value=screen.getByText("Saved reply rendered").nextElementSibling;
+  expect(value).toHaveTextContent("Unobserved");
+  act(()=>timing.mark("saved"));
+  expect(value).toHaveTextContent(/ms/);
 });

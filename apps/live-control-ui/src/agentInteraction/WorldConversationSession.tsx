@@ -407,7 +407,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       ].includes(s.kind))
       ? <CitedAnswer preserveReply preview={preview} answer={item.answer} worldId={world} turnId={id}/>
       : <WorldPlanAgentAnswer answer={item.answer ?? item.row?.preview ?? ""}/>;
-    if (!outcome) return <WorldReplyBody timing={timing} completed={item.status==="completed"}
+    if (!outcome) return <WorldReplyBody content={item.answer ?? item.row?.preview ?? ""} timing={timing} completed={item.status==="completed"}
       visible={expanded && !library.open}>{answer}</WorldReplyBody>;
     return <>
       <p data-conversation-reply="">{outcome==="applied"
@@ -595,7 +595,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}
-        <WorldReplyBody timing={owner.timing(row.key)} completed={false} visible={expanded && !library.open}>
+        <WorldReplyBody content={row.preview ?? ""} timing={owner.timing(row.key)} completed={false} visible={expanded && !library.open}>
           <WorldPlanAgentAnswer answer={row.preview ?? ""}/>
         </WorldReplyBody>
         <ConversationDeliveryStatus row={row} owner={owner}/>
