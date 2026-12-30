@@ -1525,3 +1525,38 @@ it.each([false,true])("shows derived scores alongside the matching printed revis
   view.rerender(<CharacterSheet pending record={{...record,progression:{...record.progression,total:2}}} {...props}/>);
   expect(screen.queryByText("Scores from advancement")).toBeNull();
 });
+
+it("preserves linked choices when the builder returns the same assignment in another key order",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const program="c".repeat(64);
+  const entry={program,method:"array" as const,domain:"sage",base:{dexterity:10,strength:12},delta:{dexterity:1,strength:2}};
+  const prior={...records[0],sheet:{...records[0].sheet,level:4,background:"Sage",species:"Human",classes:"Wizard 4",
+    starting_scores:entry,elective_choices:{program,advances:program,owner:"wizard",domain:"sage",species:"Human",choices:[]},
+    starting_skills:{program,owner:"wizard",domain:"sage",selected:["skill_history"]}}};
+  const profile={program,axes:["strength","dexterity"],domains:{sage:{label:"Sage",adjustments:[{strength:2,dexterity:1}]}},
+    methods:{array:{values:[10,12,14]},budget:{costs:{8:0},budget:5},roll:{count:2,sides:3,keep:1}}};
+  const offer=vi.spyOn(api,"api").mockClear().mockImplementation(async(_w,path,init)=>{
+    if(path!=="/starting-scores")return Response.json([]);
+    const {entry:starting_scores}=JSON.parse(String(init?.body));
+    return Response.json(starting_scores?{starting_scores,background:"Sage",abilities:{str:14,dex:11}}:profile);
+  });
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={prior} close={vi.fn()} done={vi.fn()}/>);
+  const summary=await screen.findByText("Build starting scores · applied");
+  summary.closest("dialog")!.open=true;
+  fireEvent.click(summary);
+  const value=await screen.findByLabelText("strength base");
+  fireEvent.change(value,{target:{value:""}});
+  fireEvent.change(value,{target:{value:"12"}});
+  fireEvent.click(screen.getByText("Apply scores"));
+  await waitFor(()=>expect(screen.getByText("Save new version")).toBeEnabled());
+  expect(screen.getByText("Feats & styles · recorded")).toBeInTheDocument();
+  expect(screen.queryByText(/Training choices removed/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("strength base"),{target:{value:"14"}});
+  fireEvent.click(screen.getByText("Apply scores"));
+  await screen.findByText(/Feat choices removed/);
+  expect(screen.getByText(/Training choices removed/)).toBeInTheDocument();
+  offer.mockRestore();
+});

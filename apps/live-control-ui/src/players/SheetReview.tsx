@@ -6,7 +6,7 @@ import {ReadingView,type Preview as UploadPreview} from "./Reading";
 import {api,acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {SkillChoices,untrained} from "./SkillChoices";
-import {ScoreBuilder,manual} from "./ScoreBuilder";
+import {ScoreBuilder,manual,sameAssignment} from "./ScoreBuilder";
 import {FeatChoices,withoutFeats} from "./FeatChoices";
 import {Changes,labels} from "./SheetView";
 
@@ -215,7 +215,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     const changed=draft&&(next.background!==draft.background||next.classes!==draft.classes||next.level!==draft.level||
       next.species!==draft.species||JSON.stringify(next.subclasses)!==JSON.stringify(draft.subclasses));
     const revised=draft&&next.level!==1&&next.elective_choices&&
-      JSON.stringify(next.starting_scores)!==JSON.stringify(draft.starting_scores);
+      !sameAssignment(next.starting_scores,draft.starting_scores);
     setDraft(changed||revised?withoutFeats(untrained(next)):next);
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
