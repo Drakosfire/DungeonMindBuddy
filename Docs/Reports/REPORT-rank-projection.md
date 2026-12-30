@@ -1127,3 +1127,58 @@ Languages there. In Preparation swap Alarm for Color Spray. Use
 list. Confirm the comparison shows all six book additions and a
 separate list of four prepared spells. Close without saving. The
 isolated database test covers the actual save and retry path.
+
+## Earned feature observations
+
+[Derivation](https://github.com/Drakosfire/RulesIngestion/pull/527)
+found the existing option identities and prerequisites in Gold. The
+[worker replay](https://github.com/Drakosfire/RulesIngestion/pull/528)
+used [RulesEngine 136](https://github.com/Drakosfire/RulesEngine/pull/136).
+Across twelve tracks, twenty ranks and every ordered split, eligibility
+followed local level. The two affected classes supplied 288 single-class
+and 11,988 mixed submissions including omissions. Same-name options
+cannot satisfy each other's prerequisites. Sixteen catalog annotations
+changed, with no new execution claims.
+
+An eligible heading does not identify a choice. Keep missing observations
+blank. The worker checks observed identities under the earned group.
+A corrected revision can record a different observation. It does not
+perform retraining or apply a benefit. Training, cantrip capacity,
+ability bonuses, damage and triggered effects still need execution proof.
+
+1. Buddy #10354 and serving #10356 installed the reader before admitting
+   writes. Review caught that a direct save could otherwise make the prior
+   release unable to read history. The temporary route gate rejected valid
+   submissions before reservation. The reader also tolerates loss of the
+   optional worker response without losing the class schedules.
+   [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52831713906)
+   served ca7245d0dc67. In H5 Rays revision 57, Armor Test Cleric and
+   Armor Test Druid each showed the right first choice as unrecorded
+   at local level six. Neither showed a level-seven choice. Twelve warm
+   switches took 14–17 ms with zero later changes. This excludes cold load.
+2. Buddy #10358 and serving #10360 populate the existing Class choices
+   panel on demand. If the public schedule cache evicts independently,
+   an invalid worker reply now gives a recoverable error. The original
+   error handling covered only a cold menu. A regression verifies retry.
+   Reviewed 345 and 720 px layouts. Correcting Blessed Strikes on a
+   Cleric 14 / Druid 6 preserved Primal Order. Aligned subclass controls
+   with their labels and darkened progression hints on parchment.
+   All eight files matched after the independent Make change.
+3. With the released worker, run the rank release, funding, item actions
+   and Players authorization tests. Run the Players and shared Combat
+   sheet tests and type checks. In the isolated application database
+   run test_class_choice_revisions in tests/application_state/test_player_sheets.py.
+   The two local level-seven selections survived retry. A level-fourteen
+   correction rejected a stale second owner. Correcting it qualified
+   only the Cleric improvement and preserved the earlier nine revisions.
+4. [Editor activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52833451295)
+   served 87382b78f41b with readiness 200. Twelve warm H5 Rays
+   switches took 14–16 ms with zero later changes. For a signed-in
+   repeat, open Players, Armor Test Cleric revision 1, Edit sheet,
+   Class choices. Select Protector and then Thaumaturge. Exactly
+   one change remains. Close without saving. For Armor Test Druid
+   revision 1, verify only Primal Order at six. Change the unsaved
+   draft to Druid 7 and level 7. Reopen Class choices. Select Warden,
+   then Potent Spellcasting and then Primal Strike. Warden remains.
+   Close without saving. The saved sheet still shows level six,
+   revision 1. No live character or encounter changes were needed.
