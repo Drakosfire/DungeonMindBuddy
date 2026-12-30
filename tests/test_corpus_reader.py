@@ -224,3 +224,38 @@ def test_host_destinations_do_not_escape_multiline_source_or_history(recap):
         assert prefix + ".2" not in result.passages
         p = result.passages[prefix + ".5"]
         assert md.encode()[p.start : p.end] == b"End"
+
+
+@pytest.mark.parametrize("recap", [False, True])
+def test_reader_hides_import_metadata_and_page_routes_without_shifting_source(recap):
+    md = (
+        "---\r\nsource_class: private-sentinel\rcampaign_id: host-sentinel\n---\n"
+        "<!-- file-sentinel.pdf\npage-sentinel -->\n"
+        "Ø [Inn](/build?world=secret&documentId=id-sentinel) and "
+        "[Earlier visit](https://buddy.dungeonmind.net/api/live/turns/uuid-sentinel)\n"
+        "![Castle](images/file-sentinel.jpg)\n\n"
+        "[note]:\n  /api/private-sentinel\n[note]: /build?documentId=duplicate-sentinel\n"
+        "He left [home][note].\n"
+    )
+    requests = []
+
+    def send(req):
+        requests.append(json.dumps(req))
+        if not recap:
+            return response({"brief": "Review", "assertions": []})
+        return response({"needs": []} if len(requests) == 1 else {"records": [], "decisions": []})
+
+    result = reader.read(page(2, md, recap), [page(1, md, recap)], respond=send)
+    for request in requests:
+        assert "sentinel" not in request
+        assert all(label in request for label in ("[Inn]", "[Earlier visit]", "[Castle]", "[home]"))
+    for prefix in ("1", "2") if recap else ("W1", "W2"):
+        assert {k.split(".")[1] for k in result.passages if k.startswith(prefix + ".")} == {"7", "8", "13"}
+        passage = result.passages[prefix + ".7"]
+        assert md.encode()[passage.start:passage.end] == md.splitlines()[6].encode()
+
+
+def test_thematic_break_is_not_an_import_header_and_unclosed_metadata_stops_dispatch():
+    assert reader._lines(page(1, "---\nAda: The old bridge.\n---"))["1.2"].text == "Ada: The old bridge."
+    with pytest.raises(ValueError, match="Unclosed source metadata"):
+        reader.read(page(1, "---\nsource_class: hidden"), [], respond=lambda _: pytest.fail("sent"))

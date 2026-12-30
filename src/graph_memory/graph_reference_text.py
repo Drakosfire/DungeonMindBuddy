@@ -17,7 +17,7 @@ def _typed_destination_ranges(text: str, *, prefixes=("#dmb-ref:graph-node:", "d
         if opening.start() < last:
             continue
         destination = _MARKDOWN.helpers.parseLinkDestination(text, opening.end(), len(text))
-        if not destination.ok or not _MARKDOWN.normalizeLink(destination.str).lower().startswith(prefixes):
+        if not destination.ok or (prefixes and not _MARKDOWN.normalizeLink(destination.str).lower().startswith(prefixes)):
             continue
         end = _WHITESPACE.match(text, destination.pos).end()
         if end > destination.pos and end < len(text) and text[end] != ")":
@@ -29,17 +29,50 @@ def _typed_destination_ranges(text: str, *, prefixes=("#dmb-ref:graph-node:", "d
             yield opening.start(), last
 
 
+def _blank_hidden(text: str) -> str:
+    # Keep a space on hidden lines to avoid coalescing a CR and LF.
+    return re.sub(r"[^\r\n]+", " ", text)
+
+
 def corpus_source_lines(text: str) -> list[str]:
-    """Project host links as labels without shifting physical line IDs."""
+    """Keep the visible labels and physical lines of saved Markdown.
+
+    A document's routing, import notes and link destinations are not narrative
+    evidence. The durable passage still opens the unmodified original bytes.
+    """
+    text = re.sub(
+        r"<!--.*?(?:-->|\Z)", lambda m: _blank_hidden(m[0]), text, flags=re.DOTALL
+    )
+    lines = re.split(r"\r\n?|\n", text)
+    if lines[0].lstrip("\ufeff").strip() == "---":
+        end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() in ("---", "...")), None)
+        from ingestion.frontmatter import DocumentMetadata
+
+        fields = {line.partition(":")[0].strip() for line in lines[1:end] if ":" in line}
+        if fields.intersection(DocumentMetadata.__annotations__):
+            if end is None:
+                raise ValueError("Unclosed source metadata")
+            lines[:end + 1] = [""] * (end + 1)
+
+    # CommonMark definitions can span lines and have duplicate IDs. They
+    # leave no visible text of their own. Keep the labels at the use sites.
+    text = "\n".join(lines)
+    if "]:" in text:
+        env = {}
+        _MARKDOWN.parse(text, env)
+        for item in (*env.get("references", {}).values(), *env.get("duplicate_refs", ())):
+            start, stop = item["map"]
+            lines[start:stop] = [""] * (stop - start)
+        text = "\n".join(lines)
+
     chunks = []
     cursor = 0
-    for start, end in _typed_destination_ranges(text, prefixes=("#dmb-ref:", "dmb-")):
+    for start, end in _typed_destination_ranges(text, prefixes=()):
         chunks.append(text[cursor:start])
-        # Keep a space on hidden lines to avoid coalescing a CR and LF.
-        chunks.append(re.sub(r"[^\r\n]+", " ", text[start:end]))
+        chunks.append(_blank_hidden(text[start:end]))
         cursor = end
     chunks.append(text[cursor:])
-    return re.split(r"\r\n?|\n", "".join(chunks))
+    return "".join(chunks).split("\n")
 
 
 def _mask_ranges(text, destinations):
