@@ -2093,6 +2093,13 @@ def test_first_entry_training_follows_earned_order(monkeypatch, tmp_path):
     assert view["training_awards"][1]["items"]==["Thieves' Tools"]
     assert view["core_skills"]["Stealth"]==dict(value=6,sources=["Rogue · Skill","Rogue · Expertise"])
     assert len(request().starting_skills.grants.awards)==3
+    core, port, selected, result = grants._proposal(request(), None)
+    fixed = result["awards"][1]
+    mistimed = [[fixed[0][0], 3, ""], fixed[1]]
+    for replacement in [[], [fixed, fixed], [mistimed]]:
+        changed = [result["awards"][0], *replacement, *result["awards"][2:]]
+        with pytest.raises(ValueError, match="unavailable"):
+            grants._complete(request(), core, port, selected, dict(result, awards=changed))
     for fields in [dict(class_path=None),dict(starting_class="rogue"),
                    dict(class_path=dict(order=["wizard","wizard","rogue"])),
                    dict(subclasses={"rogue":"thief"}),
@@ -2132,3 +2139,32 @@ def test_mixed_origin_training_is_bound_to_election_witness():
     record=dict(**first["identity"],choices=[dict(source=source,rank=0,choice="feat_skilled")])
     sheet=Sheet(**facts,elective_choices=record)
     assert feats.inspect(sheet)["electives"]==[["feat_skilled",0,source+"@0"]]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_mixed_training_timeout_stops_optional_roster_reads(monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import training_grants
+    record = snapshot("Wizard 1 / Fighter 1", 2)
+    record.sheet = Sheet.model_validate(dict(record.sheet.model_dump(),
+        abilities=dict(str=8,dex=14,con=13,int=15,wis=12,cha=10), skills={"Arcana": 9},
+        background="Sage",species="Gnome",starting_class="wizard",
+        class_path=dict(order=["wizard","fighter"]),
+        starting_skills=dict(skill_assignment(),grants=dict(program=training_grants._JOINING,awards=[]))))
+    revisions=[record.model_copy(update={"revision":2}),record]
+    assert all("core_skills" in r["progression"] for r in progression.compare_progression(revisions))
+    timeouts=[]
+    real=attack_worker.ask
+    def fail_first_path(query):
+        assert not timeouts, "another lookup after timeout"
+        if "path" in query.get("rank_lookup", {}):
+            timeouts.append(query)
+            raise ApplicationStateConflictError("worker unavailable")
+        return real(query)
+    monkeypatch.setattr(attack_worker,"ask",fail_first_path)
+    views=progression.compare_progression(revisions)
+    assert len(timeouts)==1 and len(views)==2
+    for view in views:
+        assert view["sheet"]["skills"]=={"Arcana":9}
+        assert view["progression"]["bonus"]==2
+        assert "core_skills" not in view["progression"]
