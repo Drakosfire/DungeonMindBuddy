@@ -877,3 +877,41 @@ writer run. Leave that view open. The alternate Grant choices
 encounter at revision 15 showed progression for all six characters,
 14–17 ms then 15–17 ms and zero later changes. Both releases used
 #sheet-timing. The second sample covers fewer characters.
+
+## Live class acquisition order
+
+[The ordered comparison](https://github.com/Drakosfire/RulesIngestion/pull/508)
+uses the observed class at each level. Save order and observations
+on the exact sheet revision. Never reconstruct past scores from the
+current sheet. A failed comparison explains a reported history.
+It cannot grant or remove a feature.
+
+Reader #10302 and #10303 shipped in run 52787471514 at c5f27d402089.
+This is the rollback floor after the first order save. Both write
+formats refused the new field on this release. Each score compares
+individually on rollback. Rowan retained 1d10 and 12 fixed base HP.
+The reader passed 134 backend checks per head and 114 UI checks.
+
+Writer #10304 and #10305 shipped in run 52788939684 at d7e7b2a0f5d8
+with public readiness 200. Both heads passed 135 backend checks.
+The UI passed 117 checks and typechecking. Five isolated database
+tests included five class revisions with retries, the earlier
+unobserved sheet, an unknown, a shortfall and a correction.
+Backtracking now requests the input fields from just the order.
+An invalid score retained from an earlier step stays editable.
+
+Reproduce with an unsaved correction to the test Rowan Bind sheet.
+Enter level 3 and Fighter 2 / Wizard 1. In Class choices select
+Fighter first. Record Wizard then Fighter. Only level two asks for
+entry scores. Empty observations showed Unknown. DEX 13 satisfied
+Fighter with blank STR. INT 12 failed Wizard. Editing INT to 13
+removed the stale decision and Check scores satisfied both. Use
+order showed the three levels and two scores in the comparison.
+Closing without a save left Rowan at Fighter 1.
+
+The twelve-character encounter was locked by another view. Use
+Grant choices revision 15 for both samples with #sheet-timing.
+Two passes across six characters gave 14–18 and 15–16 ms on the
+reader, then 11–16 and 12–16 ms on the writer. All 24 samples
+showed progression and zero later changes. These are warm switch
+samples. They do not measure cold loads or the larger party.
