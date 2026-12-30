@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 
-from application_state.cli import assert_at_head
+from application_state.cli import assert_at_head, assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -19,6 +19,7 @@ from application_state.errors import (
 from application_state.source import repository
 from application_state.source.types import SourceMarkdownRecord, SourceRevisionMetadata
 from application_state.unit_of_work import unit_of_work
+from application_state.world_catalog.service import world_read_transaction
 
 
 def _normalize_digest(value: str) -> str:
@@ -326,10 +327,9 @@ def get_source_revision_metadata(
         raise ApplicationStateValidationError(
             "source metadata requires exact artifact/digest bindings"
         )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with world_read_transaction() as conn:
         conn.execute("SET TRANSACTION READ ONLY")
+        assert_connection_at_head(conn)
         return repository.get_source_revision_metadata(
             conn, bindings=normalized, world_id=world_id
         )
