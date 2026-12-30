@@ -340,3 +340,58 @@ worker or missing port may omit it without affecting the sheet.
 Check test_rank_release.py against the installed worker, the Players
 owner route, both sheet modes and typecheck. Compare all twelve
 binding sheets and a higher rank on the deployed revision.
+
+## Live growth checks
+
+[Main #10240](https://github.com/Drakosfire/DungeonMindBuddy/pull/10240)
+and [serving #10242](https://github.com/Drakosfire/DungeonMindBuddy/pull/10242)
+shipped as 58198ddd4719 over c37de79bccb1 in [run 52728531537](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52728531537).
+Readiness returned 200. Both Combat passes in the isolated binding
+encounter matched Players for all twelve classes. Twenty-four opens
+reported 15–21 ms with zero subsequent changes at observation.
+The level-six Sorcerer showed 6d6 earned and 44 fixed base HP.
+No encounter or character edits. No spending or recovery tested.
+
+A review caught an unrelated spell lookup failure hiding the dice.
+Refusing slot, selection or replacement data now preserves growth.
+The worker regression uses a first-level Wizard with Constitution 14
+and expects 1d6 and 8 in each case.
+
+## Goal · Explicit choices on a sheet revision
+
+1. Reuse [the domain replay](https://github.com/Drakosfire/RulesIngestion/pull/463)
+   and the unchanged compiled program. Load only options eligible at
+   each class rank. Keep duplicate positions when the anchors differ.
+2. Read optional starting source and subclass observations on the
+   immutable sheet. Unchanged records must serialize identically.
+   Release this reader with writes disabled so rollback remains safe.
+3. Expose optional choices during Players review. Bind the menu to
+   the current ranks. Never seed the first class from ordering or pick
+   a singleton subclass. Validate observations through the worker
+   before reserving an operation or creating a PC.
+4. Check that a correction produces a distinct revision, the old one
+   retains its features and HP comparison, an exact retry does not
+   create another revision and mismatched retries fail. Verify the
+   shared view in both hosts. Preserve balance and acquisition holds.
+
+## Reader rollout
+
+The [existing schedule](https://github.com/Drakosfire/RulesIngestion/pull/464)
+is sufficient for eligibility. [RulesEngine #114](https://github.com/Drakosfire/RulesEngine/pull/114)
+adds the request for labels. The compiled program stays at 31a43165ff56.
+The source order and selected keys are observations of this revision.
+An omitted observation emits no new JSON key, preserving earlier
+request digests. Reject writes of populated keys until the rollback
+image understands them. A reader deployment alone does not enable
+the editor.
+
+Previously, strictly increasing table positions discarded valid
+responses. Every eligible singleton here shares a table position.
+Use owner, local level, index and distinct anchor. A later repeated
+anchor must retain its owner and title. Options from another source
+cannot authorize a feature. Only public schedules and menus are cached.
+Read the selected occurrences separately for each revision.
+
+Run the rank release suite with the installed worker, private revision
+lineage and Players owner tests, both sheet modes and typecheck. Keep
+the saved observation gate until the reader has been verified live.
