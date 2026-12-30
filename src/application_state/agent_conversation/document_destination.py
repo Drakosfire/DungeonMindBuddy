@@ -150,7 +150,7 @@ def _restored_pair(conn, world, key, reversal):
     return pair["user"], pair["assistant"]
 
 
-def _recent_save(conn, turn, observed, *, undo):
+def _recent_save(conn, turn, observed, *, undo, outline_actor=None):
     from itertools import chain
 
     remaining = _prior_rows(conn, turn)
@@ -164,6 +164,15 @@ def _recent_save(conn, turn, observed, *, undo):
     for key, status, user, reply, context, segments, claimed in chain((first,), remaining):
         if status != "completed":
             break
+        if outline_actor and not pending and claimed == "edit_document" and conn.execute(
+                """SELECT 1 FROM agent.objective_transition
+                   WHERE turn_id=%s AND actor_key=%s AND capability='edit_document'
+                     AND outcome='rejected' AND previous_question IS NULL""",
+                (key, outline_actor)).fetchone():
+            # A declined edit did not supersede the saved source. Preserve
+            # the exchange for competing-name and dialogue checks below.
+            discussion.append((user, reply))
+            continue
         if claimed == "undo_document":
             from .document_undo import ASK_TARGET, read_receipts
 
@@ -324,7 +333,7 @@ def previous_edit_basis(conn, turn, actor, observed, page):
     return prior.markdown if layout is None else None
 
 
-def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None, prior_change=False):
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None, prior_change=False, outline=False):
     from .document_journal import _intervening, _records
     from .document_receipt import Version, prove_restored
 
@@ -353,7 +362,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
         return "named", Version.locked(conn, turn.world_id, named), []
     if not observed or (named is None and mentions):
         raise Conflict("No unique document")
-    saved, history, restored, pins = _recent_save(conn, turn, observed, undo=undo)
+    saved, history, restored, pins = _recent_save(conn, turn, observed, undo=undo, outline_actor=actor if outline else None)
     if undo:
         # Match button Undo lock order. Lock the selected original before the Page.
         if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s

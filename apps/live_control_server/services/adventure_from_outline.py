@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.agent_conversation import adventure_creation as creation
 from application_state.agent_conversation.conversation_objective import actor_key
-from application_state.agent_conversation.document_destination import resolve_edit
 from application_state.unit_of_work import checked_unit_of_work
 from application_state.errors import ApplicationStateConflictError
 
@@ -46,12 +45,13 @@ async def prepare(adapter, turn, context, action, output):
 
     observed = adapter.request._admission.observed_reply_id
     actor = actor_key(adapter.native_principal.subject)
-    selector = "previous" if output.mode == "adventure_previous" else "named"
     owner._authorize(adapter, turn.world_id)
     try:
         with checked_unit_of_work() as conn:
-            kind, source, history = resolve_edit(conn, turn, actor, observed, selector=selector)
-            if kind != selector or (history and [
+            selector, source, history = creation.resolve_outline(conn, turn, actor, observed)
+            if output.outline_title and output.outline_title.strip().casefold() != source.title.strip().casefold():
+                raise ApplicationStateConflictError("The requested outline differs from the saved source")
+            if (history and [
                     (p["earlier_request"], p["earlier_reply"])
                     for p in context["completed_exchanges"][-len(history):]] != history):
                 raise ApplicationStateConflictError("Unbound outline")
