@@ -2451,8 +2451,7 @@ def test_more_recorded_than_prepared(monkeypatch):
                        prepared=options[:menu["prepared"]], collection=options)
     sheet.spell_rosters = {"wizard": pick}
     assert len(options) > 64
-    with pytest.raises(ValueError, match="Saving with this spellbook"):
-        spell_rosters.validate(sheet)
+    spell_rosters.validate(sheet)
     view = progression.compare_progression([record])[0]["progression"]["spell_rosters"]["wizard"]
     assert not set(view["unprepared"]) & set(view["prepared"])
     assert sorted(view["unprepared"] + view["prepared"]) == sorted(
@@ -2477,4 +2476,4 @@ def test_more_recorded_than_prepared(monkeypatch):
     for bad in (options[1:], options + [options[0]], options + free, options + ["unknown"]):
         sheet.spell_rosters["wizard"] = pick.model_copy(update=dict(collection=bad))
         with pytest.raises(ValueError):
-            spell_rosters.comparison(sheet)
+            spell_rosters.validate(sheet)

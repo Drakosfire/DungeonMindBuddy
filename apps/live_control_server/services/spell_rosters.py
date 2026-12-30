@@ -129,11 +129,6 @@ def menu(classes, level):
 
 
 def validate(sheet):
-    # Compatibility release. Only the subsequent writer may store larger
-    # collections once this revision is a verified rollback target.
-    for pick in (sheet.spell_rosters or {}).values():
-        if pick.collection is not None and sorted(pick.collection) != sorted(pick.prepared):
-            raise ValueError("Saving with this spellbook is unavailable until spellbook editing returns. Your recorded spells are unchanged.")
     try:
         comparison(sheet)
     except ApplicationStateConflictError:
