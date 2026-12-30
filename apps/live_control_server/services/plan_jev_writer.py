@@ -1269,6 +1269,7 @@ class PlanJevWriter:
                 from .build_reply_writer import BuildAnswerObserver
 
                 options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
+                    first_answer_delta=lambda: self._note_timing("first_answer_delta"),
                     first_preview=lambda: self._note_timing("first_preview"))
             projected = self._pi_direct
             provider = client = None
