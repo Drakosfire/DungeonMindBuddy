@@ -515,7 +515,10 @@ def _limits(ranks, total):
 
 
 def compare_progression(snapshots):
+    from .starting_skills import baseline
+
     result = []
+    comparisons = []
     available = True
     for record in snapshots:
         view = record.model_dump(mode="json")
@@ -562,6 +565,8 @@ def compare_progression(snapshots):
                 view["progression"]["training"] = _training(keys, level, record.sheet)
             except _Unsupported:
                 pass
+            if record.sheet.starting_skills is not None:
+                comparisons.append((view["progression"], record.sheet))
             if "milestones" in view["progression"]:
                 try:
                     limits = _limits(keys, level)
@@ -578,4 +583,13 @@ def compare_progression(snapshots):
             # Avoid repeated startup timeouts on the rest of this roster.
             available = False
             continue
+    # Optional comparisons must never starve other sheets of their progression.
+    if available:
+        for current, sheet in comparisons:
+            try:
+                current["core_skills"] = baseline(sheet)
+            except ValueError:
+                continue
+            except ApplicationStateConflictError:
+                break
     return result
