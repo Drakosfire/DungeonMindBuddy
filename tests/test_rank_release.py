@@ -753,6 +753,10 @@ def test_invalid_picks_never_reserve_or_create(monkeypatch):
         players.store, "reserve", lambda *_: pytest.fail("unexpected reservation")
     )
     for classes, extra in [
+        ("Cleric 6", dict(feature_choices=dict(
+            program="cf5cd818124bcef72c0fbfcc3f3cf61b8b734413b7f9f86f7ceac247555d0f75",
+            picks={"cleric_divine_order": ["cleric_protector"]},
+        ))),
         ("Fighter 6", dict(starting_class="fighter")),
         ("Fighter 6", dict(subclasses={"fighter": "evoker"})),
         ("Fighter 6", dict(subclasses={"wizard": "evoker"})),
@@ -2599,3 +2603,22 @@ def test_malformed_earned_choices_fail_locally(monkeypatch, fault):
         "choices" not in e and "improvements" not in e
         for e in view["milestones"]["druid"]["entries"]
     )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_unavailable_features_preserve_every_schedule(monkeypatch):
+    calls = []
+    actual = attack_worker.ask
+
+    def ask(query):
+        if "alternatives" in query["rank_lookup"]:
+            calls.append(query)
+            raise ApplicationStateConflictError("timeout")
+        return actual(query)
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    views = progression.compare_progression([snapshot("Cleric 6"), snapshot("Druid 6")])
+    assert len(calls) == 1
+    for view, owner in zip(views, ("cleric", "druid"), strict=True):
+        entries = view["progression"]["milestones"][owner]["entries"]
+        assert entries and all(set(e) == {"level", "title", "repeat"} for e in entries)
