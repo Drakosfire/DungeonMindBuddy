@@ -1547,3 +1547,111 @@ def test_earned_choice_port_is_installed():
     assert ask() == {"status": "invalid"}
     query["observations"] = [[4, dict(strength=13)]]
     assert ask()["complete"]
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_eligibility_uses_recorded_window_and_identity(monkeypatch):
+    from apps.live_control_server.services import elective_choices as service
+    from apps.live_control_server.routes.players import CheckRank
+
+    sheet = Sheet(
+        name="Test",
+        extraction="manual",
+        classes="Wizard 4",
+        level=4,
+        background="Sage",
+        species="Human",
+        abilities={"str": 19},
+    )
+    start = service.inspect(sheet)
+    assert start["feats"] == [
+        dict(source="Sage", rank=0, label="Magic Initiate", variant="Wizard")
+    ]
+    assert start["origin"] and start["next"]["source"] == "human_versatile"
+    picks = [dict(source="human_versatile", rank=0, choice="feat_skilled")]
+
+    def edited(**kw):
+        return Sheet(
+            **{
+                **sheet.model_dump(),
+                "elective_choices": dict(**start["identity"], choices=picks),
+                **kw,
+            }
+        )
+
+    second = service.inspect(edited())
+    assert second["electives"] == [["feat_skilled", 0, "human_versatile@0"]]
+    assert set(second["next"]["missing"][0]["axes"]) == {"dex", "str"}
+    assert any(
+        x["label"] == "Grappler"
+        for x in service.inspect(edited(), CheckRank(rank=4, scores={"str": 13}))[
+            "next"
+        ]["allowed"]
+    )
+    with pytest.raises(ValueError):
+        service.validate(edited())
+    picks.append(dict(source="wizard_ability_feat", rank=4, choice="feat_grappler"))
+    with pytest.raises(ValueError):
+        service.validate(edited())
+    picks[-1]["scores"] = {"dex": 13}
+    service.validate(edited())
+    for kw in [
+        dict(species="Elf"),
+        dict(background="Criminal"),
+        dict(subclasses={"bard": "lore"}),
+    ]:
+        with pytest.raises(ValueError):
+            service.validate(edited(**kw))
+    skills = dict(
+        owner="wizard", domain="sage_origin", program="0" * 64, selected=["history"]
+    )
+    with pytest.raises(ValueError, match="training"):
+        service.validate(edited(starting_skills=skills))
+    skills["grants"] = dict(
+        program="0" * 64,
+        awards=[
+            dict(
+                source="feat_skilled",
+                rank=0,
+                witness="human_versatile@0",
+                selected=["x"],
+            )
+        ],
+    )
+    service.validate(edited(starting_skills=skills))
+    with pytest.raises(ValueError):
+        service.inspect(edited(), CheckRank(rank=4, scores={"str": 13}))
+    monkeypatch.setattr(
+        attack_worker, "ask", lambda _: {"complete": True, "obtained": []}
+    )
+    with pytest.raises(ValueError, match="unavailable"):
+        service.validate(edited())
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_non_feat_alternative_is_a_selection():
+    from apps.live_control_server.services import elective_choices as service
+
+    sheet = Sheet(
+        name="Test",
+        extraction="manual",
+        classes="Ranger 2",
+        level=2,
+        background="Soldier",
+        species="Gnome",
+    )
+    start = service.inspect(sheet)
+    assert not start["origin"]
+    assert any(x["label"] == "Druidic Warrior" for x in start["next"]["allowed"])
+    record = dict(
+        **start["identity"],
+        choices=[
+            dict(
+                source="ranger_fighting_style", rank=2, choice="ranger_druidic_warrior"
+            )
+        ],
+    )
+    result = service.comparison(
+        Sheet(**{**sheet.model_dump(), "elective_choices": record})
+    )
+    assert result["feats"][-1]["label"] == "Druidic Warrior"

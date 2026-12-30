@@ -9172,6 +9172,14 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         return hosted.client.request("POST", path + "/starting-scores", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version))
     def skills(version):
         return hosted.client.request("POST", path + "/starting-skills", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version, classes="Wizard 1", level=1, background="Sage"))
+    def feats(version):
+        return hosted.client.request("POST", path + "/elective-choices", session=session, origin=FRONTEND_ORIGIN, json=dict(native_world_id="test", binding_version=version, classes="Wizard 1", level=1, background="Sage", species="Human"))
+    monkeypatch.setattr(players.elective_choices, "inspect", lambda *_: {"feats":[]})
+    awards = feats(1)
+    assert awards.status_code == expected
+    if expected == 200:
+        assert awards.headers["cache-control"] == "no-store"
+        assert feats(2).status_code == 409
     training = skills(1)
     assert training.status_code == expected
     if expected == 200:

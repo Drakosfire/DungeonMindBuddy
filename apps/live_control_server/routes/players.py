@@ -12,7 +12,8 @@ from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
-from apps.live_control_server.services import starting_scores, starting_skills, training_grants
+from apps.live_control_server.services import starting_scores, starting_skills, training_grants, elective_choices
+from application_state.errors import ApplicationStateConflictError
 from apps.live_control_server.services.progression import class_options, compare_progression, validate_choices
 from apps.live_control_server.services.player_inventory import service as inventory
 from application_state.errors import ApplicationStateError
@@ -139,6 +140,33 @@ def options(request: Request, response: Response, world_id: str, body: ClassRank
             raise HTTPException(409, "World changed. Reopen Players.")
         try:
             return class_options(body.classes, body.level)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+class CheckRank(store.Record):
+    rank: store.Count
+    scores: dict[store.Ability, store.Count] = Field(min_length=1)
+
+
+class ElectiveRequest(ClassRanks):
+    background: store.Text
+    species: store.Text
+    subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
+    elective_choices: store.ElectiveChoices | None = None
+    checking: CheckRank | None = None
+
+
+@router.post("/elective-choices")
+def electives(request: Request, response: Response, world_id: str, body: ElectiveRequest):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (_, scope, version):
+        if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        try:
+            return elective_choices.inspect(body, body.checking)
+        except ApplicationStateConflictError:
+            raise HTTPException(503, "Feat choices unavailable. Retry or keep the printed sheet.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
