@@ -314,7 +314,7 @@ class PlanJevDispatch:
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
                         if "write_document" in fields["capabilities"]:
-                            fields["make_action_wording"] = "save_scope_v1"
+                            fields["make_action_wording"] = "reply_scope_v2"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = (
                             "lineup_v3" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
