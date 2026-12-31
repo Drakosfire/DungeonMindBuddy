@@ -262,3 +262,149 @@ drain through their original layout. The worker rechecks the profile before
 starting a new plan. Placeholder reference names retain their original
 record and indexes without creating named objects. Recap roles can express
 an unknown participant and remain scoped occurrences.
+
+
+### C5 identity decision replay
+
+The pure reducer in src/graph_memory/extraction/corpus_reader/identity.py
+accepts current role occurrences and authorized decisions. Bind each occurrence
+to World, campaign, document, local claim ID, role, field index, original
+surface and immutable evidence fingerprint. A replacement explicitly names its
+parents. Concurrent disagreement stays unresolved and a withdrawal removes
+only that assignment. Stale decisions cannot bind a changed record. Test
+permutations, history forks and withdrawal in tests/test_corpus_identity.py.
+This reducer does not authorize actions or persist World changes. The caller
+must supply authorized decisions and independently verified occurrence data.
+
+### Scoped role decision history
+
+Migration 0306 adds the internal ingest.role_decision journal. The caller must
+authorize the whole World and provide current evidence-bound occurrences before
+calling application_state.ingest.role_decisions.replay. The active binding is
+locked for the transaction. This whole-World operation belongs in a batch,
+never in an entity loop. It does not grant read access or publish graph edges.
+
+Corrections and withdrawals append decisions naming the superseded parents.
+Competing incompatible heads defer assignment. A changed fingerprint, campaign
+or native binding cannot inherit a decision. Replaying an existing identifier
+is idempotent only for identical contents. Preserve the journal during rollback.
+Older builds can ignore the additive table. Recover schema changes forward.
+
+Run tests/test_role_decisions.py in the owned App PostgreSQL fixture.
+
+### Active role graph
+
+For a single authorized snapshot, role_graph.project joins native claim and
+role object IDs with replayed assignments on the complete occurrence including
+its evidence fingerprint. The caller validates native evidence and scope before
+projection. Rebuild the indexes on each snapshot change. Never persist this
+derived index as an independent source of truth. A withdrawal removes the
+identity traversal while retaining the original claim, evidence and role.
+Tests in tests/test_role_graph.py cover both directions and stale endpoints.
+
+### Current role endpoints from worker receipts
+
+The ordinary corpus worker retains corpus_roles_v1 in its existing candidate
+assessment before the remote write. A retry can bind the same prepared operation
+IDs to the returned objects without reconstructing extraction. No additional
+model request or separate repair task is needed. Only completed work matching
+the current processing input and native binding supplies roles. A changed or
+missing cited page invalidates the affected claim's entire role set.
+
+application_state.ingest.role_publication.current_graph is an internal
+whole-World projection for authorized callers. It reads completed publication
+receipts, not an independent read of current Core visibility. Do not use it
+to grant access, infer native retirement or serve user queries directly.
+Journals without the manifest are not eligible. A reviewed decision must
+reference the exact supplied occurrence. Saved research labels alone do not
+authorize importing old decisions.
+
+Tests cover lost replies, split cyclic proposals, current native endpoints,
+changed earlier evidence, and a second ordinary publication with the same
+name and local ID. Run tests/test_corpus_topology.py and
+tests/test_automatic_record_document.py::test_reserved_corpus_worker.
+
+### Scope per admitted claim
+
+The partitioner uses the current page and storage owners of already authorized
+evidence. It cannot select additional pages. A World statement citing a campaign
+page takes that narrower scope. Incompatible campaigns stop publication.
+Different-scope proposals retain their raw positions and receive explicit holds.
+Receipt projection verifies scope against current page owners. The ordinary
+reader still needs an authorized history selection for worldbuilding pages.
+Run tests/test_corpus_scope.py and the reserved worker PostgreSQL tests.
+
+### Reviewed participants within a compound role
+
+RoleKey now accepts half-open Unicode code-point offsets in the exact original
+role. The default zero pair still denotes the whole role. Structural separators
+provide reviewable spans only. Assignment requires a current decision for that
+span. The native endpoint, evidence and any whole-group decision remain intact.
+Read a member's identity through its assignment and its source through the
+endpoint. A change to the source proof or withdrawal removes the affected
+identity traversal. Membership does not distribute a collective assertion to
+each participant. Run tests/test_role_graph.py and tests/test_role_decisions.py.
+
+### Mention candidates
+
+The worker retains extracted text or proposition in the prepared role
+manifest. A mention decision must match a current claim fingerprint and
+an exact half-open Unicode span of that field or of a named role. A type
+reference can coexist with an instance reference on the same text. A
+conflicting identification within one channel defers resolution.
+
+Use RoleGraph.mentions and mentioned_by for mention candidates only.
+These indexes never confer participation, ownership or independent evidence
+for a relationship. They are separate from identities. They require supplied
+decisions. This change does not match new names automatically. Earlier
+receipts lacking text cannot authorize text spans on their own. Reconstruct
+from verified records before migrating them.
+
+Tests in test_role_graph, test_role_decisions and the reserved corpus worker
+cover stale text, withdrawal, duplicate evidence, type versus instance,
+conflicts, source revision changes and lost-response recovery.
+
+### Prepublication recap corrections
+
+An authorized internal importer may preseed a publication assessment at
+corpus_worker.review_key(operation_id, binding_version) before starting
+the reserved worker. Map admitted local IDs to the exact original, proof
+from editorial.proof, wording changes, review identifier and reason.
+The worker never reads reviews from model output. Only text and predicate
+may change. Rerun admission and retain the same arguments, evidence and
+qualifications. The original stays in the assessment. The active summary
+includes the review reference and digests. The expected plan pins the
+review set for retries, including an empty review set.
+
+Changing a review after publication requires a separate supersession
+workflow. This hook does not replace an already committed record, provide
+a reviewer UI, or grant permission to edit any World. Existing publication
+plans without a review pin continue under their original rules.
+
+Tests in test_corpus_editorial.py verify original retention, schema checks,
+stale revisions and protected fields. Run the reserved corpus worker database
+tests for ordinary crash recovery.
+
+### Reviewed World references
+
+A campaign assignment can cite an exact World role decision with the same
+reviewed anchor using world_decision. Corrections supersede prior local
+decisions. A withdrawal, stale proof or conflict removes the reference.
+A role can retain a local identity after its World counterpart is withdrawn.
+RoleGraph.related_roles exposes one campaign plus the World within an
+already authorized snapshot. Never union two campaign views or return the
+whole internal graph to clients. Names and matching anchor IDs alone cannot
+create a reference. No authority or visibility labels change.
+Tests in test_role_graph cover homonyms, forks, withdrawals and foreign
+campaign exclusion. The decision journal persists the optional reference
+in its existing payload. Old rows default to no reference.
+
+### Contextual subjects
+
+An explicitly reviewed subject can be grounded in an exact substring of a
+current field using subject:actor, subject:target, subject:reporter,
+subject:audience, subject:about or subject:text. Use RoleGraph.subjects and
+subjects_by_identity to traverse these decisions. A subject is distinct
+from both a lexical mention and a participant. The original role occurrence
+stays intact. Withdrawal or a stale fingerprint disables the traversal.
+See test_contextual_subject_does_not_become_actor_or_mention.

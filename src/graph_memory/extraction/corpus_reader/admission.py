@@ -17,6 +17,7 @@ class Finding:
     current: tuple[str, ...]
     earlier: tuple[str, ...]
     related: tuple[str, ...] = ()
+    editorial: dict | None = None
 
 
 @dataclass(frozen=True)

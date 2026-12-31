@@ -232,3 +232,49 @@ def test_placeholder_entities_keep_original_record_and_role_index():
     assert payload(ops[0].facts[1].metadata)["record"] == record
     edge, = [op for op in ops if isinstance(op, wk.CreateRelationship)]
     assert payload(edge.metadata)["index"] == 3
+
+
+def test_historical_role_requires_both_source_revisions():
+    from types import SimpleNamespace
+    from application_state.ingest.role_publication import endpoints
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import (
+        role_manifest,
+    )
+
+    active = SimpleNamespace(
+        document="doc", campaign="voyage", revision="2", digest="new"
+    )
+    earlier = SimpleNamespace(
+        document="prior", campaign="voyage", revision="1", digest="old"
+    )
+    finding = _recap(
+        kind="link", actor="Fin", target="token", standing="reported", past=["1.1"]
+    )
+    change = compile_doc(
+        BoundClaim(finding, {"2.3": "current", "1.1": "history"}), revision="2"
+    )
+    data = SimpleNamespace(
+        active=active,
+        passages={
+            "2.3": SimpleNamespace(source=active, start=0, end=9),
+            "1.1": SimpleNamespace(source=earlier, start=0, end=7),
+        },
+    )
+    manifest = role_manifest(change, data)
+    receipts = [
+        dict(client_op_id=op.client_op_id, durable_object_id=str(i))
+        for i, op in enumerate(change.operations)
+        if isinstance(op, wk.CreateObject)
+    ]
+    pins = {"doc": ["2", "new"], "prior": ["1", "old"]}
+
+    def read(pages, rows=receipts):
+        return tuple(endpoints("world", "doc", "voyage", manifest, rows, pages))
+
+    assert read(pins)
+    assert all(set(e.evidence) == {"current", "history"} for e in read(pins))
+    assert not read({"doc": pins["doc"]})
+    assert not read({**pins, "prior": ["2", "old"]})
+    assert not read({**pins, "prior": ["1", "changed"]})
+    with pytest.raises(ValueError, match="object receipts"):
+        read(pins, receipts[:-1])
