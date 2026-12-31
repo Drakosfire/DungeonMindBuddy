@@ -981,8 +981,7 @@ it.each([false,true])("restores an unsent World message without replay or overwr
   }
   const recovery=screen.getByText(/Unsent text from earlier conversations/);
   fireEvent.click(recovery);
-  const original=screen.getByText(held.trim());
-  expect(original.textContent).toBe(held);
+  expect(recovery.parentElement?.querySelector("li > p")?.textContent).toBe(held);
   const composer=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   expect(composer).toHaveValue(newer);
   fireEvent.click(screen.getByRole("button",{name:"Use as draft"}));
