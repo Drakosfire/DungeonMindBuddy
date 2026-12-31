@@ -320,3 +320,44 @@ can be reused for the exact World pair, PC, sheet revision, operation and
 digest. The process retains only recognized names and numeric counts from
 successful layout reads. Payment history, ownership and turn eligibility
 are always checked again.
+
+For a quiescent replacement, require_inventory_continuity compares complete
+owner-admitted inventory rows at every point where session facts can change
+and on the unbounded read. Include all sheet PC IDs and all campaign choices,
+including observation-only campaigns. It rejects changed classification and
+custody witnesses even if display names match. Independently verify stable
+PC identity and sheet history before carrying private data across a binding.
+It does not certify permissions or authorize an import.
+
+### Private history transfer
+
+Use transfer_verified_players only in trusted maintenance while writes and
+user access are stopped. Capture player history and complete owner-admitted
+inventory rows before switching. Independently verify unchanged ownership,
+PC IDs, permissions and current graph pins. Supply all campaigns and both
+sets of admitted rows. Keep the original available for rollback. The
+transfer refuses changed inventory facts, stale source history or a
+conflicting target. A graph ID change copies all six private tables into
+an empty target scope. A version-only change copies observations only.
+Rechecking the same target is safe. A changed witness requires a separate
+review. Never rewrite observation bases to force a match.
+
+Exercise tests/test_ingest_player_transfer.py on the isolated App fixture.
+This internal operation is not called by the public binding API. It assumes
+the same storage schema and stable native identities. It cannot create
+missing PC classifications or ownership evidence from corpus mentions.
+
+### Graph dependencies for a replacement
+
+player_records takes a complete owner-admitted snapshot and reports assertion,
+entity and evidence IDs for the active inventory roots and endpoint details.
+The display query and maintenance comparison share the same predicates.
+Keep competing holders and identity claims, even when they prevent a match.
+The private transfer requires identical admitted assertion IDs and bodies
+for these dependencies in addition to comparing projected inventory facts.
+An unchanged display name cannot replace its original evidence.
+
+This is a conservative dependency list, not a graph import. Verify the
+underlying native entities, source availability and policies separately.
+It excludes combat-specific placement inputs and does not infer any new
+PC or custody claims. See tests/test_player_dependencies.py.
