@@ -13,7 +13,7 @@ import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import { AppearanceControl } from "../ui/AppearanceControl";
-import { WorldIndexingStatus } from "./WorldIndexingStatus";
+import { useWorldIndexingStatus } from "./useWorldIndexingStatus";
 import "./CompactAppNavigation.css";
 
 const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
@@ -75,6 +75,10 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
 }) {
   const world = useSelectedWorld();
   const auth = useHostedAuthStatus();
+  const indexingWorld = !localOnly && (activeRoute === "build" || activeRoute === "plan" || activeRoute === "play") &&
+    world.kind === "managed" && !guestBuildActive() &&
+    (auth.status === "authenticated" || auth.status === "local_operator") ? world.worldId : null;
+  const indexing = useWorldIndexingStatus(indexingWorld, auth.status === "authenticated", auth.subject);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
@@ -204,14 +208,9 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     <div className="app-nav-utilities">
       {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
-        {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
+        {!localOnly && <WorldSelector switchRef={switchRef} compact indexing={indexingWorld === null ? undefined : indexing} creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
         {(auth.status === "authenticated" || world.kind === "managed") &&
           <LibraryButton key={JSON.stringify([auth.status, auth.subject, libraryScope, activeRoute])} current={currentWorld} />}
-        {(activeRoute === "build" || activeRoute === "plan" || activeRoute === "play") &&
-          world.kind === "managed" && !guestBuildActive() &&
-          (auth.status === "authenticated" || auth.status === "local_operator") &&
-          <WorldIndexingStatus key={JSON.stringify([auth.status, auth.subject, world.worldId])}
-            worldId={world.worldId} checkOnMount={auth.status === "authenticated"} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}

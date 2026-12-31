@@ -140,8 +140,8 @@ export function receiptSummary(result:ReceiptResult) {
   return receiptLabel(current);
 }
 
-export function ReceiptMenu({result, label, children, readingDocumentId:documentId, ...basis}: {worldId:string; readingDocumentId?:string; revision:number; digest:string} &
-  {dirty:boolean; result:ReceiptResult; label?:string; children?:ReactNode}) {
+export function ReceiptMenu({result, label, children, readingDocumentId:documentId, compactTrigger = false, ...basis}: {worldId:string; readingDocumentId?:string; revision:number; digest:string} &
+  {dirty:boolean; result:ReceiptResult; label?:string; compactTrigger?:boolean; children?:ReactNode}) {
   const [open,setOpen] = useState(false);
   const title = label || receiptSummary(result);
   const progress = documentId && !basis.dirty && !label && !result.denied && documentProgress(result.data,{...basis,documentId});
@@ -152,9 +152,14 @@ export function ReceiptMenu({result, label, children, readingDocumentId:document
     </BuildMemory>;
   }
   return <SurfaceContextPopover title="Processing details" align="end" open={open} onOpenChange={setOpen}
-    className="build-receipt-menu" trigger={<button type="button" className="surface-context-action"
-      data-testid="build-receipt-button" title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={open}
-      onClick={()=>setOpen(!open)}><span role="status">{label === "Earlier result" ? <>
+    className={compactTrigger ? "build-receipt-menu build-receipt-menu--compact" : "build-receipt-menu"}
+    trigger={<button type="button" className={compactTrigger ? "surface-context-action surface-navbar-icon surface-navbar-icon--labeled" : "surface-context-action"}
+      data-testid="build-receipt-button" title={compactTrigger ? "Page changed since processing. Open processing details." : title}
+      aria-label={title} aria-haspopup="dialog" aria-expanded={open}
+      onClick={()=>setOpen(!open)}>
+      {compactTrigger && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.4 10a9 9 0 1 1 1.2 7M12 7v5l3 2" /></svg>}
+      <span role="status">{label === "Earlier result" ? <>
         <b className="build-history-short">Past</b><span className="build-history-full">{title}</span>
       </> : title}</span></button>}>
     <ReceiptDetails {...basis} result={result}/>

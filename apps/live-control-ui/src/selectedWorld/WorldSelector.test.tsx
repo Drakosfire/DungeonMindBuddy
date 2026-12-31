@@ -66,6 +66,26 @@ describe("World selector", () => {
     expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent("World B");
   });
 
+  it("announces indexing through the same compact World switcher", async () => {
+    vi.mocked(listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1", records: [{
+        schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
+        source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
+      }],
+    });
+    const view = render(<SelectedWorldProvider locationSnapshot="/build?world=world-b">
+      <WorldSelector compact indexing={false} />
+    </SelectedWorldProvider>);
+    const button = await screen.findByRole("button", {name: "Switch World: World B"});
+    button.focus();
+    view.rerender(<SelectedWorldProvider locationSnapshot="/build?world=world-b">
+      <WorldSelector compact indexing />
+    </SelectedWorldProvider>);
+    expect(button).toHaveFocus();
+    expect(button).toHaveAccessibleDescription("Indexing saved pages and recaps…");
+    expect(screen.getByRole("status")).toHaveTextContent("Indexing saved pages and recaps…");
+  });
+
   it("retains the unavailable state and retry option when selection fails", async () => {
     vi.mocked(listWorldContainers).mockRejectedValue(new Error("registry unavailable"));
     const user = userEvent.setup();

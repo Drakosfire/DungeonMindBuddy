@@ -6,7 +6,7 @@
   min-width:0;
 }
 .app-chrome-header .build-compact .build-process-strip > .build-target-menu > button span {min-width:0}
-.app-chrome-header .build-compact .build-process-strip > .build-receipt-menu > button:not(:has(.build-history-short)),
+.app-chrome-header .build-compact .build-process-strip > .build-receipt-menu:not(.build-receipt-menu--compact) > button:not(:has(.build-history-short)),
 .app-chrome-header .build-compact .build-process-strip > button.surface-context-action {
   inline-size:clamp(8.5rem, 14vw, 10.75rem);
   justify-content:center;
@@ -111,7 +111,7 @@
 }
 @media(max-width:640px) {
   .app-chrome-header .build-compact .build-process-strip > .build-target-menu > button,
-  .app-chrome-header .build-compact .build-process-strip > .build-receipt-menu > button:not(:has(.build-history-short)),
+  .app-chrome-header .build-compact .build-process-strip > .build-receipt-menu:not(.build-receipt-menu--compact) > button:not(:has(.build-history-short)),
   .app-chrome-header .build-compact .build-process-strip > button.surface-context-action {inline-size:auto}
   .build-workspace-projection:has(> .build-memory) {flex-direction:column}
   .build-memory {flex-basis:42%;width:100%;border-top:1px solid var(--memory-line)}
