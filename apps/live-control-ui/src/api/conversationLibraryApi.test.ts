@@ -32,6 +32,14 @@ it.each([true, false])('joins the active message request, JSON and validation on
  expect(steps).toEqual(['start active-message-request','end active-message-request','start active-message-json',
   'end active-message-json','start active-message-validation','end active-message-validation']);
 });
+it('negotiates the saved selection through Accept', async () => {
+ const passage={title:'The watch',text:'  It dims.\nThen blue light.  '};
+ const saved=page();
+ response({...saved,turns:[{...saved.turns[0],selected_passage:passage}]});
+ expect((await readConversationTurns('world',cid)).turns[0].selected_passage).toEqual(passage);
+ const formats=new Headers(vi.mocked(authenticatedApiFetch).mock.calls.at(-1)?.[1]?.headers);
+ expect(formats.get('accept')?.split(',')).toContain('application/vnd.buddy.selected-passage-v1+json');
+});
 it('admits exact read-only object scope and preserves empty prose',async()=>{response(page());expect((await readConversationTurns('world',cid)).turns[0].assistant_text).toBe('');});
 it.each(['world_id','conversation_id','turn_id','surface_id','document_id'])('refuses a foreign or missing object %s',async field=>{const value=page();value.turns[0].reply_object={...object,source:{...source,[field]:field==='document_id'?'':'foreign'}};response(value);await expect(readConversationTurns('world',cid)).rejects.toThrow();});
 it.each([
