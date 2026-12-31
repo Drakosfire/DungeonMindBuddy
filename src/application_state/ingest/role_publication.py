@@ -438,3 +438,44 @@ def _snapshot(cur, world, native_world, version, document=None, work_id=None, *,
     )
     row = cur.fetchone()
     return row if include_recaps else row[:3]
+
+
+def reviewed_events(conn, world, native_world, version, admitted):
+    """Intersect an authorized Core catalogue with one read-only App snapshot.
+
+    Do not take the writer lock or load mentions into the navigation index.
+    Review anchors and internal endpoint metadata never leave this function.
+    """
+    from graph_memory.extraction.corpus_reader.event_groups import event_groups
+    from .role_decisions import _decision, resolve
+
+    binding = (world, native_world, version)
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            """SELECT 1 FROM workspace.world_native_binding
+               WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
+                 AND status='active'""",
+            binding,
+        )
+        if cur.fetchone() is None:
+            return []
+        pins, owners, batches = _snapshot(cur, *binding)
+        edges = tuple(
+            e
+            for doc, campaign, manifest, receipts in batches or ()
+            if campaign and campaign != world
+            for e in endpoints(world, doc, campaign, manifest, receipts, pins, owners)
+            if e.occurrence.key.role in ("actor", "target")
+        )
+        if not edges:
+            return []
+        cur.execute(
+            """SELECT identifier,payload FROM ingest.role_decision
+               WHERE world_id=%s AND native_world_id=%s AND binding_version=%s""",
+            binding,
+        )
+        history = tuple(_decision(i, body) for i, body in cur)
+    if any(d.occurrence.world != world for d in history):
+        raise ValueError("Foreign stored decision")
+    assignments = resolve(tuple(reviewable(edges)), history)
+    return event_groups(project(edges, assignments), admitted)

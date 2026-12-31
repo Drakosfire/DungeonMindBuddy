@@ -371,6 +371,27 @@ def _current_entity_context(pin, selection, principal):
     return related_context
 
 
+def _reviewed_events(pin, principal, listing, admitted):
+    """Return only IDs with all three independent Core witnesses."""
+    if principal.auth_method == "hosted_guest":
+        return []
+    allowed = set(listing.admitted_assertion_ids)
+    visible = [
+        a for a in admitted
+        if a.assertion_id in allowed
+        and a.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
+    ]
+    if not any(a.predicate == "dnd5e:associated_with" for a in visible):
+        return []
+    from application_state.content.pages import page_read_snapshot
+    from application_state.ingest.role_publication import reviewed_events
+
+    with page_read_snapshot() as conn:
+        return reviewed_events(
+            conn, pin.managed_world_id, pin.native_world_id, pin.binding_version, visible,
+        )
+
+
 def _event_term(profile, term):
     return term == "dnd5e:event" or (
         profile.profile_revision in {"1", "2", "3", "4"} and term == "dungeonbuddy:event"
@@ -409,6 +430,7 @@ def inspect(
         assertions = [_wire_assertion(row) for row in admitted if row.subject_entity_id in event_ids]
         return _response(
             bound, pin, schema="dmb_native_graph_chronology_v1",
+            reviewed_event_groups=_reviewed_events(pin, principal, listing, admitted),
             assertions=assertions,
             completeness=jsonable_encoder(listing.completeness),
         )

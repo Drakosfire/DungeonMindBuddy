@@ -1,6 +1,7 @@
 """Join an already authorized event catalogue to reviewed whole roles."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 
 
 def event_groups(graph, assertions):
@@ -35,7 +36,7 @@ def event_groups(graph, assertions):
             for meta in m.domain_metadata:
                 p = meta.payload
                 if (
-                    isinstance(p, dict)
+                    isinstance(p, Mapping)
                     and p.get("schema") == "dmb_corpus_topology_v1"
                     and p.get("kind") == "role"
                 ):
