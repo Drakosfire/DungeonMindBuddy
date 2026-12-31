@@ -82,7 +82,7 @@ async function creationBaseline(world:string, from:Thread, scope:AbortSignal):Pr
   }
 }
 
-export type Selection = {key:string; retire?:()=>void; verify:(signal:AbortSignal)=>Promise<Thread>};
+export type Selection = {key:string; retire?:()=>void; restoreFocus?:boolean; verify:(signal:AbortSignal)=>Promise<Thread>};
 
 // Run only from explicit user activation. React remounts, timeouts and status
 // checks may observe the same operation, but must never dispatch it again.

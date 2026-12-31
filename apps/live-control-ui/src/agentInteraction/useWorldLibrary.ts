@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from "react";
 import {changeConversationLifecycle,readActiveSelection,type ResumeConversationCommand} from "../api/conversationLibraryApi";
-import {runBulkConversationLifecycle} from "./conversationBulkLifecycle";
+import {runBulkConversationLifecycle,type BulkConversationPlan} from "./conversationBulkLifecycle";
 import {clientKey,type Thread} from "./conversationController";
 import {selectThread,type Selection} from "./conversationSelection";
 import type {ConversationLibrary} from "./ConversationLibrary";
@@ -14,6 +14,9 @@ type LibraryProps=ComponentProps<typeof ConversationLibrary>;
 export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:boolean,
     busy:boolean,select:(next:Selection)=>void) {
   const [open,setOpen]=useState(false);
+  const [deleting,setDeleting]=useState(false);
+  const [deleteFeedback,setDeleteFeedback]=useState<{message:string;retry:BulkConversationPlan|null}|null>(null);
+  const deletingActive=useRef(false);
   const [updated,setUpdated]=useState<Thread>();
   const current=updated ?? thread;
   const receipt=useRef<Thread|undefined>(undefined);
@@ -92,6 +95,47 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
     void observing.then(()=>{if (pending.current===observing) pending.current=undefined;});
     return submitted;
   }
+  async function deleteActive(retry?:BulkConversationPlan) {
+    const active=thread?.expected_active_conversation_id;
+    if (!active || busy || open || deletingActive.current || pending.current || !live.current
+        || (retry && (retry !== deleteFeedback?.retry || retry.worldId!==world || retry.pointer.activeId!==active))
+        || (!retry && (uncertain.current || deleteFeedback?.retry))) return;
+
+    // Capture the conversation shown by this owner. A peer changing the
+    // pointer must produce a conflict, even if the new chat is already visible elsewhere.
+    const plan:BulkConversationPlan=retry ?? {worldId:world,operation:"delete",
+      pointer:{revision:thread.expected_pointer_revision,activeId:active},
+      targets:[{conversationId:active,title:"",commandId:clientKey()}]};
+    deletingActive.current=true;
+    setDeleting(true);
+    setDeleteFeedback(null);
+    try {
+      const result=await runBulkConversationLifecycle(plan,()=>live.current,change);
+      if (!live.current) return;
+      const next=receipt.current;
+      if (result.applied.length===1 && next) {
+        const focus=document.activeElement;
+        const restoreFocus=focus===document.body || Boolean(focus?.closest(".world-conversation-dock .conversation-dock__conversation"));
+        select({key:clientKey(),restoreFocus,verify:async()=>next});
+      } else {
+        if (result.failed.length) uncertain.current=undefined;
+        setDeleteFeedback({message:result.failed[0]?.reason ?? "Buddy couldn’t confirm deletion.",
+          retry:result.retry});
+      }
+    } finally {
+      deletingActive.current=false;
+      if (live.current) setDeleting(false);
+    }
+  }
+
+  function refreshActive() {
+    select({key:clientKey(),restoreFocus:expanded,verify:async signal=>{
+      const head=await readActiveSelection(world,signal);
+      return {expected_active_conversation_id:head.active_conversation_id,
+        expected_pointer_revision:head.pointer_revision};
+    }});
+  }
+
   async function resume(command:ResumeConversationCommand){
     if (!current) throw new Error("No verified library selection");
     select(selectThread(world,current,command));
@@ -106,5 +150,7 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
     onLifecycle:async (command,operation)=>{await change(command,operation);},
     onBulkLifecycle:(plan,isCurrent)=>runBulkConversationLifecycle(plan,isCurrent,change),
   };
-  return {open,show:()=>setOpen(true),props};
+  return {open,show:()=>{if (!deletingActive.current) setOpen(true);},props,
+    deleteActive,refreshActive,deleting,deleteFeedback,
+    canDelete:!deleting && !busy && !open && !uncertain.current && !deleteFeedback?.retry && !!thread?.expected_active_conversation_id};
 }
