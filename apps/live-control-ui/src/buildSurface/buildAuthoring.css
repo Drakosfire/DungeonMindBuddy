@@ -84,7 +84,10 @@
   position:absolute;
   margin:0;
 }
-.workspace-frame[data-build-compact] .conversation-dock__reader {scroll-padding-bottom:6rem}
+.workspace-frame[data-build-compact] .conversation-dock__reader,
+.workspace-frame[data-build-compact] .build-workspace-projection > .build-surface-with-graph-context {
+  scroll-padding-bottom: 6rem;
+}
 .workspace-frame[data-build-compact] .ProseMirror {padding-bottom:6rem}
 
 .build-compact .build-history-short {display:none}
