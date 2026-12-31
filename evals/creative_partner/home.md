@@ -78,3 +78,18 @@ A control violation requires Replace. Keep requires a passed check and full
 marks on each applicable axis. The reader schema constrains those combinations
 before the runner checks them again. Older registrations omit the flag.
 Changing the schema invalidates replay. Never amend a retained reader answer.
+
+### B01 Build supplement BP1
+
+Use elderwyld.build_page on the private snapshot and original message. Open the uniquely matching
+saved outline in Build in a fresh chat. Ask once per product without selecting text or attaching a
+reference. The matching page reconstructs the intended setting. The original trace lacks an open-page
+identifier. Check the submitted pin, actual writer input, source calls, unchanged document and reopened reply.
+Keep this result separate from the 28 Home positions.
+
+Two independent readers see the same question, outline and anonymous answers in opposite orders.
+Record preference before scoring. Count distinct observable effects usable at the table and how many
+use a concrete detail available only in the outline. Record any forced conclusion about control or
+safety, invented canon presented as fact, or removal of player agency. Give a keep or revise verdict
+with examples. Preserve disagreements. Report first prose, completion, calls, tokens and estimated
+provider cost separately. One comparison cannot establish general quality or latency.
