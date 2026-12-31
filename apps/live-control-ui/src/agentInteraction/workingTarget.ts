@@ -41,7 +41,7 @@ export type ReadWorkingTarget = {
   (): ReturnType<typeof workingTarget>;
   hasTextSelection?(): boolean;
   excerpt(): Excerpt | undefined;
-  watchExcerpt?: (invalidate:()=>void) => () => void;
+  watchExcerpt?: (invalidate:()=>void, contentOnly?:boolean) => () => void;
   prepare(change: Change): ((text: string) => boolean) | undefined;
 };
 
@@ -168,9 +168,15 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
         const selection = editor.state.selection;
         return selection instanceof TextSelection && !selection.empty;
       },
-      watchExcerpt(invalidate:()=>void) {
+      watchExcerpt(invalidate:()=>void, contentOnly=false) {
         if (!target || !editor || editor.isDestroyed) return () => {};
-        return watchEditorExcerpt(editor,invalidate);
+        if (!contentOnly) return watchEditorExcerpt(editor,invalidate);
+        editor.on("update",invalidate);
+        editor.on("destroy",invalidate);
+        return () => {
+          editor.off("update",invalidate);
+          editor.off("destroy",invalidate);
+        };
       },
       prepare(change: Change) {
         if (!read() || !editor?.isEditable || editor.isDestroyed) return;

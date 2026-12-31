@@ -2351,7 +2351,7 @@ function SavedBuild({revision,documentId="bridge",bridge}:{revision:number;docum
 }
 
 it.each(["ordinary","caret","selection","different document","different thread","wrong key","detached",
-  "remounted","changed editor","changed selection","changed during capture","locked","wrong basis","throws"])(
+  "boundary moved","boundary typed","boundary remounted","remounted","changed editor","changed selection","changed during capture","locked","wrong basis","throws"])(
   "keeps Build placement private until an exact request (%s)",async mode=>{
   vi.stubGlobal("crypto",webcrypto);
   const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Private copper lamp.</p>"});
@@ -2385,7 +2385,7 @@ it.each(["ordinary","caret","selection","different document","different thread",
     requestDraft=new Promise(resolve=>{ask=resolve;});
     const hold=new Promise<void>(resolve=>{finish=resolve;});
     requestReceipt=()=>hold;
-    requestAuthoring={purpose:"build_authoring",target:{document_id:mode==="different document"?"other":documentId,
+    requestAuthoring={purpose:"build_authoring",target:{...(mode.startsWith("boundary") && {saved_boundary:true}),document_id:mode==="different document"?"other":documentId,
       content_sha256:source.contentSha256,revision:3,conversation_id:mode==="different thread"?choiceKey:thread,
       pointer_revision:3},...(mode==="wrong key" && {idempotency_key:crypto.randomUUID()})};
   }
@@ -2400,16 +2400,17 @@ it.each(["ordinary","caret","selection","different document","different thread",
     expect(requests[0].primary_work).toBeNull();
     if(mode!=="ordinary"){
       if(mode==="detached")view.rerender(shell("plan"));
-      if(mode==="remounted")view.rerender(host(2));
-      if(mode==="changed editor")act(()=>{page.commands.insertContent("Later ");});
+      if(mode==="remounted" || mode==="boundary remounted")view.rerender(host(2));
+      if(mode==="boundary moved")act(()=>{page.commands.setTextSelection(3);});
+      if(mode==="changed editor" || mode==="boundary typed")act(()=>{page.commands.insertContent("Later ");});
       if(mode==="changed selection")act(()=>{page.commands.setTextSelection(3);});
       await act(async()=>ask());
       await waitFor(()=>expect(receipts).toHaveLength(1));
       expect(receipts[0]).toMatchObject({purpose:"build_authoring",draft:null,
-        build:mode==="selection"||mode==="caret"?{
+        build:mode==="selection"||mode==="caret"||mode==="boundary moved"?{
           idempotency_key:await worldTurnIdempotencyKey(worldId,requests[0].turn_id),
           expected_pointer_revision:3,conversation_id:thread,draft_markdown:expect.stringContaining("Private copper lamp."),
-          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:1,
+          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:mode==="boundary moved"?3:1,
             ...(mode==="selection" && {selection:{end:8,text:"Private"}})},
         }:null});
       if(mode==="selection")expect(receipts[0]).not.toHaveProperty("build.boundary_editor_json");
@@ -2420,7 +2421,7 @@ it.each(["ordinary","caret","selection","different document","different thread",
     requestReceipt=requestDraft=requestAuthoring=undefined;
     send("Could it bargain?");
     await screen.findByText("Reply 2");
-    expect(capture).toHaveBeenCalledTimes(["caret","selection","changed during capture","wrong basis","throws"].includes(mode)?1:0);
+    expect(capture).toHaveBeenCalledTimes(["caret","selection","boundary moved","changed during capture","wrong basis","throws"].includes(mode)?1:0);
     expect(JSON.stringify(requests[1])).not.toContain("Private copper lamp");
   }finally{
     finish?.();

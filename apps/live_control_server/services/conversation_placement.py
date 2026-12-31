@@ -61,14 +61,15 @@ def _basis(adapter, turn, *, intent=None):
     return basis
 
 
-async def _capture(adapter, turn, basis):
+async def _capture(adapter, turn, basis, *, saved_boundary=False):
     from .plan_source_turn import _DRAFT_WAIT_SECONDS
 
     baseline = adapter.request.conversation_baseline
     surface = turn.provenance.surface_id
     build = surface == "build"
     target_type = BuildTarget if build else AdventureTarget
-    target = target_type(conversation_id=turn.conversation_id, document_id=basis.document_id,
+    target = target_type(**({"saved_boundary": True} if build and saved_boundary else {}),
+        conversation_id=turn.conversation_id, document_id=basis.document_id,
         revision=basis.revision if build else basis.object_revision, content_sha256=basis.content_sha256,
         pointer_revision=baseline.expected_pointer_revision + int(baseline.expected_active_conversation_id is None))
     pending = Future()

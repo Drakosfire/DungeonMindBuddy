@@ -107,29 +107,46 @@ def offer(schema, *, adventure):
                            if adventure else "")
 
 
-async def command(adapter, turn, args, context, matches):
+async def command(adapter, turn, args, context, matches, *, action):
+    from .provider_transcript import application_step
+
+    def reject(reason, message=None):
+        # The last call is the argument resolver that returned these typed arguments.
+        request = action.calls[-1].get("runtime_api_request_id", "") if action.calls else ""
+        if request.startswith("generationengine:"):
+            application_step(request.split(":", 1)[1], "Build edit rejected", reason)
+        return message or failure, None
+
+    failure = CONFLICT
     replacing = args.target == "open_page" and args.operation == "replace"
     inserting = args.target == "open_page" and args.operation in ("section_start", "section_end", "append")
     if args.section_id is not None and not inserting:
-        return CONFLICT, None
+        return reject("Incompatible target, operation or destination fields")
     if inserting:
         failure = "I couldn’t place that on the saved page. The page is unchanged."
         if args.quote or args.page_reference or args.title:
-            return failure, None
+            return reject("Insertion included a competing title, quote or page reference")
     elif replacing:
         failure = "I couldn’t match one exact passage on the saved Build page. I left it unchanged."
     elif args.target == "cursor" and args.operation == "insert_at_caret":
         failure = CONFLICT
         if isinstance(args, BuildArguments) and (args.quote or args.page_reference):
-            return CONFLICT, None
+            return reject("Incompatible target, operation or destination fields")
     else:
-        return CONFLICT, None
+        return reject("Incompatible target, operation or destination fields")
     intent = adapter.submitted_intent
+    stage = "Could not verify the original saved page"
     try:
         pin = placement._basis(adapter, turn, intent=intent)
-        captured = await placement._capture(adapter, turn, pin)
-        if not captured or placement._basis(adapter, turn, intent=intent) != pin:
-            return failure, None
+        stage = "Editor capture failed"
+        captured = await placement._capture(adapter, turn, pin, saved_boundary=inserting)
+        if not captured:
+            return reject("No matching editor snapshot returned",
+                          "I couldn’t verify the open editor. Keep the saved page open and try again. Nothing changed.")
+        stage = "Saved page changed during editor capture"
+        if placement._basis(adapter, turn, intent=intent) != pin:
+            return reject(stage)
+        stage = "Could not confirm edit access"
         owner._authorize(adapter, turn.world_id)
         if inserting:
             edit = OpenPageInsertion(intent, captured, args.operation, args.section_id, args.replacement)
@@ -137,24 +154,30 @@ async def command(adapter, turn, args, context, matches):
             edit = OpenPageReplacement(intent, captured, args.page_reference, args.quote, args.replacement)
         else:
             edit = InlineInsert(intent, captured, args.replacement)
+        stage = "Saved page or history unavailable"
         with checked_unit_of_work() as conn:
             page = journal.Version.locked(conn, turn.world_id, UUID(pin.document_id))
             source, _ = page.history(conn)
             token = campaign(conn, page)
             working = repository.get_working_copy_revision(conn, page.document_id)
+            stage = "Placement did not match the saved document"
             updated = edit.apply(turn, page, adapter.request._admission.pointer_revision, source.markdown)
     except (ValueError, ApplicationStateConflictError):
-        return failure, None
+        return reject(stage, "I couldn’t verify this edit against the saved page. Check for unsaved changes and try again."
+                      if inserting else failure)
     if replacing or inserting:
         from .conversation_document_edit import _unsafe_edit
         if _unsafe_edit(source.markdown, updated):
-            return failure, None
+            return reject("Edit would change protected content")
     campaigns = ()
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
         if token != actual or page.metadata.recap_campaign_id not in campaigns:
-            return failure, None
-    if (not matches(args, page, token, [turn.user_text], campaigns, exchanges=context["completed_exchanges"])
-            or create._unsupported(args.replacement) or create.markdown_lossy_diagnostics(args.replacement)):
-        return failure, None
+            return reject("Recap campaign membership changed")
+    if not matches(args, page, token, [turn.user_text], campaigns, exchanges=context["completed_exchanges"]):
+        return reject("Destination qualifiers conflict with the saved page")
+    if create._unsupported(args.replacement):
+        return reject("Unsupported replacement content")
+    if create.markdown_lossy_diagnostics(args.replacement):
+        return reject("Replacement Markdown would lose formatting")
     return journal.answer(page.title), (page, working, updated, None, edit.selector, None, token, None, None, edit)
