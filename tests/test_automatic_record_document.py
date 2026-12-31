@@ -492,9 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
-    cycle = mode in ("cycle", "cycle_v1", "dependent_refresh", "title_refresh")
+    cycle = mode in ("cycle", "cycle_v1", "repair", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -808,7 +808,21 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert set(snapshot.claims) == set(claims)
         assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
                    for x,meta,y in directed if meta["kind"]=="role")
-        if mode in ("cycle", "dependent_refresh"):
+        if mode == "repair":
+            def read_window(respond):
+                with pages.page_read_snapshot() as conn:
+                    saved = pages.saved_page_in_transaction(conn, doc, world_id=space)
+                    active, earlier, owners = corpus_worker._inputs(
+                        job, saved, ops.get_operation(job.work_id), snapshot=conn)
+                return corpus_worker.reader.read(active, earlier, respond=respond), owners
+
+            operation = ops.get_operation(job.work_id)
+            with pages.page_read_snapshot() as conn:
+                saved = pages.saved_page_in_transaction(conn, doc, world_id=space)
+            active, earlier, _, manifest, verify = corpus_worker._manifest(job, saved, operation)
+            original = corpus_worker._read(job, operation, active, earlier, lambda: True, manifest, verify)
+            assert len(calls) == 1
+        if mode in ("cycle", "dependent_refresh", "repair"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
             pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
@@ -824,6 +838,61 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 gap, = evidence_gaps(conn, world=space, native_world=binding.native_world_id,
                                      version=binding.binding_version)
                 assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
+        if mode == "repair":
+            from apps.live_control_server.integrations.worldkeeper.corpus_repair import repair_batches
+
+            def edited(req):
+                assert "Earlier statement retracted." in req["input"]
+                return response({"brief":"Fin", "assertions":[
+                    statement("A1", evidence=["W2.1"], links=["A2"]),
+                    statement("A2", evidence=["W2.2"], links=["A1"], entities=["Ash"],
+                              proposition="Fin knows Ash.")]})
+
+            refreshed, owners = read_window(edited)
+            prior_receipts = tuple(corpus_worker.CommittedObjectResult(**obj)
+                for row in rows for obj in row.payload["result"]["object_results"]
+                if obj["durable_object_id"] in claims)
+            plan = repair_batches(original, refreshed, space=binding.native_world_id,
+                receipts=prior_receipts, retired={gap.claim}, limit=corpus_worker.MAX_NATIVE_TEXT_SPANS)
+            assert [r.durable_object_id for r in plan.retained] == [fin.claim]
+            assert len(plan.batches) == 3
+            receipts = list(plan.retained)
+            bound = worker.native.binding(space)
+
+            def authorize(world, space_id=None):
+                assert world == space and space_id in (None,binding.native_world_id)
+
+            for batch in plan.batches:
+                fence = corpus_worker.batch_fence(
+                    tmp_path, bound, refreshed, batch.aliases, owners, {}, authorize)
+                op = str(uuid4())
+                parent, packet, _ = corpus_worker.corpus_claim_writer.prepare_with_roles(
+                    repo, fence, refreshed, batch.key, op, batch=batch, receipts=tuple(receipts))
+                commit = corpus_worker.document.commit
+                args = (repo, bound, parent, packet)
+                producer = corpus_worker.commit.PRODUCER
+                assert commit(*args, None, producer, op, recover_only=True) is None
+                published = commit(*args, fence, producer, op)
+                recovered = commit(*args, None, producer, op, recover_only=True)
+                assert recovered == published
+                receipts.extend(recovered.object_results)
+            current_reader = select(repo, bound, None)
+            new_claim, = (r.durable_object_id for r in receipts
+                          if r.client_op_id == next(old.client_op_id for old in prior_receipts
+                                                   if old.durable_object_id == gap.claim))
+            assert new_claim not in ids
+            _, withdrawn, _ = current_reader._subject(gap.claim)
+            assert not any(a.predicate == "dnd5e:summary" for a in withdrawn)
+            for x,y in ((fin.claim,new_claim),(new_claim,fin.claim)):
+                _, facts, _ = current_reader._subject(x)
+                links = [a for a in facts if a.predicate=="dnd5e:associated_with"
+                         and a.metadata.domain_metadata[0].payload["kind"]=="proposal"]
+                assert [a.value.entity_id for a in links] == [y]
+                assert len(links[0].metadata.evidence_ref_ids) == 2
+                summary, = (a for a in facts if a.predicate == "dnd5e:summary")
+                assert len(summary.metadata.evidence_ref_ids) == 1
+                assert set(summary.metadata.evidence_ref_ids) <= set(links[0].metadata.evidence_ref_ids)
+            return
         if mode in ("dependent_refresh", "title_refresh"):
             from application_state.errors import ApplicationStateConflictError
             monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")

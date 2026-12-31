@@ -683,3 +683,11 @@ before automatic repair can be enabled.
 
 Uncited sources still present in the edited window cannot justify withdrawal.
 Renumbering the active reference requires separate supersession.
+
+The reserved-worker repair case uses disposable App and Core databases. It
+replays the journal before editing an earlier page, checks withdrawal, and
+uses a synthetic updated reader response. For each repair batch it uses the
+ordinary worker source fence and verifies native receipt lookup before and
+after commit. This does not update the App publication journal for the repair
+or expose repaired roles through the App snapshot. Automatic scheduling and
+recovery of the whole publication remain separate work.
