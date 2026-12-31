@@ -453,7 +453,10 @@ def orientation_origin(execution):
             or (intent.surface_id == "plan" and not origin.playable_target)):
         return None
     choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
-    if not choices or any(e.world_action or e.preview_capability or e.graph_guidance
+    if (len(choices) != 1 or choices[0].operation != "finish_retrieval"
+            or choices[0].selected_handles or choices[0].selected_read):
+        return None
+    if any(e.world_action or e.preview_capability or e.graph_guidance
                           or e.draft_origin or e.saved_origin or e.revision_response
                           or e.revision_destination for e in choices):
         return None

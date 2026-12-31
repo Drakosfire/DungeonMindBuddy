@@ -12,16 +12,22 @@ def orientation_text(text):
     """Page framing and section names only. Never expand to the document body."""
     from markdown_it import MarkdownIt
     tokens = MarkdownIt("commonmark").parse(text)
+    blocks = [t for t in tokens if t.level == 0 and t.nesting != -1]
+    # The first paragraph can introduce an outline under its first heading.
+    # Never skip intervening blocks or copy a document's only prose block.
+    body = [t for t in blocks if t.type != "heading_open"]
+    lead = body[0] if len(body) > 1 and body[0].type == "paragraph_open" else None
     parts = []
-    intro = False
+    headings = 0
     for i, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0:
+            headings += 1
             parts.append(tokens[i + 1].content)
-        elif token.type == "paragraph_open" and token.level == 0 and not intro:
+        elif token is lead and (headings <= 1 or (headings == 2 and blocks[0].tag == "h1"
+                                                and blocks[1].tag == "h2")):
             parts.append(tokens[i + 1].content)
-            intro = True
     summary = "\n".join(parts)
-    if not summary or summary.strip() == text.strip():
+    if not summary:
         return "Title only"
     return summary
 

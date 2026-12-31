@@ -7,6 +7,7 @@ from application_state.agent_conversation.native_retrieval import NativeRetrieva
 
 def test_outline_context_is_partial():
     assert orientation_text("# Heading\n\nLead\n\n## Next\n\nBody") == "Heading\nLead\nNext"
+    assert orientation_text("# Title\n\n## Secrets\n\nPrivate body") == "Title\nSecrets"
     assert orientation_text("Unstructured body") == "Title only"
 
 
@@ -15,12 +16,15 @@ def test_saved_context_only_for_unambiguous_discussion():
     intent = NS(origin_work=origin, working_text=None, client_work_state="none",
                 pending_scene=None, surface_id="build")
     action = NS(surface_id="world", intent=intent)
-    event = NativeRetrievalSelectedV1.model_construct(world_action=None, preview_capability=None,
+    event = NativeRetrievalSelectedV1.model_construct(operation="finish_retrieval",
+        selected_handles=(), selected_read=None, world_action=None, preview_capability=None,
         graph_guidance=None, draft_origin=None, saved_origin=None, revision_response=None,
         revision_destination=None)
     execution = NS(policy=NS(action=action), events=[event])
     assert orientation_origin(execution) == "build"
-    for key in ("draft_origin", "saved_origin", "world_action", "preview_capability", "revision_response"):
+    execution.events = [event, event]
+    assert orientation_origin(execution) is None
+    for key in ("operation", "selected_handles", "selected_read", "draft_origin", "saved_origin", "world_action", "preview_capability", "revision_response"):
         execution.events = [event.model_copy(update={key: "occupied"})]
         assert orientation_origin(execution) is None
     execution.events = [event]
