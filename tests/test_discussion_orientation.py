@@ -36,3 +36,15 @@ def test_saved_context_only_for_unambiguous_discussion():
     assert orientation_origin(execution) == "plan"
     intent.origin_work = None
     assert orientation_origin(execution) is None
+
+
+def test_missing_reader_leaves_discussion_alone():
+    from apps.live_control_server.services.discussion_origin_read import saved_context
+    origin = object()
+    intent = NS(origin_work=origin, world_id="world", surface_id="build", surface_instance_id="instance")
+    turn = NS(world_id="world", graph_context_execution=NS(policy=NS(action=NS(intent=intent)), events=[object()]))
+    adapter = NS(request=NS(origin_work=origin, surface=NS(instance_id="instance")))
+    assert saved_context(adapter, turn, "build", orientation=True) is None
+    from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
+    turn.graph_context_execution.events = [NativeWriterAuthorizedV1.model_construct(discussion_saved=None)]
+    assert saved_context(adapter, turn, "build", orientation=True) is None

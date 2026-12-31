@@ -2272,7 +2272,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if build_placement and not real_saved_page:
             _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
                                 placement == "stale", decisions, forbidden)
-    if wants_saved:
+    if wants_saved or (saved_origin and evidence == "direct" and surface in ("build", "plan")):
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         if focused or real_saved_page:
             saved_reader = Mock(wraps=agent.get_committed_page_snapshot)
@@ -3199,6 +3199,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if saved_origin:
         retained = turn.graph_context_execution.policy.action.intent.origin_work
         assert retained == request.origin_work
+        if evidence == "direct" and surface in ("build", "plan"):
+            saved_reader.assert_called_once()
+            work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+            assert work["page_context"]["surface"] == surface
+            assert "saved_work" not in work and "Hidden sibling" not in str(work)
+            assert "private-locator" not in str(work)
         if wants_saved:
             saved_reader.assert_called_once()
             selection, = [e for e in turn.graph_context_execution.events if getattr(e, "saved_origin", None)]
