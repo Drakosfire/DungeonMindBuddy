@@ -560,3 +560,14 @@ The check compares private storage only. Explicitly verify graph-backed
 inventory witnesses and PC roster behavior separately. No data is copied.
 The comparison is an internal maintenance function, not an automatic check
 on ordinary binding changes. See tests/test_ingest_player_parity.py.
+
+### Dependent evidence recovery
+
+PR #10409 shares publication receipt checks between current role projection
+and an internal, read-only list of unsupported claims. The isolated revision
+test found that editing one earlier page withdrew support from later claims
+while startup reconciliation kept the citing pages' existing work keys.
+Next, verify recovery on a changed-source database fixture. Reuse the existing
+revision and processing authorization boundaries. A stale dependency alone
+does not authorize another extraction. Check restoration, withdrawal, scope
+changes and retries before release.
