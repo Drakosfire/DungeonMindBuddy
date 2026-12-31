@@ -567,6 +567,14 @@
 }
 
 .build-workspace-projection { flex: 1; width: 100%; min-height: 0; overflow: hidden; }
+/* The shared World dock bounds the app shell. Its nested Build document needs
+   its own scroll pane. A local dock already scrolls its reader. */
+.build-workspace-projection > .build-surface-with-graph-context {
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-block-size: 100%;
+  overflow: auto;
+}
 .build-workspace-projection .build-surface-with-graph-context {
   grid-template-columns: minmax(0, 1fr);
   width: 100%; margin: 0; padding: 0;

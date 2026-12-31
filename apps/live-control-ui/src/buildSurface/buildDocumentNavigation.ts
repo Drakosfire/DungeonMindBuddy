@@ -3,6 +3,20 @@ import { navigatePrimaryAppHref } from "../chrome/appNavigation";
 
 export const BUILD_LOCAL_DRAFT_PARAM = "localDraft";
 
+export function buildDocumentScrollPane(element: HTMLElement | null): HTMLElement | null {
+  const projection = element?.closest<HTMLElement>(
+    ".build-workspace-projection > .build-surface-with-graph-context",
+  );
+  if (!projection) return element?.closest<HTMLElement>(".conversation-dock__reader") ?? null;
+
+  // On a stacked layout the context wrapper can scroll the full-height document.
+  const context = projection.closest<HTMLElement>(".build-document-context-layout");
+  if (projection.scrollHeight <= projection.clientHeight && context && getComputedStyle(context).overflowY === "auto") {
+    return context;
+  }
+  return projection;
+}
+
 export function startLocalBuildDraft() {
   const params = new URLSearchParams({ [BUILD_LOCAL_DRAFT_PARAM]: crypto.randomUUID() });
   const world = new URLSearchParams(window.location.search).get("world");
