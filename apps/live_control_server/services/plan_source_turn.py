@@ -611,6 +611,12 @@ def native_writer_work_proof(adapter, dialogue):
         origin = requested_draft_origin(turn.graph_context_execution)
         if origin:
             return dict(dialogue=dialogue, discussion_draft=_discussion_draft(adapter, turn, origin))
+        from application_state.agent_conversation.native_execution import orientation_origin
+        if surface_id := orientation_origin(turn.graph_context_execution):
+            from .discussion_origin_read import saved_context
+            context = saved_context(adapter, turn, surface_id, orientation=True)
+            if context and context != "unavailable":
+                return dict(dialogue=dialogue, discussion_saved=context)
         return dict(dialogue=dialogue)
     if surface == 'build':
         return {}  # Build's work is carried by its captured App records.
