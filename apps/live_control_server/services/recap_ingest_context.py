@@ -68,11 +68,9 @@ class RecapContextSnapshot:
 
 def recap_binding_token(binding) -> str:
     # An optimistic concurrency guard for a displayed catalog, never authorization.
-    import hashlib
-    import json
+    from application_state.ingest.reference_catalog import binding_token
 
-    identity = (binding.managed_world_id, binding.native_world_id, binding.binding_version)
-    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    return binding_token(binding.managed_world_id, binding.native_world_id, binding.binding_version)
 
 
 def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
