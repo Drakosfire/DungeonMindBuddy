@@ -176,6 +176,7 @@
   resize: none;
 }
 .world-conversation-dock .conversation-dock__header {
+  container: world-chat-header / inline-size;
   min-block-size: var(--conversation-dock-control-hit-size);
   gap: .2rem;
   padding-block-end: .15rem;
@@ -208,7 +209,7 @@
   margin: 0 0 .35rem;
   font-size: .875rem;
 }
-@media (max-width: 420px) {
+@container world-chat-header (max-width: 26rem) {
   .world-conversation-dock .conversation-dock__header > strong { display: none; }
   .world-conversation-dock .conversation-dock__header .conversation-dock__move { font-size: 0; }
   .world-conversation-dock .conversation-dock__header .conversation-dock__move span { font-size: 1rem; }

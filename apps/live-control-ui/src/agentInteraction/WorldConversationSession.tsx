@@ -576,9 +576,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {library.deleting && <p className="world-conversation-action-notice" role="status">Deleting conversation…</p>}
     {library.deleteFeedback && <div className="world-conversation-action-notice">
       <span role="status">{library.deleteFeedback.message}</span>
-      {library.deleteFeedback.retry ?
-        <button type="button" onClick={()=>void library.deleteActive(library.deleteFeedback?.retry ?? undefined)}>Retry deletion</button>
-        : <button type="button" onClick={library.refreshActive}>Refresh conversation</button>}
+      {library.deleteFeedback.retry &&
+        <button type="button" onClick={()=>void library.deleteActive(library.deleteFeedback?.retry ?? undefined)}>Retry deletion</button>}
+      <button type="button" onClick={library.refreshActive}>Refresh conversation</button>
     </div>}
     {expanded && library.open && <Library {...library.props}/>}
     {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
