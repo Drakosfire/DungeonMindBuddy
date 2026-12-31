@@ -62,3 +62,11 @@ def test_scope_and_receipt_checks(batch):
     batch[-1].pop()
     with pytest.raises(ValueError, match="receipts"):
         _gaps("world", pins, owners, [batch])
+
+
+def test_unknown_claim_is_not_a_healthy_snapshot(batch):
+    batch[2]["roles"][0]["claim"] = "unknown"
+    with pytest.raises(ValueError, match="receipts"):
+        _gaps("world", {}, {}, [batch])
+    with pytest.raises(ValueError, match="receipts"):
+        tuple(endpoints("world", *batch, {}, {}))

@@ -47,6 +47,7 @@ def _receipt(world, document, campaign, manifest, receipts, pins, owners):
     claims = manifest["claims"]
     if (
         len(objects) != len(receipts)
+        or any(r.get("claim") not in claims for r in roles)
         or len(set(objects.values())) != len(objects)
         or set(objects) != set(claims) | {r["locator"] for r in roles}
         or len(objects) != len(claims) + len(roles)
