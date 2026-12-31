@@ -709,3 +709,19 @@ internal path. Automatic reservation, stale packet replanning, and loading
 authorized prior results after an edit are still outstanding. The integration
 test loads the old response before the source edit and supplies a synthetic
 replacement. It does not demonstrate corpus-wide rebuild equivalence.
+
+### Post-edit comparison receipts
+
+Each new topology-v2 object manifest now includes a comparison digest per
+claim. The digest covers the admitted finding, editorial data, ordered
+citations, scoped source pins and passage offsets and text. The receipt
+keeps the digest and pins without copying the source text. It does not
+replace the original extraction or grant authority to see an earlier page.
+
+After an edit, plan_from_snapshot checks the completed original publication
+and reads the current generation of manifests and receipts. It refuses
+partial or mixed-scope work, missing fingerprints, changed survivors and
+unexpected withdrawals. The two-edit database test now plans each repair
+after the edit without retaining a previous reader response. Native
+withdrawal checks and exclusive work ownership remain caller obligations.
+Pre-existing imports require verified backfill before using this path.

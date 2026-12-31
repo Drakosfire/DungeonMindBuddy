@@ -1,15 +1,136 @@
 """Recover one authorized repair from immutable packets, without re-extracting."""
 
 from dataclasses import asdict
+import re
 
 from fastapi.encoders import jsonable_encoder
 
-from application_state.ingest import document_publication as journal
+from application_state.ingest import document_publication as journal, role_publication
+from worldkeeper.application.contracts import CommittedObjectResult
+from ..integrations.worldkeeper.corpus_repair import from_comparisons
 from ..integrations.worldkeeper.registry_standing_consumer import digest
 from . import automatic_record_document as document
 from . import corpus_claim_writer
 from .automatic_markdown_commit import PRODUCER
-from .corpus_worker import batch_fence
+from .corpus_worker import batch_fence, MAX_NATIVE_TEXT_SPANS, PROFILE
+
+
+def _require_complete(cur, work_id, version, space):
+    cur.execute(
+        """
+        SELECT operation_id::text FROM ingest.processing_operation
+        WHERE work_id=%s AND state='finished' AND profile=%s
+    """,
+        (work_id, PROFILE),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise ValueError("Missing completed corpus operation")
+    run = row[0]
+    cur.execute(
+        """
+        SELECT receipt FROM ingest.document_publication_assessment
+        WHERE work_id=%s AND request_sha256=%s
+    """,
+        (work_id, digest([PROFILE, run, version, "expected"])),
+    )
+    row = cur.fetchone()
+    if not row or row[0].get("layout") != "topology-v2":
+        raise ValueError("Missing topology publication plan")
+    expected = row[0]["keys"]
+    cur.execute(
+        """
+        SELECT candidate_id FROM ingest.document_publication_candidate
+        WHERE work_id=%s AND binding_version=%s AND kind='source_observation'
+          AND run_id=%s AND state='published'
+          AND payload->'binding'->>'native_world_id'=%s
+          AND payload->'assessment' ? 'corpus_roles_v1'
+    """,
+        (work_id, version, run, space),
+    )
+    if not expected or sorted(expected) != sorted(key for (key,) in cur):
+        raise ValueError("Incomplete prior publication")
+
+
+def _comparison_receipt(claim, document):
+    value = claim.get("comparison_v1")
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"active", "digest", "earlier"}
+        or not isinstance(value["digest"], str)
+        or not re.fullmatch("[0-9a-f]{64}", value["digest"])
+    ):
+        raise ValueError("Invalid comparison digest")
+    active, earlier = value["active"], value["earlier"]
+    expected = sorted([d, *pin] for d, pin in claim["pins"].items() if d != document)
+    if (
+        not isinstance(active, list)
+        or len(active) != 7
+        or active[2:5] != [document, *claim["pins"][document]]
+        or not isinstance(earlier, list)
+        or any(
+            not isinstance(p, list)
+            or len(p) != 3
+            or not all(isinstance(x, str) for x in p)
+            for p in earlier
+        )
+        or sorted(set(map(tuple, earlier))) != list(map(tuple, expected))
+    ):
+        raise ValueError("Inconsistent comparison pins")
+    return value
+
+
+def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
+    """Caller owns the work and verifies native retirement before publication."""
+    from .corpus_scope import scoped_batches
+
+    a = refreshed.active
+    space = binding["native_world_id"]
+    version = binding["binding_version"]
+    jobs, holds = scoped_batches(refreshed, owners, MAX_NATIVE_TEXT_SPANS)
+    if holds or any(result.active != a for _, result in jobs):
+        raise ValueError("Repair requires one complete scope")
+    prior = {}
+    receipts = []
+    from psycopg.rows import tuple_row
+
+    with conn.cursor(row_factory=tuple_row) as cur:
+        _require_complete(cur, work_id, version, space)
+        pins, scopes, batches = role_publication._snapshot(
+            cur, a.world, space, version, a.document, work_id
+        )
+        sources = {p.source for p in refreshed.passages.values()} | {a}
+        for s in sources:
+            pin = pins.get(s.document)
+            if (
+                not pin
+                or pin[:2] != [s.revision, s.digest]
+                or s.document not in owners
+                or scopes[s.document] != owners[s.document]
+            ):
+                raise ValueError("Stale refreshed source")
+        gaps = role_publication._gaps(a.world, pins, scopes, batches)
+        if not retired or {g.claim for g in gaps} != set(retired):
+            raise ValueError("Stale repair gaps")
+        for _, _, manifest, objects in batches:
+            for claim in manifest["claims"].values():
+                local = claim["local"]
+                if local in prior or "comparison_v1" not in claim:
+                    raise ValueError("Missing or ambiguous comparison receipt")
+                prior[local] = _comparison_receipt(claim, a.document)
+            receipts.extend(
+                CommittedObjectResult(**r)
+                for r in objects
+                if r["client_op_id"] in manifest["claims"]
+            )
+    return from_comparisons(
+        prior,
+        refreshed,
+        space=space,
+        receipts=tuple(receipts),
+        retired=retired,
+        limit=MAX_NATIVE_TEXT_SPANS,
+    )
 
 
 def _passage_pins(passages):
@@ -81,7 +202,13 @@ def publish_batches(
         if result is None:
             if fence is None:
                 fence = batch_fence(
-                    root, binding, refreshed, batch.aliases, owners, admissions, authorize
+                    root,
+                    binding,
+                    refreshed,
+                    batch.aliases,
+                    owners,
+                    admissions,
+                    authorize,
                 )
             result = document.commit(*args, fence, PRODUCER, op)
         receipts.extend(result.object_results)

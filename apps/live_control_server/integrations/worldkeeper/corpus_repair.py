@@ -1,6 +1,8 @@
 """Plan a repair of one authorized topology-v2 publication after source withdrawal."""
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
+import json
 
 from worldkeeper.application import contracts as wk
 
@@ -44,11 +46,51 @@ def repair_batches(before, after, *, space, receipts, retired, limit):
     This is a compiler only. The caller must fence authority and native liveness
     before writing, and use a separate operation namespace for each repair.
     """
-    a = before.active
-    if a != after.active:
+    if before.active != after.active:
         raise ValueError("Repair requires the same active source")
-    prior = _index(before, limit)
+    prior = {i: comparison(before, f) for i, f in _index(before, limit).items()}
+    return from_comparisons(
+        prior, after, space=space, receipts=receipts, retired=retired, limit=limit
+    )
+
+
+def comparison(result, finding):
+    """Compare the exact admitted claim without storing obsolete source text."""
+
+    def pin(s):
+        return [
+            s.world,
+            s.campaign,
+            s.document,
+            s.revision,
+            s.digest,
+            s.ordinal,
+            s.recap,
+        ]
+
+    evidence = []
+    for alias in finding.current + finding.earlier:
+        p = result.passages[alias]
+        evidence.append([alias, pin(p.source), p.start, p.end, p.text])
+    raw = json.dumps(
+        [asdict(finding), evidence],
+        sort_keys=True,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    return dict(
+        active=pin(result.active),
+        digest=sha256(raw.encode()).hexdigest(),
+        earlier=[pin(result.passages[k].source)[2:5] for k in finding.earlier],
+    )
+
+
+def from_comparisons(prior, after, *, space, receipts, retired, limit):
+    a = after.active
     fresh = _index(after, limit)
+    active = [a.world, a.campaign, a.document, a.revision, a.digest, a.ordinal, a.recap]
+    if not prior or any(old["active"] != active for old in prior.values()):
+        raise ValueError("Repair requires the same active source")
     root = _key(space, a.campaign, a.document, a.revision)
     by_key = {r.client_op_id: r for r in receipts}
     durable = {r.durable_object_id for r in receipts}
@@ -70,12 +112,10 @@ def repair_batches(before, after, *, space, receipts, retired, limit):
     for i, old in prior.items():
         receipt = by_key[_key(root, i)]
         if receipt.durable_object_id in retired:
-            if all(pin(before.passages[k].source) in available for k in old.earlier):
+            if all(tuple(k) in available for k in old["earlier"]):
                 raise ValueError("Expected a historical withdrawal")
             continue
-        if fresh.get(i) != old or any(
-            before.passages[k] != after.passages[k] for k in old.current + old.earlier
-        ):
+        if i not in fresh or comparison(after, fresh[i]) != old:
             raise ValueError("Surviving claim changed, needs supersession")
         kept[i] = receipt
 
