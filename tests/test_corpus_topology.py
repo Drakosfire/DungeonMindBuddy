@@ -360,6 +360,11 @@ def _repair_example():
         page(2, "Fin may be a ghost.\nFin knows Ash.", False), campaign=None
     )
     past = replace(page(1, "Fin first met Ash here.", False), campaign=None)
+    edited = replace(
+        page(1, "Fin retracted the account.", False), campaign=None, revision="edited"
+    )
+    assert reader.reference_window(active, [past]) == (active, [past])
+    assert reader.reference_window(active, [edited]) == (active, [edited])
     a = Finding("A1", statement("A1", links=["A2"]), ("W2.1",), (), ("A2",))
     b = Finding(
         "A2",
@@ -381,7 +386,10 @@ def _repair_example():
         | dict(evidence=["W2.2", "W1.1"], proposition="Fin met Ash here."),
     )
     after = reader.Result(
-        active, reader._lines(active), admission.Admission((a, b), ()), ()
+        active,
+        reader._lines(active) | reader._lines(edited),
+        admission.Admission((a, b), ()),
+        (),
     )
     before = replace(
         after,
@@ -528,6 +536,13 @@ def test_repair_guards_and_endpoint_evidence():
         plan(retired=("A1",))
     with pytest.raises(ValueError, match="historical"):
         plan(before)
+    with pytest.raises(ValueError, match="historical"):
+        plan(replace(after, passages=before.passages))
+    from graph_memory.extraction.corpus_reader import reader
+
+    shifted, _ = reader.reference_window(src, [])
+    with pytest.raises(ValueError, match="same active"):
+        plan(replace(after, active=shifted))
     with pytest.raises(ValueError, match="same active"):
         plan(replace(after, active=replace(src, revision="different")))
     a, b = after.admission.findings

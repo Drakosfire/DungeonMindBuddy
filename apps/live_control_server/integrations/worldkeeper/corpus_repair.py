@@ -62,12 +62,15 @@ def repair_batches(before, after, *, space, receipts, retired, limit):
     ):
         raise ValueError("Expected exact prior claim receipts and withdrawals")
 
-    cited = {after.passages[k].source for f in fresh.values() for k in f.earlier}
+    def pin(source):
+        return source.document, source.revision, source.digest
+
+    available = {pin(p.source) for p in after.passages.values()}
     kept = {}
     for i, old in prior.items():
         receipt = by_key[_key(root, i)]
         if receipt.durable_object_id in retired:
-            if all(before.passages[k].source in cited for k in old.earlier):
+            if all(pin(before.passages[k].source) in available for k in old.earlier):
                 raise ValueError("Expected a historical withdrawal")
             continue
         if fresh.get(i) != old or any(

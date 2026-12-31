@@ -680,3 +680,6 @@ its role, then compares the repaired cycle with a clean build. This tests
 planning and native writes only. The worker must still verify liveness and
 source authority, persist repair generations and recover interrupted writes
 before automatic repair can be enabled.
+
+Uncited sources still present in the edited window cannot justify withdrawal.
+Renumbering the active reference requires separate supersession.
