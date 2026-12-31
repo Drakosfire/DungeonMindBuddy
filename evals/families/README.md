@@ -167,3 +167,27 @@ from a justified statement of uncertainty by Buddy. Replay older packets with
 their original evaluator revision. Keep any fresh grading separate.
 Use `restricted` only for a verified access boundary in the frozen fixture.
 A failed lookup on an answerable fact stays a fact question.
+
+### Page context for new Elderwyld measurements
+
+Use [the shared verifier](page_context.py) before dispatch. Keep the private manifest with the
+registered harness. The operator command `./benchmark context` audits all nine families.
+Use `./benchmark context B01` to inspect creative assignments. A changed anchor defines a new
+condition. Retain original scores, questions, order, paired contrasts and conversation histories.
+
+* B01 keeps each creative arc and each pair on one working page, with deliberate no-page cases.
+  Grade the original creative criteria separately from any page-specific observations. Keep the
+  Build brainstorm supplement separate from the 28 historical positions.
+* B02 preserves screen contrasts and separates live encounters from an empty tracker. B03 pins
+  the original source or distractor. B04 counts a reused route only with its matching history
+  and origin. B05 separates destination from the open page. B06 excludes future information.
+  B07 follows preparation and character research from their working documents.
+* B08 binds both source files and verifies imported documents. B09 requires the original
+  revision and surface on recovery and follow-up. Neither is a generic chat question.
+
+Bind the expected World, original and mounted screens, saved revision and content digest or
+explicit absence, selection, ordered prefix, and expected role (required, helpful, irrelevant
+or prohibited). Keep the reason and expected role out of the provider request. Record the
+actual request and mounted URL independently. The URL identifies workspace screens that share
+a server surface. A mounted document does not prove writer visibility, use or citation.
+Check those separately from answer quality and report any missing evidence.
