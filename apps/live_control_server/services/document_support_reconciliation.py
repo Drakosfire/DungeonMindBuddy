@@ -22,6 +22,7 @@ from ..integrations.dungeonmind.record_document_source import origin_page
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
+from .memory_watch import observe_memory
 
 _LOG = logging.getLogger(__name__)
 
@@ -169,7 +170,10 @@ async def reconcile_document_support_until_stopped(stop: asyncio.Event, *, retry
                         return
                     cursor = item.generation
                     try:
-                        await asyncio.to_thread(reconcile_retired_document_support, item)
+                        with observe_memory(
+                            "document_support_reconciliation", fields=lambda: {"generation": item.generation},
+                        ):
+                            await asyncio.to_thread(reconcile_retired_document_support, item)
                     except Exception as exc:
                         _LOG.warning(
                             "Document support generation %s deferred (%s)",

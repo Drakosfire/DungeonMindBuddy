@@ -10,6 +10,7 @@ from threading import Event
 from application_state.ingest.document_search_work import pending_document_search_work
 from .. import config
 from .document_search_publication import publish_pending_page
+from .memory_watch import observe_memory
 from .saved_recap_passages import publish_pending_recap
 
 
@@ -66,10 +67,12 @@ def _sweep(root, world_id, authorize, stopped):
             if stopped():
                 return acknowledged, deferred
             cursor = work.generation
-            publish = (publish_pending_recap if work.recap_session is not None or work.document_class == "recap"
-                       else publish_pending_page)
+            is_recap = work.recap_session is not None or work.document_class == "recap"
+            publish = publish_pending_recap if is_recap else publish_pending_page
+            operation = "recap_search_publication" if is_recap else "page_search_publication"
             try:
-                published = publish(root, work, authorize_world=authorize)
+                with observe_memory(operation, fields=lambda: {"generation": work.generation}):
+                    published = publish(root, work, authorize_world=authorize)
                 if world_id is not None:
                     authorize(world_id)
                 if published:

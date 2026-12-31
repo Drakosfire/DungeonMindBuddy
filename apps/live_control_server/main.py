@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from collections.abc import AsyncIterator
 import asyncio
 import json
@@ -41,6 +41,8 @@ from apps.live_control_server.services.agent_turn_http_timing import (
     AgentReadHttpTiming,
     AgentTurnHttpTiming,
 )
+
+from apps.live_control_server.services.memory_watch import observe_memory, request_memory_fields, watch_process_memory
 
 from apps.live_control_server.routes.media_images import router as media_images_router
 
@@ -637,7 +639,15 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
 
 
 @asynccontextmanager
-async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    hosted = deployment_environment() == PRODUCTION_ENVIRONMENT
+    with watch_process_memory() if hosted else nullcontext():
+        async with _application_lifespan(application):
+            yield
+
+
+@asynccontextmanager
+async def _application_lifespan(_application: FastAPI) -> AsyncIterator[None]:
     """Prepare local Agent dependencies and own deterministic host shutdown."""
     dms_http_client: httpx.AsyncClient | None = None
     if deployment_environment() == PRODUCTION_ENVIRONMENT:
@@ -822,7 +832,10 @@ class HostedRequestTiming:
                 timing.mark("response_body_sent")
 
         try:
-            await self.app(scope, observe_receive if timing is not None else receive, observe)
+            operation = (observe_memory("http", fields=lambda: request_memory_fields(scope, timing))
+                         if scope["path"].startswith("/api/") else nullcontext())
+            with operation:
+                await self.app(scope, observe_receive if timing is not None else receive, observe)
         finally:
             ended = monotonic()
             route = getattr(scope.get("route"), "path", "<unmatched>")
