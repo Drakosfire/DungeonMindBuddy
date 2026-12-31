@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from application_state.play.authored_field import FieldVersion
     from application_state.combat_encounters.authored_field import NoteVersion
     from .conversation_drafts import DraftVersion
-    from .document_caret import InlineInsert, OpenPageReplacement
+    from .document_caret import InlineInsert, OpenPageReplacement, OpenPageInsertion
     from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
 
@@ -48,7 +48,7 @@ class Write:
     campaign_token: str | None = None
     literal: "LiteralAppend | None" = None
     card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
-    caret: "InlineInsert | OpenPageReplacement | None" = None
+    caret: "InlineInsert | OpenPageReplacement | OpenPageInsertion | None" = None
     draft: "DraftEdit | None" = None
     play: "Patch | None" = None
     combat: "Patch | None" = None

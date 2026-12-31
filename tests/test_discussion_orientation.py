@@ -48,3 +48,14 @@ def test_missing_reader_leaves_discussion_alone():
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
     turn.graph_context_execution.events = [NativeWriterAuthorizedV1.model_construct(discussion_saved=None)]
     assert saved_context(adapter, turn, "build", orientation=True) is None
+
+
+def test_open_page_target_menu():
+    from apps.live_control_server.services import conversation_caret as caret, conversation_document_edit as edit
+
+    schema = caret.build_schema(edit._schema())
+    assert set(schema["required"]) == set(schema["properties"])
+    assert set(schema["properties"]["operation"]["enum"]) == {
+        "insert_at_caret", "replace", "clarify", "section_start", "section_end", "append",
+    }
+    assert schema["properties"]["section_id"]["type"] == ["string", "null"]
