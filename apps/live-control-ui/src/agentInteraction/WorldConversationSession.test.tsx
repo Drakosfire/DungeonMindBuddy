@@ -977,10 +977,18 @@ it("plays real retrieval on its own turn and makes the first reply text readable
   await act(async()=>prepare());
   expect(screen.getByText("Preparing a reply…")).toBeVisible();
 
+  const trail = screen.getByText("Retrieval trail");
+  const watchtower = screen.getByRole("button",{name:"Watchtower"});
+  fireEvent.focus(watchtower);
   await act(async()=>write());
   expect(screen.getByText("Answer starts here.")).toBeVisible();
-  expect(screen.getByText("Retrieval trail").parentElement).not.toHaveAttribute("open");
-  const trail = screen.getByText("Retrieval trail");
+  expect(trail.parentElement).toHaveAttribute("open");
+
+  fireEvent.blur(watchtower,{relatedTarget:trail});
+  fireEvent.focus(trail);
+  expect(trail.parentElement).toHaveAttribute("open");
+  fireEvent.click(trail);
+  expect(trail.parentElement).not.toHaveAttribute("open");
   fireEvent.focus(trail);
   expect(trail.parentElement).not.toHaveAttribute("open");
   fireEvent.click(trail);
