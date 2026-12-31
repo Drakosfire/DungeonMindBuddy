@@ -86,10 +86,31 @@ def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
 
     a = refreshed.active
     space = binding["native_world_id"]
-    version = binding["binding_version"]
     jobs, holds = scoped_batches(refreshed, owners, MAX_NATIVE_TEXT_SPANS)
     if holds or any(result.active != a for _, result in jobs):
         raise ValueError("Repair requires one complete scope")
+    prior, receipts = prior_snapshot(
+        conn,
+        binding,
+        work_id,
+        a,
+        {p.source for p in refreshed.passages.values()},
+        owners,
+        retired,
+    )
+    return from_comparisons(
+        prior,
+        refreshed,
+        space=space,
+        receipts=tuple(receipts),
+        retired=retired,
+        limit=MAX_NATIVE_TEXT_SPANS,
+    )
+
+
+def prior_snapshot(conn, binding, work_id, a, earlier, owners, retired):
+    space = binding["native_world_id"]
+    version = binding["binding_version"]
     prior = {}
     receipts = []
     from psycopg.rows import tuple_row
@@ -99,7 +120,7 @@ def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
         pins, scopes, batches = role_publication._snapshot(
             cur, a.world, space, version, a.document, work_id
         )
-        sources = {p.source for p in refreshed.passages.values()} | {a}
+        sources = set(earlier) | {a}
         for s in sources:
             pin = pins.get(s.document)
             if (
@@ -123,14 +144,10 @@ def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
                 for r in objects
                 if r["client_op_id"] in manifest["claims"]
             )
-    return from_comparisons(
-        prior,
-        refreshed,
-        space=space,
-        receipts=tuple(receipts),
-        retired=retired,
-        limit=MAX_NATIVE_TEXT_SPANS,
-    )
+    active = [a.world, a.campaign, a.document, a.revision, a.digest, a.ordinal, a.recap]
+    if not prior or any(c["active"] != active for c in prior.values()):
+        raise ValueError("Repair requires the original scope and ordinal")
+    return prior, tuple(receipts)
 
 
 def _passage_pins(passages):

@@ -492,9 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "repair_unknown", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
-    cycle = mode in ("cycle", "cycle_v1", "repair", "dependent_refresh", "title_refresh")
+    cycle = mode in ("cycle", "cycle_v1", "repair", "repair_unknown", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -816,7 +816,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         job, saved, ops.get_operation(job.work_id), snapshot=conn)
                 return corpus_worker.reader.read(active, earlier, respond=respond), owners
 
-        if mode in ("cycle", "dependent_refresh", "repair"):
+        if mode in ("cycle", "dependent_refresh", "repair", "repair_unknown"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
             pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
@@ -832,6 +832,26 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 gap, = evidence_gaps(conn, world=space, native_world=binding.native_world_id,
                                      version=binding.binding_version)
                 assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
+        if mode == "repair_unknown":
+            from apps.live_control_server.services import corpus_repair_worker as scheduler
+            monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+            monkeypatch.setenv("DMB_CORPUS_REPAIR_WORLD", space)
+            attempts = []
+            def unknown(req):
+                attempts.append(req)
+                raise ConnectionError("unknown model result")
+            monkeypatch.setattr(corpus_worker, "respond", unknown)
+            with monkeypatch.context() as patch:
+                def denied(*a, **kw):
+                    raise PermissionError()
+                patch.setattr(hosted_native_graph_access, "_owned_world", denied)
+                assert scheduler.scan(tmp_path) == 0
+                assert not attempts
+            assert scheduler.scan(tmp_path) == 0
+            assert scheduler.scan(tmp_path) == 0
+            assert len(attempts) == 1
+            assert set(graph().claims) == {fin.claim}
+            return
         if mode == "repair":
             from apps.live_control_server.services import corpus_repair_publication as repair
 
@@ -950,11 +970,26 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             assert set(graph().claims) == {fin.claim}
             with pytest.raises(ValueError,match="Stale refreshed source"):
                 plan_after_edit(refreshed, {new_claim})
-            latest, owners = read_window(edited)
-            second = plan_after_edit(latest, {new_claim})
-            identity, seal_key, _ = repair.publish_batches(
-                tmp_path, repo, bound, job.work_id, second, latest, owners, authorize, {new_claim})
-            finish(seal_key)
+            from apps.live_control_server.services import corpus_repair_worker as scheduler
+            monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+            monkeypatch.delenv("DMB_CORPUS_REPAIR_WORLD", raising=False)
+            assert scheduler.scan(tmp_path) == 0
+            monkeypatch.setenv("DMB_CORPUS_REPAIR_WORLD",space)
+            attempts = []
+            def refresh(req):
+                attempts.append(req)
+                return edited(req)
+            monkeypatch.setattr(corpus_worker, "respond", refresh)
+            with scheduler.document_work.claim_markdown_import_work(job) as acquired:
+                assert acquired and scheduler.scan(tmp_path) == 0
+            assert not attempts
+            with monkeypatch.context() as patch:
+                patch.setattr(repair.document, "commit", lose_reply)
+                assert scheduler.scan(tmp_path) == 0
+                assert len(attempts) == 1 and len(lost) == 4
+            assert scheduler.scan(tmp_path) == 1
+            assert scheduler.scan(tmp_path) == 0
+            assert len(attempts) == 1
             final = graph()
             assert len(final.claims) == 2 and set(final.claims) & set(repaired.claims) == {fin.claim}
             assert final.identities == approved.identities

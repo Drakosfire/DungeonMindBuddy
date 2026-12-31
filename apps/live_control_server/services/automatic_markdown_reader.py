@@ -384,6 +384,9 @@ async def run_markdown_import_reader(
                     cursor = work.work_id
                     wake.pending.pop(cursor, None)
                     await _try_read(root, work)
+            if not stop.is_set():
+                from . import corpus_repair_worker
+                await asyncio.to_thread(corpus_repair_worker.scan, root)
         except Exception as exc:
             _LOG.warning("Markdown reader queue unavailable (%s)", type(exc).__name__)
         await wake.drain_until(root, stop, poll_seconds)
