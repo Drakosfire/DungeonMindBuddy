@@ -23,6 +23,7 @@ export type Receipt = {
   attempt_state?: string | null;
   profile?: string | null;
   operation_id?: string | null;
+  publication_origin_run_id?: string | null;
   progress?: {version: 1; scheduled_at: string; completed_at: string | null} | null;
   publication: string;
   extraction: string;
@@ -56,7 +57,9 @@ function validReceipt(item: Receipt) {
       : typeof item.run_id === "string" && !!item.run_id && (
         (typeof item.source_artifact_id === "string" && !!item.source_artifact_id)
         || (item.source === "requested" && item.profile === "buddy-corpus-v1.1:gpt-6.1-terra"
-          && item.run_id === item.operation_id && item.source_artifact_id === null)))
+          && item.source_artifact_id === null && typeof item.operation_id === "string" && !!item.operation_id
+          && (item.publication_origin_run_id == null ? item.run_id === item.operation_id
+            : item.run_id !== item.operation_id && item.run_id === item.publication_origin_run_id))))
     && (item.counts === null ? item.source === "manual" : categories.every(key => {
       const count = item.counts![key];
       return Number.isSafeInteger(count) && count >= 0;

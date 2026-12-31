@@ -17,4 +17,12 @@ it("accepts only the requested corpus operation without a legacy artifact", asyn
   await expect(read()).resolves.toEqual(data);
   current.operation_id = "other";
   await expect(read()).rejects.toThrow("Unconfirmed receipt");
+  const alias = {...current, publication_origin_run_id: current.run_id};
+  Object.assign(data, {current: alias});
+  await expect(read()).resolves.toEqual(data);
+  current.operation_id = current.run_id;
+  Object.assign(data, {current, history: [alias]});
+  await expect(read()).resolves.toEqual(data);
+  alias.publication_origin_run_id = "unrelated";
+  await expect(read()).rejects.toThrow("Unconfirmed receipt");
 });
