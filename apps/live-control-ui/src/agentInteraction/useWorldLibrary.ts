@@ -114,7 +114,9 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
       if (!live.current) return;
       const next=receipt.current;
       if (result.applied.length===1 && next) {
-        select({key:clientKey(),restoreFocus:expanded,verify:async()=>next});
+        const focus=document.activeElement;
+        const restoreFocus=focus===document.body || Boolean(focus?.closest(".world-conversation-dock .conversation-dock__conversation"));
+        select({key:clientKey(),restoreFocus,verify:async()=>next});
       } else {
         if (result.failed.length) uncertain.current=undefined;
         setDeleteFeedback({message:result.failed[0]?.reason ?? "Buddy couldn’t confirm deletion.",
