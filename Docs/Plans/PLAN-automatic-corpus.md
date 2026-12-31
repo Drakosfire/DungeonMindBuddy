@@ -725,3 +725,31 @@ unexpected withdrawals. The two-edit database test now plans each repair
 after the edit without retaining a previous reader response. Native
 withdrawal checks and exclusive work ownership remain caller obligations.
 Pre-existing imports require verified backfill before using this path.
+
+### Background repair scan
+
+The Markdown reader checks for gaps after each ordinary queue drain. The
+scan requires both DMB_CORPUS_READER=v1.1 and DMB_CORPUS_REPAIR_WORLD set
+to the single authorized World ID. Leave the latter unset to disable it.
+Enabling it can incur new model charges for refreshed documents. Existing
+requests and processing receipts remain unchanged.
+
+The scan takes the same document lease as ordinary work. It rechecks the
+original subject, binding, current source window, publication completeness
+and native claim visibility before requesting a refreshed extraction.
+The dispatch marker precedes each provider call. Unknown outcomes need
+manual reconciliation and are never retried for that same input. Saved
+answers can resume interrupted publication without a new call. Removing
+the setting stops subsequent scans after restart and retains the journal.
+
+The scan handles withdrawn support on an otherwise unchanged original
+publication. It defers metadata aliases, missing comparison receipts,
+scope changes, changed surviving claims, admission holds and ambiguous
+outcomes. It does not find new connections to uncited sources or process a
+new target revision. A deferred repair may require human review.
+
+The production Compose example passes the repair World setting through
+with an empty default. The scheduler defers prior editorial reviews.
+Before the first native write, a durable marker binds the complete set
+of prior claim IDs to the source window and withdrawal set. If the inputs
+change during recovery, reconcile the pending generation before continuing.
