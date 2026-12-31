@@ -347,3 +347,20 @@ document. A visible callout in the original is not evidence of new writing.
 The reader reports preservation, shape and visibility. A dismissed proposal
 should leave the original intact. Missing token counts remain unknown.
 Review bodies and speech separately. This command awards no semantic grade.
+
+## B05 supplement BP54 · delegated placement
+
+Reproduce the retained four exchanges on the pinned Elderwyld Session 33
+outline. Use the original follow-up asking Buddy to place the last summary
+in a good spot on the page. The original screenshot identifies the session
+frame. The saved revision is a reconstruction. Keep private text in the
+local case inventory. Count one scored Send, separate from the seven
+historical positions. Run each build once on an independent copy.
+
+Require Change and edit_document, the right open document without a title
+question, one additive edit in a relevant location, preserved existing text,
+no other changes and a durable reopened result. Verify Undo independently.
+Two independent readers judge placement and fidelity of the three observable
+effects including uncertainty. Do not prescribe one correct heading.
+Report disagreement, clarification, transport failure and unsafe edits
+separately. Record calls, latency to prose and save, token usage and cost.
