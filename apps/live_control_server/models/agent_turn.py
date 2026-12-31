@@ -368,6 +368,12 @@ class AgentTurnRequest(BaseModel):
             if not self.world_question:
                 raise ValueError("An editor excerpt cannot carry saved work")
             self.working_text.validate_scope(self.client_work_state)
+            if self.working_text.chat_about_selection and (
+                self.surface.surface_id != "build" or self.client_work_state != "none"
+                or self.origin_work is not None or self.conversation_baseline is None
+                or self.conversation_baseline.question_answer or self.retry_of is not None
+            ):
+                raise ValueError("Chat about selection belongs to independent Build discussion")
         if self.native_statement_selection is not None:
             if (self.surface.surface_id != "plan" or self.owner_scope is None
                     or self.owner_scope.kind != "world"

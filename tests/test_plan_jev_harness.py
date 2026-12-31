@@ -258,6 +258,26 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "play", evidence, request)
 
 
+def test_chat_about_build_selection(application_state_dsn, monkeypatch, tmp_path, request):
+    from application_state.agent_conversation import library
+
+    selection = "  The lantern dims. ✧\nThen the blue ones answer.  "
+    captured = dict(title="The watch", text="", selection=selection, truncated=False, chat_about_selection=True)
+    question = "What quiet complications could follow from this?"
+    turn = _world_discussion(
+        application_state_dsn, monkeypatch, tmp_path, "build", "direct", request,
+        legacy_excerpt=captured, message_override=question,
+        writer_segments=[dict(kind="discussion", text="A watchman could mistake it for a signal.")],
+    )
+    row, = library.read_active_messages(turn.world_id, retry_lineage=True)["messages"]
+    assert row["user_text"] == question
+    assert row["selected_passage"] == {"title": captured["title"], "text": selection}
+    preview, = library.read_messages(turn.world_id, turn.conversation_id)["messages"]
+    assert preview["selected_passage"] == row["selected_passage"]
+    saved = library.read_saved_outcome(turn.world_id, turn.idempotency_key)
+    assert {"kind": "selected_passage", "value": row["selected_passage"]} in saved["attachments"]
+
+
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
 @pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped", "draft_timeout", "draft_edit", "draft_nul", "draft_reclaim", "draft_stream"])
 def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
@@ -1509,8 +1529,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
     if evidence in {"section", "opening", "branch"}:
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
+    selection_chat = bool(draft and draft.get("chat_about_selection"))
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+        **({"conversation_baseline": dict(expected_active_conversation_id=None, expected_pointer_revision=0,
+                                         observed_reply_id=None)} if selection_chat else {}),
         working_text=draft, origin_work=saved_origin, authored_references=attached,
         surface=dict(surface_id=surface, instance_id="admission-combat" if lineup else "empty"),
         **({"saved_lineup": lineup_pin} if lineup else {}),
@@ -1525,7 +1548,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
-        client_work_state="none" if saved_origin or surface in {"play", "workspace", "index"} or evidence == "replace_selection" else "new_unsaved",
+        client_work_state="none" if selection_chat or saved_origin or surface in {"play", "workspace", "index"} or evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
@@ -3043,7 +3066,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
-            ({"inspect_relationship"} if hosted and surface in ("build", "plan", "workspace") else set()) |
+            ({"inspect_relationship"} if hosted and not selection_chat and surface in ("build", "plan", "workspace") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     if session_kind == "review":
         from application_state.agent_conversation.world_session_answers import claim_projector, validate_claims

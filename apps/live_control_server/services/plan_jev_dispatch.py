@@ -221,6 +221,7 @@ class PlanJevDispatch:
         self._pending_prefix = None
         self.proof = None
         if (getattr(adapter, "revision_objective", None) is not None and adapter.request.world_question
+                and not getattr(getattr(adapter.request, "working_text", None), "chat_about_selection", None)
                 and not candidates and not examined_candidates
                 and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
                 and (turn is None or not turn.graph_context_execution.events)):

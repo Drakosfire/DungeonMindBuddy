@@ -1,3 +1,4 @@
+import {isSelectedPassage} from "../api/selectedPassage";
 import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
@@ -27,6 +28,8 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     ...(message.origin.lineup && !message.questionAnswer && !message.retryDiscussion && !message.references?.length
       && {saved_lineup:message.origin.lineup}),
     ...(message.origin.saved && {origin_work:message.origin.saved}),
+    ...(message.passage && {working_text:{title:message.passage.title, text:"", selection:message.passage.text,
+      truncated:false, chat_about_selection:true}}),
     ...(message.origin.pendingScene && {pending_scene:message.origin.pendingScene}),
     primary_work:null, client_work_state:"none", message:message.text,
     graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
@@ -38,7 +41,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
 // The server verifies the scoped idempotency digest against the retained client
 // identity. Match that original identity, never transcript position or wording.
 export type DiscussionLookup = Pick<Delivery, "account" | "world" | "baseline"> & {
-  message: Pick<Delivery["message"], "key" | "origin"> & {text?: string};
+  message: Pick<Delivery["message"], "key" | "origin" | "passage"> & {text?: string};
 };
 
 export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): SavedReply {
@@ -133,6 +136,11 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       }
     }
   }
+  const excerpts=saved.attachments.filter(row=>row.kind==="selected_passage");
+  const selectedPassage=excerpts.length===1 && isSelectedPassage(excerpts[0].value) ? excerpts[0].value : undefined;
+  if (message.passage && saved.status==="completed"
+      && (selectedPassage?.text!==message.passage.text || selectedPassage.title!==message.passage.title))
+    throw new Error("The saved reply differs from the attached selection.");
   const selections=saved.attachments.filter(row=>row.kind==="authored_references");
   const references=selections.length===1 ? selections[0].value : undefined;
   const actions=saved.attachments.filter(row=>row.kind==="action");
@@ -153,6 +161,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   return {
     ...retryDetails,
     ...(isAuthoredReferences(references,world) && {authored_references:references}),
+    ...(selectedPassage && {selected_passage:selectedPassage}),
     ...(saved.build_chat_only===true && !documentLink && !passage && !reversal && !direct && !capability && saved.status==="completed" && !actions.length && {build_chat_only:true as const}),
     ...(accent && {accent_preview:accent}),
     ...(count && {conversation_draft_count:count}),

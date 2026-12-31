@@ -914,12 +914,24 @@ from .play_authored_sources import PlayAuthoredSourceContextV1
 class WorkingText(StrictModel):
     """Untrusted excerpt supplied for one discussion. No source or edit authority."""
     requested_change: Literal["title", "opening", "replace_selection", "append", "section", "branch"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    chat_about_selection: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str = Field(max_length=512)
     text: str = Field(max_length=8000)
     selection: str = Field(max_length=4000)
     truncated: bool = Field(strict=True)
 
+    @model_validator(mode="after")
+    def exact_discussion_selection(self):
+        if self.chat_about_selection and (
+            self.requested_change or self.text or self.truncated or not self.selection.strip()
+            or any(b"\x00" in field.encode("utf-8") for field in (self.title, self.selection))
+        ):
+            raise ValueError("Chat about selection requires one exact, read-only excerpt")
+        return self
+
     def validate_scope(self, state: str):
+        if self.chat_about_selection and state == "none":
+            return
         if self.requested_change == "replace_selection" and not self.selection.strip():
             raise ValueError("A replacement requires selected text")
         if state != "new_unsaved" and not (
@@ -1066,6 +1078,10 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
             raise ValueError("This World discussion origin cannot carry a draft")
         if self.working_text is not None:
             self.working_text.validate_scope(self.client_work_state)
+            if self.working_text.chat_about_selection and (
+                self.surface_id != "build" or self.client_work_state != "none" or self.origin_work is not None
+            ):
+                raise ValueError("Chat about selection belongs to independent Build discussion")
         graph = self.graph_request
         if (graph.mode != "world" or graph.campaign_id is not None or graph.revision_pin is not None
                 or graph.focus is None or graph.focus.kind != "none"):

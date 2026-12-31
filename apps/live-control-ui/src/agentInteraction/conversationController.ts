@@ -1,3 +1,4 @@
+import type {SelectedPassage} from "../api/selectedPassage";
 import {WorldReplyTiming} from "./worldReplyTiming";
 import {observeDocumentReceipt} from "./documentReceipt";
 import {isWorldSelection} from "./authoredGraphReferences";
@@ -19,14 +20,16 @@ export type Origin = Readonly<{
   pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;
 type Submission =
-  | {reader?:DraftReader; references?:readonly AuthoredReference[]; answer?:never; retry?:never}
-  | {answer:Answer; reader?:never; references?:never; retry?:never}
-  | {retry:Retry; reader?:never; references?:never; answer?:never};
+  | {reader?:DraftReader; references?:readonly AuthoredReference[]; passage?:never; answer?:never; retry?:never}
+  | {passage:SelectedPassage; reader?:never; references?:never; answer?:never; retry?:never}
+  | {answer:Answer; reader?:never; references?:never; passage?:never; retry?:never}
+  | {retry:Retry; reader?:never; references?:never; passage?:never; answer?:never};
 
 export type Message = Readonly<{
   references?: readonly AuthoredReference[];
   key: string;
   text: string;
+  passage?: SelectedPassage;
   origin: Origin;
   observedReply: string | null;
   questionAnswer?: Answer;
@@ -53,6 +56,7 @@ export type SavedReply = Readonly<{
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   authored_references?: import("../api/types").AuthoredReferenceInput;
+  selected_passage?: SelectedPassage;
   build_chat_only?: true;
   accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
@@ -229,7 +233,7 @@ export function createConversation(
     if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain" && !unassigned.has(row.key))) return;
     const row = rows.find(item => item.observation === "queued" || item.observation === "held");
     if (!row) return;
-    const {key, origin, text, observedReply, references} = row;
+    const {key, origin, text, observedReply, references, passage} = row;
     const draftReader = readers.get(key);
     readers.delete(key);
     clearDeadline(key);
@@ -241,7 +245,7 @@ export function createConversation(
     if (disposed || active?.key !== key) return;
     try {
       timings.get(key)?.mark("submit");
-      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply, ...(references && {references})}, baseline},
+      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply, ...(references && {references}), ...(passage && {passage})}, baseline},
         abort.signal, preview => {
           if (disposed || active?.key !== key) return;
           const current = rows.find(item => item.key === key)!;
@@ -264,7 +268,7 @@ export function createConversation(
   }
 
   function enqueue(text:string, origin:Origin, observedReply:string|null, submission:Submission, originalKey?:string) {
-    const {reader,answer,retry,references} = submission;
+    const {reader,answer,retry,references,passage} = submission;
     if (disposed || !text.trim()) return null;
     if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
       || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
@@ -275,7 +279,7 @@ export function createConversation(
     // subscribers or waiting for the thread, without opening any source.
     const selected = references?.length && isWorldSelection(references, world)
       ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
-    const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+    const row: Row = {key, ...(selected && {references:selected}), ...(passage && {passage:Object.freeze({...passage})}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
       ...(retry && {retryDiscussion:Object.freeze({...retry})}),
       ...(answer && {questionAnswer:Object.freeze({...answer})})};
     if (!originalKey) timings.set(key, new WorldReplyTiming());

@@ -421,7 +421,10 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
             f"""SELECT turn_id,conversation_id,sequence,status,{repo.delivery_status_sql()} AS delivery_status,user_text,assistant_text,idempotency_key,
-                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,{statement_access.MESSAGE_ACCESS}{presentation}
+                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,
+                CASE WHEN t.graph_context_execution #>> '{{policy,action,intent,working_text,chat_about_selection}}' = 'true'
+                    THEN t.graph_context_execution #> '{{policy,action,intent,working_text}}' END AS discussion_selection,
+                {statement_access.MESSAGE_ACCESS}{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
             ORDER BY sequence DESC LIMIT %s""",
@@ -467,6 +470,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             for key in ("sequence", "status", "user_text", "assistant_text")
         }
         message["turn_id"] = str(row["turn_id"])
+        if selection := row.get("discussion_selection"):
+            message["selected_passage"] = {"title": selection["title"], "text": selection["selection"]}
         edge = lineage.get(row["turn_id"])
         if edge and (edge["root_id"] is not None or edge["successor_id"] is not None):
             message["retry_lineage"] = {
@@ -707,6 +712,9 @@ def _turn_row(turn, world, conversation, delivery):
         "assistant_text": turn.assistant_text,
         "reply_object": _reply_object(turn, world, conversation),
     }
+    from .selected_passage import selected_passage
+    if passage := selected_passage(turn):
+        row["selected_passage"] = passage
     captured = reference_input(turn)
     if captured is not None:
         row["authored_references"] = captured.model_dump(mode="json", by_alias=True)
