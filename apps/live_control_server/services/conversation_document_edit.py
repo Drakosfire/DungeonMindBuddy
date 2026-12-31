@@ -571,7 +571,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 name="edit_document", effort="low", validate=lambda raw: (caret.BuildArguments.model_validate(raw), {}))
             if args.target == "unresolved":
                 return ask_title(_EditQuestion.TARGET)
-            return await caret.command(adapter, turn, args, context, _matches_destination)
+            return await caret.command(adapter, turn, args, context, _matches_destination, action=action)
         owner._authorize(adapter, turn.world_id)
         context["adventure"] = adventure.display()
         if selected:
@@ -597,7 +597,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
             name="edit_document", effort="low", validate=scene_arguments)
         if isinstance(edit, caret.CursorArguments):
-            return await caret.command(adapter, turn, edit, context, _matches_destination)
+            return await caret.command(adapter, turn, edit, context, _matches_destination, action=action)
         if not isinstance(edit, (scene.cards.Insert, scene.cards.Move, scene.cards.FieldEdit)):
             return "Which Adventure card should I use?", None
         return adventure.command(turn, actor, observed, edit)
@@ -696,7 +696,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if result is None:
             return "Do you mean the Adventure or the Build page?", None
         if isinstance(result, caret.CursorArguments):
-            return await caret.command(adapter, turn, result, context, _matches_destination)
+            return await caret.command(adapter, turn, result, context, _matches_destination, action=action)
         if isinstance(result, (scene.cards.Insert, scene.cards.Move, scene.cards.FieldEdit)):
             return adventure.command(turn, actor, observed, result)
         args, patch = result
