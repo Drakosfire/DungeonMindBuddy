@@ -981,6 +981,8 @@ it("plays real retrieval on its own turn and makes the first reply text readable
   expect(screen.getByText("Answer starts here.")).toBeVisible();
   expect(screen.getByText("Retrieval trail").parentElement).not.toHaveAttribute("open");
   const trail = screen.getByText("Retrieval trail");
+  fireEvent.focus(trail);
+  expect(trail.parentElement).not.toHaveAttribute("open");
   fireEvent.click(trail);
   expect(await screen.findByRole("button",{name:"Watchtower"})).toBeVisible();
   await act(async()=>finish());
