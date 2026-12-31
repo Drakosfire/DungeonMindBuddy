@@ -1,8 +1,6 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {getHostedWorldContainer,listWorldContainers} from "../api/liveApi";
 import {useConversationWorld} from "../selectedWorld/SelectedWorldContext";
-import {UnsentMessage} from "./WorldMessageReferences";
-import type {WorldDraft} from "./conversationComposerDrafts";
 import {ConversationComposer} from "./ConversationComposer";
 import {workspaceIntake,type Origin} from "./conversationController";
 
@@ -13,8 +11,6 @@ type Pending={
   drafts:Record<string,string>;
 };
 const empty:Pending={messages:[],drafts:{}};
-const RetainUnsent=createContext<((world:string,texts:WorldDraft[])=>void)|null>(null);
-export const useRetainUnsent=()=>useContext(RetainUnsent);
 const Handoff=createContext<{world:string;pending:Pending;clear:()=>void}|null>(null);
 export const useWorldHandoff=()=>useContext(Handoff);
 
@@ -32,10 +28,6 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
   const [active,setActive]=useState<string|null>(null);
   const [pending,setPending]=useState(empty);
   const [held,setHeld]=useState<string[]>([]);
-  const [unsent,setUnsent]=useState(new Map<string,WorldDraft[]>());
-  const retain=useCallback((world:string,texts:WorldDraft[])=>{
-    if (texts.length) setUnsent(previous=>new Map(previous).set(world,[...previous.get(world)??[],...texts]));
-  },[]);
   const [choices,setChoices]=useState<Candidate[]>();
   const [chosen,choose]=useState<string>();
   const intended=useRef<string|undefined>(undefined);
@@ -116,11 +108,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
   const draftKey="workspace:"+origin.instance;
   const handoff=implicit && destination && pending!==empty
     ? {world:destination,pending,clear:()=>setPending(empty)} : null;
-  const recovered=destination ? unsent.get(destination) : undefined;
   const access=<>
-    {recovered && <details><summary>Unsent messages in this World ({recovered.length})</summary>
-      <p>Kept in this tab until reload.</p>
-      {recovered.map((draft,i)=><UnsentMessage key={i} world={destination!} draft={draft}/>)}</details>}
     {held.length>0 && <details><summary>Unsent messages without a World ({held.length})</summary>
       {held.map((text,i)=><p key={i}>{text}</p>)}</details>}
     {discovering && <section aria-label="World conversation"
@@ -148,6 +136,6 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     </section>}
   </>;
   return <Handoff.Provider value={handoff}>
-    <RetainUnsent.Provider value={retain}>{children(destination,access,discovering,startDiscovery)}</RetainUnsent.Provider>
+    {children(destination,access,discovering,startDiscovery)}
   </Handoff.Provider>;
 }

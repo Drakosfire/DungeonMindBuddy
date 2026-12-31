@@ -14,6 +14,8 @@ Follow [G0](GOALS-conversation-experience.md) even during startup, navigation an
 
 If delivery fails, distinguish text held locally, an uncertain dispatch and a verified failure. Preserve the message, support cancellation of pending delivery and disclose any reload limitation. Never present local status as Buddy prose. Keep unavailable recovery records isolated from new messages and library actions.
 
+When Buddy confirms a Send was refused or retires an unsent queue, it holds that text in the same account, World, and browser tab. The holder survives reload and stays collapsed beside the transcript. **Use as draft** opens the text for editing while preserving a newer composer draft. Only an explicit Send submits it. Accepted and uncertain turns keep their existing exact-receipt recovery.
+
 ## Where the conversation belongs
 
 [The shared World dock](DESIGN-unified-world-conversation.md#conversation-on-every-page) belongs on every signed-in Buddy page. The composer has one primary Send action. The surface may supply an active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.
