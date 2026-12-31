@@ -282,3 +282,20 @@ worker, allow 60 seconds to unwind, then bound termination and kill waits
 to ten seconds each. Check removal receipts and outer lab teardown even
 on failure. Never treat a timeout as a closed member. Verify the gate
 receipt and browser again after auditing the previous members.
+
+## Elderwyld · borderline Action supplement
+
+Use [agency_borderline.py](agency_borderline.py) with the private B04 runner.
+Keep the original 52 positions separate. Bind open and cancelled to the BP54
+four-exchange prefix and its six-exchange continuation after cancelling.
+Use Right Action 8, 9 and 2 for saved-correction, after-save and new-recap.
+Use the passage suggestion prefix from Grounded Recall for open-passage.
+Change only the final utterance. Keep the observed Domain and original menu.
+Do not send the expected label, probe key or anchor. Share one observed ballot
+between policies. Count duplicates by paired history and report both strata.
+
+Score exact effective Action, including the independent suggestion veto.
+Report newly selected writes on non-writing requests, lost passes, recovered
+edits, ties, vote coverage, provider latency and cost. Measure only Action.
+A write selection is exposure, not a persisted edit. No side effects here.
+Report previous development examples separately from the fresh transfer set.
