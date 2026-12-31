@@ -510,7 +510,7 @@ to admitted event classifications, role names and directed edges using
 campaign and evidence IDs. A group is a navigation aid only. It cannot
 establish PC identity, transfer inventory or authorize a record. No
 anchor strings are exposed. The caller must supply the authorized event
-catalogue and role names from the same snapshot. Chronology API and UI
+catalogue and role names from the same snapshot. Chronology UI
 wiring remain pending. The private replay matched 64 multi-event identity
 groups across 784 events, including non-character subjects.
 
@@ -797,3 +797,10 @@ removes it from both indexes. No ownership, adjacency or participation
 follows. Deploy the relation reader before appending reviews. Older readers
 cannot decode this journal even after withdrawal. Use a compatible image
 for rollback. See tests/test_corpus_relations.py.
+
+Chronology responses carry reviewed_event_groups as pairs of role IDs
+and event IDs. Only admitted whole actor and target occurrences with
+matching event classification, name, edge, scope and evidence qualify.
+Guests get no groups. The App uses the active binding under repeatable
+read without a write lock. Clients must still intersect these IDs with
+their current graph and never interpret a group as a new assertion.

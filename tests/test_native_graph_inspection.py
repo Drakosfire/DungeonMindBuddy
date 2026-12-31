@@ -2920,3 +2920,33 @@ def test_parsed_revision_pool_reuses_exact_content_and_evicts_least_recent_pin()
     assert pool._parse_using(b, object) is not results[1]
     assert pool._parse_using(stored("space:a", "rev:a", "[]"), object) is not results[0]
     assert len(pool._entries) == 2
+
+
+def test_chronology_passes_only_admitted_events_to_same_binding(monkeypatch):
+    from contextlib import nullcontext
+    from application_state.content import pages
+    from application_state.ingest import role_publication
+
+    pin = SimpleNamespace(managed_world_id="w", native_world_id="n", binding_version=3)
+    owner = SimpleNamespace(auth_method="hosted_owner")
+    guest = SimpleNamespace(auth_method="hosted_guest")
+    def edge(identifier, mode="observed_event"):
+        return SimpleNamespace(
+            assertion_id=identifier, predicate="dnd5e:associated_with",
+            metadata=SimpleNamespace(claim_mode="dungeonbuddy.claim:" + mode),
+        )
+    assertions = [edge("visible"), edge("hidden"), edge("report", "belief")]
+    listing = SimpleNamespace(admitted_assertion_ids=("visible", "report"))
+    calls = []
+    def groups(*args):
+        calls.append(args)
+        return [(["r1", "r2"], ["e1", "e2"])]
+    monkeypatch.setattr(pages, "page_read_snapshot", lambda: nullcontext("db"))
+    monkeypatch.setattr(role_publication, "reviewed_events", groups)
+    assert service._reviewed_events(pin, guest, listing, assertions) == []
+    assert service._reviewed_events(pin, owner, listing, assertions[1:]) == []
+    assert not calls
+    assert service._reviewed_events(pin, owner, listing, assertions) == [
+        (["r1", "r2"], ["e1", "e2"])
+    ]
+    assert calls == [("db", "w", "n", 3, assertions[:1])]

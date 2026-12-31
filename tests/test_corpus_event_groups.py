@@ -1,3 +1,5 @@
+import pytest
+from dungeonmind.application.vnext.frozen_json import freeze_json_value
 from types import SimpleNamespace as NS
 from graph_memory.extraction.corpus_reader.event_groups import event_groups
 from graph_memory.extraction.corpus_reader.identity import (
@@ -9,7 +11,8 @@ from graph_memory.extraction.corpus_reader.identity import (
 from graph_memory.extraction.corpus_reader.role_graph import Endpoint, project
 
 
-def test_only_live_reviewed_roles_with_authorized_evidence():
+@pytest.mark.parametrize("freeze", [dict, freeze_json_value])
+def test_only_live_reviewed_roles_with_authorized_evidence(freeze):
     endpoints = []
     decisions = []
     assertions = []
@@ -33,8 +36,13 @@ def test_only_live_reviewed_roles_with_authorized_evidence():
             evidence_ref_ids=[proof],
             domain_metadata=[
                 NS(
-                    payload=dict(
-                        schema="dmb_corpus_topology_v1", kind="role", role=role, index=0
+                    payload=freeze(
+                        dict(
+                            schema="dmb_corpus_topology_v1",
+                            kind="role",
+                            role=role,
+                            index=0,
+                        )
                     )
                 )
             ],
