@@ -492,9 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
-    cycle = mode in ("cycle", "cycle_v1")
+    cycle = mode in ("cycle", "cycle_v1", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -698,7 +698,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     link_refs[a.subject_entity_id, a.value.entity_id] = set(a.metadata.evidence_ref_ids)
         assert {claims[x]: len(refs) for x, refs in summary_refs.items()} == {"A1": 1, "A2": 2}
         for x, meta, y in directed:
-            expected = summary_refs[x] | summary_refs[y] if meta["kind"] == "proposal" and mode=="cycle" else summary_refs[x]
+            expected = summary_refs[x] | summary_refs[y] if meta["kind"] == "proposal" and mode!="cycle_v1" else summary_refs[x]
             assert link_refs[x,y] == expected
         assert sorted((claims[x], claims[y]) for x, meta, y in directed
                       if meta["kind"] == "proposal") == [("A1","A2"), ("A2","A1")]
@@ -707,7 +707,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert set(snapshot.claims) == set(claims)
         assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
                    for x,meta,y in directed if meta["kind"]=="role")
-        if mode == "cycle":
+        if mode in ("cycle", "dependent_refresh"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
             pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
@@ -723,6 +723,53 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 gap, = evidence_gaps(conn, world=space, native_world=binding.native_world_id,
                                      version=binding.binding_version)
                 assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
+        if mode in ("dependent_refresh", "title_refresh"):
+            from application_state.errors import ApplicationStateConflictError
+            monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+            prior = graph()
+            assert document_readiness.request_processing(**request).work_id == job.work_id
+            if mode == "dependent_refresh":
+                with pytest.raises(ApplicationStateConflictError, match="evidence review"):
+                    document_readiness.request_processing(**{**request, "request_id":uuid4()})
+                assert graph() == prior
+            for title in ("Fin and Ash", "Ash and Fin"):
+                before = pages.snapshot_page(doc, world_id=space)
+                updated = pages.update_page(doc, world_id=space,
+                    expected_revision=before.page.object_revision, title=title)
+                current = {**request, "expected_revision":updated.page.object_revision,
+                           "request_id":uuid4()}
+                with pytest.raises(ApplicationStateConflictError):
+                    document_readiness.request_processing(**{**current, "subject":"other"})
+                if mode == "dependent_refresh":
+                    with pytest.raises(ApplicationStateConflictError, match="evidence review"):
+                        document_readiness.request_processing(**current)
+                    assert graph() == prior
+                    return
+                refreshed = document_readiness.request_processing(**current)
+                assert refreshed.work_id != job.work_id and refreshed.completed
+                assert graph() == prior
+                assert ops.get_operation(refreshed.work_id)["run_id"] == str(ops.get_operation(job.work_id)["operation_id"])
+                assert document_readiness.request_processing(**current) == refreshed
+                assert not read_publication_candidates(refreshed.work_id)
+                from apps.live_control_server.services.document_receipts import read_receipts
+                receipt = read_receipts(space, doc, "owner", current["request_id"], defer_support=True)
+                assert receipt["current_revision"]
+                assert receipt["receipt"]["state"] == "completed"
+                assert receipt["receipt"]["publication"] == "published"
+                assert receipt["receipt"]["revision"] == updated.page.object_revision
+                assert len(calls) == 1
+            # Changing the text must still reserve real work.
+            state = pages.snapshot_page(doc, world_id=space)
+            edited, revision = pages.commit_page(doc,"Fin may be a ghost.\nFin knows Ash.\nNew text.\n",
+                world_id=space,expected_revision=state.page.object_revision,
+                expected_working_copy_revision=state.working_copy_revision)
+            new = document_readiness.request_processing(**{**request, "request_id":uuid4(),
+                "expected_revision":edited.page.object_revision, "expected_content_sha256":revision.content_sha256})
+            assert not new.completed
+            assert worker_entry.read_markdown_import(tmp_path,new)
+            assert len(calls)==2
+            assert len(graph().claims)==2
+            return
         # A review waiting for the binding lock must observe a concurrent page edit.
         from concurrent.futures import ThreadPoolExecutor
         import time
@@ -871,7 +918,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             statement("A1", evidence=["W2.1"], entities=["Fin"], proposition="Ash knows Fin.")]})
     monkeypatch.setattr(corpus_worker,"respond",edited)
     assert worker_entry.read_markdown_import(tmp_path,replacement)
-    assert len(calls)==2
+    # Restored text can reuse an exact authorized answer. It cannot reuse
+    # the retired graph publication, evidence or identity decisions.
+    assert len(calls)==(1 if mode=="restore_bytes" else 2)
     fresh=graph()
     assert not fresh.mentions and not fresh.mentioned_by
     assert not fresh.identities
@@ -880,6 +929,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert new_role.endpoint.occurrence.surface==fin.occurrence.surface
     assert new_role.endpoint.occurrence.fingerprint!=fin.occurrence.fingerprint
     assert new_role.endpoint.role_object!=fin.role_object
+    assert new_role.endpoint.evidence != fin.evidence
     assert visible(fin)==[[],[]]
     assert visible(new_role.endpoint)==original
 

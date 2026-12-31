@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from psycopg import Connection
@@ -239,6 +239,18 @@ def schedule_verified_page(
             raise ApplicationStateConflictError("Saved page or processing target changed")
         if session is None:
             validate_worldbuilding_class(saved.metadata.document_class)
+        from .processing_operation import metadata_publication, acknowledge_publication
+        prior_run, metadata_only = None, False
+        if request_id and subject and binding and recap_binding:
+            prior_run, metadata_only = metadata_publication(
+                conn, world_id, document_id, subject, binding, profile, session, recap_binding[1], request_id
+            )
+            if prior_run:
+                from .role_publication import _snapshot, _gaps
+                with conn.cursor() as cur:
+                    snapshot = _snapshot(cur, world_id, *recap_binding, document=document_id)
+                if not snapshot[2] or _gaps(world_id, *snapshot):
+                    raise ApplicationStateConflictError("Prior publication needs evidence review")
         eligible = conn.execute(
             """UPDATE content.page_metadata m
                SET ready_object_revision = %s, ready_context_sha256 = i.target_sha256
@@ -263,6 +275,9 @@ def schedule_verified_page(
         elif validate_new is not None:
             validate_new()
         reserve(conn, work, expected_revision, session, request_id, subject, binding, profile)
+        if metadata_only:
+            acknowledge_publication(conn, work, prior_run)
+            return replace(work, completed=True)
         return work
 
 

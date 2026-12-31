@@ -5,6 +5,7 @@ import re
 from psycopg.rows import dict_row
 
 from application_state.content.pages import page_read_snapshot
+from .processing_operation import PUBLICATION_ORIGINS
 
 
 def document(world, document_id):
@@ -30,16 +31,18 @@ def evidence(world, document_id, subject, binding, token, reference):
     """Bound the history window, always including the work selected by the current input view."""
     with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SET LOCAL statement_timeout = '5s'")
-        jobs = cur.execute("""
+        jobs = cur.execute(f"""
             SELECT w.work_id, w.revision_id, w.context_sha256, w.content_sha256, w.reader_version,
                    w.campaign_id, w.scheduled_at, w.completed_at, o.operation_id, o.page_revision,
                    o.session_number, o.profile, o.state, o.run_id, o.attempt_id, o.updated_at,
+                   origin.publication_work_id, origin.publication_revision,
                    i.source_id IS NOT NULL AS current,
                    EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objsubid=1
                       AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
                       AND classid::bigint=lease.key >> 32 & 4294967295
                       AND objid::bigint=lease.key & 4294967295 AND granted) AS leased
             FROM ingest.document_revision_work w LEFT JOIN ingest.processing_operation o USING(work_id)
+            LEFT JOIN ({PUBLICATION_ORIGINS}) origin ON origin.work_id=w.work_id
             CROSS JOIN LATERAL (SELECT hashtextextended('buddy-markdown-reader:' || w.work_id::text,0) AS key) lease
             LEFT JOIN ingest.current_document_ingest_input i ON i.world_id=w.world_id AND i.source_id=w.source_id
                 AND i.revision_id=w.revision_id AND i.context_sha256=w.context_sha256 AND i.reader_version=w.reader_version
@@ -75,7 +78,7 @@ def evidence(world, document_id, subject, binding, token, reference):
             WHERE binding_version=%s AND work_id=ANY(%s) AND (state <> 'published' OR
                 (payload#>>'{binding,native_world_id}'=%s AND
                  COALESCE(payload#>>'{binding,managed_world_id}',%s)=%s))
-        """, (binding.binding_version, [w["work_id"] for w in jobs], binding.native_world_id, world, world)).fetchall()
+        """, (binding.binding_version, [w["publication_work_id"] or w["work_id"] for w in jobs], binding.native_world_id, world, world)).fetchall()
     return jobs, runs, rows
 
 
