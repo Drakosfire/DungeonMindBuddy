@@ -28,6 +28,10 @@ def processing_profile(recap: bool) -> str:
     return f"{WORLDBUILDING_PROFILE_ID}@{WORLDBUILDING_PROFILE_VERSION}"
 
 
+class CorpusProfileRequired(ValueError):
+    """The selected World cannot publish directed corpus links."""
+
+
 def request_processing(
     *, world_id: str, document_id: str, expected_revision: int,
     expected_content_sha256: str, kind: Literal["worldbuilding", "recap"],
@@ -59,7 +63,8 @@ def request_processing(
         if binding_token != recap_ingest_context.recap_binding_token(binding):
             raise ApplicationStateConflictError("World binding changed")
         recap_binding = (binding.native_world_id, binding.binding_version)
-    from .corpus_worker import PROFILE
+    from .corpus_worker import PROFILE, supports_topology
+    validate_new = None
     import os
     active = os.environ.get("DMB_CORPUS_READER") == "v1.1"
     profile = processing_profile(kind == "recap")
@@ -67,10 +72,15 @@ def request_processing(
         from dataclasses import asdict
         from . import automatic_record_document as records
         from ..integrations.dungeonmind import native_registry_source as native
-        if records.current(native.repository(), asdict(binding)) is not None:
+        repo = native.repository()
+        head = records.current(repo, asdict(binding))
+        if head is not None:
             profile = PROFILE
+            if not supports_topology(repo, binding.native_world_id, head):
+                def validate_new():
+                    raise CorpusProfileRequired("Upgrade the World profile before extraction")
     return schedule_verified_page(
-        request_id=request_id, subject=subject, binding=binding_token, profile=profile,
+        request_id=request_id, subject=subject, binding=binding_token, profile=profile, validate_new=validate_new,
         world_id=world_id, document_id=UUID(document_id), expected_revision=expected_revision,
         expected_content_sha256=expected_content_sha256, campaign_id=campaign_id, session=session,
         recap_binding=recap_binding, validate_worldbuilding_class=_validate_worldbuilding_class,

@@ -223,3 +223,12 @@ def test_oversize_and_duplicate_proposals_do_not_drop_valid_claims():
         ("A2", "evidence_limit", None),
         ("A2", "unavailable_endpoint", 0),
     ]
+
+
+def test_placeholder_entities_keep_original_record_and_role_index():
+    record = statement("A1", entities=[" ? ", "unknown", "NONE", "Fin"])
+    claim = BoundClaim(Finding("A1", record, ("W2.1",), (), ()), {"W2.1": "ev"})
+    ops = compile_doc(claim, session=None).operations
+    assert payload(ops[0].facts[1].metadata)["record"] == record
+    edge, = [op for op in ops if isinstance(op, wk.CreateRelationship)]
+    assert payload(edge.metadata)["index"] == 3

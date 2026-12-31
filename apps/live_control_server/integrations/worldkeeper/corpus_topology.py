@@ -107,7 +107,9 @@ def _compile(
         objects.append(wk.CreateObject(key, tuple(facts)))
         base = obj.facts[0].metadata
         for role, index, label in _roles(f.record):
-            if not label.strip() or label == "?":
+            if label.strip() in {"", "?"} or (
+                role == "about" and label.strip().lower() in {"none", "unknown"}
+            ):
                 continue
             target = _key(key, role, index)
             meta = _qualified(

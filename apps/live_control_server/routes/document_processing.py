@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 from application_state.ingest.processing_operation import lookup
 from apps.live_control_server.services import hosted_auth
-from apps.live_control_server.services.document_readiness import request_processing
+from apps.live_control_server.services.document_readiness import CorpusProfileRequired, request_processing
 from apps.live_control_server.services.recap_ingest_context import RecapIngestContextError
 
 router = APIRouter()
@@ -73,6 +73,8 @@ def process(request: Request, body: ProcessingRequest):
             kind=body.kind, campaign_id=body.campaign_id, session=body.session,
             request_id=body.request_id, binding_token=body.binding, subject=subject,
         )
+    except CorpusProfileRequired as exc:
+        raise HTTPException(409, "Upgrade the World profile to support relationships before extraction.") from exc
     except ApplicationStateValidationError as exc:
         raise HTTPException(422, "Check the document classification and target.") from exc
     except (ApplicationStateConflictError, RecapIngestContextError) as exc:

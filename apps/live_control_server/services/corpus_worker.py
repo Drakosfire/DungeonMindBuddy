@@ -176,6 +176,14 @@ def _read(work, operation, active, earlier, current, manifest, verify):
         raise
 
 
+def supports_topology(repo, space, head):
+    _, profile = native.descriptors(repo, space, head.revision_id)
+    return any(
+        p.term == "dnd5e:associated_with" and "entity_ref" in p.allowed_value_kinds
+        for p in profile.predicates
+    )
+
+
 def process(root, work, saved, operation, current):
     if operation["state"] in {"finished", "failed"} or not current():
         return False
@@ -218,16 +226,8 @@ def process(root, work, saved, operation, current):
         return finish()
     if expected is None or "layout" in expected:
         head = document.current(repo, binding)
-        _, profile = native.descriptors(
-            repo, binding["native_world_id"], head.revision_id
-        )
-        if not any(
-            p.term == "dnd5e:associated_with" and "entity_ref" in p.allowed_value_kinds
-            for p in profile.predicates
-        ):
-            raise ValueError(
-                "Corpus topology needs a relationship-capable World profile"
-            )
+        if not supports_topology(repo, binding["native_world_id"], head):
+            raise ValueError("Corpus topology needs a relationship-capable World profile")
     active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
     result = _read(work, operation, active, earlier, current, manifest, verify)
     holds = [asdict(h) for h in result.admission.holds]

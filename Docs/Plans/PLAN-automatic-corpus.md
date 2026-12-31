@@ -254,3 +254,11 @@ Keep corpus role names visible in scoped assertion readback but exclude them
 from ordinary automatic identity candidates. Identical labels on an existing
 character and a statement occurrence do not make two characters. Check both
 the same-name collision test and the reserved worker record readback.
+
+New reservations on an incompatible record profile return HTTP 409 before
+queuing. Use the existing World profile transition to enable relationships.
+Existing reservations keep their pinned reader and unversioned assessments
+drain through their original layout. The worker rechecks the profile before
+starting a new plan. Placeholder reference names retain their original
+record and indexes without creating named objects. Recap roles can express
+an unknown participant and remain scoped occurrences.
