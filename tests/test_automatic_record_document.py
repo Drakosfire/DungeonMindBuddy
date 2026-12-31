@@ -992,6 +992,16 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert scheduler.scan(tmp_path) == 0
                 assert len(attempts) == 1 and len(lost) == 4
             if mode == "repair_interrupted":
+                # An unselected blank recap can change owners without changing the request.
+                original_window = scheduler._window
+                def extra_owner(*args):
+                    a, earlier, owners, subject = original_window(*args)
+                    return a, earlier, {**owners, "unselected":space}, subject
+                with monkeypatch.context() as patch:
+                    patch.setattr(scheduler, "_window", extra_owner)
+                    with pytest.raises(ValueError, match="publication identity changed"):
+                        scheduler._process(tmp_path, scheduler.document_work.current_markdown_reader_work(space, job.source_id), bound, {new_claim})
+                assert len(attempts) == 1
                 state = pages.snapshot_page(earlier_doc, world_id=space)
                 pages.commit_page(earlier_doc,"Earlier statement retracted. Again. Third edit.\n",
                     world_id=space, expected_revision=state.page.object_revision,

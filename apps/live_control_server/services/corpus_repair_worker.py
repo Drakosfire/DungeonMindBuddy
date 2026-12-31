@@ -166,10 +166,14 @@ def _process(root, work, binding, retired):
             conn, binding, work.work_id, refreshed, owners, retired
         )
     check_native()
+    identity = repair.publication_identity(
+        binding, work.work_id, plan, refreshed, owners, retired
+    )
+    marker = {"repair_inputs": inputs, "publication_identity": identity}
     if pending is None:
-        worker.journal.save_publication_assessment(
-            work.work_id, key, {"repair_inputs": inputs}
-        )
+        worker.journal.save_publication_assessment(work.work_id, key, marker)
+    elif pending != marker:
+        raise ValueError("Repair publication identity changed")
     identity, key, _ = repair.publish_batches(
         root, repo, binding, work.work_id, plan, refreshed, owners, authorize, retired
     )

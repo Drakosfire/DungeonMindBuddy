@@ -163,17 +163,8 @@ def _passage_pins(passages):
     return sources, lines
 
 
-def publish_batches(
-    root, repo, binding, work_id, plan, refreshed, owners, authorize, retired
-):
-    """Caller verifies the scoped plan and holds exclusive repair ownership.
-
-    Save every packet before dispatch. A retry replays native receipts even
-    if the original client lost its response. No partial App snapshot.
-    """
-    space = binding["native_world_id"]
-    authorize(refreshed.active.world, space)
-    identity = digest(
+def publication_identity(binding, work_id, plan, refreshed, owners, retired):
+    return digest(
         [
             "repair-v1",
             sorted(retired),
@@ -186,6 +177,19 @@ def publish_batches(
             _passage_pins(refreshed.passages),
         ]
     )
+
+
+def publish_batches(
+    root, repo, binding, work_id, plan, refreshed, owners, authorize, retired
+):
+    """Caller verifies the scoped plan and holds exclusive repair ownership.
+
+    Save every packet before dispatch. A retry replays native receipts even
+    if the original client lost its response. No partial App snapshot.
+    """
+    space = binding["native_world_id"]
+    authorize(refreshed.active.world, space)
+    identity = publication_identity(binding, work_id, plan, refreshed, owners, retired)
     receipts = list(plan.retained)
     additions = []
     admissions = {}
