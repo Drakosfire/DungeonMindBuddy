@@ -28,6 +28,20 @@ def _decision(identifier, body):
     )
 
 
+def lock_binding(cur, binding):
+    # Serialize competing writes on the binding, including a simultaneous rebind.
+    cur.execute(
+        """
+        SELECT 1 FROM workspace.world_native_binding
+        WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
+          AND status='active' FOR UPDATE
+    """,
+        binding,
+    )
+    if cur.fetchone() is None:
+        raise ValueError("Stale world binding")
+
+
 def replay(conn, *, world, native_world, version, current, additions=(), endpoints=()):
     """Append one atomic batch and return only assignments to current occurrences."""
     binding = (world, native_world, version)
@@ -39,17 +53,7 @@ def replay(conn, *, world, native_world, version, current, additions=(), endpoin
     ):
         raise ValueError("Foreign world")
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
-        # Serialize competing writes on the binding, including a simultaneous rebind.
-        cur.execute(
-            """
-            SELECT 1 FROM workspace.world_native_binding
-            WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
-              AND status='active' FOR UPDATE
-        """,
-            binding,
-        )
-        if cur.fetchone() is None:
-            raise ValueError("Stale world binding")
+        lock_binding(cur, binding)
         cur.execute(
             """
             SELECT identifier, payload FROM ingest.role_decision

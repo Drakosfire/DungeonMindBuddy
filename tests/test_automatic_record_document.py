@@ -600,6 +600,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     if mode=="cycle":
         withdrawn=graph(Decision("withdraw-ghost",mention,None,"review",("ghost",)))
         assert not withdrawn.mentioned_by and withdrawn.identities==approved.identities
+        history, = withdrawn.mentions[fin.claim]
+        assert history.assignment.disposition == "withdrawn" and history.assignment.identity is None
     if mode == "cycle":
         rows = list(read_publication_candidates(job.work_id).values())
         assert len(rows)==4 and all(r.state=="published" for r in rows)
@@ -628,6 +630,23 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert set(snapshot.claims) == set(claims)
         assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
                    for x,meta,y in directed if meta["kind"]=="role")
+        # A review waiting for the binding lock must observe a concurrent page edit.
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        with ThreadPoolExecutor(max_workers=1) as pool, psycopg.connect(application_state_dsn) as waiting:
+            with psycopg.connect(application_state_dsn) as editor:
+                editor.execute("SELECT 1 FROM workspace.world_native_binding WHERE world_id=%s FOR UPDATE", (space,))
+                pending = pool.submit(current_graph, waiting, world=space,
+                                      native_world=binding.native_world_id, version=binding.binding_version)
+                deadline = time.monotonic() + 10
+                while not editor.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))",
+                                         (waiting.info.backend_pid,)).fetchone()[0]:
+                    assert time.monotonic() < deadline
+                    time.sleep(0.02)
+                pages.commit_page_in_transaction(editor, doc, "Changed.\n", world_id=space,
+                    expected_revision=saved.page.object_revision,
+                    expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
+            assert not pending.result(timeout=10).roles
         return
     (row,) = read_publication_candidates(job.work_id).values()
     assert row.state == "published" and row.candidate_id.startswith("objects:")

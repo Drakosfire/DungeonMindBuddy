@@ -7,7 +7,7 @@ from graph_memory.extraction.corpus_reader.role_graph import (
     project,
     reviewable,
 )
-from .role_decisions import replay
+from .role_decisions import lock_binding, replay
 from .document_work import _CURRENT_INPUT
 
 
@@ -59,6 +59,7 @@ def current_graph(conn, *, world, native_world, version, additions=()):
     these indexes to clients or use them to authorize a graph operation.
     """
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
+        lock_binding(cur, (world, native_world, version))
         cur.execute(
             f"""
             WITH pins AS (
