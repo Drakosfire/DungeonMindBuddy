@@ -253,3 +253,26 @@ def test_occurrence_world_review_preserves_local_peers_without_extending_authori
     ):
         with pytest.raises(ValueError, match="World reference"):
             view(link=invalid)
+
+
+def test_same_anchor_occurrence_review_does_not_expand_either_group():
+    w = Occurrence(RoleKey("book", "1", "about", 0), "world", None, "w", "Fin")
+    peer = replace(w, key=replace(w.key, local_id="2"), fingerprint="other")
+    a = replace(w, campaign="one", fingerprint="a")
+    b = replace(peer, campaign="one", fingerprint="b")
+    rows = (w, peer, a, b)
+    endpoints = [
+        Endpoint("c" + o.fingerprint, "r" + o.fingerprint, o, ("source",))
+        for o in rows
+    ]
+    decisions = [
+        Decision("pub", w, "Fin", "seed"),
+        Decision("other", peer, "Fin", "book"),
+        Decision("a", a, "Fin", "named episode", (), "pub", "Fin"),
+        Decision("b", b, "Fin", "later"),
+    ]
+    g = project(endpoints, resolve(rows, decisions))
+    assert g.world_role_pairs(campaign="one") == ((g.roles["ra"], g.roles["rw"]),)
+    for identity, links in g.identities.items():
+        assert len(links) == 2
+        assert g.related_roles(identity, campaign="one") == links
