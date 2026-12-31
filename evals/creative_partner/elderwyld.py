@@ -53,3 +53,15 @@ def _groups(rows, quick):
         )
         for keys in (QUICK if quick else suite.GROUPS)
     )
+
+
+def build_page(question: str, page: dict):
+    """Append-only Build probe. The original Home denominator stays frozen."""
+    if (sha256(question.encode()).hexdigest() != "504451c16f9e74926886b828ad98a55cec6587a23e0a8089dbaebe341a5acc35"
+            or page["revision"] != 35
+            or page["sha256"] != "dd237f8b3ee41a2d47882fe0774f0c41bbf2e3aef12804bec773ca4aa69b890b"
+            or sha256(page["markdown"].encode()).hexdigest() != page["sha256"]
+            or question.split('"')[1] not in page["markdown"]):
+        raise ValueError("Creative Partnership Build probe requires the original question and saved outline")
+    return dict(id="BP1", key="BP1", group="BP1", page="Build", message=question,
+                arm="control", variant="standard", reload=True)
