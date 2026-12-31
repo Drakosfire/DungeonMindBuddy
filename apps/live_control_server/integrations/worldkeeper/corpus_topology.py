@@ -237,6 +237,42 @@ def _object_groups(findings, limit):
     return groups
 
 
+def _proposal_batches(key, sources, external, index, limit):
+    # A source can span groups. Restrict its links to the exact pairs in
+    # each group so a repeated target cannot cause a second write.
+    def pack(pairs):
+        links = {}
+        for x, y in pairs:
+            links.setdefault(x, []).append(y)
+        targets = frozenset(y for _, y in pairs)
+        return Batch(
+            "proposals:" + _key("pairs-v2", key, pairs),
+            tuple(replace(index[x], related=tuple(ys)) for x, ys in links.items()),
+            targets,
+            True,
+            tuple(index[y] for y in sorted(targets)),
+        )
+
+    pairs = []
+    seen = set()
+    for source in sources:
+        for other in sorted(external.intersection(source.related)):
+            target = index[other]
+            aliases = set(
+                source.current + source.earlier + target.current + target.earlier
+            )
+            if len(aliases) > limit:
+                raise ValueError("Proposal support exceeds limit")
+            if len(seen | aliases) > limit:
+                yield pack(pairs)
+                pairs = []
+                seen = set()
+            pairs.append((source.local_id, other))
+            seen.update(aliases)
+    if pairs:
+        yield pack(pairs)
+
+
 def plan_batches(
     findings: tuple[Finding, ...], limit: int, *, legacy=False
 ) -> tuple[Batch, ...]:
@@ -256,19 +292,7 @@ def plan_batches(
                     Batch("proposals:" + k, sources, external, True, legacy=True)
                 )
                 continue
-            # Bound the union per pair. Keep endpoint receipts independent of order.
-            for source in sources:
-                for other in sorted(external.intersection(source.related)):
-                    pair = Batch(
-                        "proposals:" + _key("pair-v2", k, source.local_id, other),
-                        (source,),
-                        frozenset([other]),
-                        True,
-                        (index[other],),
-                    )
-                    if len(pair.aliases) > limit:
-                        raise ValueError("Proposal support exceeds limit")
-                    pending.append(pair)
+            pending.extend(_proposal_batches(k, sources, external, index, limit))
     return tuple(creates + pending)
 
 

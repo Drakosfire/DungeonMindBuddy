@@ -492,8 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
+    cycle = mode in ("cycle", "cycle_v1")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -566,16 +567,26 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert "SECRET" not in req["input"]
         assert "Earlier documents\nW1.1 Fin may be a ghost." in req["input"]
         assert "Current document\nW2.1 Fin may be a ghost." in req["input"]
-        if mode == "cycle":
+        if cycle:
             return response({"brief":"Fin", "assertions":[
                 statement("A1", evidence=["W2.1"], links=["A2"]),
-                statement("A2", evidence=["W2.2"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
+                statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
         return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
-    if mode == "cycle":
+    if cycle:
         from apps.live_control_server.integrations.worldkeeper import corpus_topology
         groups = corpus_topology._object_groups
-        monkeypatch.setattr(corpus_topology, "_object_groups", lambda findings, limit: groups(findings, 1))
+        monkeypatch.setattr(corpus_topology, "_object_groups", lambda findings, limit: groups(findings, 2))
+        if mode == "cycle_v1":
+            run = str(ops.get_operation(job.work_id)["operation_id"])
+            plan = corpus_worker.digest([corpus_worker.PROFILE, run, binding.binding_version, "expected"])
+            keys = [corpus_topology._key("corpus-batch-v1", [x], [y])
+                    for x,y in (("A1","A2"), ("A2","A1"))]
+            corpus_worker.journal.save_publication_assessment(job.work_id, plan, {
+                "layout":"topology-v1",
+                "keys":[prefix+k for prefix in ("objects:", "proposals:") for k in keys],
+                "reviews":corpus_worker.editorial.digest({}),
+            })
     with monkeypatch.context() as patch:
         def lost(*args,**kwargs):
             raise ConnectionError("lost app response")
@@ -585,7 +596,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     original_manifest=corpus_worker._manifest
     def changed_history(*args):
         raise ValueError("Corpus history changed")
-    if mode != "cycle":
+    if not cycle:
         monkeypatch.setattr(corpus_worker, "_manifest", changed_history)
     assert worker_entry.read_markdown_import(tmp_path,job)
     assert len(calls)==1
@@ -604,7 +615,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert not evidence_gaps(conn, world=space, native_world=binding.native_world_id,
                                  version=binding.binding_version)
     snapshot = graph()
-    assert len(snapshot.roles) == (2 if mode == "cycle" else 1)
+    assert len(snapshot.roles) == (2 if cycle else 1)
     fin = next(link.endpoint for link in snapshot.roles.values()
                if link.endpoint.occurrence.surface == "Fin")
     decision = Decision("test-fin",fin.occurrence,"entity/Fin","review")
@@ -623,12 +634,12 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert cited.mentions[fin.claim][0].evidence==fin.evidence
     with pytest.raises(ValueError,match="Stale occurrence"):
         graph(Decision("wrong",changed(mention,surface="ghoul"),"type/ghoul","bad"))
-    if mode=="cycle":
+    if cycle:
         withdrawn=graph(Decision("withdraw-ghost",mention,None,"review",("ghost",)))
         assert not withdrawn.mentioned_by and withdrawn.identities==approved.identities
         history, = withdrawn.mentions[fin.claim]
         assert history.assignment.disposition == "withdrawn" and history.assignment.identity is None
-    if mode == "cycle":
+    if cycle:
         rows = list(read_publication_candidates(job.work_id).values())
         assert len(rows)==4 and all(r.state=="published" for r in rows)
         assert len([r for r in rows if r.candidate_id.startswith("proposals:")])==2
@@ -637,6 +648,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         ids = [obj["durable_object_id"] for r in rows for obj in r.payload["result"]["object_results"]]
         assert len(set(ids)) == len(ids) == 4
         claims, names, directed = {}, {}, []
+        summary_refs, link_refs = {}, {}
         for obj in ids:
             identities, assertions, _ = reader._subject(obj)
             if not any(a.predicate == "dnd5e:summary" for a in assertions):
@@ -644,11 +656,17 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             for a in assertions:
                 if a.predicate == "dnd5e:summary":
                     claims[obj] = a.metadata.domain_metadata[0].payload["local_id"]
+                    summary_refs[obj] = set(a.metadata.evidence_ref_ids)
                 if a.predicate == "dnd5e:name":
                     names[obj] = a.value.value
                 if a.predicate == "dnd5e:associated_with":
                     assert a.metadata.evidence_ref_ids
                     directed.append((a.subject_entity_id, a.metadata.domain_metadata[0].payload, a.value.entity_id))
+                    link_refs[a.subject_entity_id, a.value.entity_id] = set(a.metadata.evidence_ref_ids)
+        assert {claims[x]: len(refs) for x, refs in summary_refs.items()} == {"A1": 1, "A2": 2}
+        for x, meta, y in directed:
+            expected = summary_refs[x] | summary_refs[y] if meta["kind"] == "proposal" and mode=="cycle" else summary_refs[x]
+            assert link_refs[x,y] == expected
         assert sorted((claims[x], claims[y]) for x, meta, y in directed
                       if meta["kind"] == "proposal") == [("A1","A2"), ("A2","A1")]
         assert sorted((claims[x], meta["role"], names[y]) for x, meta, y in directed
@@ -656,6 +674,22 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert set(snapshot.claims) == set(claims)
         assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
                    for x,meta,y in directed if meta["kind"]=="role")
+        if mode == "cycle":
+            earlier_doc = str(page.document_id)
+            before = pages.snapshot_page(earlier_doc, world_id=space)
+            pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
+                expected_revision=before.page.object_revision,
+                expected_working_copy_revision=before.working_copy_revision)
+            assert set(graph().claims) == {fin.claim}
+            _, remaining, _ = reader._subject(fin.claim)
+            assert any(a.predicate == "dnd5e:summary" for a in remaining)
+            assert not any(a.predicate == "dnd5e:associated_with" and
+                           a.metadata.domain_metadata[0].payload["kind"] == "proposal"
+                           for a in remaining)
+            with psycopg.connect(application_state_dsn) as conn:
+                gap, = evidence_gaps(conn, world=space, native_world=binding.native_world_id,
+                                     version=binding.binding_version)
+                assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
         # A review waiting for the binding lock must observe a concurrent page edit.
         from concurrent.futures import ThreadPoolExecutor
         import time
