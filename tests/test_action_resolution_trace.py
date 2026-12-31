@@ -53,7 +53,8 @@ def test_no_editor_rejection_on_edit_call(monkeypatch):
     monkeypatch.setattr(provider_transcript, "application_step", lambda *args: steps.append(args))
     monkeypatch.setattr(caret.placement, "_basis", lambda *a, **kw: object())
 
-    async def missing(*args):
+    async def missing(*args, saved_boundary):
+        assert saved_boundary
         return None
 
     monkeypatch.setattr(caret.placement, "_capture", missing)
