@@ -280,7 +280,9 @@ def test_chat_about_build_selection(application_state_dsn, monkeypatch, tmp_path
     dialogue, _, _ = AgentConversationService().opening_context(turn.world_id, turn.conversation_id)
     assert json.loads(dialogue[0]["content"]) == {"question": question, "quoted_build_selection": row["selected_passage"]}
     from apps.live_control_server.routes.conversation_library import _project_selected_passages
-    _project_selected_passages(SimpleNamespace(headers={"x-buddy-selected-passage": "1"}), [row])
+    _project_selected_passages(SimpleNamespace(headers={
+        "accept": "application/json, application/vnd.buddy.selected-passage-v1+json",
+    }), [row])
     assert row["selected_passage"] == preview["selected_passage"]
     _project_selected_passages(SimpleNamespace(headers={}), [row])
     assert "selected_passage" not in row
