@@ -163,7 +163,8 @@ def require_supported_publication(conn, world, native_world, version, document, 
     """Caller holds the target and binding. Fence cited pages through commit."""
     with conn.cursor(row_factory=tuple_row) as cur:
         try:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT w.work_object_id
                 FROM content.work_object w
                 JOIN content.page_metadata m USING(work_object_id)
@@ -178,15 +179,171 @@ def require_supported_publication(conn, world, native_world, version, document, 
                       AND c.state='published' AND c.kind='source_observation'
                 )
                 ORDER BY w.work_object_id FOR SHARE OF w,m NOWAIT
-            """, (world, run, version))
+            """,
+                (world, run, version),
+            )
         except LockNotAvailable as exc:
-            raise ApplicationStateConflictError("Cited document is being edited") from exc
+            raise ApplicationStateConflictError(
+                "Cited document is being edited"
+            ) from exc
+        snapshot = _snapshot(cur, world, native_world, version, document=document)
+        _lock_sources(
+            cur,
+            world,
+            {
+                d
+                for _, _, m, _ in snapshot[2] or ()
+                for c in m["claims"].values()
+                for d in c["pins"]
+            },
+        )
         snapshot = _snapshot(cur, world, native_world, version, document=document)
         if not snapshot[2] or _gaps(world, *snapshot):
-            raise ApplicationStateConflictError("Prior publication needs evidence review")
+            raise ApplicationStateConflictError(
+                "Prior publication needs evidence review"
+            )
 
 
-def _snapshot(cur, world, native_world, version, document=None):
+def finish_repair(
+    conn, *, world, native_world, version, document, work_id, identity, seal_key
+):
+    """Trusted worker only. Install all recovered batches in one transaction."""
+    from psycopg.types.json import Jsonb
+
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
+        lock_binding(cur, (world, native_world, version))
+        scope = [world, native_world, version, document]
+        sealed = cur.execute(
+            """
+            SELECT receipt->'repair_complete' FROM ingest.document_publication_assessment
+            WHERE work_id=%s AND request_sha256=%s
+        """,
+            (work_id, seal_key),
+        ).fetchone()
+        if (
+            not sealed
+            or not sealed[0]
+            or sealed[0]["scope"] != scope
+            or sealed[0]["identity"] != identity
+        ):
+            raise ValueError("Missing completed repair")
+        retained, retired, additions = (
+            sealed[0][k] for k in ("retained", "retired", "additions")
+        )
+        existing = cur.execute(
+            """
+            SELECT receipt->'corpus_repair_snapshot_v1'
+            FROM ingest.document_publication_assessment
+            WHERE work_id=%s AND request_sha256=%s
+        """,
+            (work_id, identity),
+        ).fetchone()
+        if existing:
+            if not existing[0] or existing[0]["scope"] != [
+                world,
+                native_world,
+                version,
+                document,
+            ]:
+                raise ValueError("Repair receipt scope mismatch")
+            return
+        pins, owners, batches = _snapshot(
+            cur, world, native_world, version, document, work_id
+        )
+        if (
+            not batches
+            or not retired
+            or {gap.claim for gap in _gaps(world, pins, owners, batches)}
+            != set(retired)
+        ):
+            raise ValueError("Stale repair gaps")
+        kept = {}
+        merged = []
+        campaigns = {campaign for _, campaign, _, _ in batches}
+        (campaign,) = campaigns
+        for _, _, manifest, objects in batches:
+            live = {
+                r["client_op_id"]: r["durable_object_id"]
+                for r in objects
+                if r["client_op_id"] in manifest["claims"]
+                and r["durable_object_id"] not in retired
+            }
+            kept.update(live)
+            if live:
+                roles = [r for r in manifest["roles"] if r["claim"] in live]
+                keys = set(live) | {r["locator"] for r in roles}
+                filtered = dict(
+                    manifest,
+                    roles=roles,
+                    claims={k: manifest["claims"][k] for k in live},
+                )
+                merged.append(
+                    [filtered, [r for r in objects if r["client_op_id"] in keys]]
+                )
+        if kept != retained:
+            raise ValueError("Unexpected repair survivors")
+        merged.extend(additions)
+        docs = {d for m, _ in merged for c in m["claims"].values() for d in c["pins"]}
+        docs.update(
+            d for _, _, m, _ in batches for c in m["claims"].values() for d in c["pins"]
+        )
+        _lock_sources(cur, world, docs)
+        pins, owners, current = _snapshot(
+            cur, world, native_world, version, document, work_id
+        )
+        if not current or {g.claim for g in _gaps(world, pins, owners, current)} != set(
+            retired
+        ):
+            raise ValueError("Stale repair publication")
+        seen = set()
+        durable = set(retired)
+        for manifest, objects in merged:
+            ids, gaps = _receipt(
+                world,
+                document,
+                None if campaign == world else campaign,
+                manifest,
+                objects,
+                pins,
+                owners,
+            )
+            if gaps or seen.intersection(ids) or durable.intersection(ids.values()):
+                raise ValueError("Invalid repair snapshot")
+            seen.update(ids)
+            durable.update(ids.values())
+        (seq,) = cur.execute(
+            """
+            SELECT count(*) FROM ingest.document_publication_assessment
+            WHERE work_id=%s AND receipt#>'{corpus_repair_snapshot_v1,scope}'=%s
+        """,
+            (work_id, Jsonb(scope)),
+        ).fetchone()
+        receipt = dict(scope=scope, sequence=seq + 1, batches=merged)
+        cur.execute(
+            """
+            INSERT INTO ingest.document_publication_assessment(work_id,request_sha256,receipt)
+            VALUES (%s,%s,%s)
+        """,
+            (work_id, identity, Jsonb({"corpus_repair_snapshot_v1": receipt})),
+        )
+
+
+def _lock_sources(cur, world, docs):
+    try:
+        cur.execute(
+            """
+            SELECT w.work_object_id FROM content.work_object w
+            JOIN content.page_metadata m USING(work_object_id)
+            WHERE w.world_id=%s AND w.work_object_id=ANY(%s::uuid[])
+            ORDER BY w.work_object_id FOR SHARE OF w,m NOWAIT
+        """,
+            (world, sorted(docs)),
+        )
+    except LockNotAvailable as exc:
+        raise ApplicationStateConflictError("Cited document is being edited") from exc
+
+
+def _snapshot(cur, world, native_world, version, document=None, work_id=None):
     cur.execute(
         f"""
             WITH readable AS (
@@ -226,8 +383,8 @@ def _snapshot(cur, world, native_world, version, document=None):
                 JOIN content.work_object p ON p.work_object_id=input.source_id
                 JOIN content.page_metadata m ON m.work_object_id=p.work_object_id
                 WHERE input.world_id=%s
-            ), batches AS (
-                SELECT work.source_id::text,work.campaign_id,
+            ), original AS (
+                SELECT work.source_id::text,work.campaign_id,c.work_id,
                     c.payload->'assessment'->'corpus_roles_v1' AS manifest,
                     c.payload->'result'->'object_results' AS receipts
                 FROM ingest.document_revision_work work
@@ -241,10 +398,39 @@ def _snapshot(cur, world, native_world, version, document=None):
                   AND c.kind='source_observation'
                   AND c.payload->'binding'->>'native_world_id'=%s
                   AND c.payload->'assessment' ? 'corpus_roles_v1'
+                  AND (%s::bigint IS NULL OR c.work_id=%s)
+            ), latest AS (
+                SELECT DISTINCT ON (o.work_id) o.work_id,o.source_id,o.campaign_id,
+                    a.receipt#>'{{corpus_repair_snapshot_v1,batches}}' AS replacements
+                FROM (SELECT DISTINCT work_id,source_id,campaign_id FROM original) o
+                JOIN ingest.document_publication_assessment a ON a.work_id=o.work_id
+                WHERE a.receipt#>'{{corpus_repair_snapshot_v1,scope}}' =
+                    jsonb_build_array(%s::text,%s::text,%s::bigint,o.source_id)
+                ORDER BY o.work_id,(a.receipt#>>'{{corpus_repair_snapshot_v1,sequence}}')::bigint DESC
+            ), batches AS (
+                SELECT source_id,campaign_id,manifest,receipts FROM original o
+                WHERE NOT EXISTS (SELECT 1 FROM latest l WHERE l.work_id=o.work_id)
+                UNION ALL
+                SELECT source_id,campaign_id,b.value->0,b.value->1 FROM latest
+                CROSS JOIN LATERAL jsonb_array_elements(replacements) b
             )
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
                 FROM batches) FROM pins
         """,
-        (world, world, world, world, document, document, version, native_world),
+        (
+            world,
+            world,
+            world,
+            world,
+            document,
+            document,
+            version,
+            native_world,
+            work_id,
+            work_id,
+            world,
+            native_world,
+            version,
+        ),
     )
     return cur.fetchone()

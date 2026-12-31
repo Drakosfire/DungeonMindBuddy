@@ -691,3 +691,21 @@ ordinary worker source fence and verifies native receipt lookup before and
 after commit. This does not update the App publication journal for the repair
 or expose repaired roles through the App snapshot. Automatic scheduling and
 recovery of the whole publication remain separate work.
+
+### Repair journal and App projection
+
+The repair path reuses ordinary topology batches, the saved-page fence and
+native commit authority. The worker must own the repair exclusively, verify
+the authorized scoped results and native withdrawals before dispatch, and
+provide a current authority callback. Persist prepared packets before dispatch
+and retry the same plan to recover lost replies. Only a completed batch set
+produces the immutable receipt accepted by finish_repair.
+
+Under the binding lock, finish_repair verifies current gaps and retained IDs,
+checks the merged receipt against saved source pins and appends a complete
+replacement snapshot for that publication origin. The latest snapshot supplies
+role and gap reads. Original receipts remain available for audit. This is an
+internal path. Automatic reservation, stale packet replanning, and loading
+authorized prior results after an edit are still outstanding. The integration
+test loads the old response before the source edit and supplies a synthetic
+replacement. It does not demonstrate corpus-wide rebuild equivalence.
