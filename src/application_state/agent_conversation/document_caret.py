@@ -1,6 +1,7 @@
-"""Verify the original Build editor before one inline insertion or exact replacement."""
+"""Verify the original Build editor before a scoped Build edit."""
 from dataclasses import dataclass
 from itertools import permutations
+from typing import Literal
 import json
 
 from application_state.build_proposal.prose_catalog import freeze_build_prose_catalog, resolve_draft_caret
@@ -120,3 +121,26 @@ class InlineInsert(SavedBuildTarget):
             "editor_sha256": sha256_utf8(expected), "draft_sha256": sha256_utf8(updated),
         }), expected, updated)
         return updated
+
+
+@dataclass(frozen=True)
+class OpenPageInsertion(SavedBuildTarget):
+    """Re-resolve the offered boundary on the same revision at commit."""
+    operation: Literal["section_start", "section_end", "append"]
+    section_id: str | None
+    replacement: str
+    selector = "open_page"
+
+    def apply(self, turn, page, pointer_revision, markdown):
+        from application_state.content.document_outline import DocumentOutline
+        from .document_patch import Patch, SectionInsert
+
+        self.verify(turn, page, pointer_revision, markdown)
+        fields = dict(target="named", title=page.title, original="", replacement=self.replacement)
+        if self.operation == "append" and self.section_id is None:
+            return Patch(**fields, operation="append").apply(markdown, None)[0]
+        if self.operation not in ("section_start", "section_end") or not self.section_id:
+            raise Conflict("Expected an offered section boundary")
+        outline = DocumentOutline.capture(page.document_id, page.object_revision, markdown)
+        return SectionInsert(**fields, operation=self.operation, outline=outline,
+                             section_id=self.section_id).apply(markdown, None)[0]

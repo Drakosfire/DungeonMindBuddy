@@ -55,3 +55,28 @@ def test_layout_coordinates(monkeypatch):
 ])
 def test_append_only_adds_missing_line_breaks(body, added, expected):
     assert edit("append", "", added).apply(body, None) == (expected, None)
+
+
+def test_open_page_uses_shared_boundaries(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.document_caret import OpenPageInsertion, SavedBuildTarget
+    from application_state.errors import ApplicationStateConflictError
+
+    page = SimpleNamespace(title="Ruins", document_id=uuid4(), object_revision=3)
+    body = "# Gate\n\nÉlan.\n\n# Lake\n\nFog."
+    seen = []
+    monkeypatch.setattr(SavedBuildTarget, "verify", lambda self, *args: seen.append(args))
+
+    def apply(mode, key, text="Bells."):
+        return OpenPageInsertion(None, None, mode, key, text).apply("turn", page, 7, body)
+
+    assert apply("section_end", "section1") == body.replace("# Lake", "Bells.\n\n# Lake")
+    assert seen == [("turn", page, 7, body)]
+    assert apply("section_start", "section2") == body.replace("Fog.", "Bells.\n\nFog.")
+    assert apply("append", None) == body + "\n\nBells."
+    for mode, key in (("section_end", "section8"), ("append", "section1"), ("section_start", None)):
+        with pytest.raises((ValueError, ApplicationStateConflictError)):
+            apply(mode, key)
+    with pytest.raises(ValueError):
+        apply("section_end", "section1", "# Escape")
