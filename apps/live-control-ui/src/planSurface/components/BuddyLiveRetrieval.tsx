@@ -81,11 +81,13 @@ export default function BuddyLiveRetrieval({ frames: observed, settled = false, 
   const sample = frame.stage === 'intent' ? undefined : frames.slice(0, index + 1)
     .reverse().find(item => item.stage === 'native_retrieval' || (item.stage === 'hop' && item.neighborhood !== undefined))
   const neighborhood = sample?.stage === 'hop' ? sample.neighborhood ?? undefined : undefined
-  return <section className="buddy-retrieval-replay buddy-crawl" aria-label="Live retrieval trail">
+  return <section className="buddy-retrieval-replay buddy-crawl" data-settled={settled || undefined}
+    aria-label={settled ? "Recorded retrieval trail" : "Live retrieval trail"}>
     {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} resolve={resolve}
       pruned={noPruning} reveal inspectedId={inspectedId} neighborhood={neighborhood}
       inspect={(id, trigger) => { triggerRef.current = trigger; trigger.focus(); setBeat(index); setInspectedId(id) }} />}
-    {inspected && <dialog ref={dialogRef} className="buddy-retrieval-replay__node-details" aria-label="Live retrieval node details"
+    {inspected && <dialog ref={dialogRef} className="buddy-retrieval-replay__node-details"
+      aria-label={settled ? "Recorded retrieval node details" : "Live retrieval node details"}
       onCancel={event => { event.preventDefault(); event.stopPropagation(); closeNode() }}
       onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
       <GraphNodeViewer dialog label={displayNodeName(inspected.node)}
@@ -103,12 +105,15 @@ export default function BuddyLiveRetrieval({ frames: observed, settled = false, 
         </ul>
       </GraphNodeViewer>
     </dialog>}
-    <div role="status">
+    <div role={settled ? undefined : "status"}>
       {frame.stage === 'intent' ? <>
-        <p>How Buddy will find context</p>
+        <p>{settled ? 'How Buddy looked for context' : 'How Buddy will find context'}</p>
         <RetrievalIntent options={frame.options} selected={frame.selected} />
-      </> : frame.stage === 'native_retrieval' ? <p>Searching the World Graph…</p>
-        : frame.stage === 'source' ? <RetrievalSourceBeat {...frame} />
+      </> : frame.stage === 'native_retrieval' ? <p>{settled ? 'World Graph search started.' : 'Searching the World Graph…'}</p>
+        : frame.stage === 'source' ? <RetrievalSourceBeat {...frame} activity={settled
+          ? frame.operation === 'search' ? 'Saved source search started.'
+            : frame.label ? `Started reading ${frame.label}` : 'Saved source read started.'
+          : undefined}/>
         : frame.stage === 'pruning' ? <>
           <p>Buddy excluded {frame.total} {frame.total === 1 ? 'candidate' : 'candidates'} during relevance review.</p>
           {frame.labels.length > 0 && <ul>{frame.labels.map((label, position) =>
