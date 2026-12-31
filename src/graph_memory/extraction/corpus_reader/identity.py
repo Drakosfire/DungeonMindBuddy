@@ -36,6 +36,7 @@ class Decision:
     basis: str
     supersedes: tuple[str, ...] = ()
     world_decision: str | None = None
+    world_anchor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Assignment:
     active_decisions: tuple[str, ...]
     disposition: str
     world_decision: str | None = None
+    world_anchor: str | None = None
 
     @property
     def identity(self):
@@ -104,6 +106,12 @@ def resolve(
             raise ValueError("Conflicting decision ID")
         active[d.occurrence].add(d.identifier)
     for d in by_id.values():
+        if d.world_anchor is not None and (
+            not d.world_decision
+            or not isinstance(d.world_anchor, str)
+            or not d.world_anchor.strip()
+        ):
+            raise ValueError("Invalid reviewed World reference")
         if d.world_decision is None:
             continue
         ref = by_id.get(d.world_decision)
@@ -116,7 +124,7 @@ def resolve(
             or ref.occurrence.world != o.world
             or ref.occurrence.campaign is not None
             or ref.occurrence.key.role not in ROLE_FIELDS
-            or ref.anchor != d.anchor
+            or ref.anchor != (d.world_anchor or d.anchor)
         ):
             raise ValueError("Invalid reviewed World reference")
     remaining = {}
@@ -157,17 +165,19 @@ def resolve(
     }
     linked = []
     for a in result:
-        refs = {by_id[h].world_decision for h in a.active_decisions}
+        refs = {
+            (by_id[h].world_decision, by_id[h].world_anchor) for h in a.active_decisions
+        }
         # Divergent heads cannot extend access to World evidence. A stale
         # World decision does not invalidate the local role assignment.
-        if a.identity and len(refs) == 1 and refs <= current_world:
+        if a.identity and len(refs) == 1 and next(iter(refs))[0] in current_world:
             linked.append(
                 Assignment(
                     a.occurrence,
                     a.anchor,
                     a.active_decisions,
                     a.disposition,
-                    refs.pop(),
+                    *refs.pop(),
                 )
             )
         else:
