@@ -1,7 +1,7 @@
 import {StrictMode,type ReactNode} from 'react';
 import {act,cleanup,renderHook} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {composerDraftStorageKey,useWorldComposerDrafts,useConversationComposerDrafts,COMPOSER_DRAFT_READ_WARNING,COMPOSER_DRAFT_WRITE_WARNING} from './conversationComposerDrafts';
+import {composerDraftStorageKey,useWorldComposerDrafts,useWorldHeldDrafts,useConversationComposerDrafts,COMPOSER_DRAFT_READ_WARNING,COMPOSER_DRAFT_WRITE_WARNING} from './conversationComposerDrafts';
 beforeEach(()=>sessionStorage.clear());
 afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear();});
 const wrap=({children}:{children:ReactNode})=><StrictMode>{children}</StrictMode>;
@@ -165,4 +165,17 @@ it.each([false,true])('keeps failed or blocked World memory through navigation: 
  denied.mockRestore();hook.rerender({world:'B'});hook.rerender({world:'A'});
  expect(hook.result.current.composerDrafts['build:doc']).toBe('new memory-only A');
  expect(hook.result.current.composerDraftWarning).toBe(warning);
+});
+
+it("isolates held drafts across Worlds and accounts with storage scoped to the tab",()=>{
+  const initialProps={account:"gm",world:"A"};
+  const {result,rerender,unmount}=renderHook(({account,world})=>useWorldHeldDrafts(account,world),{initialProps});
+  act(()=>result.current.keep(["Keep the original text.  "]));
+  rerender({account:"other",world:"A"});
+  expect(result.current.entries).toEqual({});
+  rerender({account:"gm",world:"B"});
+  expect(result.current.entries).toEqual({});
+  unmount();
+  const restored=renderHook(()=>useWorldHeldDrafts("gm","A"));
+  expect(Object.values(restored.result.current.entries)).toEqual(["Keep the original text.  "]);
 });

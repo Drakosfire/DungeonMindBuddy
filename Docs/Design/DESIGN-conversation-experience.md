@@ -8,6 +8,8 @@ The [conversation goals](GOALS-conversation-experience.md) define the intended e
 
 The [unified World conversation interface specification](DESIGN-unified-world-conversation.md) defines the replacement controller, saved-turn contract and single-cutover implementation sequence.
 
+When Buddy confirms a Send was refused or retires an unsent queue, it holds that text in the same account, World, and browser tab. The holder survives reload and stays collapsed beside the transcript. **Use as draft** opens the text for editing while preserving a newer composer draft. Only an explicit Send submits it. Accepted and uncertain turns keep their existing exact-receipt recovery.
+
 ## Where the conversation belongs
 
 The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.
