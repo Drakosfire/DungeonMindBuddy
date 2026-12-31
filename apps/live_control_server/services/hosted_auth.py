@@ -730,6 +730,7 @@ def install_hosted_request_boundary(
                 status_code=403,
                 content={"detail": {"code": HOSTED_WORLD_ROUTE_POLICY_ERROR}},
             )
+        request.state.hosted_memory_route = route_path
 
         try:
             # These upload handlers stream and bound opaque bytes after World

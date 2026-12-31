@@ -76,6 +76,7 @@ from apps.live_control_server.services.agent_play_surface_context import (
     resolve_world_play_session_turn_snapshot,
 )
 from apps.live_control_server.services.agent_turn_http_timing import active_turn_http_timing
+from apps.live_control_server.services.memory_watch import observe_memory
 from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder, new_trace_id
 from apps.live_control_server.services.agent_turn_service import (
     AgentPlanWorldGraphBootstrap,
@@ -2766,7 +2767,11 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
 
 
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
-    with turn_connection(request):
+    timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
+    with (
+        observe_memory("conversation_turn", fields=lambda: {"trace_id": timing.trace_id if timing else None}),
+        turn_connection(request),
+    ):
         return _execute_turn_in_session(body, request)
 
 
