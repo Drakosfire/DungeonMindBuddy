@@ -1534,3 +1534,64 @@ it("sends a frozen Build selection into the active World chat and opens its save
   fireEvent.click(screen.getByText("Selected passage · Fixture page"));
   expect(screen.getByText(passage.text)).toBeVisible();
 });
+
+it.each(["confirmed","lost receipt","peer switched"] as const)(
+  "deletes only the active conversation from its dock header (%s)",
+  async mode=>{
+    let active:string|null=id;
+    let revision=3;
+    const commands:{conversation_id:string;command_id:string;expected_pointer_revision:number;expected_active_conversation_id:string|null}[]=[];
+    history.mockImplementation(async (url,init)=>{
+      const path=String(url);
+      if (path.includes("/active/messages")) return payload(path.includes("view=selection")
+        ? {...vacantSelection,active_conversation_id:active,pointer_revision:revision}
+        : {...(active ? page : vacant),conversation_id:active,active_conversation_id:active,pointer_revision:revision});
+      if (!path.endsWith("/"+id+"/delete") || init?.method!=="POST") throw new Error("Unexpected history operation");
+      const command=JSON.parse(String(init.body));
+      commands.push(command);
+      if (mode==="peer switched") {
+        active=nextId;
+        revision=4;
+        return {response:Response.json({detail:"The active conversation changed."},{status:409})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+      }
+      active=null;
+      revision=4;
+      if (mode==="lost receipt" && commands.length===1) throw new TypeError("Connection interrupted");
+      return payload({world_id:world,command_id:command.command_id,command_kind:"delete",
+        conversation_id:id,active_conversation_id:null,pointer_revision:4,recorded_at:"2026-12-01T00:00:00Z"});
+    });
+    render(<WorldRegistrationProvider worldId={world}><WorldConversationDock available reader={<div>Page</div>}>
+      <Mounted surface={initial}/>
+    </WorldConversationDock></WorldRegistrationProvider>);
+    fireEvent.click(screen.getByRole("button",{name:"Open conversation"}));
+    const remove=screen.getByRole("button",{name:"Delete active conversation permanently"});
+    await waitFor(()=>expect(remove).toBeEnabled());
+    const header=remove.closest("header");
+    expect(header?.querySelector('[aria-label="New conversation"]')).not.toBeNull();
+    expect(header?.querySelector('[aria-label="Saved conversations"]')).not.toBeNull();
+    const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+    fireEvent.change(composer(),{target:{value:"Keep this unsent thought."}});
+    fireEvent.click(remove);
+    if (mode==="peer switched") {
+      await screen.findByText("The conversation changed. Refresh conversations before trying again.");
+      expect(commands).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button",{name:"Refresh conversation"}));
+      await waitFor(()=>expect(screen.getByRole("button",{name:"Delete active conversation permanently"})).toBeEnabled());
+    } else {
+      await waitFor(()=>{
+        expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled();
+        expect(screen.getByRole("button",{name:"Delete active conversation permanently"})).toBeDisabled();
+      });
+      expect(commands).toHaveLength(mode==="lost receipt" ? 2 : 1);
+      if (mode==="lost receipt") expect(commands[1]).toEqual(commands[0]);
+    }
+    expect(commands[0]).toMatchObject({conversation_id:id,expected_pointer_revision:3,expected_active_conversation_id:id});
+    expect(composer()).toHaveValue("Keep this unsent thought.");
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await screen.findByText("Answer 1");
+    expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
+      expected_active_conversation_id:mode==="peer switched" ? nextId : null,
+      expected_pointer_revision:4,
+    });
+  },
+);
