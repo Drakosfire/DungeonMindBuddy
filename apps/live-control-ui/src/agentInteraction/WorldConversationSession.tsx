@@ -8,6 +8,8 @@ import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {AdventureSuggestion,type AdventureReviewTarget} from "./AdventureSuggestion";
 import {WorldReplyBody} from "./WorldReplyBody";
 import {WorldReplyTrace} from "./WorldReplyTrace";
+import {isSelectedPassage,type SelectedPassage} from "../api/selectedPassage";
+import {PassageAttachment,SelectionDiscussion} from "./SelectionDiscussion";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {buildSuggestionReference,openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
@@ -41,6 +43,10 @@ const DraftReview = deferredComponent(
 );
 
 function unsentMessage(row:Row) {
+  if (row.passage) {
+    const label = row.passage.title ? "Selected passage · "+row.passage.title : "Selected passage";
+    return row.text+"\n\n"+label+"\n"+row.passage.text;
+  }
   return worldDraft(row.text,row.references);
 }
 
@@ -322,6 +328,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       conversation:string|null; revision:number; source?:Origin;
       build?:import("../api/conversationLibraryApi").BuildSuggestionReference;
       references?:import("../api/types").AuthoredReferenceInput|null;
+      passage?:SelectedPassage;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"build_chat_only"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"saved_loose_end"|"user_question"|"retry_lineage"|"saved_statblocks">
@@ -329,7 +336,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
-        source:discussionOrigin(turn.provenance),revision:turn.revision,references:turn.authored_references,
+        source:discussionOrigin(turn.provenance),revision:turn.revision,references:turn.authored_references,passage:turn.selected_passage,
         build:buildSuggestionReference(turn),
         suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
         review:turn.conversation_draft_count || turn.conversation_draft_available || turn.variant_approval_requested ? {
@@ -348,7 +355,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
         review:row.saved.conversation_draft_count ? {conversation_draft_count:row.saved.conversation_draft_count} : undefined,
-        build:row.saved.build,references:row.saved.authored_references,
+        build:row.saved.build,references:row.saved.authored_references,passage:row.saved.selected_passage ?? row.passage ?? prior?.passage,
         suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
@@ -450,6 +457,50 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   },[page,rows]);
   const pointer = owner.pointer();
   const switching = !!selection && !resolved;
+  const selectionDiscussion=useContext(SelectionDiscussion);
+  const [openedSelections,setOpenedSelections]=useState<ReadonlySet<string>>(()=>new Set());
+  const [replyJump,setReplyJump]=useState<string>();
+  const selectionRows=rows.filter(row=>row.passage && !openedSelections.has(row.key));
+  const notice=selectionRows.find(row=>row.saved?.status==="completed") ?? selectionRows.at(-1);
+  useLayoutEffect(()=>{
+    if (origin.surface!=="build" || switching) return;
+    return selectionDiscussion?.bind((sourceWorld,question,passage)=>{
+      if (world!==sourceWorld || !isSelectedPassage(passage)) return false;
+      const key=owner.accept(question,{surface:"build",instance:origin.instance},observedReply,{passage});
+      if (key && paused && !resolved) openingRecovery.current?.resume();
+      return key!==null;
+    });
+  },[selectionDiscussion,owner,origin,world,observedReply,switching,paused,resolved]);
+  const noticeKey=notice?.key;
+  const noticeTurn=notice?.saved?.turn;
+  const noticeLabel=!notice ? null : notice.saved?.status==="completed" ? "Reply ready"
+    : notice.observation==="settled" || notice.observation==="cancelled" ? "Check selection reply"
+    : notice.recovery==="paused" || notice.observation==="held" ? "Check reply progress"
+    : notice.observation==="checking" || notice.observation==="uncertain" ? "Checking for reply…"
+    : notice.observation==="queued" ? "Question queued…" : "Buddy is replying…";
+  const noticeCanOpen=noticeLabel==="Reply ready" || noticeLabel==="Check selection reply" || noticeLabel==="Check reply progress";
+  const {setOpen}=dock ?? {};
+  useLayoutEffect(()=>{
+    selectionDiscussion?.report(noticeLabel && noticeKey ? {
+      label:noticeLabel,
+      open:noticeCanOpen ? ()=>{
+        if (noticeLabel!=="Check reply progress") setOpenedSelections(previous=>new Set([...previous,noticeKey]));
+        setReplyJump(noticeTurn ?? noticeKey);
+        setOpen?.(true);
+      } : undefined,
+    } : null);
+    return ()=>selectionDiscussion?.report(null);
+  },[selectionDiscussion,noticeLabel,noticeKey,noticeTurn,noticeCanOpen,setOpen]);
+  useLayoutEffect(()=>{
+    if (!expanded || !replyJump) return;
+    const frame=requestAnimationFrame(()=>{
+      const message=earlier.viewport.current?.querySelector<HTMLElement>('[data-message-id="'+CSS.escape(replyJump)+'"]');
+      message?.scrollIntoView?.({block:"center"});
+      message?.focus({preventScroll:true});
+      setReplyJump(undefined);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[expanded,replyJump,earlier.viewport]);
   const draft=staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? "";
   const text=typeof draft==="string" ? draft : draft.text;
   const references=typeof draft==="string" ? undefined : draft.references;
@@ -527,8 +578,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     </button>}
     <DraftEditors revisions={draftRevisions}><ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
+        data-message-id={id} tabIndex={-1}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>
+        {item.passage && <PassageAttachment passage={item.passage}/>}
         {!!item.references?.references.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={item.references.references} onChange={()=>{}}/>}
@@ -590,8 +643,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             conversationId={item.conversation} turnId={id} lifecycle={item.status}
             timing={item.row && owner.timing(item.row.key)}/>}
       </li>)}
-      {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-conversation-state="local">
+      {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-message-id={row.key} tabIndex={-1} data-conversation-state="local">
         {!row.retryDiscussion && !row.lookupOnly && <p data-conversation-request="">{row.text}</p>}
+        {row.passage && <PassageAttachment passage={row.passage}/>}
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}

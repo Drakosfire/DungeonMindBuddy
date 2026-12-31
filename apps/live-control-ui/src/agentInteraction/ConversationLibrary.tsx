@@ -1,3 +1,4 @@
+import {PassageAttachment} from "./SelectionDiscussion";
 import { mountConversationDialog } from "./mountConversationDialog";
 import {conversationLifecycles} from '../api/types';
 import {deliveryNotice} from './deliveryNotice';
@@ -332,6 +333,7 @@ const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationI
 }){
  return groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
     <h3>You</h3><p className="conversation-library__question">{turn.user_text}</p>
+    {turn.selected_passage && <PassageAttachment passage={turn.selected_passage}/>}
     {turn.authored_references&&<SurfaceGraphReferenceInput worldId={worldId} label="Message references" readOnly value={turn.authored_references.references} onChange={()=>{}}/>}<h3>Buddy</h3>
     {turn.assistant_text&&<WorldPlanAgentAnswer answer={turn.assistant_text}/>}
     {turn.reply_object?.kind==='questions'&&<section aria-label="Saved clarifying questions"><h4>Clarifying questions</h4><ol>{turn.reply_object.questions.map((q,i)=><li key={i}>{q.text}</li>)}</ol></section>}

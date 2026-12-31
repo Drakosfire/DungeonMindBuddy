@@ -139,7 +139,10 @@ def dialogue_messages(rows, *, writer=False):
     """Keep typed fields for the writer. Retrieval and Pi require string content."""
     for row in rows:
         pair = semantic_pair(row)
-        yield {"role": "user", "content": pair["user"]}
+        content = pair["user"]
+        if passage := row.get("selected_passage"):
+            content = _json({"question": content, "quoted_build_selection": passage})
+        yield {"role": "user", "content": content}
         message = {"role": "assistant", "content": pair["assistant"]}
         if "proposed_work" in pair:
             if writer:
@@ -201,11 +204,15 @@ def project_opening(turns, *, world_id, conversation_id, limit, project, objecti
 
 
 def opening_pairs(turns, *, world_id, conversation_id, access, complete_history=False):
+    from .selected_passage import selected_passage
+
     def project(turn):
         pair = completed_pair(turn)
         if pair is not None:
             access.collect(turn)
             pair["turn_id"] = str(prior_base(turn)[0].turn_id)
+            if passage := selected_passage(turn):
+                pair["selected_passage"] = passage
         return pair
 
     limit = len(turns) if complete_history else WORLD_HISTORY_LIMIT

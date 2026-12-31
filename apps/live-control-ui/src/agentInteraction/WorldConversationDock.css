@@ -200,3 +200,31 @@
   color: var(--ui-text-primary);
   z-index: 2;
 }
+
+.world-selection-launcher { position: relative; }
+.world-selection-status {
+  position: absolute;
+  inset-inline-end: calc(100% + .35rem);
+  inset-block-end: .65rem;
+  white-space: nowrap;
+  font-size: .75rem;
+  pointer-events: none;
+}
+.world-selection-status > * {
+  display: block;
+  padding: .28rem .52rem;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-primary);
+  background: var(--ui-background-chrome);
+  font: inherit;
+}
+.world-selection-status button { pointer-events: auto; }
+.conversation-selected-passage { margin-block: .35rem .65rem; font-size: .875rem; }
+.conversation-selected-passage blockquote {
+  margin: .35rem 0;
+  padding-inline-start: .65rem;
+  border-inline-start: 2px solid var(--ui-border-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

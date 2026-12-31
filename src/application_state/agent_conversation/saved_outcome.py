@@ -161,6 +161,9 @@ def _attachments(turn, meta, base, plan_action_id, draft_count):
         yield {"kind": "reply_object", "value": reply_object}
         if reply_object.get("object_kind") == "connected_page":
             yield {"kind": "citation", "family": "connected_page_origin", **context}
+    from .selected_passage import selected_passage
+    if passage := selected_passage(turn):
+        yield {"kind": "selected_passage", "value": passage}
     references = reference_input(turn)
     if references is not None:
         yield {"kind": "authored_references", "value": references.model_dump(mode="json", by_alias=True)}

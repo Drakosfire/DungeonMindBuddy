@@ -142,6 +142,18 @@ These names describe required semantics. Use existing identifiers and codecs whe
 
 Host-only IDs, revisions, receipts and client recovery data stay outside serialized model inputs. Preserve existing provider acknowledgement, claim and uncertainty semantics. A server failure after provider dispatch must retain any uncertainty recorded by the durable owner.
 
+### Chat about a Build selection
+
+Build's selection toolbar and context menu can open a small question composer.
+Freeze the exact selected prose before the editor loses focus. The explicit
+attachment travels as untrusted working text alongside the separate question
+on the active World turn. It gives no source citation or editing authority.
+The existing conversation owner handles queuing and delivery. Send leaves the
+dock and the ordinary composer draft alone. While the dock is closed, show
+progress beside the launcher and offer **Reply ready** once the attached turn
+is saved. Opening that notice focuses the corresponding reply. The excerpt
+remains visible with the saved question in World history.
+
 ## Lifecycle and race rules
 
 Track **durable status** (accepted, running, completed, failed or interrupted) separately from **observation** (sending, observing, checking or check paused). A lost connection changes what the browser knows. Only a verified saved outcome determines what happened.
