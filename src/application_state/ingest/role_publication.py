@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 
+from psycopg.errors import LockNotAvailable
 from psycopg.rows import tuple_row
+from application_state.errors import ApplicationStateConflictError
 from graph_memory.extraction.corpus_reader.identity import RoleKey, Occurrence
 from graph_memory.extraction.corpus_reader.role_graph import (
     Endpoint,
@@ -155,6 +157,33 @@ def _gaps(world, pins, owners, batches):
         )
         results.update(gaps.values())
     return tuple(sorted(results))
+
+
+def require_supported_publication(conn, world, native_world, version, document, run):
+    """Caller holds the target and binding. Fence cited pages through commit."""
+    with conn.cursor(row_factory=tuple_row) as cur:
+        try:
+            cur.execute("""
+                SELECT w.work_object_id
+                FROM content.work_object w
+                JOIN content.page_metadata m USING(work_object_id)
+                WHERE w.world_id=%s AND w.work_object_id IN (
+                    SELECT pin.key::uuid
+                    FROM ingest.processing_operation op
+                    JOIN ingest.document_publication_candidate c USING(work_id)
+                    CROSS JOIN LATERAL jsonb_each(
+                        c.payload#>'{assessment,corpus_roles_v1,claims}') claim
+                    CROSS JOIN LATERAL jsonb_object_keys(claim.value->'pins') pin(key)
+                    WHERE op.operation_id=%s AND c.binding_version=%s
+                      AND c.state='published' AND c.kind='source_observation'
+                )
+                ORDER BY w.work_object_id FOR SHARE OF w,m NOWAIT
+            """, (world, run, version))
+        except LockNotAvailable as exc:
+            raise ApplicationStateConflictError("Cited document is being edited") from exc
+        snapshot = _snapshot(cur, world, native_world, version, document=document)
+        if not snapshot[2] or _gaps(world, *snapshot):
+            raise ApplicationStateConflictError("Prior publication needs evidence review")
 
 
 def _snapshot(cur, world, native_world, version, document=None):

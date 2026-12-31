@@ -745,6 +745,19 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         document_readiness.request_processing(**current)
                     assert graph() == prior
                     return
+                # A concurrent editor has changed the dependent source but has not
+                # committed yet. Refuse this request before moving the ready key.
+                earlier_doc = str(page.document_id)
+                source = pages.snapshot_page(earlier_doc, world_id=space)
+                with psycopg.connect(application_state_dsn) as editor:
+                    editor.execute("SELECT 1")
+                    pages.commit_page_in_transaction(editor, earlier_doc, "Revised.\n", world_id=space,
+                        expected_revision=source.page.object_revision,
+                        expected_working_copy_revision=source.working_copy_revision)
+                    with pytest.raises(ApplicationStateConflictError, match="being edited"):
+                        document_readiness.request_processing(**current)
+                    editor.rollback()
+                assert graph() == prior
                 refreshed = document_readiness.request_processing(**current)
                 assert refreshed.work_id != job.work_id and refreshed.completed
                 assert graph() == prior

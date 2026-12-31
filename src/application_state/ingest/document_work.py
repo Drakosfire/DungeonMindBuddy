@@ -246,11 +246,8 @@ def schedule_verified_page(
                 conn, world_id, document_id, subject, binding, profile, session, recap_binding[1], request_id
             )
             if prior_run:
-                from .role_publication import _snapshot, _gaps
-                with conn.cursor() as cur:
-                    snapshot = _snapshot(cur, world_id, *recap_binding, document=document_id)
-                if not snapshot[2] or _gaps(world_id, *snapshot):
-                    raise ApplicationStateConflictError("Prior publication needs evidence review")
+                from .role_publication import require_supported_publication
+                require_supported_publication(conn, world_id, *recap_binding, document_id, prior_run)
         eligible = conn.execute(
             """UPDATE content.page_metadata m
                SET ready_object_revision = %s, ready_context_sha256 = i.target_sha256
