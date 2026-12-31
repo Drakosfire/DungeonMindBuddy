@@ -602,3 +602,25 @@ Publication still needs fresh citations and current authority. Editorial
 decisions and graph identities do not transfer by text similarity. See
 test_reserved_corpus_worker for formatting, content and subject changes.
 No automatic reprocessing of unchanged dependent documents is implied.
+
+### Preserve a published document across title changes
+
+When the signed-in owner processes a metadata revision of the same immutable
+document, match the last ready target including binding, campaign, session,
+reader, authority and revision floor. Check current evidence before recording
+the request. A new request with missing support must fail without disturbing
+the old publication. Retrying a recorded request keeps its existing outcome.
+
+A matching metadata request gets a finished operation atomically with the new
+work key. Its run ID points directly to the original publication. Both Build
+receipts and the role graph use that original work for publication results.
+This preserves reviewed occurrences and avoids creating duplicate native
+objects. No model request, copied evidence or second graph write is needed.
+After such acknowledgements, recovery requires an alias-aware reader.
+Do not roll back to a reader that assumes every finished corpus operation
+owns its own publication rows.
+
+Test with the reserved worker title_refresh and dependent_refresh cases.
+Restoring original bytes after a content edit is different. The new immutable
+revision needs fresh evidence even when an identical model answer is reusable.
+Recovery of unsupported dependent claims still requires a separate decision.

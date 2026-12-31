@@ -93,13 +93,17 @@ def _work_receipt(job, run, rows, page):
     if counts["created"] or counts["changed"]:
         if revision:
             allowed = page["content_sha256"] == job["content_sha256"] and document_origin_is_current(
-                f"registry-revision:{revision}", page["support_floor"],
+                f"registry-revision:{job.get('publication_revision') or revision}", page["support_floor"],
             )
             support = "source_eligible" if allowed else "unsupported"
     return dict(
         source="requested" if operation else "automatic", revision=revision,
         content_sha256=job["content_sha256"], session=job["session_number"] or request.get("session"),
         campaign_id=job["campaign_id"], state=state, operation_id=operation,
+        publication_origin_run_id=run["run_id"] if (
+            run and run.get("source_domain") == "corpus" and job.get("publication_work_id")
+            and run["run_id"] != str(operation)
+        ) else None,
         progress=dict(version=1, scheduled_at=job["scheduled_at"], completed_at=job["completed_at"])
         if operation else None,
         profile=job["profile"] or (run and run["profile_id"]), reader_version=job["reader_version"],
@@ -153,7 +157,9 @@ def _attempts(job, binding):
 
 def _match(job, binding, runs):
     from .corpus_worker import PROFILE
-    if job["profile"] == PROFILE and job["run_id"] and job["run_id"] == str(job["operation_id"]):
+    if job["profile"] == PROFILE and job["run_id"] and (
+        job["run_id"] == str(job["operation_id"]) or job.get("publication_work_id")
+    ):
         return dict(source_domain="corpus", launch={"request": {}}, status="reviewable", run_id=job["run_id"],
                     source_artifact_id=None, updated_at=job["updated_at"])
     # The last *attempt* owns the result, even if a previous attempt succeeded.
@@ -236,7 +242,7 @@ def read_receipts(world, document_id, subject, reference=None, *, defer_support=
         runs = {run["run_id"]: run for run in launches}
         for job in jobs:
             run = _match(job, binding, runs)
-            rows = [row for row in decisions if run and row["work_id"] == job["work_id"]
+            rows = [row for row in decisions if run and row["work_id"] == (job.get("publication_work_id") or job["work_id"])
                     and row["run_id"] == run["run_id"]]
             receipt = _work_receipt(job, run, rows, page)
             if receipt["session"]:

@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 
+from psycopg.errors import LockNotAvailable
 from psycopg.rows import tuple_row
+from application_state.errors import ApplicationStateConflictError
 from graph_memory.extraction.corpus_reader.identity import RoleKey, Occurrence
 from graph_memory.extraction.corpus_reader.role_graph import (
     Endpoint,
@@ -11,6 +13,7 @@ from graph_memory.extraction.corpus_reader.role_graph import (
 )
 from .role_decisions import lock_binding, replay
 from .document_work import _CURRENT_INPUT
+from .processing_operation import PUBLICATION_ORIGINS
 
 
 def _supported(pin, current):
@@ -156,7 +159,34 @@ def _gaps(world, pins, owners, batches):
     return tuple(sorted(results))
 
 
-def _snapshot(cur, world, native_world, version):
+def require_supported_publication(conn, world, native_world, version, document, run):
+    """Caller holds the target and binding. Fence cited pages through commit."""
+    with conn.cursor(row_factory=tuple_row) as cur:
+        try:
+            cur.execute("""
+                SELECT w.work_object_id
+                FROM content.work_object w
+                JOIN content.page_metadata m USING(work_object_id)
+                WHERE w.world_id=%s AND w.work_object_id IN (
+                    SELECT pin.key::uuid
+                    FROM ingest.processing_operation op
+                    JOIN ingest.document_publication_candidate c USING(work_id)
+                    CROSS JOIN LATERAL jsonb_each(
+                        c.payload#>'{assessment,corpus_roles_v1,claims}') claim
+                    CROSS JOIN LATERAL jsonb_object_keys(claim.value->'pins') pin(key)
+                    WHERE op.operation_id=%s AND c.binding_version=%s
+                      AND c.state='published' AND c.kind='source_observation'
+                )
+                ORDER BY w.work_object_id FOR SHARE OF w,m NOWAIT
+            """, (world, run, version))
+        except LockNotAvailable as exc:
+            raise ApplicationStateConflictError("Cited document is being edited") from exc
+        snapshot = _snapshot(cur, world, native_world, version, document=document)
+        if not snapshot[2] or _gaps(world, *snapshot):
+            raise ApplicationStateConflictError("Prior publication needs evidence review")
+
+
+def _snapshot(cur, world, native_world, version, document=None):
     cur.execute(
         f"""
             WITH readable AS (
@@ -202,8 +232,11 @@ def _snapshot(cur, world, native_world, version):
                     c.payload->'result'->'object_results' AS receipts
                 FROM ingest.document_revision_work work
                 JOIN readable input ON {_CURRENT_INPUT}
-                JOIN ingest.document_publication_candidate c ON c.work_id=work.work_id
+                LEFT JOIN ({PUBLICATION_ORIGINS}) origin ON origin.work_id=work.work_id
+                JOIN ingest.document_publication_candidate c
+                  ON c.work_id=coalesce(origin.publication_work_id,work.work_id)
                 WHERE work.world_id=%s AND work.completed_at IS NOT NULL
+                  AND (%s::uuid IS NULL OR work.source_id=%s)
                   AND c.binding_version=%s AND c.state='published'
                   AND c.kind='source_observation'
                   AND c.payload->'binding'->>'native_world_id'=%s
@@ -212,6 +245,6 @@ def _snapshot(cur, world, native_world, version):
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
                 FROM batches) FROM pins
         """,
-        (world, world, world, world, version, native_world),
+        (world, world, world, world, document, document, version, native_world),
     )
     return cur.fetchone()
