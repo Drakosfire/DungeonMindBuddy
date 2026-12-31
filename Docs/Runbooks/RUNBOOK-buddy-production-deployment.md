@@ -733,16 +733,23 @@ passes, use the prior release's smoke procedure with the restored proxy.
 
 ### Hand off restart ownership
 
-Before closing the release, record who restarts Buddy after a Docker daemon or
-host reboot and which service unit or operator procedure they use. The example
-Compose service has no restart policy. If the host already manages Buddy
-through a service unit, verify that the unit uses the saved release checkout,
-Compose project, and protected configuration.
+The production Compose service sets `restart: "on-failure:5"`. Docker can
+restart Buddy after an abnormal exit, including a memory kill, and caps
+consecutive failed restart attempts. An intentional stop remains in effect.
+Record the operator procedure for starting Buddy after a Docker daemon or host
+reboot.
 
-The restart owner rehearses recovery on an isolated stack before relying on
-the procedure. After restarting, verify the serving image ID, approved
-persistent mount, loopback binding, and readiness. Record the result with the
-release evidence.
+Apply the policy in the protected Compose configuration used by activation so
+it survives future container replacements. Hold the production deployment
+lock for the change or use a maintenance window with exclusive activation
+ownership. For a healthy existing container,
+`docker update --restart=on-failure:5 buddy-buddy-1` applies the policy in place.
+Verify the container identity before updating it. Inspect
+`HostConfig.RestartPolicy` afterward and confirm the same container is still
+healthy. Rehearse automatic recovery on a disposable container. After a
+production restart, verify the serving image ID, approved persistent mount,
+loopback binding, and public readiness. Record the result with the release
+evidence.
 
 ### Retire superseded release images
 
