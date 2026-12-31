@@ -34,7 +34,7 @@ export function WorldConversationHost({route,pageAdmitted,children,workspace}:Co
   return <ConversationWorldAccess key={scope} route={route} mode={mode}>
     {(worldId,access,discovering,startDiscovery)=><WorldRegistrationProvider worldId={worldId}>
       <WorldDraftHandoffProvider world={worldId}>
-        <WorldConversationDock reader={children} onOpen={discovering ? startDiscovery : undefined} available={discovering || (!!worldId && mode!==null)}>
+        <WorldConversationDock reader={children} prep={route === "plan"} onOpen={discovering ? startDiscovery : undefined} available={discovering || (!!worldId && mode!==null)}>
           {access}
           <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
         </WorldConversationDock>
