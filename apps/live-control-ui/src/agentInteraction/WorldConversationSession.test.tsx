@@ -955,6 +955,54 @@ it("a confirmed refusal can retire displaced active history without copying a ru
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
 });
 
+it("plays real retrieval on its own turn and makes the first reply text readable immediately",async()=>{
+  render(host("plan"));
+  await ready();
+  let search!:()=>void, hop!:()=>void, prepare!:()=>void, write!:()=>void, finish!:()=>void;
+  post.mockImplementationOnce((request,_signal,_scope,reply,_draft,retrieval)=>new Promise(resolve=>{
+    search=()=>retrieval!([{sequence:1,stage:"native_retrieval"}]);
+    hop=()=>retrieval!([{sequence:2,stage:"hop",from_id:"gate",to_id:"tower",from_label:"North Gate",to_label:"Watchtower"}]);
+    prepare=()=>reply!({kind:"context_ready"});
+    write=()=>reply!({kind:"text",sequence:1,text:"Answer starts here."});
+    finish=()=>resolve(response(request,1));
+  }));
+  send("What is beside the North Gate?");
+  await screen.findByText("Getting things ready…");
+  expect(screen.queryByText("Retrieval trail")).toBeNull();
+  await act(async()=>search());
+  expect(await screen.findByText("Searching the World Graph…")).toBeVisible();
+  await act(async()=>hop());
+  await screen.findByRole("button",{name:"Watchtower"});
+  expect(screen.getByText("Hop 1")).toBeVisible();
+  await act(async()=>prepare());
+  expect(screen.getByText("Preparing a reply…")).toBeVisible();
+
+  const trail = screen.getByText("Retrieval trail");
+  const watchtower = screen.getByRole("button",{name:"Watchtower"});
+  fireEvent.focus(watchtower);
+  await act(async()=>write());
+  expect(screen.getByText("Answer starts here.")).toBeVisible();
+  expect(trail.parentElement).toHaveAttribute("open");
+
+  fireEvent.blur(watchtower,{relatedTarget:trail});
+  fireEvent.focus(trail);
+  expect(trail.parentElement).toHaveAttribute("open");
+  fireEvent.click(trail);
+  expect(trail.parentElement).not.toHaveAttribute("open");
+  fireEvent.focus(trail);
+  expect(trail.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(trail);
+  expect(await screen.findByRole("button",{name:"Watchtower"})).toBeVisible();
+  await act(async()=>finish());
+  expect(await screen.findByText("Answer 1")).toBeVisible();
+  expect(screen.getByText("Retrieval trail")).toBe(trail);
+  expect(screen.getByRole("button",{name:"Watchtower"})).toBeVisible();
+
+  send("Say hello.",true);
+  expect(await screen.findByText("Answer 2")).toBeVisible();
+  expect(screen.getAllByText("Retrieval trail")).toHaveLength(1);
+});
+
 it.each([false,true])("restores an unsent World message without replay or overwriting a newer draft (reload %s)",async reload=>{
   const held="A thought held during the switch.  ";
   const newer="A newer unsent draft.";

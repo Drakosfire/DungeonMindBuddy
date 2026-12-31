@@ -7,6 +7,7 @@ import {savedStatblockHref} from "../statblocks/savedStatblockLocation";
 import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {AdventureSuggestion,type AdventureReviewTarget} from "./AdventureSuggestion";
 import {WorldReplyBody} from "./WorldReplyBody";
+import {WorldLiveRetrieval} from "./WorldLiveRetrieval";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {isSelectedPassage,type SelectedPassage} from "../api/selectedPassage";
 import {PassageAttachment,SelectionDiscussion} from "./SelectionDiscussion";
@@ -666,6 +667,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits,heldD
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
             askUser={{world,onDraft,question:item.result.user_question,
               send:(text,answer)=>owner.accept(text,origin,observedReply,{answer})!==null}}/>}
+        {expanded && item.row?.retrieval && <WorldLiveRetrieval key="retrieval" row={item.row}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
@@ -680,8 +682,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits,heldD
           <WorldReplyTrace key={id} worldId={world}
             conversationId={item.conversation} turnId={id} lifecycle={item.status}
             timing={item.row && owner.timing(item.row.key)}/>}
-      </li>)}
-      {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-message-id={row.key} tabIndex={-1} data-conversation-state="local">
+      </li>).concat(rows.flatMap(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? [] : [<li key={row.key} data-message-id={row.key} tabIndex={-1} data-conversation-state="local">
         {!row.retryDiscussion && !row.lookupOnly && <p data-conversation-request="">{row.text}</p>}
         {row.passage && <PassageAttachment passage={row.passage}/>}
         {!!row.references?.length &&
@@ -691,7 +692,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits,heldD
           <WorldPlanAgentAnswer answer={row.preview ?? ""}/>
         </WorldReplyBody>
         <ConversationDeliveryStatus row={row} owner={owner}/>
-      </li>)}
+        {expanded && row.retrieval && <WorldLiveRetrieval key="retrieval" row={row}/>}
+      </li>]))}
     </ol></DraftEditors>
     </div>
     {earlier.paused && <button type="button" onClick={earlier.check}>Check earlier replies</button>}

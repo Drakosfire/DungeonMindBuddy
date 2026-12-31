@@ -69,7 +69,9 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
     const node = viewport.current;
     if (!node || !following.current || !node.clientHeight) return;
     const reply = node.querySelector<HTMLElement>(":scope > ol > li:last-child > [data-conversation-reply]");
-    const bounds = reply?.getBoundingClientRect();
+    const progress = node.querySelector<HTMLElement>(":scope > ol > li:last-child > [data-conversation-progress][open]");
+    const replyBounds = reply?.getBoundingClientRect();
+    const bounds = replyBounds?.height ? replyBounds : progress?.getBoundingClientRect();
     const bottom = node.scrollHeight - node.clientHeight;
     // Keep the first line of a tall reply in view. A short reply can share
     // the remaining space with its question and any result controls.
@@ -83,6 +85,8 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
     if (!visible || !node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(followLatest);
     observer.observe(node);
+    const messages = node.querySelector(":scope > ol");
+    if (messages) observer.observe(messages);
     return () => observer.disconnect();
   }, [visible,followLatest]);
   useLayoutEffect(() => {
