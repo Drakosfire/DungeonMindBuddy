@@ -208,3 +208,355 @@ old committed receipts remain recoverable, saved evidence opens and there is
 no second publisher. Keep specialized workflows with unmatched capabilities.
 On regression pause new jobs for the affected reader, retain saved sources
 and resume idempotently after forward repair. Never bulk-approve old drafts.
+
+### C5 implementation checkpoint — document topology
+
+The document compiler in
+[corpus_topology.py](../../apps/live_control_server/integrations/worldkeeper/corpus_topology.py)
+accepts admitted findings with bound evidence for one immutable source. Role
+occurrences have distinct scoped locators. Equal labels never authorize a merge.
+Directed associations preserve roles or reference proposals with claim metadata.
+The original claim qualifiers still govern interpretation. See
+[test_corpus_topology.py](../../tests/test_corpus_topology.py) for transaction and
+snapshot readback checks. The existing worker still uses per-finding publication.
+Record-backed preparation, revision recovery, reviewed identity decisions and
+replacement qualification remain open before activation.
+
+Evidence-limited compilation partitions admitted claims deterministically by
+source-local ID and the union of cited aliases. Each batch binds all of its
+own evidence. Cross-batch proposals follow the object batches and require
+both exact object results for the same revision and scope. A cycle does not
+require speculative lookups. The cyclic snapshot test serializes the receipts
+between commits and reopens the resulting directed links.
+
+### C5 worker integration — topology-v1
+
+New automatic plans pin topology-v1 and exact candidate keys. Existing
+unversioned assessments drain through their original per-finding path. An
+unsupported World predicate profile stops new plans before extraction.
+The worker uses the existing saved revision fence, ordered evidence registration
+and recoverable candidate journal. It reconstructs proposal endpoints only
+from the current work, run and World binding's published object receipts.
+A missing receipt fails closed. No deployment or migration is implied.
+
+The reserved worker cases in tests/test_automatic_record_document.py use a
+disposable record store. They exercise an unsupported profile, single-claim
+recovery and a forced one-span cycle. The latter reads back both directed
+proposals and the names at both about endpoints after a lost commit response.
+Ordinary role occurrences are still unresolved and are not canonical identities.
+
+An individual claim above the evidence limit is isolated with its local ID.
+Unsupported endpoint links and duplicate link positions receive separate
+journal dispositions. Keep the response record intact, including proposed
+links, and publish the remaining valid claims and bindings.
+
+Keep corpus role names visible in scoped assertion readback but exclude them
+from ordinary automatic identity candidates. Identical labels on an existing
+character and a statement occurrence do not make two characters. Check both
+the same-name collision test and the reserved worker record readback.
+
+New reservations on an incompatible record profile return HTTP 409 before
+queuing. Use the existing World profile transition to enable relationships.
+Existing reservations keep their pinned reader and unversioned assessments
+drain through their original layout. The worker rechecks the profile before
+starting a new plan. Placeholder reference names retain their original
+record and indexes without creating named objects. Recap roles can express
+an unknown participant and remain scoped occurrences.
+
+
+### C5 identity decision replay
+
+The pure reducer in src/graph_memory/extraction/corpus_reader/identity.py
+accepts current role occurrences and authorized decisions. Bind each occurrence
+to World, campaign, document, local claim ID, role, field index, original
+surface and immutable evidence fingerprint. A replacement explicitly names its
+parents. Concurrent disagreement stays unresolved and a withdrawal removes
+only that assignment. Stale decisions cannot bind a changed record. Test
+permutations, history forks and withdrawal in tests/test_corpus_identity.py.
+This reducer does not authorize actions or persist World changes. The caller
+must supply authorized decisions and independently verified occurrence data.
+
+### Scoped role decision history
+
+Migration 0306 adds the internal ingest.role_decision journal. The caller must
+authorize the whole World and provide current evidence-bound occurrences before
+calling application_state.ingest.role_decisions.replay. The active binding is
+locked for the transaction. This whole-World operation belongs in a batch,
+never in an entity loop. It does not grant read access or publish graph edges.
+
+Corrections and withdrawals append decisions naming the superseded parents.
+Competing incompatible heads defer assignment. A changed fingerprint, campaign
+or native binding cannot inherit a decision. Replaying an existing identifier
+is idempotent only for identical contents. Preserve the journal during rollback.
+Older builds can ignore the additive table. Recover schema changes forward.
+
+Run tests/test_role_decisions.py in the owned App PostgreSQL fixture.
+
+### Active role graph
+
+For a single authorized snapshot, role_graph.project joins native claim and
+role object IDs with replayed assignments on the complete occurrence including
+its evidence fingerprint. The caller validates native evidence and scope before
+projection. Rebuild the indexes on each snapshot change. Never persist this
+derived index as an independent source of truth. A withdrawal removes the
+identity traversal while retaining the original claim, evidence and role.
+Tests in tests/test_role_graph.py cover both directions and stale endpoints.
+
+### Current role endpoints from worker receipts
+
+The ordinary corpus worker retains corpus_roles_v1 in its existing candidate
+assessment before the remote write. A retry can bind the same prepared operation
+IDs to the returned objects without reconstructing extraction. No additional
+model request or separate repair task is needed. Only completed work matching
+the current processing input and native binding supplies roles. A changed or
+missing cited page invalidates the affected claim's entire role set.
+
+application_state.ingest.role_publication.current_graph is an internal
+whole-World projection for authorized callers. It reads completed publication
+receipts, not an independent read of current Core visibility. Do not use it
+to grant access, infer native retirement or serve user queries directly.
+Journals without the manifest are not eligible. A reviewed decision must
+reference the exact supplied occurrence. Saved research labels alone do not
+authorize importing old decisions.
+
+Tests cover lost replies, split cyclic proposals, current native endpoints,
+changed earlier evidence, and a second ordinary publication with the same
+name and local ID. Run tests/test_corpus_topology.py and
+tests/test_automatic_record_document.py::test_reserved_corpus_worker.
+
+### Scope per admitted claim
+
+The partitioner uses the current page and storage owners of already authorized
+evidence. It cannot select additional pages. A World statement citing a campaign
+page takes that narrower scope. Incompatible campaigns stop publication.
+Different-scope proposals retain their raw positions and receive explicit holds.
+Receipt projection verifies scope against current page owners. The ordinary
+reader still needs an authorized history selection for worldbuilding pages.
+Run tests/test_corpus_scope.py and the reserved worker PostgreSQL tests.
+
+### Reviewed participants within a compound role
+
+RoleKey now accepts half-open Unicode code-point offsets in the exact original
+role. The default zero pair still denotes the whole role. Structural separators
+provide reviewable spans only. Assignment requires a current decision for that
+span. The native endpoint, evidence and any whole-group decision remain intact.
+Read a member's identity through its assignment and its source through the
+endpoint. A change to the source proof or withdrawal removes the affected
+identity traversal. Membership does not distribute a collective assertion to
+each participant. Run tests/test_role_graph.py and tests/test_role_decisions.py.
+
+### Mention candidates
+
+The worker retains extracted text or proposition in the prepared role
+manifest. A mention decision must match a current claim fingerprint and
+an exact half-open Unicode span of that field or of a named role. A type
+reference can coexist with an instance reference on the same text. A
+conflicting identification within one channel defers resolution.
+
+Use RoleGraph.mentions and mentioned_by for mention candidates only.
+These indexes never confer participation, ownership or independent evidence
+for a relationship. They are separate from identities. They require supplied
+decisions. This change does not match new names automatically. Earlier
+receipts lacking text cannot authorize text spans on their own. Reconstruct
+from verified records before migrating them.
+
+Tests in test_role_graph, test_role_decisions and the reserved corpus worker
+cover stale text, withdrawal, duplicate evidence, type versus instance,
+conflicts, source revision changes and lost-response recovery.
+
+### Prepublication recap corrections
+
+An authorized internal importer may preseed a publication assessment at
+corpus_worker.review_key(operation_id, binding_version) before starting
+the reserved worker. Map admitted local IDs to the exact original, proof
+from editorial.proof, wording changes, review identifier and reason.
+The worker never reads reviews from model output. Only text and predicate
+may change. Rerun admission and retain the same arguments, evidence and
+qualifications. The original stays in the assessment. The active summary
+includes the review reference and digests. The expected plan pins the
+review set for retries, including an empty review set.
+
+Changing a review after publication requires a separate supersession
+workflow. This hook does not replace an already committed record, provide
+a reviewer UI, or grant permission to edit any World. Existing publication
+plans without a review pin continue under their original rules.
+
+Tests in test_corpus_editorial.py verify original retention, schema checks,
+stale revisions and protected fields. Run the reserved corpus worker database
+tests for ordinary crash recovery.
+
+### Reviewed World references
+
+A campaign assignment can cite an exact World role decision with the same
+reviewed anchor using world_decision. Corrections supersede prior local
+decisions. A withdrawal, stale proof or conflict removes the reference.
+A role can retain a local identity after its World counterpart is withdrawn.
+RoleGraph.related_roles exposes one campaign plus the World within an
+already authorized snapshot. Never union two campaign views or return the
+whole internal graph to clients. Names and matching anchor IDs alone cannot
+create a reference. No authority or visibility labels change.
+Tests in test_role_graph cover homonyms, forks, withdrawals and foreign
+campaign exclusion. The decision journal persists the optional reference
+in its existing payload. Old rows default to no reference.
+
+### Contextual subjects
+
+An explicitly reviewed subject can be grounded in an exact substring of a
+current field using subject:actor, subject:target, subject:reporter,
+subject:audience, subject:about or subject:text. Use RoleGraph.subjects and
+subjects_by_identity to traverse these decisions. A subject is distinct
+from both a lexical mention and a participant. The original role occurrence
+stays intact. Withdrawal or a stale fingerprint disables the traversal.
+See test_contextual_subject_does_not_become_actor_or_mention.
+
+### Earlier Worldbuilding sources
+
+The reserved corpus worker selects active, ready, committed earlier pages of
+an admitted reference class in the same World. Page creation time and UUID
+break ties, independently of worker completion. A World page cannot receive
+campaign-only history. Campaign pages can use World material and their own
+campaign. Explicit processing intent must match the subject, current revision
+and binding. This uses the same visibility and readiness policy as recap
+selection, with no recap inputs or working copies.
+
+Keep whole recent pages within the reader's 32 KiB earlier-section budget.
+Compact W aliases are local to a request. Resolve them through the stored
+source manifest. A retry reopens only that selection and rejects changed
+pins. Existing manifests with empty history remain empty. The SQL query
+currently reads all eligible earlier Markdown before packing the prompt.
+The budget limits provider history, not database bytes or recap length.
+
+Tests in test_corpus_reader and test_reserved_corpus_worker cover whole
+sections, UTF-8 size, alias compaction, campaign and request exclusion,
+actual prompt content, two-source evidence and restart.
+
+### C5 · Source withdrawal across restored text
+
+A committed body change advances the existing source revision floor before
+the ingest trigger takes its snapshot. Reverting text before cleanup must
+keep old claims and roles hidden. The reserved worker test checks the
+journal and native predicates, earlier evidence withdrawal, cleanup and
+fresh publication. Unchanged saves and visibility alone leave the cutoff
+alone. This covers future saves only. Existing stale data needs separate
+verification. Local worker and support suites passed 45 tests, with the
+runtime role test skipped because the fixture lacks that role.
+
+### C5 · Retain reviewed links across visibility changes
+
+On cb759c328c9f a visibility-only change on a cited earlier page dropped
+all roles and decisions for the later claim while native predicates remained.
+The trusted journal now checks the body hash and revision interval. Legacy
+pages with divergent bodies and no cutoff require exact pins. This fallback
+can suppress valid older links after metadata edits and applies only to
+the journal. Rebuild legacy native evidence before cutover.
+
+17 focused tests passed, including visibility changes in both directions,
+earlier-body restoration, a missing legacy cutoff, scope, topology and
+role decisions. A local non-login role passed the visibility trigger test.
+That test does not prove runtime grants for the cutoff column. Verify
+UPDATE on content.page_metadata.recap_source_revision_floor before release.
+
+### C5 · Project reviewed relationships
+
+relations.project_relations adds directional, claim-backed indexes over
+an authorized RoleGraph snapshot. Context, entity membership, title,
+instance and part relations keep separate predicates. A whole-of-actor
+link requires its live parts proof. No relationship implies an identity
+merge. The private 105-proof export replayed in both orders and each
+individual withdrawal removed its proof. Storage follows separately.
+
+### C5 · Persist relationship reviews
+
+Migration 0307 creates ingest.relation_review. Use the internal
+relation_reviews.current_snapshot with an authorized whole-world binding.
+The transaction locks that binding, reads role proofs and appends supported
+reviews or reasoned withdrawals. A correction uses a fresh identifier.
+Withdrawals are terminal for the original identifier. Stale support stays
+inspectable in held. Never expose the trusted snapshot as an access check.
+
+27 focused tests passed including the ordinary worker, rollback across both
+journals, reconnect, withdrawal and source invalidation. The private archived
+export test separately verified 105 proofs on reconnect, then 103 after
+withdrawing a part relation and its dependent whole. Fresh import still
+requires rebinding verified native receipts. No existing reader retired.
+Recovery is forward only. Preserve both journals across restore.
+
+### C5 · Restore completed evidence without processing authority
+
+A fresh reversed replay with new document IDs matched the archived panel
+until restoring Session 32 left all 21 claims hidden. The readiness view
+correctly withholds dispatch after an object revision changes. For reads
+of completed receipts only, reconstruct the prior authorized work key
+when the current target, binding and source revision still match. Respect
+archive, purge and rebind fences. Never use this query for dispatch.
+12 worker, journal and readiness cases passed. Verify runtime SELECT on
+readiness metadata and purge state before release.
+
+### C5 · Place observed events on an admitted timeline
+
+Reuse CandidateReader.timeline at the prepared head. Append a placement
+in the same change only for a unique declared campaign match. Reuse event
+evidence, session, standing and visibility. Never create a timeline or
+place reports, hypotheses or proposals. Existing publications require
+separate migration. The native tests cover matching, foreign and missing
+timelines and retry. The isolated rehearsal verified 912 placements on
+two fixture campaigns with unchanged claim topology. Character pages
+and inventory still require compatibility work.
+
+### C5 · Reviewed event groups
+
+event_groups joins same-binding reviewed whole actor and target occurrences
+to admitted event classifications, role names and directed edges using
+campaign and evidence IDs. A group is a navigation aid only. It cannot
+establish PC identity, transfer inventory or authorize a record. No
+anchor strings are exposed. The caller must supply the authorized event
+catalogue and role names from the same snapshot. Chronology API and UI
+wiring remain pending. The private replay matched 64 multi-event identity
+groups across 784 events, including non-character subjects.
+
+### Shared role spelling
+
+RoleGraph.surfaces groups complete role fields by world, exact campaign
+(including World as a separate scope) and exact spelling. Every entry
+retains the original Endpoint and evidence. Matching entries can have
+conflicting reviewed identities. Never use membership as an assignment.
+The projection is rebuilt from authorized endpoints and needs no migration.
+See tests/test_role_graph.py for scope, withdrawal and source removal.
+
+### Receipt parity for relationship reviews
+
+Use rebind_reviews only on trusted publication endpoints after independent
+native verification. It requires the same managed world, saved document
+IDs, claim fingerprints, roles, scopes and evidence counts throughout.
+It maps external proofs and claim sources while preserving entity anchors.
+A different document ID requires separate source verification. This is a
+role projection check. It cannot validate a missing role-free claim or
+replace a complete native comparison. See tests/test_corpus_rebinding.py.
+
+### Transactional review transfer
+
+In a trusted maintenance session with all writers stopped, capture_reviews
+reads the active binding before switching. Keep its return value in process.
+After independent native verification and publication of the identical
+saved inputs on a newer binding, restore_reviews checks the source journal
+again and accepts only an empty or identical target history. It writes
+decisions, relationships and withdrawals in one transaction. A changed
+journal, stale occurrence or unsupported proof aborts the transfer.
+Keep both stores backed up. These internal calls do not switch bindings,
+authorize access, carry role-free claims, or validate native publication
+outside the App receipts. Use tests/test_review_transfer.py to exercise
+rollback after the last write, supersession, withdrawal and retry.
+
+### Player history comparison during a graph switch
+
+With writers stopped and the managed World authorized, capture_players
+takes a private fingerprint of the active binding's sheet sources, revisions,
+save requests, character drafts, decisions and inventory observations.
+Repeat against the active replacement and call require_player_parity with
+independently verified stable PC IDs before reopening access. Do not use
+sheet names to establish continuity. Keep connection settings (particularly
+time zone and bytea formatting) fixed. Treat mismatch as a release blocker.
+The check compares private storage only. Explicitly verify graph-backed
+inventory witnesses and PC roster behavior separately. No data is copied.
+The comparison is an internal maintenance function, not an automatic check
+on ordinary binding changes. See tests/test_ingest_player_parity.py.

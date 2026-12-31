@@ -1,7 +1,7 @@
 """Run the corpus reader for already authorized, immutable source revisions."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 
@@ -99,6 +99,29 @@ def _history(active: Source, earlier: Sequence[Source]):
             remaining -= size
         sections.append(lines)
     return {k: v for block in reversed(sections) for k, v in block.items()}
+
+
+def reference_window(active, candidates):
+    """Input order is oldest first. Pin only selected documents with compact request aliases."""
+    if active.recap:
+        raise ValueError("Expected Worldbuilding input")
+    ordered = []
+    for item in candidates:
+        if (item.world, item.campaign, item.recap) != (
+            active.world,
+            active.campaign,
+            False,
+        ):
+            raise ValueError("Foreign reference")
+        if any(line.strip() for line in corpus_source_lines(item.markdown)):
+            ordered.append(replace(item, ordinal=len(ordered) + 1))
+    history = _history(replace(active, ordinal=len(ordered) + 1), ordered)
+    selected = {p.source.document for p in history.values()}
+    compact = [
+        replace(item, ordinal=n)
+        for n, item in enumerate((s for s in ordered if s.document in selected), 1)
+    ]
+    return replace(active, ordinal=len(compact) + 1), compact
 
 
 def _request(instructions, data, schema=None):
