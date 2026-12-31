@@ -887,6 +887,16 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             monkeypatch.setenv("DMB_CORPUS_REPAIR_WORLD",space)
             previous=len(calls)
             assert scheduler.scan(tmp_path)==0 and len(calls)==previous
+            # An incomplete supplement must not bypass the independent Core check.
+            with monkeypatch.context() as patch:
+                complete = repair._require_complete
+                def missing_targets(*args):
+                    return {k:dict(v,targets=[]) for k,v in complete(*args).items()}
+                patch.setattr(repair,"_require_complete",missing_targets)
+                current_job = scheduler.document_work.current_markdown_reader_work(space,job.source_id)
+                with pytest.raises(ValueError,match="Native relationship still points"):
+                    scheduler._process(tmp_path,current_job,worker.native.binding(space),{gap.claim})
+                assert len(calls) == previous
             return
         if mode == "repair_unknown":
             from apps.live_control_server.services import corpus_repair_worker as scheduler
