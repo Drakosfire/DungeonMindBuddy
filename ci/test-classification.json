@@ -984,6 +984,10 @@
     ],
     "qualification": [
       "tests/test_corpus_benchmark_questions.py",
+      "tests/test_ingest_player_parity.py",
+      "tests/test_ingest_player_transfer.py",
+      "tests/test_inventory_continuity.py",
+      "tests/test_player_dependencies.py",
       "tests/test_postgres_major_qualification.py",
       "tests/test_relation_reviews.py",
       "tests/test_retrieval_neighborhood_sample.py",
