@@ -864,6 +864,10 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
 
             from apps.live_control_server.services import corpus_repair_publication as repair
             args = (tmp_path, repo, bound, job.work_id, plan, refreshed, owners, authorize, {gap.claim})
+            source_pins, lines = repair._passage_pins(refreshed.passages)
+            assert len(source_pins) == 2 and len(lines) == 3
+            assert lines["W2.1"][0] == lines["W2.2"][0] == doc
+            assert refreshed.active.markdown not in repr(source_pins)
             real_commit = repair.document.commit
             lost = set()
 
@@ -882,6 +886,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         repair.publish_batches(*args)
                     assert len(lost) == i + 1
                     assert graph().claims.keys() == {fin.claim}
+                def unavailable(*args, **kwargs):
+                    pytest.fail("Recovery must not readmit a source")
+                patch.setattr(repair, "batch_fence", unavailable)
                 identity, seal_key, additions = repair.publish_batches(*args)
                 assert repair.publish_batches(*args) == (identity, seal_key, additions)
             receipts.extend(corpus_worker.CommittedObjectResult(**r)

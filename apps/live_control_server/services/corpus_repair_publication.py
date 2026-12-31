@@ -12,6 +12,19 @@ from .automatic_markdown_commit import PRODUCER
 from .corpus_worker import batch_fence
 
 
+def _passage_pins(passages):
+    # Source digests bind the complete text. Never serialize it per line.
+    sources = {}
+    lines = {}
+    for alias, passage in passages.items():
+        s = passage.source
+        pin = (s.world, s.campaign, s.revision, s.digest, s.ordinal, s.recap)
+        if sources.setdefault(s.document, pin) != pin:
+            raise ValueError("Conflicting repair sources")
+        lines[alias] = (s.document, passage.start, passage.end, passage.text)
+    return sources, lines
+
+
 def publish_batches(
     root, repo, binding, work_id, plan, refreshed, owners, authorize, retired
 ):
@@ -32,7 +45,7 @@ def publish_batches(
             owners,
             asdict(refreshed.active),
             asdict(refreshed.admission),
-            {k: asdict(v) for k, v in refreshed.passages.items()},
+            _passage_pins(refreshed.passages),
         ]
     )
     receipts = list(plan.retained)
@@ -43,10 +56,11 @@ def publish_batches(
         key = digest([identity, index, batch.key])
         op = "corpus-repair:" + key
         stored = journal.read_publication_assessment(work_id, key)
-        fence = batch_fence(
-            root, binding, refreshed, batch.aliases, owners, admissions, authorize
-        )
+        fence = None
         if stored is None:
+            fence = batch_fence(
+                root, binding, refreshed, batch.aliases, owners, admissions, authorize
+            )
             parent, packet, manifest = corpus_claim_writer.prepare_with_roles(
                 repo,
                 fence,
@@ -65,6 +79,10 @@ def publish_batches(
         args = (repo, binding, stored["parent"], stored["prepared"])
         result = document.commit(*args, None, PRODUCER, op, recover_only=True)
         if result is None:
+            if fence is None:
+                fence = batch_fence(
+                    root, binding, refreshed, batch.aliases, owners, admissions, authorize
+                )
             result = document.commit(*args, fence, PRODUCER, op)
         receipts.extend(result.object_results)
         additions.append((stored["manifest"], jsonable_encoder(result.object_results)))
