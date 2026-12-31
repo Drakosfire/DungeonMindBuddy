@@ -665,3 +665,110 @@ narrow to its pinned list and must pass the existing exact manifest check.
 After installation use a catalog-aware successor for recovery. An older
 worker ignores this journal key and may select unrelated pages. Restore the
 pre-install backup only before any subsequent writes and under a write fence.
+
+### Partial withdrawal compiler
+
+The isolated corpus_repair planner takes complete authorized before/after
+reader results for the same active revision, exact prior claim receipts and
+verified withdrawn claim IDs. It retains unchanged survivors and their role
+objects. It creates replacement claims with full admitted metadata and emits
+links across the boundary separately with evidence from both endpoints.
+A changed survivor, ambiguous receipt or publication hold stops compilation.
+
+The native comparison starts after withdrawal with one surviving object and
+its role, then compares the repaired cycle with a clean build. This tests
+planning and native writes only. The worker must still verify liveness and
+source authority, persist repair generations and recover interrupted writes
+before automatic repair can be enabled.
+
+Uncited sources still present in the edited window cannot justify withdrawal.
+Renumbering the active reference requires separate supersession.
+
+The reserved-worker repair case uses disposable App and Core databases. It
+replays the journal before editing an earlier page, checks withdrawal, and
+uses a synthetic updated reader response. For each repair batch it uses the
+ordinary worker source fence and verifies native receipt lookup before and
+after commit. This does not update the App publication journal for the repair
+or expose repaired roles through the App snapshot. Automatic scheduling and
+recovery of the whole publication remain separate work.
+
+### Repair journal and App projection
+
+The repair path reuses ordinary topology batches, the saved-page fence and
+native commit authority. The worker must own the repair exclusively, verify
+the authorized scoped results and native withdrawals before dispatch, and
+provide a current authority callback. Persist prepared packets before dispatch
+and retry the same plan to recover lost replies. Only a completed batch set
+produces the immutable receipt accepted by finish_repair.
+
+Under the binding lock, finish_repair verifies current gaps and retained IDs,
+checks the merged receipt against saved source pins and appends a complete
+replacement snapshot for that publication origin. The latest snapshot supplies
+role and gap reads. Original receipts remain available for audit. This is an
+internal path. Automatic reservation, stale packet replanning, and loading
+authorized prior results after an edit are still outstanding. The integration
+test loads the old response before the source edit and supplies a synthetic
+replacement. It does not demonstrate corpus-wide rebuild equivalence.
+
+### Post-edit comparison receipts
+
+Each new topology-v2 object manifest now includes a comparison digest per
+claim. The digest covers the admitted finding, editorial data, ordered
+citations, scoped source pins and passage offsets and text. The receipt
+keeps the digest and pins without copying the source text. It does not
+replace the original extraction or grant authority to see an earlier page.
+
+After an edit, plan_from_snapshot checks the completed original publication
+and reads the current generation of manifests and receipts. It refuses
+partial or mixed-scope work, missing fingerprints, changed survivors and
+unexpected withdrawals. The two-edit database test now plans each repair
+after the edit without retaining a previous reader response. Native
+withdrawal checks and exclusive work ownership remain caller obligations.
+Pre-existing imports require verified backfill before using this path.
+
+### Background repair scan
+
+The Markdown reader checks for gaps after each ordinary queue drain. The
+scan requires both DMB_CORPUS_READER=v1.1 and DMB_CORPUS_REPAIR_WORLD set
+to the single authorized World ID. Leave the latter unset to disable it.
+Enabling it can incur new model charges for refreshed documents. Existing
+requests and processing receipts remain unchanged.
+
+The scan takes the same document lease as ordinary work. It rechecks the
+original subject, binding, current source window, publication completeness
+and native claim visibility before requesting a refreshed extraction.
+The dispatch marker precedes each provider call. Unknown outcomes need
+manual reconciliation and are never retried for that same input. Saved
+answers can resume interrupted publication without a new call. Removing
+the setting stops subsequent scans after restart and retains the journal.
+
+The scan handles withdrawn support on an otherwise unchanged original
+publication. It defers metadata aliases, missing comparison receipts,
+scope changes, changed surviving claims, admission holds and ambiguous
+outcomes. It does not find new connections to uncited sources or process a
+new target revision. A deferred repair may require human review.
+
+The production Compose example passes the repair World setting through
+with an empty default. The scheduler defers prior editorial reviews.
+Before the first native write, a durable marker binds the complete set
+of prior claim IDs to the source window and withdrawal set. If the inputs
+change during recovery, reconcile the pending generation before continuing.
+
+### Verified comparisons for topology-v1 imports
+
+Legacy repair requires a separate immutable assessment under legacy_key.
+A trusted offline importer must match the original work, run, binding,
+claim locators, complete admitted records, source ranges, fingerprints and
+durable IDs before adding this assessment. Store scope as [work ID, run,
+binding version, native World] and legacy_comparisons_v1 keyed by original
+claim locator. Each value contains object (durable ID), fingerprint (the
+original manifest hash), comparison (the recomputed comparison_v1) and
+targets (all admitted outbound proposal target durable IDs). Never edit
+the original published rows. This supplement does not change link evidence.
+
+If a surviving source still points to a withdrawn target, automatic repair
+stops before inference. The scheduler also checks for a surviving native
+relationship to a retired endpoint. Unreviewed original holds continue to
+block automatic processing. The database cases legacy_safe and legacy_repair
+exercise opposite directions of dependency, with missing and mismatched
+receipts covered before the edit.

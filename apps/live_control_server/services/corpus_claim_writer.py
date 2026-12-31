@@ -10,6 +10,7 @@ from worldkeeper.application import contracts as wk
 
 from graph_memory.extraction.corpus_reader import reader
 from ..integrations.worldkeeper.corpus_claims import claim_intent
+from ..integrations.worldkeeper.corpus_repair import comparison
 from ..integrations.worldkeeper.corpus_topology import (
     Batch,
     batch_intent,
@@ -172,4 +173,9 @@ def prepare_with_roles(
     packet = document.prepare(
         repo, fence.binding, context, operation_id, change, frozenset(evidence.values())
     )
-    return context, packet, role_manifest(change, result) if batch else None
+    manifest = role_manifest(change, result) if batch else None
+    if batch and not batch.legacy and not batch.proposals_only:
+        by_id = {f.local_id: f for f in batch.findings}
+        for claim in manifest["claims"].values():
+            claim["comparison_v1"] = comparison(result, by_id[claim["local"]])
+    return context, packet, manifest
