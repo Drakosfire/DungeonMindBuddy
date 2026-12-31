@@ -268,6 +268,30 @@ def review_key(run, version):
     return digest([PROFILE, str(run), version, "editorial-v1"])
 
 
+def batch_fence(root, binding, selected_result, aliases, owners, admissions, authorize):
+    selected = {}
+    for address in aliases:
+        page = selected_result.passages[address].source
+        selected[page.document] = page
+        if page.document not in admissions:
+            admissions[page.document] = sources.admit_native_world_source(
+                root,
+                page.document,
+                expected_revision=int(page.revision),
+                expected_body_sha256=page.digest,
+                expected_campaign_id=owners[page.document],
+                authorize_world=authorize,
+            )
+    return SavedPages(
+        root,
+        binding,
+        tuple(admissions[k] for k in selected),
+        tuple(owners[k] for k in selected),
+        selected_result.active.campaign,
+        authorize,
+    )
+
+
 def process(root, work, saved, operation, current):
     if operation["state"] in {"finished", "failed"} or not current():
         return False
@@ -413,26 +437,8 @@ def process(root, work, saved, operation, current):
                 replace(row, state="rejected", payload={"reason": "evidence_limit"})
             )
             continue
-        selected = {}
-        for address in aliases:
-            page = selected_result.passages[address].source
-            selected[page.document] = page
-            if page.document not in admissions:
-                admissions[page.document] = sources.admit_native_world_source(
-                    root,
-                    page.document,
-                    expected_revision=int(page.revision),
-                    expected_body_sha256=page.digest,
-                    expected_campaign_id=owners[page.document],
-                    authorize_world=authorize,
-                )
-        fence = SavedPages(
-            root,
-            binding,
-            tuple(admissions[k] for k in selected),
-            tuple(owners[k] for k in selected),
-            selected_result.active.campaign,
-            authorize,
+        fence = batch_fence(
+            root, binding, selected_result, aliases, owners, admissions, authorize
         )
         if row.state == "deferred":
             op = commit._operation_id(row, row.generation, binding["native_world_id"])
