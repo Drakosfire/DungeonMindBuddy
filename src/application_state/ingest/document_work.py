@@ -210,6 +210,7 @@ def schedule_verified_page(
     recap_binding: tuple[str, int] | None,
     validate_worldbuilding_class: Callable[[str | None], None],
     profile: str, request_id=None, subject=None, binding=None,
+    validate_new: Callable[[], None] | None = None,
 ) -> DocumentRevisionWork:
     """Commit a pre-authorized, verified target and its work in one transaction."""
     from application_state.content.pages import lock_saved_page
@@ -259,6 +260,8 @@ def schedule_verified_page(
         if existing:
             # Retry aliases must keep the original reader across deployment and rollback.
             profile = existing["profile"]
+        elif validate_new is not None:
+            validate_new()
         reserve(conn, work, expected_revision, session, request_id, subject, binding, profile)
         return work
 

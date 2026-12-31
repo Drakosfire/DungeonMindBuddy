@@ -8,6 +8,7 @@ from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequ
 
 from graph_memory.extraction.corpus_reader import reader
 from ..integrations.worldkeeper.corpus_claims import claim_intent
+from ..integrations.worldkeeper.corpus_topology import Batch, batch_intent
 from . import automatic_record_document as document
 from . import corpus_support
 from .automatic_markdown_commit import PRODUCER, AutomaticPublicationPinChanged
@@ -19,13 +20,22 @@ def prepare(
     result: reader.Result,
     local_id: str,
     operation_id: str,
+    *,
+    batch: Batch | None = None,
+    receipts=(),
 ):
     """The source list starts with the active page and contains only cited history.
 
     Source.revision is the decimal saved object revision. The work owner pins
     the separate immutable content revision and persists the packet before commit.
     """
-    (finding,) = [f for f in result.admission.findings if f.local_id == local_id]
+    if batch is None:
+        (finding,) = [f for f in result.admission.findings if f.local_id == local_id]
+        findings = (finding,)
+    else:
+        if batch.key != local_id or not batch.findings:
+            raise ValueError("Wrong corpus batch")
+        findings = batch.findings
     active = result.active
     if (
         not fence.pages
@@ -34,18 +44,19 @@ def prepare(
     ):
         raise ValueError("Claim belongs to a different source")
     selected = {}
-    for alias in dict.fromkeys(finding.current + finding.earlier):
-        passage = result.passages[alias]
-        source = passage.source
-        if (
-            (alias in finding.current) != (source == active)
-            or (source.world, source.campaign, source.recap)
-            != (active.world, active.campaign, active.recap)
-            or source != active
-            and source.ordinal >= active.ordinal
-        ):
-            raise ValueError("Invalid historical support")
-        selected.setdefault(source.document, {})[alias] = passage
+    for finding in findings:
+        for alias in dict.fromkeys(finding.current + finding.earlier):
+            passage = result.passages[alias]
+            source = passage.source
+            if (
+                (alias in finding.current) != (source == active)
+                or (source.world, source.campaign, source.recap)
+                != (active.world, active.campaign, active.recap)
+                or source != active
+                and source.ordinal >= active.ordinal
+            ):
+                raise ValueError("Invalid historical support")
+            selected.setdefault(source.document, {})[alias] = passage
     if len(selected) != len(fence.pages) or selected.keys() != {
         p.document_id for p in fence.pages
     }:
@@ -93,15 +104,24 @@ def prepare(
     evidence = dict(
         zip(aliases, (ref for group in ordered for ref in group), strict=True)
     )
-    change = claim_intent(
-        head.space_id,
-        PRODUCER,
-        finding,
+    options = dict(
         evidence=evidence,
         campaign=active.campaign,
         session=sessions[0],
         audience_schema=head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
     )
+    if batch is None:
+        change = claim_intent(head.space_id, PRODUCER, findings[0], **options)
+    else:
+        change = batch_intent(
+            head.space_id,
+            PRODUCER,
+            batch,
+            document=active.document,
+            revision=active.revision,
+            receipts=receipts,
+            **options,
+        )
     packet = document.prepare(
         repo, fence.binding, context, operation_id, change, frozenset(evidence.values())
     )
