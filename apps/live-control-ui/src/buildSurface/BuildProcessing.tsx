@@ -232,10 +232,12 @@ export function BuildProcessing({worldId, documentId, documents, result, loadPag
   const prior = !!current || !!result?.data?.history.length;
   const command = intent ? (listing ? "Confirming save…" : "Checking target…")
     : sending ? "Requesting…" : prior ? "Process changes" : recap ? "Process recap" : "Process worldbuilding";
-  const process = fields.mode && <button type="button" className="surface-context-action"
+  const processLabel = intent ? (listing ? "Saving…" : "Checking…") : sending ? "Starting…" : "Process";
+  const process = fields.mode && <button type="button" className="surface-context-action build-process-action"
+      title={result ? command : undefined} aria-label={result ? command : undefined}
       disabled={!!blocked || !canProcess || settings.offline || settings.failed || settings.storageError || !!intent || sending || !!canvas.error || canvas.phase === "conflict"}
       onClick={() => {setMessage(""); setIntent({selection, binding: listing?.binding});}}>
-      {result ? <><span className="full-process">{command}</span><span className="short-process">{intent ? (listing ? "Saving…" : "Checking…") : sending ? "Starting…" : "Process"}</span></> : command}
+      {result ? processLabel : command}
     </button>;
   if (!result || !snapshot) return <section className="build-ingest-toolbar" aria-label="Build source processing">
     {modes}{setup}{process}{message && <p role="status">{message}</p>}
@@ -262,13 +264,15 @@ export function BuildProcessing({worldId, documentId, documents, result, loadPag
     </SurfaceContextPopover>
     {prior && !showReceipt && <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
       digest={snapshot.content_sha256} dirty={!!changes} label="Earlier result"/>}
-    {intent || sending ? process : showReceipt ?
-      <ReceiptMenu result={result} worldId={worldId} readingDocumentId={documentId} revision={snapshot.loaded_revision}
-        digest={snapshot.content_sha256} dirty={!!changes}
-        label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}
-        compactTrigger={!uncertain && !!mismatch}>
-        {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}
-      </ReceiptMenu> : process}
+    {(process || showReceipt) && <div className="build-process-slot">
+      {intent || sending || !showReceipt ? process :
+        <ReceiptMenu result={result} worldId={worldId} readingDocumentId={documentId} revision={snapshot.loaded_revision}
+          digest={snapshot.content_sha256} dirty={!!changes}
+          label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}
+          compactTrigger={!uncertain && !!mismatch}>
+          {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}
+        </ReceiptMenu>}
+    </div>}
     {message && !recent && <span role="status" className="build-command-notice">{message}</span>}
   </div>;
 }

@@ -320,6 +320,8 @@ describe("BuildIngestToolbar", () => {
             updated_at:"2026-12-16T00:00:00Z", counts:null}});
         renderToolbar();
         const action = await screen.findByRole("button",{name:/Process recap/});
+        expect(action).toHaveTextContent(/^Process$/);
+        expect(action.closest(".build-process-slot")).toBeInTheDocument();
         await waitFor(()=>expect(action).toBeEnabled());
         await userEvent.click(action);
         await screen.findByRole("button",{name:"Check request"});
@@ -350,6 +352,7 @@ describe("BuildIngestToolbar", () => {
         renderToolbar();
         const label = {queued:"Queued",unknown:"Unconfirmed",completed:"No changes",failed:"Processing failed",offline:"Reconnecting…"}[state];
         const result = await screen.findByRole("button",{name:label});
+        expect(result.closest(".build-process-slot")).toBeInTheDocument();
         expect(screen.queryByRole("button",{name:/^Process (recap|changes)$/})).toBeNull();
         await userEvent.click(result);
         expect(screen.getByRole("dialog",{name:"Processing details"})).toBeVisible();

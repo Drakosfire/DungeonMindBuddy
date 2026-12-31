@@ -26,13 +26,31 @@
 .build-compact .durable-save-status__time,.build-mobile-title,.build-inline-types,.build-type-only {display:none}
 .build-compact .build-source-actions__menu {max-height:75svh;overflow:auto;max-width:calc(100vw - 30px);background:var(--ui-background-chrome)}
 .build-compact .build-process-strip {display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+/* Keep room for either the command or its receipt while using content-sized controls. */
+.build-compact .build-process-slot {
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 7.25rem;
+  min-inline-size: 0;
+}
+.build-compact .build-process-slot > .build-receipt-menu {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.build-compact .build-process-slot > .build-process-action,
+.build-compact .build-process-slot > .build-receipt-menu > button {
+  max-inline-size: 100%;
+}
+.build-compact .build-process-slot > .build-receipt-menu > button > span {
+  max-inline-size: 100%;
+}
 .build-compact .build-process-strip .build-source-mode-toggle {display:inline-flex;gap:0;margin:0;padding:0}
 .build-compact .build-source-mode-toggle__button {
   min-height:var(--build-hit);padding:0 8px;color:var(--ui-text-secondary);background:transparent;
   border:1px solid var(--ui-border-subtle);font:inherit;font-size:.8rem;
 }
 .build-compact .build-source-mode-toggle__button[aria-pressed=true] {color:var(--ui-accent-action);border-color:currentColor}
-.build-compact .build-process-strip > button:disabled {opacity:.7}
+.build-compact .build-process-action:disabled {opacity:.7}
 .build-compact .build-process-strip .surface-context-popover > button span {
   display:block;max-width:16vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
 }
@@ -64,11 +82,9 @@
 }
 
 .app-chrome-header .surface-context-host .build-compact .build-document-create--context > .surface-context-popover:first-child {order:0}
-.build-compact .build-process-strip > button .short-process {display:none}
 .workspace-frame[data-build-compact] .conversation-dock.has-reader:not(.is-expanded) .conversation-dock__reader {margin:0;block-size:100%}
 @media(max-width:600px){
- .build-compact .build-process-strip > button .short-process {display:inline}
- .build-compact .build-process-strip > button .full-process {display:none}
+ .build-compact .build-process-slot {flex-basis:4.75rem}
  [data-build-compact] > .app-chrome-header .surface-context-host:has(.build-compact){padding-inline:3px;gap:2px}
  .app-chrome-header .build-compact .build-process-strip {gap:2px}
  .app-chrome-header .build-compact .build-process-strip .surface-context-action {padding-inline:4px}
@@ -131,23 +147,24 @@
 .build-compact .build-process-strip > .build-source-mode-toggle > button:hover {
   background: var(--ui-border-subtle);
 }
-.app-chrome-header .build-compact :is(.build-process-strip > button.surface-context-action,
-  .build-receipt-menu:not(.build-receipt-menu--compact) > button.surface-context-action:not(:has(.build-history-short))) {
-  background: var(--build-highlight);
-  border-color: transparent;
-  color: var(--ui-background-app);
-  font-weight: 600;
-  border-radius: var(--ui-radius-sm);
+.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu > button.surface-context-action) {
+  color: var(--ui-text-secondary);
 }
-.build-compact .build-receipt-menu > button [role=status] {color: inherit}
-.app-chrome-header .build-compact .build-receipt-menu--compact > button {
+.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu--compact > button) {
   color: var(--build-highlight);
 }
+.build-compact .build-receipt-menu > button [role=status] {color: inherit}
 @media (max-width: 700px) {
   .app-chrome-header .build-compact .build-receipt-menu--compact > button > span { display: none; }
 }
-.app-chrome-header .build-compact :is(.build-process-strip > button, .build-receipt-menu > button):enabled:hover {
-  filter: brightness(1.08);
+.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu > button.surface-context-action):enabled:is(:hover, [aria-expanded=true]) {
+  border-color: var(--ui-border-strong);
+  background: var(--ui-border-subtle);
+  color: var(--ui-text-primary);
+}
+.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu > button.surface-context-action):focus-visible {
+  outline: 2px solid var(--ui-accent-action);
+  outline-offset: 2px;
 }
 .build-compact .surface-context-popover__panel .surface-context-popover__title {
   color: var(--build-highlight);
