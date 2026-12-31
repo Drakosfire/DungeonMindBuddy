@@ -585,3 +585,20 @@ individually eligible claim. Existing topology-v1 plans resume with their
 original partition and source evidence. This does not backfill older
 links or schedule another extraction. Test with test_corpus_topology.py
 and the reserved corpus worker cycle case.
+
+### Reuse after a formatting edit
+
+An explicitly reserved new revision can reuse answers from the last finished
+work for the same World, document, reader, subject, binding, campaign and
+session. The ordered source identities, owners and text must match after
+normalizing CRLF and trailing newlines. Each provider request must match
+exactly. Receipts without a reuse digest remain ineligible. A miss uses the
+already authorized read path and ends reuse for that operation. An interrupted
+attempt still requires its own durable receipts.
+
+The new journal records the originating work ID on each reused response.
+The reader rebuilds passage offsets and admission against the current sources.
+Publication still needs fresh citations and current authority. Editorial
+decisions and graph identities do not transfer by text similarity. See
+test_reserved_corpus_worker for formatting, content and subject changes.
+No automatic reprocessing of unchanged dependent documents is implied.

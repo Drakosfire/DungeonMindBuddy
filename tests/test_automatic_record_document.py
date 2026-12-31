@@ -492,7 +492,7 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
     cycle = mode in ("cycle", "cycle_v1")
     if mode not in ("legacy_profile", "legacy_retry"):
@@ -571,6 +571,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             return response({"brief":"Fin", "assertions":[
                 statement("A1", evidence=["W2.1"], links=["A2"]),
                 statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
+        if mode == "format_reuse":
+            return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W2.2","W1.1"])]})
         return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
     if cycle:
@@ -618,6 +620,37 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert len(snapshot.roles) == (2 if cycle else 1)
     fin = next(link.endpoint for link in snapshot.roles.values()
                if link.endpoint.occurrence.surface == "Fin")
+    if mode in ("format_reuse", "text_change", "subject_change"):
+        monkeypatch.setattr(corpus_worker, "_manifest", original_manifest)
+        monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+        before = pages.snapshot_page(doc, world_id=space)
+        text = "Fin may be a ghost.\r\nFin knows Ash.\r\n\r\n"
+        if mode == "text_change":
+            text += "A new arrival.\n"
+        updated, revision = pages.commit_page(
+            doc, text, world_id=space, expected_revision=before.page.object_revision,
+            expected_working_copy_revision=before.working_copy_revision)
+        next_job = document_readiness.request_processing(**{
+            **request, "request_id": uuid4(), "expected_revision": updated.page.object_revision,
+            "subject": "other" if mode == "subject_change" else "owner",
+            "expected_content_sha256": revision.content_sha256})
+        assert next_job.work_id != job.work_id
+        read = corpus_worker._read
+        def checked_read(*args):
+            result = read(*args)
+            span = result.passages["W2.2"]
+            # Saved pages canonicalize CRLF before admission.
+            assert span.source.digest == revision.content_sha256
+            assert span.start == len("Fin may be a ghost.\n")
+            assert revision.markdown.encode()[span.start:span.end] == b"Fin knows Ash."
+            return result
+        monkeypatch.setattr(corpus_worker, "_read", checked_read)
+        assert worker_entry.read_markdown_import(tmp_path, next_job)
+        assert len(calls) == (1 if mode == "format_reuse" else 2)
+        link, = graph().roles.values()
+        assert link.endpoint.text == fin.text
+        assert set(link.endpoint.evidence) - set(fin.evidence)
+        return
     decision = Decision("test-fin",fin.occurrence,"entity/Fin","review")
     approved = graph(decision)
     assert graph() == approved
@@ -976,3 +1009,27 @@ def test_corpus_event_placement(
             assert placement.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
         else:
             assert not placements
+
+
+def test_corpus_rechecks_history_after_reuse_miss(monkeypatch):
+    from apps.live_control_server.services import corpus_worker as corpus
+    from tests.test_corpus_reader import page
+
+    active, earlier = page(2), page(1)
+    invalidated = []
+    def miss(request):
+        invalidated.append(earlier.document)
+        return None
+
+    def verify():
+        if invalidated:
+            raise ValueError("Corpus history changed")
+
+    monkeypatch.setattr(corpus.operations, "begin", lambda *_: True)
+    monkeypatch.setattr(corpus.operations, "transition", lambda *_: None)
+    monkeypatch.setattr(corpus.journal, "read_publication_assessment", lambda *_: None)
+    monkeypatch.setattr(corpus, "_prior_reader", lambda *_: miss)
+    monkeypatch.setattr(corpus, "respond", lambda *_: pytest.fail("Dispatched withdrawn history"))
+    with pytest.raises(ValueError, match="Corpus history changed"):
+        corpus._read(SimpleNamespace(work_id=1), {"operation_id":"test", "state":"queued"},
+                     active, [earlier], lambda: True, {"sources":[[None]*6]*2}, verify)
