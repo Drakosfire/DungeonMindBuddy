@@ -15,7 +15,7 @@ def orientation_text(text):
     blocks = [t for t in tokens if t.level == 0 and t.nesting != -1]
     # The first paragraph can introduce an outline under its first heading.
     # Never skip intervening blocks or copy a document's only prose block.
-    body = [t for t in blocks if t.type != "heading_open"]
+    body = [t for t in blocks if t.type in {"paragraph_open", "bullet_list_open", "ordered_list_open"}]
     lead = body[0] if len(body) > 1 and body[0].type == "paragraph_open" else None
     parts = []
     headings = 0

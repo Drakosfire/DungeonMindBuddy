@@ -8,6 +8,7 @@ from application_state.agent_conversation.native_retrieval import NativeRetrieva
 def test_outline_context_is_partial():
     assert orientation_text("# Heading\n\nLead\n\n## Next\n\nBody") == "Heading\nLead\nNext"
     assert orientation_text("# Title\n\n## Secrets\n\nPrivate body") == "Title\nSecrets"
+    assert orientation_text("# Title\n\nPrivate body\n\n---") == "Title"
     assert orientation_text("Unstructured body") == "Title only"
 
 
