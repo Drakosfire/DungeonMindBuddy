@@ -62,3 +62,29 @@ def test_durable_roles(application_state_dsn):
 
     with pytest.raises(ValueError, match="current field evidence"):
         run(current=replace(role, key=replace(role.key, role="mention:text", end=4)))
+
+
+def test_occurrence_world_journal(application_state_dsn):
+    seed(application_state_dsn)
+    local = Occurrence(RoleKey("log", "1", "actor", 0), "fixture", "c1", "a", "Sheriff")
+    public = replace(local, campaign=None, fingerprint="b", surface="Fin")
+    witness = Decision("pub", public, "Fin", "seed")
+    link = Decision("review", local, "office", "named episode", (), "pub", "Fin")
+
+    def run(*changes):
+        with psycopg.connect(application_state_dsn) as conn:
+            assignments = replay(
+                conn, world="fixture", native_world="native", version=1,
+                current=(public, local), additions=changes,
+            )
+            assert not conn.execute(
+                "SELECT payload ? 'world_anchor' FROM ingest.role_decision "
+                "WHERE world_id='fixture' AND identifier='pub'"
+            ).fetchone()[0]
+            return next(a for a in assignments if a.occurrence == local)
+
+    linked = run(witness, link)
+    assert linked.anchor == "office" and linked.world_anchor == "Fin"
+    assert run() == run(link) == linked
+    assert run(Decision("undo", local, "office", "unlink", ("review",))).world_anchor is None
+    assert run().anchor == "office"
