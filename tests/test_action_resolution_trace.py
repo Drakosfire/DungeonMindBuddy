@@ -44,3 +44,23 @@ def test_no_false_split_and_retained_read(monkeypatch):
 def test_missing_probability_cannot_establish_a_split(monkeypatch):
     assert resolution(monkeypatch, "write_document", None) == [
         ("original", "Action resolution", "A majority could not be verified for write_document. Continue in chat.")]
+
+
+def test_no_editor_rejection_on_edit_call(monkeypatch):
+    from apps.live_control_server.services import conversation_caret as caret
+
+    steps = []
+    monkeypatch.setattr(provider_transcript, "application_step", lambda *args: steps.append(args))
+    monkeypatch.setattr(caret.placement, "_basis", lambda *a, **kw: object())
+
+    async def missing(*args):
+        return None
+
+    monkeypatch.setattr(caret.placement, "_capture", missing)
+    args = Row(operation="section_start", target="open_page", section_id="section3",
+               quote="", page_reference="", title="")
+    action = Row(calls=[dict(runtime_api_request_id="generationengine:original")])
+    import asyncio
+    message, effect = asyncio.run(caret.command(Row(submitted_intent=None), None, args, {}, None, action=action))
+    assert effect is None and "open editor" in message
+    assert steps == [("original", "Build edit rejected", "No matching editor snapshot returned")]
