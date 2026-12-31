@@ -24,6 +24,7 @@ class Binding:
         """Only new operations require a start check. Every path needs eligibility."""
         baseline = getattr(request, "conversation_baseline", None)
         if (getattr(baseline, "retry_discussion", None)
+                or getattr(request, "selection_discussion", False)
                 or request.surface.surface_id not in self.capability.surfaces):
             return False
         try:

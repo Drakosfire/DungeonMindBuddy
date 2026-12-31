@@ -337,6 +337,11 @@ class AgentTurnRequest(BaseModel):
             and self.graph_request.mode == "world"
         )
 
+    @property
+    def selection_discussion(self) -> bool:
+        return (self.surface.surface_id == "build" and self.world_question and self.working_text is not None
+                and self.working_text.selection_only)
+
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
         if self.surface.surface_id == "index" and self.graph_request.mode == "world" and not self.world_question:
@@ -368,6 +373,11 @@ class AgentTurnRequest(BaseModel):
             if not self.world_question:
                 raise ValueError("An editor excerpt cannot carry saved work")
             self.working_text.validate_scope(self.client_work_state)
+            if self.selection_discussion and (
+                self.origin_work is not None or self.retry_of is not None
+                or any(b"\x00" in field.encode("utf-8") for field in (self.working_text.title, self.working_text.selection))
+            ):
+                raise ValueError("Chat about selection requires an independent, exact Build excerpt")
         if self.native_statement_selection is not None:
             if (self.surface.surface_id != "plan" or self.owner_scope is None
                     or self.owner_scope.kind != "world"

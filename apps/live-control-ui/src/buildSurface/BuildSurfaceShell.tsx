@@ -155,10 +155,12 @@ function BuildPresentableSourceView({
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty}
         navigationTarget={navigationTarget} graphTag={graphTag} />
     </details> : null}
-    {session.editor && (compactBuild() ? <BuildSelectionTools editor={session.editor}/> : <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
+    {session.editor && <BuildSelectionTools editor={session.editor} title={session.record?.title ?? ""}
+      world={session.record?.world_id ?? null} formatting={compactBuild()}/>}
+    {session.editor && !compactBuild() && <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
       <summary>Format and outline</summary>
       {formatAndOutlineOpen && <BuildEditorToolsPanel editor={session.editor} />}
-    </details>)}
+    </details>}
     {!compactBuild() && showEmptySourcePrompt ? <section className="build-empty-document-prompt" data-testid="build-empty-document-prompt" aria-label="A beginning for this page">
       <div className="build-empty-document-prompt__art" aria-hidden="true">
         <svg viewBox="0 0 120 104" fill="none">
@@ -357,6 +359,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
               }} />
           </div>
         </form>
+        {editor && worldId && <BuildSelectionTools key={resetGeneration} editor={editor} title={draft.title} world={worldId}/>}
       </main>
     </div>
   );

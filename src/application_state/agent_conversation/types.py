@@ -919,6 +919,11 @@ class WorkingText(StrictModel):
     selection: str = Field(max_length=4000)
     truncated: bool = Field(strict=True)
 
+    @property
+    def selection_only(self) -> bool:
+        """A deliberate excerpt whose surrounding working text was omitted."""
+        return self.requested_change is None and self.text == "" and not self.truncated and bool(self.selection.strip())
+
     def validate_scope(self, state: str):
         if self.requested_change == "replace_selection" and not self.selection.strip():
             raise ValueError("A replacement requires selected text")
