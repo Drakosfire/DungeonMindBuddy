@@ -47,15 +47,6 @@ def test_preserve_effective_review(application_state_dsn, monkeypatch, native):
         older = parity.capture_players(
             conn, world="fixture", native_world="native", version=1
         )
-        conn.execute("""INSERT INTO public.character_draft
-            (world_id,native_world_id,pc_id,revision,owner_id,base,original)
-            VALUES ('fixture','native','pc',1,'owner','first','{}')""")
-        conn.execute(
-            """INSERT INTO public.character_decision
-            (world_id,native_world_id,pc_id,revision,owner_id,base,sequence,version,operation_id,decision)
-            VALUES ('fixture','native','pc',1,'owner','first',1,'v1',%s,'{}')""",
-            (uuid4(),),
-        )
         conn.execute(
             """INSERT INTO public.player_sheet_save
             (world_id,native_world_id,operation_id,request_hash) VALUES ('fixture','native',%s,'hash')""",
@@ -64,7 +55,7 @@ def test_preserve_effective_review(application_state_dsn, monkeypatch, native):
         before = parity.capture_players(
             conn, world="fixture", native_world="native", version=1
         )
-        assert set(before.counts().values()) == {1}
+        assert sum(before.counts().values()) == 4
         conn.execute(
             "UPDATE workspace.world_native_binding SET native_world_id=%s,binding_version=3 WHERE world_id='fixture'",
             (native,),
@@ -149,3 +140,29 @@ def test_preserve_effective_review(application_state_dsn, monkeypatch, native):
             run(conn, world())
     assert len(inventory.history(target, 3, "pc", "a")) == 2
     assert inventory.history(source, 1, "pc", "a") == old
+
+
+def test_accepted_reading_requires_stable_native_world(application_state_dsn):
+    from tests.application_state.test_character_readings import fixture, allowed, stage, publish, load
+
+    _, pin, original = fixture()
+    base = stage(pin, original, recheck=allowed)
+    accepted = publish(pin, base=base, expected=None, changes=(), operation_id=uuid4(), recheck=allowed)
+    assert load(pin)[1] == accepted
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id,name,source_root_relpath,created_at,revision)
+            VALUES ('m','Fixture','corpus/m','fixture',1)""")
+        conn.execute("""INSERT INTO workspace.world_native_binding
+            (world_id,native_world_id,binding_version,status,validated_at,validated_head_revision_id)
+            VALUES ('m','w',1,'active','fixture','head')""")
+        before = parity.capture_players(conn, world="m", native_world="w", version=1)
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id='other',binding_version=3 WHERE world_id='m'")
+        with pytest.raises(ValueError, match="original native World"):
+            parity.restore_player_history(conn, before, world="m", native_world="other",
+                                          version=3, verified_pc_ids={"a"})
+        assert not parity.capture_players(conn, world="m", native_world="other", version=3).rows
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id='w',binding_version=5 WHERE world_id='m'")
+        parity.restore_player_history(conn, before, world="m", native_world="w",
+                                      version=5, verified_pc_ids={"a"})
+    assert load(pin)[1] == accepted

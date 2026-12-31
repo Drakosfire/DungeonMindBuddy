@@ -361,3 +361,9 @@ This is a conservative dependency list, not a graph import. Verify the
 underlying native entities, source availability and policies separately.
 It excludes combat-specific placement inputs and does not infer any new
 PC or custody claims. See tests/test_player_dependencies.py.
+
+Character reading history pins the native World ID inside the source,
+draft digest and accepted decision chain. Keep that ID stable for any
+replacement with readings. The transfer refuses to copy such history
+to a different native ID, even if the PC IDs match. The regression stages
+and publishes a reading and reopens it after a same-ID binding change.

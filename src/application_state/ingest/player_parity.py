@@ -78,6 +78,7 @@ def require_player_parity(before, after, *, verified_pc_ids):
     """
     if before.world != after.world or after.version <= before.version:
         raise ValueError("Wrong replacement player binding")
+    _require_reading_scope(before, after.native_world)
     changed = [
         table
         for table in _TABLES
@@ -90,6 +91,15 @@ def require_player_parity(before, after, *, verified_pc_ids):
         verified_pc_ids
     ):
         raise ValueError("Unverified player identity")
+
+
+def _require_reading_scope(before, native_world):
+    # The evidence, input digest, draft base and decision lineage bind the
+    # original native World. Copying JSON under another ID breaks reopen.
+    if before.native_world != native_world and any(
+        table in {"character_draft", "character_decision"} for table, _ in before.rows
+    ):
+        raise ValueError("Character readings require the original native World ID")
 
 
 def _copy_history(cur, before, native_world, version):
@@ -138,6 +148,7 @@ def restore_player_history(
         current = capture_players(conn, **dest)
         if _history(cur, (world, before.native_world, before.version)) != before:
             raise ValueError("Source player history changed")
+        _require_reading_scope(before, native_world)
         if current.rows != before.rows:
             if any(
                 t == "player_inventory_observation"
