@@ -151,6 +151,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    edit_vote: Literal["unique_40_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -168,6 +169,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.edit_vote and (not self.world_opening_version or "edit_document" not in self.capabilities):
+            raise ValueError("Edit vote requires a World document edit offer")
         if self.inventory_menu and (self.world_opening_version != "v4" or not self.source_scope
                                     or self.revision_objective or self.reference_kinds):
             raise ValueError("Inventory requires an ordinary authorized World opening")
@@ -914,7 +917,7 @@ def selected_world_action(request, result):
     if type(request) is NativeRetrievalDecisionInputV2 and (
             request.opening_menu or request.suggestion_origin or request.world_opening_version in ("v3", "v4")):
         answer = result.answers["requested_work"]
-        choice = conversation_work(answer.selected, answer.probabilities)
+        choice = conversation_work(answer.selected, answer.probabilities, edit_vote=request.edit_vote)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
         if choice in ("find", "list") or (
                 choice == "read_saved_lineup" and request.offers_lineup):
