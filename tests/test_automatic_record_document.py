@@ -816,12 +816,6 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         job, saved, ops.get_operation(job.work_id), snapshot=conn)
                 return corpus_worker.reader.read(active, earlier, respond=respond), owners
 
-            operation = ops.get_operation(job.work_id)
-            with pages.page_read_snapshot() as conn:
-                saved = pages.saved_page_in_transaction(conn, doc, world_id=space)
-            active, earlier, _, manifest, verify = corpus_worker._manifest(job, saved, operation)
-            original = corpus_worker._read(job, operation, active, earlier, lambda: True, manifest, verify)
-            assert len(calls) == 1
         if mode in ("cycle", "dependent_refresh", "repair"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
@@ -839,7 +833,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                                      version=binding.binding_version)
                 assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
         if mode == "repair":
-            from apps.live_control_server.integrations.worldkeeper.corpus_repair import repair_batches
+            from apps.live_control_server.services import corpus_repair_publication as repair
 
             def edited(req):
                 assert "Earlier statement retracted." in req["input"]
@@ -849,20 +843,21 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                               proposition="Fin knows Ash.")]})
 
             refreshed, owners = read_window(edited)
-            prior_receipts = tuple(corpus_worker.CommittedObjectResult(**obj)
-                for row in rows for obj in row.payload["result"]["object_results"]
-                if obj["durable_object_id"] in claims)
-            plan = repair_batches(original, refreshed, space=binding.native_world_id,
-                receipts=prior_receipts, retired={gap.claim}, limit=corpus_worker.MAX_NATIVE_TEXT_SPANS)
+            bound = worker.native.binding(space)
+            def plan_after_edit(result, withdrawn):
+                with psycopg.connect(application_state_dsn) as conn:
+                    return repair.plan_from_snapshot(conn, bound, job.work_id, result, owners, withdrawn)
+            with pytest.raises(ValueError,match="Stale repair gaps"):
+                plan_after_edit(refreshed, {fin.claim})
+            plan = plan_after_edit(refreshed, {gap.claim})
+            assert len(calls) == 1
             assert [r.durable_object_id for r in plan.retained] == [fin.claim]
             assert len(plan.batches) == 3
             receipts = list(plan.retained)
-            bound = worker.native.binding(space)
 
             def authorize(world, space_id=None):
                 assert world == space and space_id in (None,binding.native_world_id)
 
-            from apps.live_control_server.services import corpus_repair_publication as repair
             args = (tmp_path, repo, bound, job.work_id, plan, refreshed, owners, authorize, {gap.claim})
             source_pins, lines = repair._passage_pins(refreshed.passages)
             assert len(source_pins) == 2 and len(lines) == 3
@@ -895,8 +890,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                             for _, objects in additions for r in objects)
             current_reader = select(repo, bound, None)
             new_claim, = (r.durable_object_id for r in receipts
-                          if r.client_op_id == next(old.client_op_id for old in prior_receipts
-                                                   if old.durable_object_id == gap.claim))
+                          if any(r.client_op_id in m["claims"] for m,_ in additions))
             assert new_claim not in ids
             _, withdrawn, _ = current_reader._subject(gap.claim)
             assert not any(a.predicate == "dnd5e:summary" for a in withdrawn)
@@ -945,9 +939,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 expected_working_copy_revision=state.working_copy_revision)
             assert set(graph().claims) == {fin.claim}
             latest, owners = read_window(edited)
-            second = repair_batches(refreshed, latest, space=binding.native_world_id,
-                receipts=tuple(r for r in receipts if r.durable_object_id in repaired.claims),
-                retired={new_claim}, limit=corpus_worker.MAX_NATIVE_TEXT_SPANS)
+            second = plan_after_edit(latest, {new_claim})
             identity, seal_key, _ = repair.publish_batches(
                 tmp_path, repo, bound, job.work_id, second, latest, owners, authorize, {new_claim})
             finish(seal_key)
