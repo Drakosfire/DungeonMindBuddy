@@ -14,7 +14,7 @@ import {DockHeaderActions} from "./WorldConversationDock";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {buildSuggestionReference,openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
-import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
+import {useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
@@ -23,7 +23,7 @@ import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRost
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {MessageReferences,UnsentMessage} from "./WorldMessageReferences";
-import {bindPendingDraft,composerSlots,useWorldComposerDrafts,useWorldDraftBinding,worldDraft,type WorldDraft,type WorldDrafts} from "./conversationComposerDrafts";
+import {bindPendingDraft,composerSlots,useWorldComposerDrafts,useWorldDraftBinding,useWorldHeldDrafts,worldDraft,type WorldDraft,type WorldDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
@@ -99,10 +99,11 @@ export function WorldConversationSession(props:Props) {
   // Retire unsaved alternative edits with this account and World, not a thread switch.
   const edits=useMemo<import("./ConversationDraftEditor").DraftEdits>(()=>new Map(),[account,world]);
   const drafts = useWorldComposerDrafts(account,world);
-  const [unsent,setUnsent] = useState<WorldDraft[]>([]);
-  const retain=useRetainUnsent();
+  const held=useWorldHeldDrafts(account,world);
+  const {keep}=held;
   const [active,setActive] = useState<{owner:Session;selection?:Destination}>();
   const sessions = useRef(new Set<Session>()).current;
+  const heldSubscriptions=useRef(new Map<Session,()=>void>()).current;
   // A refusal can arrive after a manual switch while other rows are still
   // under observation. Retain its text once, including across World teardown.
   const retainedKeys=useRef(new Set<string>()).current;
@@ -111,11 +112,6 @@ export function WorldConversationSession(props:Props) {
     retainedKeys.add(row.key);
     return true;
   }
-  function keep(texts:WorldDraft[]) {
-    if (!texts.length) return;
-    if (retain) retain(world,texts);
-    else setUnsent(old=>[...old,...texts]);
-  }
   const command=useRef<Selection | undefined>(undefined);
   function start(selection?:Destination) {
     command.current?.retire?.();
@@ -123,6 +119,10 @@ export function WorldConversationSession(props:Props) {
     const owner:Session = createRecoveringConversation(account,world,
       (a,w) => sessions.has(owner) && account === a && world === w, 60_000, undefined, refreshPreparedRoster);
     sessions.add(owner);
+    heldSubscriptions.set(owner,owner.subscribe(()=>{
+      // Keep a proven refusal even if a newer draft keeps this view on the old pointer.
+      keep(owner.snapshot().filter(takeRefusal).map(unsentMessage));
+    }));
     setActive({owner,selection});
   }
   useLayoutEffect(() => {
@@ -132,14 +132,16 @@ export function WorldConversationSession(props:Props) {
       for (const session of sessions) {
         // Queued and explicitly refused messages have no saved turn.
         // Retain their text in the original World, never as a new submission.
-        retain?.(world,session.snapshot()
+        keep(session.snapshot()
           .filter(row=>!row.retryDiscussion && (takeRefusal(row) || row.observation==="queued" || row.observation==="held"))
           .map(unsentMessage));
+        heldSubscriptions.get(session)?.();
         session.dispose();
       }
+      heldSubscriptions.clear();
       sessions.clear();
     };
-  },[account,world,retain]);
+  },[account,world,keep]);
 
   const handoff=useWorldHandoff();
   useLayoutEffect(()=>{
@@ -166,11 +168,12 @@ export function WorldConversationSession(props:Props) {
     // A switch retires the view. Finish observing dispatched requests against
     // their captured thread until they settle or exhaust the recovery budget.
     const release = () => {
-      keep(previous.snapshot().filter(takeRefusal).map(unsentMessage));
       if (previous.snapshot().some(row => row.observation !== "settled"
           && row.observation !== "cancelled" && (row.recovery !== "paused" || row.memoryOnly))) return;
       unsubscribe();
       sessions.delete(previous);
+      heldSubscriptions.get(previous)?.();
+      heldSubscriptions.delete(previous);
       previous.dispose();
     };
     const unsubscribe = previous.subscribe(release);
@@ -179,18 +182,13 @@ export function WorldConversationSession(props:Props) {
   }
   return <>
     {active && <Conversation key={active.selection?.key ?? "initial"} {...props} {...active}
-      edits={edits} drafts={drafts} select={select}/>}
-    {unsent.length > 0 && <details>
-      <summary>Unsent text from earlier conversations ({unsent.length})</summary>
-      <p>Kept in this tab until reload.</p>
-      {unsent.map((draft,index) => <UnsentMessage key={index} draft={draft} world={world}/>)}
-    </details>}
+      edits={edits} drafts={drafts} heldDrafts={held} select={select}/>}
   </>;
 }
 
-type SelectedProps = Props & {edits:import("./ConversationDraftEditor").DraftEdits;selection?:Destination;drafts:ReturnType<typeof useWorldComposerDrafts>;select:(next?:Destination,staged?:WorldDraft[])=>void};
+type SelectedProps = Props & {edits:import("./ConversationDraftEditor").DraftEdits;selection?:Destination;drafts:ReturnType<typeof useWorldComposerDrafts>;heldDrafts:ReturnType<typeof useWorldHeldDrafts>;select:(next?:Destination,staged?:WorldDraft[])=>void};
 
-function Conversation({world,workspace,owner,selection,select,drafts,edits}:SelectedProps & {owner:Session}) {
+function Conversation({world,workspace,owner,selection,select,drafts,edits,heldDrafts}:SelectedProps & {owner:Session}) {
   const handoff=useWorldHandoff();
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   // A closed dock needs no history until the first open or a pending delivery.
@@ -509,6 +507,22 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     (switching ? stage : drafts.setComposerDrafts)(previous=>({...previous,[draftKey]:value}));
   }
   const input=useRef<HTMLTextAreaElement>(null);
+  const heldEntries=Object.entries(heldDrafts.entries);
+  function restoreHeld(key:string) {
+    const entry=heldDrafts.entries[key];
+    if (!entry || !resolved || switching) return;
+    const target=showingAlternate && alternateDraft ? alternateDraft.key : destination;
+    // Write the new draft before removing the recovery copy. Stacked
+    // composer slots keep the user's newer typing available underneath.
+    const saved=drafts.setComposerDrafts(previous=>{
+      const slots=composerSlots(previous,target);
+      if (previous[slots.current]===entry) return previous;
+      return {...previous,[slots.available]:entry};
+    });
+    if (saved) heldDrafts.remove(key);
+    if (conflict) library.refreshActive();
+    else input.current?.focus({preventScroll:true});
+  }
   const [buildReview,setBuildReview]=useState<string>();
   const placement=workspace.placement;
   useLayoutEffect(()=>setBuildReview(undefined),[placement?.documentId,placement?.bridge,thread]);
@@ -582,6 +596,15 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     </div>}
     {expanded && library.open && <Library {...library.props}/>}
     {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
+    {heldEntries.length>0 && <details className="world-conversation-held-drafts">
+      <summary>Unsent text from earlier conversations ({heldEntries.length})</summary>
+      {heldDrafts.warning && <p role="status">{heldDrafts.warning}</p>}
+      <ul>{heldEntries.map(([key,entry])=><li key={key}>
+        <UnsentMessage draft={entry} world={world}/>
+        <button type="button" onClick={()=>restoreHeld(key)} disabled={!resolved || switching}>Use as draft</button>
+      </li>)}</ul>
+    </details>}
+    {!heldEntries.length && heldDrafts.warning && <p role="status">{heldDrafts.warning}</p>}
     {switching && <span role="status">{unconfirmed
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}

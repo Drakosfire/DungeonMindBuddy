@@ -955,6 +955,51 @@ it("a confirmed refusal can retire displaced active history without copying a ru
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
 });
 
+it.each([false,true])("restores an unsent World message without replay or overwriting a newer draft (reload %s)",async reload=>{
+  const held="A thought held during the switch.  ";
+  const newer="A newer unsent draft.";
+  const view=render(host("plan"));
+  await ready();
+  let refuse!:()=>void;
+  post.mockImplementationOnce(()=>new Promise((_,reject)=>{
+    refuse=()=>reject(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  }));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection")
+    ? {...vacantSelection,active_conversation_id:nextId,pointer_revision:4}
+    : nextPage));
+  fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:held}});
+  fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:newer}});
+  await act(async()=>refuse());
+  // The newer draft pins the view. The rejected message still needs a
+  // reload copy before React teardown or any later peer switch happens.
+  await screen.findByText(/Unsent text from earlier conversations/);
+  if (reload) {
+    view.unmount();
+    render(host("plan"));
+    await ready();
+  }
+  const recovery=screen.getByText(/Unsent text from earlier conversations/);
+  fireEvent.click(recovery);
+  expect(recovery.parentElement?.querySelector("li > p")?.textContent).toBe(held);
+  const composer=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(composer).toHaveValue(newer);
+  fireEvent.click(screen.getByRole("button",{name:"Use as draft"}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  const restored=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(restored).toHaveValue(held);
+  expect(screen.queryByText(/Unsent text from earlier conversations/)).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls[1][0]).toMatchObject({message:held,
+    conversation_baseline:{expected_active_conversation_id:nextId,expected_pointer_revision:4}});
+  expect(restored).toHaveValue(newer);
+});
+
 it("retains a refusal arriving after an explicit thread switch without posting it again",async()=>{
   let refuse!:()=>void;
   post.mockImplementationOnce(()=>new Promise((_,reject)=>{
