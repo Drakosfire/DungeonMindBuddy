@@ -208,3 +208,57 @@ old committed receipts remain recoverable, saved evidence opens and there is
 no second publisher. Keep specialized workflows with unmatched capabilities.
 On regression pause new jobs for the affected reader, retain saved sources
 and resume idempotently after forward repair. Never bulk-approve old drafts.
+
+### C5 implementation checkpoint — document topology
+
+The document compiler in
+[corpus_topology.py](../../apps/live_control_server/integrations/worldkeeper/corpus_topology.py)
+accepts admitted findings with bound evidence for one immutable source. Role
+occurrences have distinct scoped locators. Equal labels never authorize a merge.
+Directed associations preserve roles or reference proposals with claim metadata.
+The original claim qualifiers still govern interpretation. See
+[test_corpus_topology.py](../../tests/test_corpus_topology.py) for transaction and
+snapshot readback checks. The existing worker still uses per-finding publication.
+Record-backed preparation, revision recovery, reviewed identity decisions and
+replacement qualification remain open before activation.
+
+Evidence-limited compilation partitions admitted claims deterministically by
+source-local ID and the union of cited aliases. Each batch binds all of its
+own evidence. Cross-batch proposals follow the object batches and require
+both exact object results for the same revision and scope. A cycle does not
+require speculative lookups. The cyclic snapshot test serializes the receipts
+between commits and reopens the resulting directed links.
+
+### C5 worker integration — topology-v1
+
+New automatic plans pin topology-v1 and exact candidate keys. Existing
+unversioned assessments drain through their original per-finding path. An
+unsupported World predicate profile stops new plans before extraction.
+The worker uses the existing saved revision fence, ordered evidence registration
+and recoverable candidate journal. It reconstructs proposal endpoints only
+from the current work, run and World binding's published object receipts.
+A missing receipt fails closed. No deployment or migration is implied.
+
+The reserved worker cases in tests/test_automatic_record_document.py use a
+disposable record store. They exercise an unsupported profile, single-claim
+recovery and a forced one-span cycle. The latter reads back both directed
+proposals and the names at both about endpoints after a lost commit response.
+Ordinary role occurrences are still unresolved and are not canonical identities.
+
+An individual claim above the evidence limit is isolated with its local ID.
+Unsupported endpoint links and duplicate link positions receive separate
+journal dispositions. Keep the response record intact, including proposed
+links, and publish the remaining valid claims and bindings.
+
+Keep corpus role names visible in scoped assertion readback but exclude them
+from ordinary automatic identity candidates. Identical labels on an existing
+character and a statement occurrence do not make two characters. Check both
+the same-name collision test and the reserved worker record readback.
+
+New reservations on an incompatible record profile return HTTP 409 before
+queuing. Use the existing World profile transition to enable relationships.
+Existing reservations keep their pinned reader and unversioned assessments
+drain through their original layout. The worker rechecks the profile before
+starting a new plan. Placeholder reference names retain their original
+record and indexes without creating named objects. Recap roles can express
+an unknown participant and remain scoped occurrences.

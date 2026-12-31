@@ -521,3 +521,22 @@ def test_unnamed_campaign_role_cannot_hide_a_conflict_with_world_role():
     (identity,) = rows
     assert identity.node_type == "character"
     assert identity.endpoint_kind == ""
+
+
+def test_occurrence_is_traversable_but_cannot_resolve_a_namesake():
+    def named(key, *payloads):
+        return SimpleNamespace(
+            subject_entity_id=key, predicate="dnd5e:name",
+            metadata=SimpleNamespace(scope=(), domain_metadata=tuple(
+                SimpleNamespace(payload=p) for p in payloads)),
+            value=SimpleNamespace(kind="literal", value="Ash"),
+        )
+
+    records = {
+        "real": named("real", {"kind": "occurrence", "schema": "other"}),
+        "surface": named("surface", {"schema": "dmb_corpus_topology_v1", "kind": "occurrence"}),
+    }
+    rows, scoped = automatic._identity_rows(records, None)
+    assert scoped == records
+    assert len(rows) == 1
+    assert rows[0].entity_id == "real"

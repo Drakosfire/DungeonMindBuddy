@@ -721,6 +721,7 @@
       "tests/test_writer_assessment.py"
     ],
     "domain-integration": [
+      "tests/test_corpus_topology.py",
       "tests/test_guest_release_assertions.py",
       "tests/test_guest_release_evidence.py",
       "tests/test_guest_release_integration.py",

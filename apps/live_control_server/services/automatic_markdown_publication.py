@@ -61,6 +61,19 @@ def _current_identities(repository, space, revision, campaign, *, include_campai
     return rows, access, tuple(scoped)
 
 
+def _corpus_surface(assertion):
+    """A role surface labels one statement argument, never a canonical object."""
+    from collections.abc import Mapping
+
+    for entry in getattr(assertion.metadata, "domain_metadata", ()):
+        payload = entry.payload
+        if (isinstance(payload, Mapping)
+                and payload.get("schema") == "dmb_corpus_topology_v1"
+                and payload.get("kind") == "occurrence"):
+            return True
+    return False
+
+
 def _identity_rows(admitted, campaign, include_campaigns=False):
     facts = {}
     scoped = {}
@@ -69,6 +82,8 @@ def _identity_rows(admitted, campaign, include_campaigns=False):
         if not include_campaigns and scope is not None and scope != campaign:
             continue
         scoped[key] = assertion
+        if assertion.predicate == "dnd5e:name" and _corpus_surface(assertion):
+            continue
         if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:
             continue
         facts.setdefault((assertion.subject_entity_id, scope), []).append(assertion)
