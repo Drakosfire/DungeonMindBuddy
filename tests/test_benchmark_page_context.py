@@ -57,3 +57,30 @@ def test_non_chat_cases():
     verify_local(c, sources=[dict(key='one', digest='a'*64)])
     with pytest.raises(ValueError):
         verify_local(c, sources=[dict(key='one', digest='b'*64)])
+
+
+@pytest.mark.parametrize('page,url,surface', [
+    ('Combat Tracker','/combat?world=w&encounter=undefined','workspace'),
+    ('Adventure Run','/adventure?mode=run&world=w&run=hidden','play')])
+def test_empty_screen_has_no_record_parameter(page,url,surface):
+    c, rows, i, r, m, _ = example()
+    c['turns'][0].update(page=page, fixture='empty', use='irrelevant', document=None)
+    r.update(origin_work=None, surface={'surface_id':surface})
+    with pytest.raises(ValueError):
+        verify_send(c, rows, i, r, m, url)
+
+
+def test_inspected_scene_cannot_override_active_anchor():
+    c, rows, i, r, m, _ = example()
+    c['turns'][0].update(page='Adventure Run', fixture='run', document=None,
+                         basis={'expected_content_sha256':'a'*64}, target={'id':'scene:one'})
+    m.update(active='run')
+    target = dict(scene_id='scene:one')
+    r.update(surface=dict(surface_id='play'), origin_work=dict(play_target=target,
+        work=dict(kind='run',object_id='run',expected_revision=1,
+                  play_content_basis=dict(content_sha256='a'*64))))
+    url='/adventure?world=w&mode=run&run=run'
+    verify_send(c, rows, i, r, m, url)
+    target['inspected_scene_id']='scene:two'
+    with pytest.raises(ValueError):
+        verify_send(c, rows, i, r, m, url)

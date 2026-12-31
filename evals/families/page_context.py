@@ -84,9 +84,12 @@ def verify_send(context, rows, index, request, mounted, url):
         require(q.get('run') == [mounted['active']] and work and work['kind'] == 'run'
                 and work['object_id'] == mounted['active'] and work['expected_revision']==1
                 and work['play_content_basis']['content_sha256']==t['basis']['expected_content_sha256']
+                and not origin['play_target'].get('inspected_scene_id')
                 and origin['play_target']['scene_id']==t['target']['id'], 'active run')
     else:
         require(not origin and 'documentId' not in q, 'unplanned page')
+    if fixture == 'empty':
+        require('run' not in q and 'encounter' not in q, 'unexpected record on empty surface')
     if t['page']=='Combat Tracker' and fixture=='lineup':
         require(q.get('encounter')==[mounted['encounter']], 'mounted encounter')
     if t['page'] == 'Adventure Run':
