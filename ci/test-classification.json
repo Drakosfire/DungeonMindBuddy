@@ -89,6 +89,7 @@
       "tests/test_creative_baseline.py",
       "tests/test_benchmark_families.py",
       "tests/test_benchmark_group_queue.py",
+      "tests/test_benchmark_page_context.py",
       "tests/test_twm_loop_ballot.py",
       "tests/test_twm_opening_transfer.py",
       "tests/test_session_continuity.py",
