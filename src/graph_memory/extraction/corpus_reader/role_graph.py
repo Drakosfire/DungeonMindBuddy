@@ -99,6 +99,9 @@ class RoleGraph:
     mentioned_by: Mapping[tuple[str, str | None, str], tuple[Mention, ...]]
     identities: Mapping[tuple[str, str | None, str], tuple[Link, ...]]
 
+    # Exact whole-field text only. No identity, participant or World inference.
+    surfaces: Mapping[tuple[str, str | None, str], tuple[Endpoint, ...]]
+
     def related_roles(self, identity, *, campaign):
         """One authorized campaign plus World roles. No transitive scope hops.
 
@@ -161,6 +164,7 @@ def project(endpoints, assignments) -> RoleGraph:
     if len(worlds) > 1:
         raise ValueError("Mixed worlds")
     claims, identities = defaultdict(list), defaultdict(list)
+    surfaces = defaultdict(list)
     roles = {}
     components = defaultdict(list)
     claim_ids, sources = {}, {}
@@ -181,6 +185,7 @@ def project(endpoints, assignments) -> RoleGraph:
             raise ValueError("Invalid native role binding")
         a = remaining.pop(o)
         link = Link(e, a)
+        surfaces[o.world, o.campaign, o.surface].append(e)
         roles[e.role_object] = link
         claims[e.claim].append(link)
         if a.identity is not None:
@@ -238,4 +243,5 @@ def project(endpoints, assignments) -> RoleGraph:
         freeze(mentions),
         freeze(mentioned_by),
         freeze(identities),
+        freeze(surfaces),
     )

@@ -6,6 +6,8 @@ from hashlib import sha256
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
 
+from worldkeeper.application import contracts as wk
+
 from graph_memory.extraction.corpus_reader import reader
 from ..integrations.worldkeeper.corpus_claims import claim_intent
 from ..integrations.worldkeeper.corpus_topology import (
@@ -15,7 +17,39 @@ from ..integrations.worldkeeper.corpus_topology import (
 )
 from . import automatic_record_document as document
 from . import corpus_support
+from .automatic_record_identity import CandidateReader
 from .automatic_markdown_commit import PRODUCER, AutomaticPublicationPinChanged
+
+
+def _place_observed(change, candidates):
+    """Reuse an admitted campaign timeline only for newly created events."""
+    events = [
+        (op.client_op_id, fact.metadata)
+        for op in change.operations
+        if isinstance(op, wk.CreateObject)
+        for fact in op.facts
+        if fact.predicate == "dnd5e:classification"
+        and fact.value == wk.TermRefFactValue("dnd5e:event")
+        and fact.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
+    ]
+    if not events:
+        return change
+    from .native_recap_preparation import TIMELINE_PREDICATE
+
+    timeline = candidates.timeline(None, TIMELINE_PREDICATE)
+    if timeline is None:
+        return change
+    placements = tuple(
+        wk.CreateRelationship(
+            sha256(("placement:" + key).encode()).hexdigest(),
+            wk.ResultOf(key),
+            TIMELINE_PREDICATE,
+            wk.DurableObjectRef(timeline),
+            metadata,
+        )
+        for key, metadata in events
+    )
+    return replace(change, operations=change.operations + placements)
 
 
 def prepare(*args, **kwargs):
@@ -130,6 +164,10 @@ def prepare_with_roles(
             revision=active.revision,
             receipts=receipts,
             **options,
+        )
+    if active.recap and active.campaign:
+        change = _place_observed(
+            change, CandidateReader(repo, fence.binding, active.campaign, head)
         )
     packet = document.prepare(
         repo, fence.binding, context, operation_id, change, frozenset(evidence.values())

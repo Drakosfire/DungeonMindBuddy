@@ -188,3 +188,25 @@ def test_contextual_subject_does_not_become_actor_or_mention():
     stale = replace(span, surface="Glowkinder")
     with pytest.raises(ValueError):
         project([e], resolve((o, stale), (replace(d, occurrence=stale),)))
+
+
+def test_shared_spelling_preserves_distinct_people_and_evidence():
+    rows = [
+        Occurrence(RoleKey(str(i), "1", "about", 0), "w", scope, "proof", name)
+        for i, (scope, name) in enumerate(
+            [("c", "Mayor"), ("c", "Mayor"), (None, "Mayor"), ("d", "Mayor"),
+             ("c", "mayor"), ("c", "Mayor and Wolf")]
+        )
+    ]
+    edges = tuple(
+        Endpoint(f"claim{i}", f"role{i}", row, (f"ref{i}",))
+        for i, row in enumerate(rows)
+    )
+    decisions = [Decision(str(i), row, str(i), "review") for i, row in enumerate(rows[:2])]
+    graph = project(reversed(edges), resolve(rows, decisions))
+    assert graph.surfaces["w", "c", "Mayor"] == edges[:2]
+    assert len(graph.identities) == 2
+    assert all(len(values) == 1 for values in graph.identities.values())
+    assert not graph.mentioned_by
+    assert project(edges, resolve(rows, ())).surfaces == graph.surfaces
+    assert project(edges[1:], resolve(rows[1:], ())).surfaces["w", "c", "Mayor"] == edges[1:2]
