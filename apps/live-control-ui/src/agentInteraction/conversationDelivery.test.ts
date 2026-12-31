@@ -79,13 +79,20 @@ it.each(["build","plan","play","workspace"] as const)("streams %s and settles fr
         focus:{kind:"none",session_id:null,campaign_id:null}},
     });
     onDispatch!();
-    const data = [{kind:"reply_context_ready"},{kind:"reply_text",sequence:1,text:"Make "},
+    const frames = [{sequence:1,stage:"native_retrieval"},
+      {sequence:2,stage:"hop",from_id:"a",to_id:"b",from_label:"North Gate",to_label:"Watchtower"}];
+    const data = [{kind:"retrieval_trail",frames},{kind:"reply_context_ready"},{kind:"reply_text",sequence:1,text:"Make "},
       {kind:"reply_text",sequence:2,text:"the flood"},{kind:"result",response:expected}]
       .map(event => "data: "+JSON.stringify({schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n").join("");
     return decode!(new Response(data, {headers:{"Content-Type":"text/event-stream"}}), () => {});
   });
-  const reply = await discussionTransport(current)(d,new AbortController().signal,preview);
+  const observe = vi.fn();
+  const reply = await discussionTransport(current)(d,new AbortController().signal,preview,observe);
   expect(preview.mock.calls).toEqual([["Make "],["Make the flood"]]);
+  expect(observe.mock.calls).toEqual([[{kind:"retrieval",frames:[
+    {sequence:1,stage:"native_retrieval"},
+    {sequence:2,stage:"hop",from_id:"a",to_id:"b",from_label:"North Gate",to_label:"Watchtower"},
+  ]}],[{kind:"context_ready"}]]);
   expect(reply.answer).toBe(expected.saved_turn.assistant_text);
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();

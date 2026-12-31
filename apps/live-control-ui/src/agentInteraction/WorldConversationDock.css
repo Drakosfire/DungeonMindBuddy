@@ -264,3 +264,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.world-conversation-retrieval {
+  min-inline-size: 0;
+  font-size: .875rem;
+}
+
+.world-conversation-retrieval > summary {
+  inline-size: fit-content;
+  padding-block: .25rem;
+  cursor: pointer;
+}
+
+.world-conversation-retrieval .buddy-retrieval-replay__canvas {
+  height: clamp(8rem, 28vh, 15rem);
+}

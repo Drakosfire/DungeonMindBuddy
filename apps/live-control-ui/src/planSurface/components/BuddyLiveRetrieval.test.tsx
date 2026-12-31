@@ -56,6 +56,33 @@ it('holds each visible beat and stops its timer when the pending reply ends', ()
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('shows the received graph immediately with reduced motion', () => {
+  vi.useFakeTimers()
+  const original = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })
+  try {
+    render(<BuddyLiveRetrieval frames={[
+      { sequence: 1, stage: 'native_retrieval' },
+      { sequence: 2, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'Caelynn', to_label: 'Mossglade' },
+    ]} />)
+    expect(screen.getByRole('button', { name: 'Mossglade' })).toBeVisible()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    if (original) Object.defineProperty(window, 'matchMedia', original)
+    else Reflect.deleteProperty(window, 'matchMedia')
+  }
+})
+
+it.each([
+  [{ sequence: 1, stage: 'native_retrieval' }, 'World Graph search started.'],
+  [{ sequence: 1, stage: 'source', operation: 'read', label: 'Session 1 recap' }, 'Started reading Session 1 recap'],
+] as const)('describes the received event without announcing live work after settlement', (frame, label) => {
+  render(<BuddyLiveRetrieval frames={[frame]} settled />)
+  expect(screen.getByRole('region', { name: 'Recorded retrieval trail' })).toBeVisible()
+  expect(screen.getByText(label)).toBeVisible()
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
 it('shows saved-source operations before any recorded graph hop', () => {
   vi.useFakeTimers()
   const pending = render(<BuddyLiveRetrieval frames={[

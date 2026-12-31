@@ -29,7 +29,7 @@ export function createRecoveringConversation(account:string, world:string, curre
   let disposed = false;
   const live = () => !disposed && current(account,world);
 
-  const owner = createConversation(account,world,(delivery,signal,preview) => {
+  const owner = createConversation(account,world,(delivery,signal,preview,observe) => {
     if (!live()) throw new Error("Retired conversation.");
     const {key,origin} = delivery.message;
     const record: Pending = {lookup:{account,world,message:delivery.message,baseline:delivery.baseline}};
@@ -44,7 +44,7 @@ export function createRecoveringConversation(account:string, world:string, curre
       owner.note(key,{memoryOnly:true});
     }
     signal.throwIfAborted();
-    return submit(delivery,signal,preview).catch(error=>{
+    return submit(delivery,signal,preview,observe).catch(error=>{
       if (!signal.aborted && error instanceof ConversationChanged) record.refused=true;
       throw error;
     });
