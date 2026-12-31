@@ -114,6 +114,12 @@ def test_location_review_is_bound_to_both_documents_and_scoped_mentions():
         replace(r, external=(replace(r.external[0], evidence=("other",)),)),
     ):
         assert not project_relations(graph, [stale]).incoming
+    reversed_edge = replace(r, source=r.target, target=r.source)
+    assert not project_relations(graph, [reversed_edge]).outgoing
+    with pytest.raises(ValueError, match="external witness"):
+        project_relations(
+            graph, [replace(r, external=(*r.external, Proof("z", "v3", ("r",))))]
+        )
     with pytest.raises(ValueError, match="external witness"):
         project_relations(graph, [replace(r, external=())])
     new = tuple(
