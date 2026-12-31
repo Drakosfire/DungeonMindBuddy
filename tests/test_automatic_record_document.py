@@ -559,6 +559,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         patch.setattr(corpus_worker.commit,"save_publication_candidate",lost)
         with pytest.raises(ConnectionError,match="lost app"):
             worker_entry.read_markdown_import(tmp_path,job)
+    original_manifest=corpus_worker._manifest
     def changed_history(*args):
         raise ValueError("Corpus history changed")
     if mode != "cycle":
@@ -566,6 +567,39 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert worker_entry.read_markdown_import(tmp_path,job)
     assert len(calls)==1
     assert ops.get_operation(job.work_id)["state"]=="finished"
+    if mode == "legacy_retry":
+        row, = read_publication_candidates(job.work_id).values()
+        assert row.state == "published" and row.candidate_id == "claim:A1"
+        return
+    from application_state.ingest.role_publication import current_graph
+    from graph_memory.extraction.corpus_reader.identity import Decision
+    def graph(*decisions):
+        with psycopg.connect(application_state_dsn) as conn:
+            return current_graph(conn, world=space, native_world=binding.native_world_id,
+                                 version=binding.binding_version, additions=decisions)
+    snapshot = graph()
+    assert len(snapshot.roles) == (2 if mode == "cycle" else 1)
+    fin = next(link.endpoint for link in snapshot.roles.values()
+               if link.endpoint.occurrence.surface == "Fin")
+    decision = Decision("test-fin",fin.occurrence,"entity/Fin","review")
+    approved = graph(decision)
+    assert graph() == approved
+    assert approved.identities[space,None,"entity/Fin"][0].endpoint == fin
+    from dataclasses import replace as changed
+    assert fin.text=="Fin may be a ghost."
+    pos=fin.text.index("ghost")
+    mention=changed(fin.occurrence,surface="ghost",key=changed(
+        fin.occurrence.key,role="mention:text",start=pos,end=pos+5))
+    cited=graph(Decision("ghost",mention,"type/ghost","literal mention only"))
+    assert graph()==cited
+    assert cited.identities==approved.identities
+    assert cited.mentioned_by[space,None,"type/ghost"]==cited.mentions[fin.claim]
+    assert cited.mentions[fin.claim][0].evidence==fin.evidence
+    with pytest.raises(ValueError,match="Stale occurrence"):
+        graph(Decision("wrong",changed(mention,surface="ghoul"),"type/ghoul","bad"))
+    if mode=="cycle":
+        withdrawn=graph(Decision("withdraw-ghost",mention,None,"review",("ghost",)))
+        assert not withdrawn.mentioned_by and withdrawn.identities==approved.identities
     if mode == "cycle":
         rows = list(read_publication_candidates(job.work_id).values())
         assert len(rows)==4 and all(r.state=="published" for r in rows)
@@ -591,13 +625,40 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                       if meta["kind"] == "proposal") == [("A1","A2"), ("A2","A1")]
         assert sorted((claims[x], meta["role"], names[y]) for x, meta, y in directed
                       if meta["kind"] == "role") == [("A1","about","Fin"), ("A2","about","Ash")]
+        assert set(snapshot.claims) == set(claims)
+        assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
+                   for x,meta,y in directed if meta["kind"]=="role")
         return
     (row,) = read_publication_candidates(job.work_id).values()
-    if mode == "legacy_retry":
-        assert row.state == "published" and row.candidate_id == "claim:A1"
-        return
     assert row.state == "published" and row.candidate_id.startswith("objects:")
     assert len(row.payload["result"]["object_results"]) == 2
+    updated,revision=pages.commit_page(doc,"Ash knows Fin.\n",world_id=space,expected_revision=saved.page.object_revision,
+        expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
+    assert not graph().roles
+    with pytest.raises(ValueError,match="Stale occurrence"):
+        graph(Decision("after-edit",fin.occurrence,"entity/Fin","stale"))
+    monkeypatch.setattr(corpus_worker, "_manifest", original_manifest)
+    monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+    replacement = document_readiness.request_processing(
+        world_id=space, document_id=doc, expected_revision=updated.page.object_revision,
+        expected_content_sha256=revision.content_sha256, kind="worldbuilding",campaign_id=space,
+        request_id=uuid4(),subject="owner",binding_token=recap_ingest_context.recap_binding_token(binding),
+    )
+    def edited(req):
+        calls.append(req)
+        return response({"brief":"Ash", "assertions":[
+            statement("A1", evidence=["W1.1"], entities=["Fin"], proposition="Ash knows Fin.")]})
+    monkeypatch.setattr(corpus_worker,"respond",edited)
+    assert worker_entry.read_markdown_import(tmp_path,replacement)
+    assert len(calls)==2
+    fresh=graph()
+    assert not fresh.mentions and not fresh.mentioned_by
+    assert not fresh.identities
+    (new_role,)=fresh.roles.values()
+    assert new_role.endpoint.occurrence.key==fin.occurrence.key
+    assert new_role.endpoint.occurrence.surface==fin.occurrence.surface
+    assert new_role.endpoint.occurrence.fingerprint!=fin.occurrence.fingerprint
+    assert new_role.endpoint.role_object!=fin.role_object
 
 
 def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):

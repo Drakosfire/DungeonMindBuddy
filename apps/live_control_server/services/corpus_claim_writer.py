@@ -8,13 +8,22 @@ from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequ
 
 from graph_memory.extraction.corpus_reader import reader
 from ..integrations.worldkeeper.corpus_claims import claim_intent
-from ..integrations.worldkeeper.corpus_topology import Batch, batch_intent
+from ..integrations.worldkeeper.corpus_topology import (
+    Batch,
+    batch_intent,
+    role_manifest,
+)
 from . import automatic_record_document as document
 from . import corpus_support
 from .automatic_markdown_commit import PRODUCER, AutomaticPublicationPinChanged
 
 
-def prepare(
+def prepare(*args, **kwargs):
+    parent, packet, _ = prepare_with_roles(*args, **kwargs)
+    return parent, packet
+
+
+def prepare_with_roles(
     repo,
     fence: corpus_support.SavedPages,
     result: reader.Result,
@@ -125,4 +134,4 @@ def prepare(
     packet = document.prepare(
         repo, fence.binding, context, operation_id, change, frozenset(evidence.values())
     )
-    return context, packet
+    return context, packet, role_manifest(change, result) if batch else None
