@@ -73,6 +73,9 @@ export type SavedReply = Readonly<{
   suggestion?: import("../api/conversationLibraryApi").SuggestionReference;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
+type RetrievalFrame = import("../api/buildConstructionStream").RetrievalFrame;
+type TurnProgress = {kind:"context_ready"} | {kind:"retrieval";frames:readonly RetrievalFrame[]};
+
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
   refused?: boolean;
@@ -80,6 +83,8 @@ export type Row = Readonly<Message & {
   questionFailure?: QuestionUnavailable["reason"];
   saved?: SavedReply;
   preview?: string;
+  contextReady?: boolean;
+  retrieval?: readonly RetrievalFrame[];
   memoryOnly?: boolean;
   lookupOnly?: boolean;
   unseenLookup?: boolean;
@@ -112,7 +117,8 @@ export type Delivery = Readonly<{
   message: Message;
   baseline: Readonly<Baseline>;
 }>;
-export type Submit = (delivery: Delivery, signal: AbortSignal, preview: (text: string) => void) => Promise<SavedReply>;
+export type Submit = (delivery: Delivery, signal: AbortSignal, preview: (text: string) => void,
+  observe?: (event: TurnProgress) => void) => Promise<SavedReply>;
 
 // randomUUID is unavailable in some local HTTP workspaces.
 export function clientKey(): string {
@@ -252,6 +258,11 @@ export function createConversation(
           const timing = timings.get(key);
           if (timing && timing.elapsed.preview === undefined && preview.trim()) timing.mark("preview");
           replace({...current, preview});
+        }, event => {
+          if (disposed || active?.key !== key) return;
+          const current = rows.find(item => item.key === key)!;
+          if (event.kind === "context_ready") replace({...current, contextReady:true});
+          else replace({...current, retrieval:[...current.retrieval ?? [],...event.frames]});
         });
       if (reply.key !== key || !reconcile(reply)) uncertain(key);
     } catch (error) {

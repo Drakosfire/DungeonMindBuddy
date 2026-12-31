@@ -91,7 +91,11 @@ function status(row:Row) {
   switch (row.observation) {
     case "queued": return "Waiting to send.";
     case "held": return "Kept in this tab while Buddy checks the conversation.";
-    case "sending": return row.retryDiscussion ? "Retrying reply…" : "Sending…";
+    case "sending":
+      if (row.preview?.trim()) return "Buddy is replying…";
+      if (row.contextReady) return "Preparing a reply…";
+      if (row.retrieval?.length) return "Gathering World context…";
+      return row.retryDiscussion ? "Retrying reply…" : "Getting things ready…";
     case "cancelled": return "Cancelled before sending.";
     case "settled":
       if (row.refused) return "The conversation changed before this message could be sent.";
@@ -125,7 +129,8 @@ export function ConversationDeliveryStatus({row,owner}: {
   owner:Pick<Owner,"cancel"> & {check?:(key:string) => unknown};
 }) {
   return <>
-    <span role="status" className={row.saved?.status === "completed" ? "sr-only" : undefined}>
+    <span role="status" className={row.saved?.status === "completed"
+      || (row.observation === "sending" && row.preview?.trim()) ? "sr-only" : undefined}>
       {status(row)}{row.memoryOnly && " This tab may lose track of the reply on reload."}
     </span>
     {(row.observation === "queued" || row.observation === "held") &&

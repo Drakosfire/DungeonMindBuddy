@@ -56,9 +56,9 @@ export async function postWorldBuildAgentTurn(
 
 export function postSavedDiscussion(request: DiscussionRequest, signal: AbortSignal,
   onDispatch: () => void, onReply?: (event: BuildReplyEvent) => void,
-  onDraft?: WorldReplyTransportObserver["onDraft"]): Promise<unknown> {
+  onDraft?: WorldReplyTransportObserver["onDraft"], onRetrieval?: RetrievalObserver): Promise<unknown> {
   if (guestBuildActive()) throw new Error("Saved replies require a signed-in World.");
-  return postWorldConversationTurn<unknown>(request, undefined, onReply, undefined, {onDispatch,onDraft}, signal, true);
+  return postWorldConversationTurn<unknown>(request, undefined, onReply, onRetrieval, {onDispatch,onDraft}, signal, true);
 }
 
 async function postWorldConversationTurn<Result = WorldPlanAgentTurnResponse>(

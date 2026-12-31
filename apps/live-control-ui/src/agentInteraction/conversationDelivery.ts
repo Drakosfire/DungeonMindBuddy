@@ -296,7 +296,7 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
 
 /** Signed-in World discussion. The guest path never requests saved-turn access. */
 export function discussionTransport(current: ScopeCheck, stream = true): Submit {
-  return async (delivery, signal, preview) => {
+  return async (delivery, signal, preview, observe) => {
     const request = requestFor(delivery);
     const verify = () => check(delivery, current, signal);
     verify();
@@ -309,11 +309,15 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     } : undefined;
     try {
       const result = await postSavedDiscussion(request, signal, verify, stream ? event => {
-        if (event.kind !== "text") return;
         verify();
+        if (event.kind === "context_ready") observe?.(event);
+        if (event.kind !== "text") return;
         text += event.text;
         preview(text);
-      } : undefined,onDraft);
+      } : undefined,onDraft,stream && observe ? frames => {
+        verify();
+        observe({kind:"retrieval",frames});
+      } : undefined);
       verify();
       if (!record(result) || !matchesTerminalReply(request, result) || !record(result.conversation))
         throw new Error("Unexpected discussion response.");

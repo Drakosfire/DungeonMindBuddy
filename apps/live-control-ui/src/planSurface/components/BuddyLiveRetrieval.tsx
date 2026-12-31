@@ -6,7 +6,11 @@ import { displayNodeName, hopPredicateCaption, layoutTrail, Trail, RetrievalInte
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
 
-export default function BuddyLiveRetrieval({ frames: observed }: { frames: readonly RetrievalFrame[] }) {
+export default function BuddyLiveRetrieval({ frames: observed, settled = false, firstHopImmediately = false }: {
+  frames: readonly RetrievalFrame[]
+  settled?: boolean
+  firstHopImmediately?: boolean
+}) {
   const frames = useMemo(() => {
     type Hop = Extract<RetrievalFrame, {stage: 'hop'}>
     const playable: (Exclude<RetrievalFrame, {stage: 'names' | 'hop'}> | Hop & {
@@ -33,14 +37,18 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
     }
     return playable
   }, [observed])
-  const [index, setIndex] = useState(0)
+  const [beat, setBeat] = useState(0)
+  const reduceMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const triggerRef = useRef<SVGGElement>(null)
-  const hasNext = index + 1 < frames.length
+  const showAll = (settled || reduceMotion) && inspectedId === null
+  const firstHop = firstHopImmediately && inspectedId === null ? frames.findIndex(frame => frame.stage === 'hop') : -1
+  const index = showAll ? frames.length - 1 : Math.max(beat, firstHop)
+  const hasNext = !showAll && index + 1 < frames.length
   useEffect(() => {
     if (!hasNext || inspectedId !== null) return
-    const timer = window.setTimeout(() => setIndex(index + 1), 500)
+    const timer = window.setTimeout(() => setBeat(index + 1), 500)
     return () => window.clearTimeout(timer)
   }, [hasNext, index, inspectedId])
 
@@ -76,7 +84,7 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
   return <section className="buddy-retrieval-replay buddy-crawl" aria-label="Live retrieval trail">
     {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} resolve={resolve}
       pruned={noPruning} reveal inspectedId={inspectedId} neighborhood={neighborhood}
-      inspect={(id, trigger) => { triggerRef.current = trigger; trigger.focus(); setInspectedId(id) }} />}
+      inspect={(id, trigger) => { triggerRef.current = trigger; trigger.focus(); setBeat(index); setInspectedId(id) }} />}
     {inspected && <dialog ref={dialogRef} className="buddy-retrieval-replay__node-details" aria-label="Live retrieval node details"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); closeNode() }}
       onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>

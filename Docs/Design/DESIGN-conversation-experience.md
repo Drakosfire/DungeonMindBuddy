@@ -62,7 +62,15 @@ Keyboard and assistive-technology users need the same milestones. Announce meani
 
 ## The graph-to-answer handoff
 
-Today the graph advances one visible beat every 500 ms and pauses while a node is inspected. Its parent gates live presentation on pending state. Build renders provisional prose in a separate element, hidden from assistive technology. Saved history renders the completed message, and follow-latest can then align that message with the top of the transcript. These independent updates can remove a tall graph, replace readable text, and move the viewport during a single handoff. [Graph playback](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.tsx) · [Transcript controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) · [Reply positioning](../../apps/live-control-ui/src/planSurface/components/conversationReplyPosition.ts)
+The shared World dock gives the pending message a short working status.
+Its retrieval trail uses validated live events from the same Send. A Graph
+hop plays as soon as it arrives, and saved-source operations show what Buddy
+searched or read. A turn with no retrieval has only the working status.
+The first readable answer appears immediately and the trail folds underneath
+it unless the reader is inspecting it. With reduced motion, the trail shows
+the events received so far without waiting for playback.
+
+The previous surface-specific dock advanced one visible beat every 500 ms and paused while a node was inspected. Its parent gates live presentation on pending state. Build renders provisional prose in a separate element, hidden from assistive technology. Saved history renders the completed message, and follow-latest can then align that message with the top of the transcript. These independent updates can remove a tall graph, replace readable text, and move the viewport during a single handoff. [Graph playback](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.tsx) · [Transcript controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) · [Reply positioning](../../apps/live-control-ui/src/planSurface/components/conversationReplyPosition.ts)
 
 The desired handoff keeps one assistant message anchored to its turn. The first useful text takes precedence over queued graph beats. The trail can settle into a disclosure without displacing the sentence being read. If the GM has opened a node, let them finish inspecting it and return focus to a reachable control. A slow writer should leave an intelligible status after retrieval finishes. A fast writer should never wait for a cosmetic timer.
 
