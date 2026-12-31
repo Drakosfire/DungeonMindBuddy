@@ -37,7 +37,11 @@ from graph_memory.extraction.worldbuilding_extraction_profile import (
 from graph_memory.ingestion.extraction_run import ExtractionRunStatus
 
 
+from .memory_watch import run_memory_operation
+
+
 MAX_READER_ATTEMPTS = 3
+
 _LOG = logging.getLogger(__name__)
 _RETRYABLE_FAILURES = {"interrupted_reader", "model", "extraction", "incomplete"}
 _INTERRUPTED_STAGES = {
@@ -354,7 +358,7 @@ class ReaderWake:
 
 async def _try_read(root, work):
     try:
-        await asyncio.to_thread(read_markdown_import, root, work)
+        await asyncio.to_thread(run_memory_operation, "markdown_import", read_markdown_import, root, work)
     except Exception as exc:
         _LOG.warning("Markdown reader work %s deferred (%s)", work.work_id, type(exc).__name__)
 

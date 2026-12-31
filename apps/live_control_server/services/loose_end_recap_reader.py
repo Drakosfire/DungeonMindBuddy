@@ -23,6 +23,8 @@ from application_state.loose_ends.recap_review_types import PartialOutcomeReview
 from application_state.unit_of_work import checked_unit_of_work
 from apps.live_control_server.services.loose_end_history_model import extraction_recipe, infer_history
 
+from .memory_watch import run_memory_operation
+
 _LOG = logging.getLogger(__name__)
 _IGNORED = ("planned", "skipped")
 _COMMON = {"about", "after", "and", "another", "asked", "before", "for", "from", "had", "has",
@@ -627,7 +629,7 @@ async def run_recap_review(stop: asyncio.Event, *, poll_seconds: float = 15) -> 
             for work_id, world_id in await asyncio.to_thread(review.pending):
                 if stop.is_set():
                     return
-                await asyncio.to_thread(process_one, work_id, world_id)
+                await asyncio.to_thread(run_memory_operation, "loose_end_recap_review", process_one, work_id, world_id)
         except Exception as exc:
             _LOG.warning("Loose Ends recap review unavailable (%s)", type(exc).__name__)
         try:
