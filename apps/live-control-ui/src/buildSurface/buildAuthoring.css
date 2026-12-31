@@ -132,7 +132,7 @@
   background: var(--ui-border-subtle);
 }
 .app-chrome-header .build-compact :is(.build-process-strip > button.surface-context-action,
-  .build-receipt-menu > button.surface-context-action:not(:has(.build-history-short))) {
+  .build-receipt-menu:not(.build-receipt-menu--compact) > button.surface-context-action:not(:has(.build-history-short))) {
   background: var(--build-highlight);
   border-color: transparent;
   color: var(--ui-background-app);
@@ -140,6 +140,12 @@
   border-radius: var(--ui-radius-sm);
 }
 .build-compact .build-receipt-menu > button [role=status] {color: inherit}
+.app-chrome-header .build-compact .build-receipt-menu--compact > button {
+  color: var(--build-highlight);
+}
+@media (max-width: 700px) {
+  .app-chrome-header .build-compact .build-receipt-menu--compact > button > span { display: none; }
+}
 .app-chrome-header .build-compact :is(.build-process-strip > button, .build-receipt-menu > button):enabled:hover {
   filter: brightness(1.08);
 }

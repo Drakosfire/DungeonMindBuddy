@@ -3,10 +3,13 @@ import { apiFetch } from "../api/liveTransport";
 
 const POLL_MS = 5_000;
 
-export function WorldIndexingStatus({ worldId, checkOnMount = true }: { worldId: string; checkOnMount?: boolean }) {
-  const [pending, setPending] = useState(false);
+export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boolean, subject: string | null) {
+  const scope = JSON.stringify([worldId, checkOnMount, subject]);
+  const [pendingScope, setPendingScope] = useState<string | null>(null);
 
   useEffect(() => {
+    if (worldId === null) return;
+    const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/search-publication`;
     let request: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastPending = false;
@@ -18,12 +21,12 @@ export function WorldIndexingStatus({ worldId, checkOnMount = true }: { worldId:
       request = controller;
       const { signal } = controller;
       void apiFetch<{ pending: boolean }>(
-        `/api/live/agent/worlds/${encodeURIComponent(worldId)}/search-publication`,
+        path,
         { signal, cache: "no-store" },
       ).then(status => {
         if (signal.aborted) return;
         lastPending = status.pending === true;
-        setPending(lastPending);
+        setPendingScope(lastPending ? scope : null);
       }).catch(() => {
         // Retry an already-observed pending save after a transient read failure.
       }).finally(() => {
@@ -31,7 +34,7 @@ export function WorldIndexingStatus({ worldId, checkOnMount = true }: { worldId:
       });
     }
 
-    setPending(false);
+    setPendingScope(null);
     if (checkOnMount) refresh();
     window.addEventListener("buddy:document-saved", refresh);
     window.addEventListener("focus", refresh);
@@ -41,9 +44,7 @@ export function WorldIndexingStatus({ worldId, checkOnMount = true }: { worldId:
       window.removeEventListener("buddy:document-saved", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [worldId, checkOnMount]);
+  }, [worldId, checkOnMount, scope]);
 
-  return <span className="app-nav-indexing-status" role="status" hidden={!pending}>
-    {pending ? "Indexing saved pages and recaps…" : null}
-  </span>;
+  return worldId !== null && pendingScope === scope;
 }

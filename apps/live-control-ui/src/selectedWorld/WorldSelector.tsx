@@ -13,16 +13,19 @@ import { canChangeWorld } from "./worldChangeGuard";
 export function WorldSelector({
   switchRef,
   compact = false,
+  indexing,
   homeActions = false,
   selectionPath,
   creationPath = "/adventure",
   openForCreation = false,
-}: { switchRef?: React.RefObject<HTMLButtonElement | null>; compact?: boolean; homeActions?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
+}: { switchRef?: React.RefObject<HTMLButtonElement | null>; compact?: boolean; indexing?: boolean; homeActions?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
   const auth = useHostedAuthStatus();
   const canList = auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null;
   const selected = useSelectedWorld();
   const retrySelection = useRetrySelectedWorld();
   const menuId = useId();
+  const indexingId = `${menuId}-indexing`;
+  const indexingMessage = "Indexing saved pages and recaps…";
   const [open, setOpen] = useState(false);
   const [createIntent, setCreateIntent] = useState(false);
   const createInput = useRef<HTMLInputElement>(null);
@@ -172,7 +175,9 @@ export function WorldSelector({
         setOpen(true);
         if (!open) void refresh();
       }}><span aria-hidden="true">＋</span> New</button> : null}
-      <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open && (!homeActions || !createIntent)} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
+      <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open && (!homeActions || !createIntent)} aria-label={compact ? compactAction : undefined}
+        aria-describedby={indexing ? indexingId : undefined}
+        title={compact ? (indexing ? indexingMessage : compactAction) : undefined} onClick={() => {
         setWorldChangeError(null);
         setFilter("");
         opener.current = "select";
@@ -185,9 +190,11 @@ export function WorldSelector({
         if (!open) void refresh();
       }}>
         {homeActions ? <><span aria-hidden="true">▱</span> Load World</> : compact ? <>{selected.kind === "managed" || selected.kind === "error" ? <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20" />
+          {indexing ? <path strokeLinecap="round" strokeLinejoin="round" d="M20 11a8 8 0 0 0-14-4L3 10m0-5v5h5m-4 3a8 8 0 0 0 14 4l3-3m0 5v-5h-5" />
+            : <><circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20" /></>}
         </svg> : null}<span className="app-world-selector__name">{compactLabel}</span><span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
       </button>
+      {indexing !== undefined && <span id={indexingId} className="sr-only" role="status">{indexing ? indexingMessage : null}</span>}
       {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
           {status === "ready" && (createIntent || compact) && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}

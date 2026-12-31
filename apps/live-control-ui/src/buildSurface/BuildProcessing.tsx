@@ -265,7 +265,8 @@ export function BuildProcessing({worldId, documentId, documents, result, loadPag
     {intent || sending ? process : showReceipt ?
       <ReceiptMenu result={result} worldId={worldId} readingDocumentId={documentId} revision={snapshot.loaded_revision}
         digest={snapshot.content_sha256} dirty={!!changes}
-        label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}>
+        label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}
+        compactTrigger={!uncertain && !!mismatch}>
         {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}
       </ReceiptMenu> : process}
     {message && !recent && <span role="status" className="build-command-notice">{message}</span>}
