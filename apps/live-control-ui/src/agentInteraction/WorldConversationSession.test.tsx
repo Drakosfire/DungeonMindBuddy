@@ -965,7 +965,9 @@ it.each([false,true])("restores an unsent World message without replay or overwr
     refuse=()=>reject(new LiveApiError("Changed",409,{code:"conversation_changed"}));
   }));
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
-  serveHistory(nextPage);
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection")
+    ? {...vacantSelection,active_conversation_id:nextId,pointer_revision:4}
+    : nextPage));
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:held}});
   fireEvent.click(screen.getByRole("button",{name:"Send message"}));
   await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
@@ -985,7 +987,7 @@ it.each([false,true])("restores an unsent World message without replay or overwr
   const composer=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   expect(composer).toHaveValue(newer);
   fireEvent.click(screen.getByRole("button",{name:"Use as draft"}));
-  await ready();
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
   const restored=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   expect(restored).toHaveValue(held);
   expect(screen.queryByText(/Unsent text from earlier conversations/)).toBeNull();
