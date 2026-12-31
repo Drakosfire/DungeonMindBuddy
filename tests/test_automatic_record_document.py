@@ -573,7 +573,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
     if mode == "cycle":
-        monkeypatch.setattr(corpus_worker, "MAX_NATIVE_TEXT_SPANS", 1)
+        from apps.live_control_server.integrations.worldkeeper import corpus_topology
+        groups = corpus_topology._object_groups
+        monkeypatch.setattr(corpus_topology, "_object_groups", lambda findings, limit: groups(findings, 1))
     with monkeypatch.context() as patch:
         def lost(*args,**kwargs):
             raise ConnectionError("lost app response")

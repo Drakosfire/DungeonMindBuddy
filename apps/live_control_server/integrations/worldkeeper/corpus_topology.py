@@ -52,6 +52,7 @@ def _compile(
     audience_schema: bool,
     external: frozenset[str],
     endpoints: Mapping[str, str] | None,
+    target_support: Mapping[str, tuple[str, ...]] | None,
 ) -> wk.WorldChangeIntent:
     """The batch planner supplies the complete set of external targets."""
     if not claims or not document.strip() or not revision.strip():
@@ -60,6 +61,13 @@ def _compile(
     ids = {c.finding.local_id: _key(root, c.finding.local_id) for c in claims}
     if len(ids) != len(claims):
         raise ValueError("Duplicate claim locator")
+
+    def proposal(meta, other):
+        if target_support is not None:
+            refs = set(meta.evidence_ref_ids).union(target_support[other])
+            meta = replace(meta, evidence_ref_ids=tuple(sorted(refs)))
+        return _qualified(meta, kind="proposal")
+
     objects, links = [], []
     for bound in sorted(claims, key=lambda c: c.finding.local_id):
         f = bound.finding
@@ -82,7 +90,7 @@ def _compile(
                             wk.DurableObjectRef(endpoints[key]),
                             "dnd5e:associated_with",
                             wk.DurableObjectRef(endpoints[_key(root, other)]),
-                            _qualified(obj.facts[0].metadata, kind="proposal"),
+                            proposal(obj.facts[0].metadata, other),
                         )
                     )
             continue
@@ -150,7 +158,7 @@ def _compile(
                     wk.ResultOf(key),
                     "dnd5e:associated_with",
                     wk.ResultOf(ids[other]),
-                    _qualified(base, kind="proposal"),
+                    proposal(base, other),
                 )
             )
     return wk.WorldChangeIntent(space, producer, tuple(objects + links))
@@ -178,6 +186,7 @@ def document_intent(
         audience_schema=audience_schema,
         external=frozenset(),
         endpoints=None,
+        target_support={c.finding.local_id: tuple(c.evidence.values()) for c in claims},
     )
 
 
@@ -187,17 +196,21 @@ class Batch:
     findings: tuple[Finding, ...]
     external: frozenset[str]
     proposals_only: bool = False
+    targets: tuple[Finding, ...] = ()
+    legacy: bool = False
 
     @property
     def aliases(self):
         return tuple(
             dict.fromkeys(
-                alias for f in self.findings for alias in (*f.current, *f.earlier)
+                alias
+                for f in self.findings + self.targets
+                for alias in (*f.current, *f.earlier)
             )
         )
 
 
-def plan_batches(findings: tuple[Finding, ...], limit: int) -> tuple[Batch, ...]:
+def _object_groups(findings, limit):
     """Pin the partition before publishing. Group by evidence, never by names."""
     all_ids = {f.local_id for f in findings}
     if len(all_ids) != len(findings) or limit < 1:
@@ -221,16 +234,41 @@ def plan_batches(findings: tuple[Finding, ...], limit: int) -> tuple[Batch, ...]
             groups.append([])
         seen.update(aliases)
         groups[-1].append(f)
+    return groups
+
+
+def plan_batches(
+    findings: tuple[Finding, ...], limit: int, *, legacy=False
+) -> tuple[Batch, ...]:
+    groups = _object_groups(findings, limit)
+    index = {f.local_id: f for f in findings}
     creates = []
     pending = []
     for group in groups:
         members = {f.local_id for f in group}
         external = frozenset(t for f in group for t in f.related if t not in members)
         k = _key("corpus-batch-v1", sorted(members), sorted(external))
-        creates.append(Batch("objects:" + k, tuple(group), external))
+        creates.append(Batch("objects:" + k, tuple(group), external, legacy=legacy))
         if external:
             sources = tuple(f for f in group if external.intersection(f.related))
-            pending.append(Batch("proposals:" + k, sources, external, True))
+            if legacy:
+                pending.append(
+                    Batch("proposals:" + k, sources, external, True, legacy=True)
+                )
+                continue
+            # Bound the union per pair. Keep endpoint receipts independent of order.
+            for source in sources:
+                for other in sorted(external.intersection(source.related)):
+                    pair = Batch(
+                        "proposals:" + _key("pair-v2", k, source.local_id, other),
+                        (source,),
+                        frozenset([other]),
+                        True,
+                        (index[other],),
+                    )
+                    if len(pair.aliases) > limit:
+                        raise ValueError("Proposal support exceeds limit")
+                    pending.append(pair)
     return tuple(creates + pending)
 
 
@@ -284,6 +322,12 @@ def batch_intent(
         audience_schema=audience_schema,
         external=batch.external,
         endpoints=endpoints,
+        target_support=None
+        if batch.legacy
+        else {
+            f.local_id: tuple(evidence[a] for a in f.current + f.earlier)
+            for f in batch.findings + batch.targets
+        },
     )
 
 
@@ -295,13 +339,14 @@ class PublicationHold:
     link_index: int | None = None
 
 
-def publication_batches(findings: tuple[Finding, ...], limit: int):
+def publication_batches(findings: tuple[Finding, ...], limit: int, *, legacy=False):
     """Keep the raw record intact, isolating failures to their dependent writes."""
     eligible = {
         f.local_id for f in findings if len(set(f.current + f.earlier)) <= limit
     }
     if len({f.local_id for f in findings}) != len(findings):
         raise ValueError("Duplicate local claim ID")
+    support = {f.local_id: set(f.current + f.earlier) for f in findings}
     ready = []
     held = []
     for finding in findings:
@@ -316,6 +361,8 @@ def publication_batches(findings: tuple[Finding, ...], limit: int):
                 continue
             if source not in eligible or target not in eligible:
                 reason = "unavailable_endpoint"
+            elif not legacy and len(support[source] | support[target]) > limit:
+                reason = "proposal_evidence_limit"
             elif target in accepted:
                 reason = "duplicate_proposal"
             else:
@@ -326,7 +373,7 @@ def publication_batches(findings: tuple[Finding, ...], limit: int):
             raise ValueError("Proposal absent from source")
         if source in eligible:
             ready.append(replace(finding, related=tuple(accepted)))
-    return plan_batches(tuple(ready), limit), tuple(held)
+    return plan_batches(tuple(ready), limit, legacy=legacy), tuple(held)
 
 
 def role_manifest(change, result):
