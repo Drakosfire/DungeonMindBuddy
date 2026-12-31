@@ -3,6 +3,7 @@ import {createPortal} from "react-dom";
 import {parseMarkdownAst} from "../tiptap/markdown/parseMarkdownAst";
 import {stripLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import type {Finding} from "../api/documentFindings";
+import {buildDocumentScrollPane} from "./buildDocumentNavigation";
 
 // The endpoint's byte interval was verified against committed Markdown. The
 // rendered editor may hide Markdown delimiters, headings or inline widgets.
@@ -120,7 +121,7 @@ export function RecapPassages({root, source, findings, selected, jump, onStar}: 
   useLayoutEffect(() => {
     if (lastJump.current === jump) return;
     lastJump.current = jump;
-    const reader = root.closest<HTMLElement>(".conversation-dock__reader");
+    const reader = buildDocumentScrollPane(root);
     const range = selected && ranges.get(selected);
     if (!reader || !range || !jump) return;
     const rect = range.getBoundingClientRect();

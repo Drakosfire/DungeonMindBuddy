@@ -5,6 +5,7 @@ import type {Receipt} from "../api/documentReceipts";
 import {readFindings, readMentions, type Finding, type FindingScope} from "../api/documentFindings";
 import {useMarkdownCanvasSession} from "../markdownCanvas/MarkdownCanvasSession";
 import {type Basis, type documentProgress} from "./documentProgress";
+import {buildDocumentScrollPane} from "./buildDocumentNavigation";
 import {RecapPassages} from "./RecapPassages";
 import "./buildMemory.css";
 
@@ -152,7 +153,7 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
   const scope = useMemo(()=>run && source && session ? {worldId,documentId,digest,revision,operation,run,source,session}
     : null,[worldId,documentId,digest,revision,operation,run,source,session]);
   function toggle() {
-    const reader = root?.closest(".conversation-dock__reader");
+    const reader = buildDocumentScrollPane(root);
     if (!open) {
       if (access === "revoked") setAccess("rechecking");
       scroll.current = reader?.scrollTop ?? 0;
@@ -163,7 +164,7 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
   useLayoutEffect(()=>{
     if (open) close.current?.focus({preventScroll:true});
     else if (trigger.current===document.activeElement) {
-      const reader = root?.closest(".conversation-dock__reader");
+      const reader = buildDocumentScrollPane(root);
       if (reader) reader.scrollTop = scroll.current;
     }
   },[open,root]);
