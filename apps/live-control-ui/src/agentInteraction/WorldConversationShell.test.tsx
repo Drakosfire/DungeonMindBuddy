@@ -3639,13 +3639,13 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   };
   send("What could complicate a watchtower climb?");
   await screen.findByText("Reply 1");
-  expectDeliveryOnly("Sending…");
+  expectDeliveryOnly("Buddy is replying…");
   view.rerender(app("/adventure?world=world"));
   await screen.findByText("Locked Adventure document");
   expect(composer()).toBe(original);
-  expectDeliveryOnly("Sending…");
+  expectDeliveryOnly("Buddy is replying…");
   send("Correction. The tower itself fears heights.",true);
-  expectDeliveryOnly("Sending…","Waiting to send.");
+  expectDeliveryOnly("Buddy is replying…","Waiting to send.");
   expect(requests).toHaveLength(1);
   await act(async()=>finish());
   await waitFor(()=>expectDeliveryOnly("Reply saved.","Reply saved."));
