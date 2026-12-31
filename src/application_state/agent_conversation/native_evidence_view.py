@@ -62,7 +62,7 @@ def _direct_discussion(work, execution):
     from .native_retrieval import NativeRetrievalSelectedV1
 
     if (execution.policy.action.surface_id != "world"
-            or set(work) != {"requested_work", "dialogue_reference"}
+            or set(work) - {"page_context"} != {"requested_work", "dialogue_reference"}
             or work["requested_work"] != "discuss"):
         return False
     selections = [event for event in execution.events if isinstance(event, NativeRetrievalSelectedV1)]
