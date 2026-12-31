@@ -546,3 +546,17 @@ Keep both stores backed up. These internal calls do not switch bindings,
 authorize access, carry role-free claims, or validate native publication
 outside the App receipts. Use tests/test_review_transfer.py to exercise
 rollback after the last write, supersession, withdrawal and retry.
+
+### Player history comparison during a graph switch
+
+With writers stopped and the managed World authorized, capture_players
+takes a private fingerprint of the active binding's sheet sources, revisions,
+save requests, character drafts, decisions and inventory observations.
+Repeat against the active replacement and call require_player_parity with
+independently verified stable PC IDs before reopening access. Do not use
+sheet names to establish continuity. Keep connection settings (particularly
+time zone and bytea formatting) fixed. Treat mismatch as a release blocker.
+The check compares private storage only. Explicitly verify graph-backed
+inventory witnesses and PC roster behavior separately. No data is copied.
+The comparison is an internal maintenance function, not an automatic check
+on ordinary binding changes. See tests/test_ingest_player_parity.py.

@@ -5,7 +5,6 @@ from weakref import WeakValueDictionary
 
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.infrastructure.postgres.record_facts import (
-    RecordFactQuery,
     read_visible_record_facts,
 )
 from fastapi import HTTPException
@@ -18,7 +17,7 @@ from graph_memory.vnext.domain_runtime import (
 from ...integrations.dungeonmind.native_document_support import (
     project_current_document_sources,
 )
-from .projection import AXIS, LINKS, SAME_CHARACTER
+from .dependencies import inventory_query
 
 from .. import native_graph_display as display
 from .. import native_graph_explorer as graph
@@ -83,18 +82,7 @@ def _select(base, subjects):
         ),
         graph_schema=schema,
     )
-    # All holders and competing claims, including later transfers. Do not
-    # narrow by actor or campaign before identity and cutoff resolution.
-    query = RecordFactQuery(
-        predicates=frozenset((*LINKS, SAME_CHARACTER)),
-        term_predicate="dnd5e:classification",
-        terms=frozenset({"dnd5e:player_character", "dungeonbuddy:campaign"}),
-        details=frozenset(
-            {"dnd5e:name", "dnd5e:classification", "dungeonbuddy.custom:on_timeline"}
-        ),
-        subjects=subjects,
-        scope_axis=AXIS,
-    )
+    query = inventory_query(subjects)
     repo = graph.native.read_repository()
     if not graph.native.allows_direct_record_metadata(repo):
         raise ValueError("Record reader changed")
