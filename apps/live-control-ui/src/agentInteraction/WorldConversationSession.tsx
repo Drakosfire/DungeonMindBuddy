@@ -10,6 +10,7 @@ import {WorldReplyBody} from "./WorldReplyBody";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {isSelectedPassage,type SelectedPassage} from "../api/selectedPassage";
 import {PassageAttachment,SelectionDiscussion} from "./SelectionDiscussion";
+import {DockHeaderActions} from "./WorldConversationDock";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {buildSuggestionReference,openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
@@ -540,7 +541,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const library=useWorldLibrary(world,pointer,expanded,
     rows.some(row=>row.observation!=="settled" && row.observation!=="cancelled")
       || earlier.messages.some(item=>!terminal(item.status)),select);
-  const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library.open && !handoff?.pending.messages.length
+  const idle=expanded && resolved && !library.deleting && !pickerOpen && !questionDrafts.size && !library.open && !handoff?.pending.messages.length
     // Protect the visible composer (including reference-only drafts). A draft
     // parked on another page cannot keep this tab on a stale conversation.
     && !draft && !Object.values(staged).some(Boolean)
@@ -558,13 +559,27 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         restoreFocus:document.activeElement===input.current});
     });
   function choose() {
-    if (pointer) select(selectThread(world,pointer));
+    if (pointer && !library.deleting) select(selectThread(world,pointer));
   }
   return <section className="world-conversation-session" aria-label="World conversation">
-    <nav aria-label="Conversation controls">
-      <SurfaceNavbarIconButton icon="new" label="New conversation" disabled={!pointer} onClick={choose}/>
-      <SurfaceNavbarIconButton icon="history" label="Saved conversations" onClick={library.show}/>
-    </nav>
+    <DockHeaderActions>
+      <nav className="world-conversation-controls" aria-label="Conversation controls">
+        <SurfaceNavbarIconButton icon="new" label="New conversation" className="conversation-dock__icon-button"
+          data-focus-label="New conversation" disabled={!pointer || library.deleting} onClick={choose}/>
+        <SurfaceNavbarIconButton icon="history" label="Saved conversations" className="conversation-dock__icon-button"
+          data-focus-label="Saved conversations" disabled={library.deleting} onClick={library.show}/>
+        <SurfaceNavbarIconButton icon="trash" label="Delete active conversation permanently"
+          className="conversation-dock__icon-button" data-focus-label="Delete active conversation permanently"
+          disabled={!library.canDelete || switching} onClick={()=>void library.deleteActive()}/>
+      </nav>
+    </DockHeaderActions>
+    {library.deleting && <p className="world-conversation-action-notice" role="status">Deleting conversation…</p>}
+    {library.deleteFeedback && <div className="world-conversation-action-notice">
+      <span role="status">{library.deleteFeedback.message}</span>
+      {library.deleteFeedback.retry &&
+        <button type="button" onClick={()=>void library.deleteActive(library.deleteFeedback?.retry ?? undefined)}>Retry deletion</button>}
+      <button type="button" onClick={library.refreshActive}>Refresh conversation</button>
+    </div>}
     {expanded && library.open && <Library {...library.props}/>}
     {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
     {switching && <span role="status">{unconfirmed
@@ -660,7 +675,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
-      inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
+      inputRef={input} restoreFocus={expanded && (selection?.restoreFocus || handoff?.pending.focused)}
       draftSwitch={alternateDraft && alternate && (showingAlternate || !!slots[alternate]) ? {
         label:showingAlternate ? alternateDraft.back : alternateDraft.open,
         activate:()=>{setChoice({...choice,showingAlternate:!showingAlternate});input.current?.focus({preventScroll:true});},
