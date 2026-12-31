@@ -449,7 +449,7 @@ def test_claim_campaign_readback(
         assert not assertions
 
 
-def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
+def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=None):
     from application_state.content import pages
     from apps.live_control_server.services import corpus_support as support
 
@@ -473,7 +473,13 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
 
     first = recap(earlier, 1, space)
     repo = worker.native.repository()
-    convert_lane(repo.record_database, space, first.published_revision_id)
+    if timeline_campaign:
+        from tests import test_native_recap_event_placement as timeline
+        monkeypatch.setattr(timeline, "SPACE_ID", space)
+        monkeypatch.setattr(timeline, "META", {k:v for k,v in timeline.META.items() if k!="standing"} | {"lifecycle":"active"})
+        timeline._declare_campaign(SimpleNamespace(repo=repo, body={}), 1,
+                                   alternate_timeline=True, campaign_id=timeline_campaign)
+    convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
     _, active = _committed_source(
         tmp_path, world=world, provisioned=True, markdown="Nera returned the token she received.\n",
         campaign_id=campaign,
@@ -486,7 +492,7 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn):
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
@@ -509,6 +515,18 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     binding = resolve_managed_world_binding(space)
     monkeypatch.setattr(hosted_native_graph_access, "_owned_world", lambda subject, world: None)
     from application_state.content import pages
+    if mode == "single":
+        for label,owner,subject in (("Unready",space,None),("Foreign","elsewhere","owner"),("Unrelated",space,"other")):
+            earlier=pages.create_page(world_id=space,title=label,campaign_id=owner,require_processing_intent=True,
+                metadata=pages.PageMetadata(document_class="lore"))
+            earlier_id=str(earlier.page.work_object_id)
+            prior,prior_rev=pages.commit_page(earlier_id,label+" SECRET.\n",world_id=space,
+                expected_revision=earlier.page.object_revision,expected_working_copy_revision=None)
+            if subject:
+                document_readiness.request_processing(
+                    world_id=space,document_id=earlier_id,expected_revision=prior.page.object_revision,
+                    expected_content_sha256=prior_rev.content_sha256,kind="worldbuilding",campaign_id=owner,
+                    request_id=uuid4(),subject=subject,binding_token=recap_ingest_context.recap_binding_token(binding))
     draft=pages.create_page(world_id=space,title="Fin",campaign_id=space,require_processing_intent=True,
         metadata=pages.PageMetadata(document_class="lore"))
     doc=str(draft.page.work_object_id)
@@ -545,11 +563,14 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     calls=[]
     def fake(req):
         calls.append(req)
+        assert "SECRET" not in req["input"]
+        assert "Earlier documents\nW1.1 Fin may be a ghost." in req["input"]
+        assert "Current document\nW2.1 Fin may be a ghost." in req["input"]
         if mode == "cycle":
             return response({"brief":"Fin", "assertions":[
-                statement("A1", evidence=["W1.1"], links=["A2"]),
-                statement("A2", evidence=["W1.2"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
-        return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W1.1"])]})
+                statement("A1", evidence=["W2.1"], links=["A2"]),
+                statement("A2", evidence=["W2.2"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
+        return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
     if mode == "cycle":
         monkeypatch.setattr(corpus_worker, "MAX_NATIVE_TEXT_SPANS", 1)
@@ -649,11 +670,118 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             assert not pending.result(timeout=10).roles
         return
     (row,) = read_publication_candidates(job.work_id).values()
+    from apps.live_control_server.services.automatic_record_identity import select
+    from apps.live_control_server.services import document_support_reconciliation as support
+
+    def visible(endpoint):
+        reader = select(repo, worker.native.binding(space), None)
+        return [sorted(a.predicate for a in reader._subject(key)[1])
+                for key in (endpoint.claim, endpoint.role_object)]
+
+    assert len(fin.evidence)==2
+    original=visible(fin)
+    assert "dnd5e:summary" in original[0] and "dnd5e:associated_with" in original[0]
+    assert original[1]==["dnd5e:name"]
     assert row.state == "published" and row.candidate_id.startswith("objects:")
     assert len(row.payload["result"]["object_results"]) == 2
+    if mode == "archive":
+        state = saved
+        for status in ("discarded", "active"):
+            state = pages.update_page(doc, world_id=space, expected_revision=state.page.object_revision,
+                                      status=status)
+            with psycopg.connect(application_state_dsn) as conn:
+                assert not conn.execute(
+                    "SELECT 1 FROM ingest.current_document_ingest_input WHERE source_id=%s", (doc,)
+                ).fetchone()
+            if status == "discarded":
+                assert not graph().roles and visible(fin) == [[], []]
+        assert visible(fin) == original
+        assert graph() == cited
+        assert len(calls) == 1
+        return
+    if mode == "review_journal":
+        from application_state.ingest.relation_reviews import current_snapshot
+        from graph_memory.extraction.corpus_reader.relations import Proof, Review
+        def snapshot(**kwargs):
+            with psycopg.connect(application_state_dsn) as conn:
+                return current_snapshot(conn, world=space, native_world=binding.native_world_id,
+                                        version=binding.binding_version, **kwargs)
+        proof = Proof(fin.claim, fin.occurrence.fingerprint, tuple(sorted(fin.evidence)))
+        review = Review("proof", space, None, fin.claim, "episode_context", "scene", "review", proof)
+        roles, relations = snapshot(reviews=[review])
+        assert roles == cited and relations.by_claim[fin.claim] == (review,)
+        assert snapshot() == snapshot(reviews=[review]) == (roles, relations)
+        withdrawal = [("proof", "correction")]
+        with pytest.raises(ValueError, match="Unsupported"):
+            snapshot(reviews=[changed(review, identifier="bad", witness=changed(proof, evidence=()))],
+                     withdrawals=withdrawal,
+                     decisions=[Decision("withdraw-fin", fin.occurrence, None, "test", ("test-fin",))])
+        assert snapshot() == (roles, relations)
+        prior = snapshot(withdrawals=withdrawal)
+        assert prior == snapshot() == snapshot(reviews=[review])
+        assert prior[1].held == {"proof": "withdrawn"}
+        assert not prior[1].by_claim
+        second = changed(review, identifier="new")
+        assert snapshot(reviews=[second])[1].by_claim[fin.claim] == (second,)
+        earlier_doc = str(page.document_id)
+        before = pages.snapshot_page(earlier_doc, world_id=space)
+        pages.commit_page(earlier_doc, "Retraction.\n", world_id=space,
+            expected_revision=before.page.object_revision,
+            expected_working_copy_revision=before.working_copy_revision)
+        assert snapshot()[1].held["new"] == "missing or stale evidence"
+        return
+    if mode == "visibility":
+        earlier_doc = str(page.document_id)
+        state = pages.get_page(earlier_doc, world_id=space)
+        for visibility in ("player_safe", "internal"):
+            state = pages.update_page(
+                earlier_doc, world_id=space, expected_revision=state.page.object_revision,
+                metadata=state.metadata.model_copy(update={"visibility_state": visibility}),
+            )
+            assert visible(fin) == original
+            assert graph() == cited
+        return
+    if mode in ("earlier_edit", "earlier_restore"):
+        earlier_doc=str(page.document_id)
+        before=pages.snapshot_page(earlier_doc,world_id=space)
+        pages.commit_page(earlier_doc,"Earlier statement retracted.\n",world_id=space,
+            expected_revision=before.page.object_revision,
+            expected_working_copy_revision=before.working_copy_revision)
+        assert not graph().roles
+        assert visible(fin)==[[],[]]
+        if mode == "earlier_restore":
+            changed_page = pages.snapshot_page(earlier_doc, world_id=space)
+            pages.commit_page(earlier_doc, "Fin may be a ghost.\n", world_id=space,
+                expected_revision=changed_page.page.object_revision,
+                expected_working_copy_revision=changed_page.working_copy_revision)
+            assert not graph().roles
+            assert visible(fin) == [[], []]
+            # Simulate a pre-cutoff page with more than one historical body.
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("UPDATE content.page_metadata SET recap_source_revision_floor=NULL "
+                             "WHERE work_object_id=%s", (earlier_doc,))
+                assert not current_graph(conn, world=space, native_world=binding.native_world_id,
+                                         version=binding.binding_version).roles
+                conn.rollback()
+        pending,=[w for w in support.pending_document_support_work() if str(w.source_id)==earlier_doc]
+        assert support.reconcile_retired_document_support(pending)
+        assert visible(fin)==[[],[]]
+        return
     updated,revision=pages.commit_page(doc,"Ash knows Fin.\n",world_id=space,expected_revision=saved.page.object_revision,
         expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
     assert not graph().roles
+    immediate=visible(fin)
+    if mode=="restore_bytes":
+        assert immediate==[[],[]]
+        updated,revision=pages.commit_page(doc,"Fin may be a ghost.\nFin knows Ash.\n",world_id=space,
+            expected_revision=updated.page.object_revision,
+            expected_working_copy_revision=pages.snapshot_page(doc,world_id=space).working_copy_revision)
+        assert not graph().roles
+        assert visible(fin)==[[],[]]
+    pending,=[w for w in support.pending_document_support_work() if str(w.source_id)==doc]
+    assert support.reconcile_retired_document_support(pending)
+    withdrawn=visible(fin)
+    assert (immediate,withdrawn)==([[],[]],[[],[]])
     with pytest.raises(ValueError,match="Stale occurrence"):
         graph(Decision("after-edit",fin.occurrence,"entity/Fin","stale"))
     monkeypatch.setattr(corpus_worker, "_manifest", original_manifest)
@@ -664,9 +792,11 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         request_id=uuid4(),subject="owner",binding_token=recap_ingest_context.recap_binding_token(binding),
     )
     def edited(req):
+        if mode == "restore_bytes":
+            return fake(req)
         calls.append(req)
         return response({"brief":"Ash", "assertions":[
-            statement("A1", evidence=["W1.1"], entities=["Fin"], proposition="Ash knows Fin.")]})
+            statement("A1", evidence=["W2.1"], entities=["Fin"], proposition="Ash knows Fin.")]})
     monkeypatch.setattr(corpus_worker,"respond",edited)
     assert worker_entry.read_markdown_import(tmp_path,replacement)
     assert len(calls)==2
@@ -678,6 +808,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert new_role.endpoint.occurrence.surface==fin.occurrence.surface
     assert new_role.endpoint.occurrence.fingerprint!=fin.occurrence.fingerprint
     assert new_role.endpoint.role_object!=fin.role_object
+    assert visible(fin)==[[],[]]
+    assert visible(new_role.endpoint)==original
 
 
 def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
@@ -711,3 +843,97 @@ def test_reserved_recap_history(application_state_dsn, native_core_dsn, tmp_path
     monkeypatch.setattr(corpus,"_inputs",expanded)
     run()
     assert len(receipts)==3
+
+
+@pytest.mark.parametrize("timeline_campaign", ["voyage", "other", None])
+def test_corpus_event_placement(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch, timeline_campaign
+):
+    from apps.live_control_server.services import corpus_claim_writer
+    from apps.live_control_server.services.automatic_markdown_commit import PRODUCER
+    from apps.live_control_server.services.automatic_record_identity import select
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import Batch
+    from graph_memory.extraction.corpus_reader import reader, admission
+    from tests.test_corpus_reader import claim
+
+    from graph_memory.vnext.domain_runtime import (
+        dungeonbuddy_dnd5e_manual_profile,
+        dungeonbuddy_world_domain_contract,
+    )
+
+    monkeypatch.setattr(
+        native,
+        "_genesis_descriptors",
+        lambda: (
+            dungeonbuddy_world_domain_contract(),
+            dungeonbuddy_dnd5e_manual_profile(),
+        ),
+    )
+    first, latest, fence, repo = _claim_pages(
+        tmp_path, monkeypatch, native_core_dsn, timeline_campaign=timeline_campaign
+    )
+    saved = native.get_committed_page_snapshot(tmp_path, latest.document_id)
+    page = reader.Source(
+        latest.world_id,
+        "voyage",
+        latest.document_id,
+        str(latest.loaded_revision),
+        latest.body_sha256,
+        2,
+        True,
+        saved.markdown,
+    )
+    findings = tuple(
+        admission.Finding(
+            str(i),
+            claim(
+                kind="event",
+                standing=standing,
+                actor="Nera",
+                now=["2.1"],
+                past=[],
+                answers=[],
+                text="Nera returned the token.",
+                predicate="returned",
+                target="token",
+            ),
+            ("2.1",),
+            (),
+        )
+        for i, standing in enumerate(("observed", "reported", "proposed"))
+    )
+    batch = Batch("objects:test", findings, frozenset())
+    result = reader.Result(
+        page, reader._lines(page), admission.Admission(findings, ()), ()
+    )
+    fence = replace(fence, pages=(latest,), storage_owners=("voyage",))
+    context, packet, manifest = corpus_claim_writer.prepare_with_roles(
+        repo, fence, result, batch.key, "test:events", batch=batch
+    )
+    committed = document.commit(
+        repo, fence.binding, context, packet, fence, PRODUCER, "test:events"
+    )
+    retry = document.commit(
+        repo, fence.binding, context, packet, fence, PRODUCER, "test:events"
+    )
+    assert retry.object_results == committed.object_results
+    ids = {r.client_op_id: r.durable_object_id for r in committed.object_results}
+    selected = select(repo, fence.binding, "voyage")
+    assert len(manifest["claims"]) == 3
+    for key, info in manifest["claims"].items():
+        _, assertions, _ = selected._subject(ids[key])
+        (summary,) = [a for a in assertions if a.predicate == "dnd5e:summary"]
+        placements = [
+            a for a in assertions if a.predicate == "dungeonbuddy.custom:on_timeline"
+        ]
+        if timeline_campaign == "voyage" and info["local"] == "0":
+            (placement,) = placements
+            assert placement.value.entity_id == "ent:location"
+            assert placement.metadata.temporal_scope == summary.metadata.temporal_scope
+            assert (
+                placement.metadata.evidence_ref_ids == summary.metadata.evidence_ref_ids
+            )
+            assert placement.metadata.scope == summary.metadata.scope
+            assert placement.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
+        else:
+            assert not placements

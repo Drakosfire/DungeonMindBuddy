@@ -722,7 +722,10 @@
     ],
     "domain-integration": [
       "tests/test_corpus_editorial.py",
+      "tests/test_corpus_event_groups.py",
       "tests/test_corpus_identity.py",
+      "tests/test_corpus_rebinding.py",
+      "tests/test_corpus_relations.py",
       "tests/test_corpus_scope.py",
       "tests/test_corpus_topology.py",
       "tests/test_guest_release_assertions.py",
@@ -924,6 +927,7 @@
     "qualification": [
       "tests/test_corpus_benchmark_questions.py",
       "tests/test_postgres_major_qualification.py",
+      "tests/test_relation_reviews.py",
       "tests/test_retrieval_neighborhood_sample.py",
       "tests/scripts/test_check_app_recovery_image.py",
       "tests/scripts/test_prepare_pg19_rollback_sql.py",
@@ -1131,6 +1135,7 @@
       "tests/test_agent_context_trace_collector.py",
       "tests/test_agent_context_trace_consumer_postgres.py",
       "tests/test_agent_context_trace_projection.py",
+      "tests/test_review_transfer.py",
       "tests/test_role_decisions.py",
       "tests/test_trace_decision_projection.py",
       "tests/test_agent_context_trace_route.py",

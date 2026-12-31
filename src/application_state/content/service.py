@@ -672,6 +672,13 @@ def _commit_in_connection(
             "updated_at": repo.now_utc(),
         }
     )
+    if kind == "worldbuilding_source" and current is not None and current.content_sha256 != digest:
+        # Advance before the revision trigger snapshots the ingest context.
+        # Restoring old bytes must not revive evidence from an earlier save.
+        conn.execute(
+            "UPDATE content.page_metadata SET recap_source_revision_floor = %s WHERE work_object_id = %s",
+            (updated.object_revision, work_object_id),
+        )
     persisted = repo.update_work_object(
         conn, updated, expected_object_revision=expected
     )
