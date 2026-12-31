@@ -747,3 +747,9 @@ publication. It defers metadata aliases, missing comparison receipts,
 scope changes, changed surviving claims, admission holds and ambiguous
 outcomes. It does not find new connections to uncited sources or process a
 new target revision. A deferred repair may require human review.
+
+The production Compose example passes the repair World setting through
+with an empty default. The scheduler defers prior editorial reviews.
+Before the first native write, a durable marker binds the complete set
+of prior claim IDs to the source window and withdrawal set. If the inputs
+change during recovery, reconcile the pending generation before continuing.

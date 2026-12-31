@@ -37,6 +37,18 @@ def _window(work, binding):
         ):
             raise ValueError("Not an original completed corpus publication")
         access._owned_world(op["subject"], world)
+        run = str(op["operation_id"])
+        version = binding["binding_version"]
+        key = worker.digest([worker.PROFILE, run, version, "expected"])
+        expected = conn.execute(
+            """
+            SELECT receipt FROM ingest.document_publication_assessment
+            WHERE work_id=%s AND request_sha256=%s
+        """,
+            (work.work_id, key),
+        ).fetchone()
+        if not expected or expected[0].get("reviews") != worker.editorial.digest({}):
+            raise ValueError("Editorial review requires manual reconciliation")
         target = (
             recap.resolve_verified_recap_campaign(
                 managed_world_id=world, campaign_id=work.campaign_id
@@ -131,6 +143,22 @@ def _process(root, work, binding, retired):
         view.check()
 
     check_native()
+    # One publication can acquire additional gaps during a lost response.
+    # Anchor to all prior IDs so a larger retirement set cannot bypass recovery.
+    key = worker.digest(
+        [
+            "repair-generation-v1",
+            space,
+            binding["binding_version"],
+            sorted(r.durable_object_id for r in receipts),
+        ]
+    )
+    inputs = worker.digest(
+        [worker.source_manifest(active, earlier, owners), sorted(retired)]
+    )
+    pending = worker.journal.read_publication_assessment(work.work_id, key)
+    if pending is not None and pending.get("repair_inputs") != inputs:
+        raise ValueError("Earlier repair requires reconciliation")
     refreshed = _refresh(work, window, retired, authorize)
     authorize(active.world)
     with pages.page_read_snapshot() as conn:
@@ -138,6 +166,10 @@ def _process(root, work, binding, retired):
             conn, binding, work.work_id, refreshed, owners, retired
         )
     check_native()
+    if pending is None:
+        worker.journal.save_publication_assessment(
+            work.work_id, key, {"repair_inputs": inputs}
+        )
     identity, key, _ = repair.publish_batches(
         root, repo, binding, work.work_id, plan, refreshed, owners, authorize, retired
     )

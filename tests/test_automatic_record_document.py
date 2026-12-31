@@ -492,9 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "repair_unknown", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
-    cycle = mode in ("cycle", "cycle_v1", "repair", "repair_unknown", "dependent_refresh", "title_refresh")
+    cycle = mode in ("cycle", "cycle_v1", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -808,7 +808,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert set(snapshot.claims) == set(claims)
         assert all((x in snapshot.claims and snapshot.roles[y].endpoint.claim==x)
                    for x,meta,y in directed if meta["kind"]=="role")
-        if mode == "repair":
+        if mode in ("repair","repair_interrupted"):
             def read_window(respond):
                 with pages.page_read_snapshot() as conn:
                     saved = pages.saved_page_in_transaction(conn, doc, world_id=space)
@@ -816,7 +816,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         job, saved, ops.get_operation(job.work_id), snapshot=conn)
                 return corpus_worker.reader.read(active, earlier, respond=respond), owners
 
-        if mode in ("cycle", "dependent_refresh", "repair", "repair_unknown"):
+        if mode in ("cycle", "dependent_refresh", "repair", "repair_interrupted", "repair_unknown"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
             pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
@@ -852,7 +852,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             assert len(attempts) == 1
             assert set(graph().claims) == {fin.claim}
             return
-        if mode == "repair":
+        if mode in ("repair","repair_interrupted"):
             from apps.live_control_server.services import corpus_repair_publication as repair
 
             def edited(req):
@@ -984,9 +984,22 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert acquired and scheduler.scan(tmp_path) == 0
             assert not attempts
             with monkeypatch.context() as patch:
+                patch.setattr(corpus_worker.editorial, "digest", lambda _: "different-review-digest")
+                assert scheduler.scan(tmp_path) == 0
+                assert not attempts
+            with monkeypatch.context() as patch:
                 patch.setattr(repair.document, "commit", lose_reply)
                 assert scheduler.scan(tmp_path) == 0
                 assert len(attempts) == 1 and len(lost) == 4
+            if mode == "repair_interrupted":
+                state = pages.snapshot_page(earlier_doc, world_id=space)
+                pages.commit_page(earlier_doc,"Earlier statement retracted. Again. Third edit.\n",
+                    world_id=space, expected_revision=state.page.object_revision,
+                    expected_working_copy_revision=state.working_copy_revision)
+                assert scheduler.scan(tmp_path) == 0
+                assert len(attempts) == 1
+                assert set(graph().claims) == {fin.claim}
+                return
             assert scheduler.scan(tmp_path) == 1
             assert scheduler.scan(tmp_path) == 0
             assert len(attempts) == 1
