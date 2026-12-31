@@ -6,13 +6,19 @@ import {WorldDockControls} from "./WorldDockControls";
 import {SelectionDiscussionHost} from "./SelectionDiscussion";
 import "./WorldConversationDock.css";
 
-const ComposerSlot=createContext<HTMLElement|null|undefined>(undefined);
+const DockSlots=createContext<{composer:HTMLElement|null;actions:HTMLElement|null}|null>(null);
 
 // Keep the form under its session's ownership, outside scrolling history.
 export function DockComposer({children}:{children:ReactNode}) {
-  const slot=useContext(ComposerSlot);
-  if (slot===undefined) return children;
-  return slot && createPortal(children,slot);
+  const slots=useContext(DockSlots);
+  if (!slots) return children;
+  return slots.composer && createPortal(children,slots.composer);
+}
+
+export function DockHeaderActions({children}:{children:ReactNode}) {
+  const slots=useContext(DockSlots);
+  if (!slots) return children;
+  return slots.actions && createPortal(children,slots.actions);
 }
 
 export function WorldConversationDock({reader,children,available,onOpen,prep=false}:{
@@ -23,6 +29,8 @@ export function WorldConversationDock({reader,children,available,onOpen,prep=fal
   available:boolean;
 }) {
   const [composer,setComposer]=useState<HTMLDivElement|null>(null);
+  const [actions,setActions]=useState<HTMLDivElement|null>(null);
+  const slots=useMemo(()=>({composer,actions}),[composer,actions]);
   const [open,setOpen]=useState(false);
   const expanded=available && open;
   useEffect(()=>{if (expanded) onOpen?.();},[expanded,onOpen]);
@@ -36,7 +44,8 @@ export function WorldConversationDock({reader,children,available,onOpen,prep=fal
         <AgentLauncher open={expanded} label="Open conversation" title="Ask DungeonBuddy" onOpen={()=>setOpen(true)}/>
       </div>}
       expanded={expanded} onExpandedChange={setOpen} fullscreenEnabled minHeight={280} minimumReaderHeight={prep ? 128 : 0}
-      messages={<ComposerSlot.Provider value={composer}>{children}</ComposerSlot.Provider>}
+      headerActions={<div className="world-conversation-actions-slot" ref={setActions}/>}
+      messages={<DockSlots.Provider value={slots}>{children}</DockSlots.Provider>}
       composer={<div ref={setComposer}/>}/>}</SelectionDiscussionHost>
   </WorldDockControls.Provider>;
 }
