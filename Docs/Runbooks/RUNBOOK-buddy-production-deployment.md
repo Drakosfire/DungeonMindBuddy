@@ -740,7 +740,9 @@ Record the operator procedure for starting Buddy after a Docker daemon or host
 reboot.
 
 Apply the policy in the protected Compose configuration used by activation so
-it survives future container replacements. For a healthy existing container,
+it survives future container replacements. Hold the production deployment
+lock for the change or use a maintenance window with exclusive activation
+ownership. For a healthy existing container,
 `docker update --restart=on-failure:5 buddy-buddy-1` applies the policy in place.
 Verify the container identity before updating it. Inspect
 `HostConfig.RestartPolicy` afterward and confirm the same container is still
