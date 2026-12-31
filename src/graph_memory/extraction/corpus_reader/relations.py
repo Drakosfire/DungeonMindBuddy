@@ -7,7 +7,9 @@ from types import MappingProxyType
 from .role_graph import RoleGraph
 
 CONTEXT = frozenset({"episode_context", "table_context"})
-ENTITY = frozenset({"instance_of", "later_title", "member_of", "parts_of"})
+ENTITY = frozenset(
+    {"instance_of", "later_title", "member_of", "parts_of", "located_in"}
+)
 
 
 @dataclass(frozen=True)
@@ -27,7 +29,7 @@ class Review:
     target: str
     basis: str
     witness: Proof
-    # Explicit support from another claim is needed for a separate whole.
+    # External claims support the target. Location reviews require one.
     external: tuple[Proof, ...] = ()
 
 
@@ -76,9 +78,17 @@ def project_relations(graph: RoleGraph, reviews, withdrawn=()):
                 raise ValueError("Self relationship")
         elif r.source != r.witness.claim:
             raise ValueError("Wrong claim")
-        if len({r.witness.claim, *(p.claim for p in r.external)}) != 1 + len(r.external):
+        if len({r.witness.claim, *(p.claim for p in r.external)}) != 1 + len(
+            r.external
+        ):
             raise ValueError("Duplicate relationship witness")
-        if r.external and r.relation not in {"parts_of", "whole_of_actor"}:
+        if r.relation == "located_in" and len(r.external) != 1:
+            raise ValueError("Location requires one external witness")
+        if r.external and r.relation not in {
+            "parts_of",
+            "whole_of_actor",
+            "located_in",
+        }:
             raise ValueError("Unexpected external evidence")
     removed = set(withdrawn)
     if removed - unique.keys():
@@ -95,6 +105,12 @@ def project_relations(graph: RoleGraph, reviews, withdrawn=()):
             held[key] = "withdrawn"
         elif any(proofs.get(p.claim) != (*scope, p) for p in pins):
             held[key] = "missing or stale evidence"
+        elif (
+            r.relation == "located_in"
+            and graph.claims[claim][0].endpoint.occurrence.key.document
+            == graph.claims[r.external[0].claim][0].endpoint.occurrence.key.document
+        ):
+            held[key] = "location requires separate documents"
         elif r.relation in ENTITY and r.source not in references[claim]:
             held[key] = "missing source identity"
         elif r.relation not in CONTEXT and not all(

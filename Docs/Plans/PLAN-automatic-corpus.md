@@ -784,3 +784,16 @@ without both fields to unlink it. Existing world_decision-only reviews
 retain the same-anchor identity-wide behavior. Deploy compatible readers
 before writing the new field and restore the prior journal before reverting
 to older readers. See tests/test_role_graph.py.
+
+### Reviewed locations across documents
+
+Use located_in for a reviewer-confirmed placement. Supply the named entity
+as source and the place as target. The primary witness must reference the
+source and one external witness from another document must reference the
+place in the same scope. The reviewer checks the passages and records why
+they establish the placement. A mention alone never authorizes an edge.
+Either stale proof or loss of either endpoint holds the review. Withdrawal
+removes it from both indexes. No ownership, adjacency or participation
+follows. Deploy the relation reader before appending reviews. Older readers
+cannot decode this journal even after withdrawal. Use a compatible image
+for rollback. See tests/test_corpus_relations.py.
