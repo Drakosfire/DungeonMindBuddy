@@ -1,5 +1,6 @@
 """Run an explicitly reserved saved-page extraction under the existing worker lease."""
 
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from uuid import uuid5, NAMESPACE_URL
 
@@ -36,7 +37,7 @@ def respond(request):
         return client.responses.create(**request).model_dump(mode="json")
 
 
-def _inputs(work, saved, operation, pinned=None):
+def _inputs(work, saved, operation, pinned=None, *, snapshot=None):
     world = work.world_id
     scope = work.campaign_id if work.campaign_id != world else None
     ordinal = saved.metadata.recap_session
@@ -73,7 +74,7 @@ def _inputs(work, saved, operation, pinned=None):
     if not work.is_recap:
         candidates = []
         for doc, owner, revision, content_hash, markdown in earlier_pages(
-            work, operation, pinned
+            work, operation, pinned, snapshot=snapshot
         ):
             owners[doc] = owner
             candidates.append(
@@ -92,7 +93,7 @@ def _inputs(work, saved, operation, pinned=None):
     ambiguous = set()
     # Only earlier active recaps are eligible. Never guess between competing saves.
     if work.is_recap:
-        with pages.page_read_snapshot() as conn:
+        with (nullcontext(snapshot) if snapshot is not None else pages.page_read_snapshot()) as conn:
             rows = conn.execute(
                 """SELECT w.work_object_id FROM content.work_object w
                 JOIN content.page_metadata m USING(work_object_id)
@@ -133,6 +134,23 @@ def _inputs(work, saved, operation, pinned=None):
     )
 
 
+def source_manifest(active, earlier, owners):
+    return {
+        "earlier": [s.document for s in earlier],
+        "sources": [
+            [
+                s.document,
+                s.revision,
+                s.digest,
+                s.ordinal,
+                s.campaign,
+                owners[s.document],
+            ]
+            for s in [active, *earlier]
+        ],
+    }
+
+
 def _manifest(work, saved, operation):
     key = digest([PROFILE, str(operation["operation_id"]), "sources"])
     receipt = journal.read_publication_assessment(work.work_id, key)
@@ -141,20 +159,7 @@ def _manifest(work, saved, operation):
         active, earlier, owners = _inputs(
             work, saved, operation, snapshot and snapshot["earlier"]
         )
-        manifest = {
-            "earlier": [s.document for s in earlier],
-            "sources": [
-                [
-                    s.document,
-                    s.revision,
-                    s.digest,
-                    s.ordinal,
-                    s.campaign,
-                    owners[s.document],
-                ]
-                for s in [active, *earlier]
-            ],
-        }
+        manifest = source_manifest(active, earlier, owners)
         if snapshot is not None and snapshot != manifest:
             raise ValueError("Corpus history changed")
         return active, earlier, owners, manifest

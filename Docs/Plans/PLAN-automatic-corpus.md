@@ -624,3 +624,44 @@ Test with the reserved worker title_refresh and dependent_refresh cases.
 Restoring original bytes after a content edit is different. The new immutable
 revision needs fresh evidence even when an identical model answer is reusable.
 Recovery of unsupported dependent claims still requires a separate decision.
+
+### Compare completed corpus inputs
+
+The internal compare_completed scan takes a verified binding and subject and
+reads that owner's current finished corpus jobs in one read-only snapshot.
+It resolves metadata acknowledgements to their original work. Rebuild input
+selection considers all eligible earlier pages, including pages skipped by
+the original history budget. Retries still reopen their pinned selection.
+
+Compare both the normalized reuse scope and each exact request. Recaps replay
+the archived questions response to construct the second request. Missing
+archives are unknown. Old receipts without a scope cannot establish reuse
+authority. Results describe extraction inputs only. Even matching inputs
+require separate evidence, revision and authorization checks before writing.
+This scan neither schedules inference nor replaces any graph state.
+
+### Imported reference order
+
+A trusted import can install one reference selection per original completed
+reference job with application_state.ingest.reference_catalog.install.
+Before installing, verify the private source packet and the signed-in owner,
+quiesce processing, and back up the App database. Pass the verified binding
+token, subject, worker profile, and a list in logical arrival order. Each
+entry contains the document UUID string, original work ID, and an ordered
+list of earlier document UUID strings. Include empty selections explicitly.
+Use a transaction and verify readback before committing. An identical replay
+is idempotent. Never derive membership from titles or model output.
+
+The receipt records only IDs and resides with the original work. It does
+not declare a page readable. New work for an imported page uses the same
+list across content revisions, filtering it by current authorization, ready
+revision, campaign and binding. Missing pages leave gaps. The ordinary budget
+still applies to longer edits. Noncatalog targets in that processing scope
+use creation order with matching processing intent required. Other scopes
+keep their existing behavior. Recaps are unaffected. Installation does not
+rewrite existing operation manifests or initiate new work. A retry can only
+narrow to its pinned list and must pass the existing exact manifest check.
+
+After installation use a catalog-aware successor for recovery. An older
+worker ignores this journal key and may select unrelated pages. Restore the
+pre-install backup only before any subsequent writes and under a write fence.
