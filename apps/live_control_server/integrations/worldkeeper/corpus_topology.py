@@ -91,6 +91,8 @@ def _compile(
             meta = fact.metadata
             if fact.predicate == "dnd5e:summary":
                 data = wk.thaw_json(meta.domain_metadata[0].payload)
+                if f.editorial is not None:
+                    data["editorial"] = f.editorial
                 data.update(
                     document=document,
                     revision=revision,
@@ -325,3 +327,54 @@ def publication_batches(findings: tuple[Finding, ...], limit: int):
         if source in eligible:
             ready.append(replace(finding, related=tuple(accepted)))
     return plan_batches(tuple(ready), limit), tuple(held)
+
+
+def role_manifest(change, result):
+    """Capture the exact prepared client IDs before a commit can lose its reply."""
+    active = result.active
+    claims = {}
+    roles = []
+    for op in change.operations:
+        if not isinstance(op, wk.CreateObject):
+            continue
+        for fact in op.facts:
+            if fact.predicate not in ("dnd5e:name", "dnd5e:summary"):
+                continue
+            if not fact.metadata.domain_metadata:
+                continue
+            p = wk.thaw_json(fact.metadata.domain_metadata[0].payload)
+            if p.get("kind") == "occurrence":
+                if p["locator"] != op.client_op_id:
+                    raise ValueError("Wrong role locator")
+                roles.append(p)
+            elif fact.predicate == "dnd5e:summary":
+                if p["locator"] != op.client_op_id or p["document"] != active.document:
+                    raise ValueError("Wrong claim locator")
+                pins = {}
+                proof = {}
+                for alias in p["evidence_by_alias"]:
+                    passage = result.passages[alias]
+                    s = passage.source
+                    pins[s.document] = [s.revision, s.digest]
+                    proof[alias] = [s.document, passage.start, passage.end]
+                raw = json.dumps(
+                    [p["record"], proof, pins],
+                    sort_keys=True,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                claims[op.client_op_id] = dict(
+                    local=p["local_id"],
+                    text=p["record"].get("text", p["record"].get("proposition", "")),
+                    pins=pins,
+                    fingerprint=sha256(raw.encode()).hexdigest(),
+                    evidence=list(fact.metadata.evidence_ref_ids),
+                )
+    if any(r["claim"] not in claims for r in roles):
+        raise ValueError("Missing claim for role")
+    return {
+        "document": active.document,
+        "campaign": active.campaign,
+        "claims": claims,
+        "roles": roles,
+    }
