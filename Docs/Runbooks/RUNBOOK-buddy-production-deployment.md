@@ -750,6 +750,9 @@ Read only the incident window from the same container and correlate the UTC
 timestamp with Docker's OOM event and the host kernel record. Match the
 registered HTTP route and existing turn trace ID against the timing logs.
 For search publication, match the generation to the existing worker logs.
+An HTTP thread identifier belongs to the request owner. Synchronous handlers
+can be running on other threads in the recorded stacks. Named background
+thread-pool operations carry the identifier of their executing thread.
 The memory entries carry code locations and operation metadata. They omit
 raw URLs, arguments, frame locals, and Page or conversation content.
 
