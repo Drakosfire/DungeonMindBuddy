@@ -349,3 +349,214 @@ def test_joint_limit_holds_only_the_edge():
         ("A2", "proposal_evidence_limit", 0)
     ]
     assert batches[0].findings[0].record["links"] == ["A2"]
+
+
+def _repair_example():
+    from dataclasses import replace
+    from graph_memory.extraction.corpus_reader import reader, admission
+    from tests.test_corpus_reader import page
+
+    active = replace(
+        page(2, "Fin may be a ghost.\nFin knows Ash.", False), campaign=None
+    )
+    past = replace(page(1, "Fin first met Ash here.", False), campaign=None)
+    a = Finding("A1", statement("A1", links=["A2"]), ("W2.1",), (), ("A2",))
+    b = Finding(
+        "A2",
+        statement(
+            "A2",
+            links=["A1"],
+            entities=["Ash"],
+            evidence=["W2.2"],
+            proposition="Fin knows Ash.",
+        ),
+        ("W2.2",),
+        (),
+        ("A1",),
+    )
+    old = replace(
+        b,
+        earlier=("W1.1",),
+        record=b.record
+        | dict(evidence=["W2.2", "W1.1"], proposition="Fin met Ash here."),
+    )
+    after = reader.Result(
+        active, reader._lines(active), admission.Admission((a, b), ()), ()
+    )
+    before = replace(
+        after,
+        passages=after.passages | reader._lines(past),
+        admission=admission.Admission((a, old), ()),
+    )
+    return before, after
+
+
+def test_repair_native_equivalence():
+    from apps.live_control_server.integrations.worldkeeper import (
+        corpus_topology as topo,
+        registry_standing_consumer,
+        corpus_repair,
+    )
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    before, after = _repair_example()
+    src = after.active
+    a, b = after.admission.findings
+
+    def materialize(repair):
+        case = fixture.setup()
+        ev = case.root.bindings[0].evidence_ref_id
+        receipts = []
+
+        def write(jobs):
+            for batch in jobs:
+                runtime = registry_standing_consumer.runtime(
+                    case.repo,
+                    case.domain,
+                    case.profile,
+                    now=fixture.NOW,
+                    operation_id=batch.key,
+                )
+                intent = topo.batch_intent(
+                    case.space,
+                    "reader",
+                    batch,
+                    document=src.document,
+                    revision=src.revision,
+                    campaign=None,
+                    session=None,
+                    audience_schema=False,
+                    evidence={k: ev for k in batch.aliases},
+                    receipts=tuple(receipts),
+                )
+                result = runtime.commit_prepared_change(
+                    runtime.prepare_change(intent), confirmed_by="editor"
+                )
+                receipts.extend(result.object_results)
+            stored = case.repo.get_revision(case.space, result.child_revision_id)
+            return fixture.decode_native_graph_payload(stored.graph_payload)
+
+        if repair:
+            # Seed the post-withdrawal state. Only the local claim survives.
+            write([topo.Batch("seed", (a,), frozenset({"A2"}))])
+            root = topo._key(case.space, None, src.document, src.revision)
+            (keep,) = (r for r in receipts if r.client_op_id == topo._key(root, "A1"))
+            gone = wk.CommittedObjectResult(topo._key(root, "A2"), "withdrawn")
+            plan = corpus_repair.repair_batches(
+                before,
+                after,
+                space=case.space,
+                receipts=(gone, keep),
+                retired={"withdrawn"},
+                limit=4,
+            )
+            assert plan.retained == (keep,)
+            receipts[:] = plan.retained
+            graph = write(plan.batches)
+        else:
+            graph = write(topo.publication_batches((a, b), 4)[0])
+        names = {
+            f.subject_entity_id: payload(f.metadata)["local_id"]
+            for f in graph.assertions
+            if f.predicate == "dnd5e:summary"
+        }
+        assert sorted(names.values()) == ["A1", "A2"]
+        if repair:
+            assert names[keep.durable_object_id] == "A1"
+        for f in graph.assertions:
+            if (
+                f.predicate == "dnd5e:associated_with"
+                and payload(f.metadata)["kind"] == "role"
+            ):
+                m = payload(f.metadata)
+                names[f.value.entity_id] = (
+                    names[f.subject_entity_id],
+                    m["role"],
+                    m["index"],
+                )
+        assert len(names) == 4
+        facts = []
+        for f in graph.assertions:
+            if f.subject_entity_id in names:
+                assert tuple(f.metadata.evidence_ref_ids) == (ev,)
+                value = (
+                    names[f.value.entity_id]
+                    if hasattr(f.value, "entity_id")
+                    else f.value
+                )
+                facts.append(
+                    (
+                        names[f.subject_entity_id],
+                        f.predicate,
+                        value,
+                        payload(f.metadata) if f.metadata.domain_metadata else {},
+                    )
+                )
+        assert sorted(
+            (s, v) for s, _, v, m in facts if m.get("kind") == "proposal"
+        ) == [("A1", "A2"), ("A2", "A1")]
+        return sorted(facts, key=repr)
+
+    assert materialize(True) == materialize(False)
+
+
+def test_repair_guards_and_endpoint_evidence():
+    from dataclasses import replace
+    from apps.live_control_server.integrations.worldkeeper import (
+        corpus_topology as topo,
+        corpus_repair,
+    )
+
+    before, after = _repair_example()
+    src = after.active
+    root = topo._key("space", None, src.document, src.revision)
+    keep, gone = (wk.CommittedObjectResult(topo._key(root, i), i) for i in ("A1", "A2"))
+
+    def plan(result=after, receipts=(keep, gone), retired=("A2",)):
+        return corpus_repair.repair_batches(
+            before, result, space="space", receipts=receipts, retired=retired, limit=4
+        )
+
+    for invalid in (
+        (keep,),
+        (keep, gone, gone),
+        (keep, replace(gone, durable_object_id="A1")),
+    ):
+        with pytest.raises(ValueError, match="exact prior"):
+            plan(receipts=invalid)
+    with pytest.raises(ValueError, match="historical"):
+        plan(retired=("A1",))
+    with pytest.raises(ValueError, match="historical"):
+        plan(before)
+    with pytest.raises(ValueError, match="same active"):
+        plan(replace(after, active=replace(src, revision="different")))
+    a, b = after.admission.findings
+
+    def changed(*items):
+        return replace(after, admission=replace(after.admission, findings=items))
+
+    assert plan() == plan(changed(b, a))
+    for delta in (dict(entities=["Fin's father"]), dict(proposition="Fin is a ghost.")):
+        with pytest.raises(ValueError, match="Surviving"):
+            plan(changed(replace(a, record=a.record | delta), b))
+    with pytest.raises(ValueError, match="Surviving"):
+        plan(changed())
+    with pytest.raises(ValueError, match="publication holds"):
+        plan(changed(replace(a, record=a.record | dict(links=["A2", "A2"])), b))
+    _, *edges = plan().batches
+    assert len(edges) == 2
+    for batch in edges:
+        intent = topo.batch_intent(
+            "space",
+            "reader",
+            batch,
+            document=src.document,
+            revision=src.revision,
+            campaign=None,
+            session=None,
+            audience_schema=False,
+            evidence={"W2.1": "ev1", "W2.2": "ev2"},
+            receipts=(keep, replace(gone, durable_object_id="replacement")),
+        )
+        (edge,) = intent.operations
+        assert set(edge.metadata.evidence_ref_ids) == {"ev1", "ev2"}
