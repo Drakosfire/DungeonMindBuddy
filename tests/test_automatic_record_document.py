@@ -845,7 +845,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert "Earlier statement retracted." in req["input"]
                 return response({"brief":"Fin", "assertions":[
                     statement("A1", evidence=["W2.1"], links=["A2"]),
-                    statement("A2", evidence=["W2.2"], links=["A1"], entities=["Ash"],
+                    statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"],
                               proposition="Fin knows Ash.")]})
 
             refreshed, owners = read_window(edited)
@@ -907,9 +907,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 links = [a for a in facts if a.predicate=="dnd5e:associated_with"
                          and a.metadata.domain_metadata[0].payload["kind"]=="proposal"]
                 assert [a.value.entity_id for a in links] == [y]
-                assert len(links[0].metadata.evidence_ref_ids) == 2
+                assert len(links[0].metadata.evidence_ref_ids) == 3
                 summary, = (a for a in facts if a.predicate == "dnd5e:summary")
-                assert len(summary.metadata.evidence_ref_ids) == 1
+                assert len(summary.metadata.evidence_ref_ids) == (1 if x == fin.claim else 2)
                 expected_support.update(summary.metadata.evidence_ref_ids)
                 observed_support.append(set(links[0].metadata.evidence_ref_ids))
                 role, = (a.value.entity_id for a in facts if a.predicate=="dnd5e:associated_with"
@@ -939,6 +939,29 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             with psycopg.connect(application_state_dsn) as conn:
                 assert not evidence_gaps(conn, world=space,native_world=binding.native_world_id,
                                          version=binding.binding_version)
+            state = pages.snapshot_page(earlier_doc, world_id=space)
+            pages.commit_page(earlier_doc,"Earlier statement retracted. Again.\n",world_id=space,
+                expected_revision=state.page.object_revision,
+                expected_working_copy_revision=state.working_copy_revision)
+            assert set(graph().claims) == {fin.claim}
+            latest, owners = read_window(edited)
+            second = repair_batches(refreshed, latest, space=binding.native_world_id,
+                receipts=tuple(r for r in receipts if r.durable_object_id in repaired.claims),
+                retired={new_claim}, limit=corpus_worker.MAX_NATIVE_TEXT_SPANS)
+            identity, seal_key, _ = repair.publish_batches(
+                tmp_path, repo, bound, job.work_id, second, latest, owners, authorize, {new_claim})
+            finish(seal_key)
+            final = graph()
+            assert len(final.claims) == 2 and set(final.claims) & set(repaired.claims) == {fin.claim}
+            assert final.identities == approved.identities
+            state = pages.snapshot_page(doc, world_id=space)
+            updated = pages.update_page(doc, world_id=space,
+                expected_revision=state.page.object_revision, title="Repaired Fin and Ash")
+            monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+            alias = document_readiness.request_processing(**{**request,
+                "expected_revision":updated.page.object_revision, "request_id":uuid4()})
+            assert alias.completed and alias.work_id != job.work_id
+            assert graph() == final
             state = pages.snapshot_page(doc, world_id=space)
             pages.commit_page(doc,"Replacement text.\n", world_id=space,
                 expected_revision=state.page.object_revision,
