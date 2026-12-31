@@ -49,7 +49,7 @@ def current_snapshot(
         return graph, _journal(cur, binding, graph, reviews, withdrawals)
 
 
-def _journal(cur, binding, graph, reviews, withdrawals):
+def _journal(cur, binding, graph, reviews, withdrawals, *, restoring=False):
     """Caller holds the active binding lock for this transaction."""
     cur.execute(
         """SELECT identifier,withdrawn,payload FROM ingest.relation_review
@@ -78,14 +78,14 @@ def _journal(cur, binding, graph, reviews, withdrawals):
         if history.setdefault(key, row) != row:
             raise ValueError("Review identifier reused")
     for key, reason in withdrawals:
-        if key not in history or key in fresh or not reason.strip():
+        if key not in history or (key in fresh and not restoring) or not reason.strip():
             raise ValueError("Invalid withdrawal")
         if key not in removed:
             pending.append((*binding, key, True, Jsonb({"reason": reason})))
         if removed.setdefault(key, reason) != reason:
             raise ValueError("Withdrawal reason changed")
     result = project_relations(graph, history.values(), removed)
-    if fresh.intersection(result.held):
+    if (fresh - removed.keys()).intersection(result.held):
         raise ValueError("Unsupported relationship")
     if pending:
         cur.executemany(

@@ -16,6 +16,7 @@ def test_atomic_review_transfer(application_state_dsn, monkeypatch):
     role = Occurrence(
         RoleKey("book", "1", "actor", 0), "fixture", None, "revision", "Fin"
     )
+    group = replace(role, key=replace(role.key, role="target"), surface="Guild")
     decision = Decision("fin", role, "person", "review")
     prior = dict(world="fixture", native_world="native", version=1)
     target = dict(world="fixture", native_world="replacement", version=3)
@@ -25,8 +26,8 @@ def test_atomic_review_transfer(application_state_dsn, monkeypatch):
         key = str(scope["version"])
         e = Endpoint("claim" + key, "role" + key, role, ("ref" + key,))
         return project(
-            [e],
-            replay(conn, current=(role,), endpoints=(e,), additions=additions, **scope),
+            [e, replace(e, role_object="group"+key, occurrence=group)],
+            replay(conn, current=(role, group), endpoints=(e,), additions=additions, **scope),
         )
 
     monkeypatch.setattr(journal, "current_graph", graph)
@@ -44,8 +45,8 @@ def test_atomic_review_transfer(application_state_dsn, monkeypatch):
         journal.current_snapshot(
             conn,
             **prior,
-            decisions=[decision],
-            reviews=[review, replace(review, identifier="old")],
+            decisions=[decision, Decision("guild", group, "guild", "review")],
+            reviews=[review, replace(review, identifier="old", relation="member_of", source="person", target="guild")],
         )
         journal.current_snapshot(conn, **prior, withdrawals=[("old", "corrected")])
         stale = capture_reviews(conn, **prior)
@@ -63,8 +64,8 @@ def test_atomic_review_transfer(application_state_dsn, monkeypatch):
         empty = capture_reviews(conn, **target)
         original = journal._journal
 
-        def fail(cur, binding, graph, reviews, withdrawals):
-            result = original(cur, binding, graph, reviews, withdrawals)
+        def fail(cur, binding, graph, reviews, withdrawals, **options):
+            result = original(cur, binding, graph, reviews, withdrawals, **options)
             if withdrawals:
                 raise RuntimeError("interrupted after writes")
             return result

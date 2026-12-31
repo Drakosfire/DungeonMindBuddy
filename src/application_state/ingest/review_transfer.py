@@ -6,6 +6,7 @@ from graph_memory.extraction.corpus_reader.identity import Decision
 from graph_memory.extraction.corpus_reader.relations import Review
 from graph_memory.extraction.corpus_reader.role_graph import Endpoint
 from graph_memory.extraction.corpus_reader.rebinding import rebind_reviews
+from . import relation_reviews
 from .relation_reviews import _decode, current_snapshot
 from .role_decisions import _decision
 
@@ -86,8 +87,15 @@ def restore_reviews(conn, checkpoint, *, world, native_world, version):
         expected = _Journal(prior.decisions, mapped, prior.withdrawals)
         if target.history not in (_Journal((), (), ()), expected):
             raise ValueError("Conflicting target journal")
-        current_snapshot(conn, **scope, decisions=prior.decisions, reviews=mapped)
-        result = current_snapshot(conn, **scope, withdrawals=prior.withdrawals)
+        # A retired identity may no longer support an already withdrawn edge.
+        # Import the verified history together, never activating that edge.
+        graph, _ = current_snapshot(conn, **scope, decisions=prior.decisions)
+        with conn.cursor(row_factory=tuple_row) as cur:
+            view = relation_reviews._journal(
+                cur, (world, native_world, version), graph, mapped,
+                prior.withdrawals, restoring=True,
+            )
+        result = graph, view
         if _history(conn, **scope) != expected:
             raise ValueError("Incomplete review transfer")
         return result

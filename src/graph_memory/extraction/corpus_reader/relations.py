@@ -76,6 +76,8 @@ def project_relations(graph: RoleGraph, reviews, withdrawn=()):
                 raise ValueError("Self relationship")
         elif r.source != r.witness.claim:
             raise ValueError("Wrong claim")
+        if len({r.witness.claim, *(p.claim for p in r.external)}) != 1 + len(r.external):
+            raise ValueError("Duplicate relationship witness")
         if r.external and r.relation not in {"parts_of", "whole_of_actor"}:
             raise ValueError("Unexpected external evidence")
     removed = set(withdrawn)

@@ -32,6 +32,9 @@ def test_parts_review_and_withdrawal():
         (Proof("y", "two", ("q",)),),
     )
     w = replace(r, identifier="a", source="x", relation="whole_of_actor")
+    for external in ((r.witness,), r.external * 2):
+        with pytest.raises(ValueError, match="Duplicate relationship witness"):
+            project_relations(g, [replace(r, external=external)])
     current = project_relations(g, [w, r])
     assert current == project_relations(g, [r, w, r])
     assert current.outgoing["w", "c", "entity", "parts"] == (r,)
