@@ -1,26 +1,10 @@
-/* Keep every status, the command, and the campaign picker in fixed slots
-   while admission, receipt and publication arrive independently. */
+/* Keep the campaign picker steady as its context loads. */
 .app-chrome-header .build-compact .build-process-strip > .build-target-menu > button {
   inline-size:clamp(7rem, 11vw, 10.5rem);
   justify-content:space-between;
   min-width:0;
 }
 .app-chrome-header .build-compact .build-process-strip > .build-target-menu > button span {min-width:0}
-.app-chrome-header .build-compact .build-process-strip {
-  --build-process-slot-width: clamp(8.5rem, 14vw, 10.75rem);
-}
-.app-chrome-header .build-compact .build-process-strip > .build-receipt-menu:not(:has(.build-history-short)),
-.app-chrome-header .build-compact .build-process-strip > button.surface-context-action {
-  inline-size: var(--build-process-slot-width);
-}
-.app-chrome-header .build-compact .build-process-strip > .build-receipt-menu:not(.build-receipt-menu--compact) > button:not(:has(.build-history-short)) {
-  inline-size: 100%;
-  justify-content: center;
-}
-.app-chrome-header .build-compact .build-process-strip > .build-receipt-menu--compact {
-  display: flex;
-  justify-content: flex-end;
-}
 .app-chrome-header .build-compact .build-memory-trigger > button {
   display: inline-flex;
   align-items: center;
@@ -123,8 +107,4 @@
   .app-chrome-header .build-compact .build-process-strip > .build-target-menu > button { inline-size: auto; }
   .build-workspace-projection:has(> .build-memory) {flex-direction:column}
   .build-memory {flex-basis:42%;width:100%;border-top:1px solid var(--memory-line)}
-}
-@media(max-width:600px) {
-  .app-chrome-header .build-compact .build-process-strip { --build-process-slot-width: 4.75rem; }
-  .app-chrome-header .build-compact .build-process-strip > .build-receipt-menu > button > span { max-inline-size: 100%; }
 }
