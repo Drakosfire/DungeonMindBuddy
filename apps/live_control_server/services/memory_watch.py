@@ -9,6 +9,7 @@ import os
 import sys
 from threading import Event, Lock, Thread, get_ident
 from time import monotonic
+from typing import TypeVar
 
 _LOG = logging.getLogger("uvicorn.error")
 _MIB = 1024 * 1024
@@ -205,3 +206,12 @@ def watch_process_memory():
 def observe_memory(name: str, *, fields: Callable[[], Metadata] | None = None):
     monitor = _watch
     return monitor.operation(name, fields) if monitor is not None else nullcontext()
+
+
+T = TypeVar("T")
+
+
+def run_memory_operation(name: str, execute: Callable[..., T], *args, fields: Callable[[], Metadata] | None = None) -> T:
+    """Keep thread-pool work observable until the worker itself returns."""
+    with observe_memory(name, fields=fields):
+        return execute(*args)

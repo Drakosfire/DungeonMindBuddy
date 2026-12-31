@@ -1,6 +1,10 @@
+import asyncio
 import json
 import logging
+from threading import Event, get_ident
 from types import SimpleNamespace
+
+import pytest
 
 from apps.live_control_server.services import memory_watch
 
@@ -93,3 +97,39 @@ def test_missing_procfs_leaves_operation_observation_disabled(monkeypatch, caplo
         with memory_watch.observe_memory("page_search_publication"):
             assert memory_watch._watch is None
     assert _records(caplog) == []
+
+
+def test_worker_stays_visible_on_its_own_thread_after_awaiting_task_cancels(monkeypatch, caplog):
+    entered = Event()
+    release = Event()
+    worker_threads = []
+    watch = memory_watch._MemoryWatch()
+    rss = 700 * memory_watch._MIB
+    monkeypatch.setattr(memory_watch, "_watch", watch)
+    monkeypatch.setattr(memory_watch, "_resident_bytes", lambda: rss)
+    watch.sample()
+
+    def worker():
+        worker_threads.append(get_ident())
+        entered.set()
+        assert release.wait(timeout=5)
+
+    async def exercise():
+        nonlocal rss
+        task = asyncio.create_task(asyncio.to_thread(memory_watch.run_memory_operation, "visual_decode", worker))
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            rss += 190 * memory_watch._MIB
+            watch.sample()
+        finally:
+            release.set()
+
+    asyncio.run(exercise())
+    event, = _records(caplog)
+    active, = event["active"]
+    assert active["operation"] == "visual_decode"
+    assert active["thread"] == worker_threads[0] != get_ident()
+    assert any(any(".worker:" in frame for frame in stack["frames"]) for stack in event["stacks"])
