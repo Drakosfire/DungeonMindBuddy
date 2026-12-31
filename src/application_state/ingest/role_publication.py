@@ -109,7 +109,7 @@ def current_graph(conn, *, world, native_world, version, additions=()):
     """
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
         lock_binding(cur, (world, native_world, version))
-        pins, owners, batches = _snapshot(cur, world, native_world, version)
+        pins, owners, batches, recaps = _snapshot(cur, world, native_world, version, include_recaps=True)
         edges = tuple(
             e
             for doc, campaign, manifest, receipts in batches or []
@@ -132,7 +132,7 @@ def current_graph(conn, *, world, native_world, version, additions=()):
             endpoints=edges,
             additions=additions,
         )
-        return project(edges, assignments)
+        return project(edges, assignments, recaps=recaps)
 
 
 def evidence_gaps(conn, *, world, native_world, version):
@@ -343,7 +343,7 @@ def _lock_sources(cur, world, docs):
         raise ApplicationStateConflictError("Cited document is being edited") from exc
 
 
-def _snapshot(cur, world, native_world, version, document=None, work_id=None):
+def _snapshot(cur, world, native_world, version, document=None, work_id=None, *, include_recaps=False):
     cur.execute(
         f"""
             WITH readable AS (
@@ -378,7 +378,10 @@ def _snapshot(cur, world, native_world, version, document=None, work_id=None):
                             WHERE prior.work_object_id=p.work_object_id
                               AND prior.content_sha256<>input.content_sha256
                         ) THEN p.object_revision ELSE 1 END))) AS pages,
-                    jsonb_object_agg(input.source_id::text,p.campaign_id) AS owners
+                    jsonb_object_agg(input.source_id::text,p.campaign_id) AS owners,
+                    jsonb_object_agg(input.source_id::text,
+                        jsonb_build_array(m.recap_campaign_id,m.recap_session))
+                        FILTER (WHERE m.document_class='recap') AS recaps
                 FROM readable input
                 JOIN content.work_object p ON p.work_object_id=input.source_id
                 JOIN content.page_metadata m ON m.work_object_id=p.work_object_id
@@ -415,7 +418,7 @@ def _snapshot(cur, world, native_world, version, document=None, work_id=None):
                 CROSS JOIN LATERAL jsonb_array_elements(replacements) b
             )
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
-                FROM batches) FROM pins
+                FROM batches),recaps FROM pins
         """,
         (
             world,
@@ -433,4 +436,5 @@ def _snapshot(cur, world, native_world, version, document=None, work_id=None):
             version,
         ),
     )
-    return cur.fetchone()
+    row = cur.fetchone()
+    return row if include_recaps else row[:3]
