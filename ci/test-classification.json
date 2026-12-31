@@ -724,6 +724,7 @@
       "tests/test_corpus_editorial.py",
       "tests/test_corpus_event_groups.py",
       "tests/test_corpus_identity.py",
+      "tests/test_corpus_evidence_gaps.py",
       "tests/test_corpus_rebinding.py",
       "tests/test_corpus_relations.py",
       "tests/test_corpus_scope.py",

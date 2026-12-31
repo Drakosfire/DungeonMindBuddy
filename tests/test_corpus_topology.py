@@ -146,8 +146,8 @@ def test_cross_batch_cycle_reopens_exact_receipts_after_restart():
         return Finding(a, statement(a, evidence=[line], links=[b]), (line,), (), (b,))
 
     claims = (ref("A1", "A2", "W2.1"), ref("A2", "A1", "W2.2"))
-    batches = plan_batches(claims, 1)
-    assert batches == plan_batches(claims[::-1], 1)
+    batches = plan_batches(claims, 1, legacy=True)
+    assert batches == plan_batches(claims[::-1], 1, legacy=True)
     assert len(batches) == 4
     receipts = []
 
@@ -230,7 +230,7 @@ def test_placeholder_entities_keep_original_record_and_role_index():
     claim = BoundClaim(Finding("A1", record, ("W2.1",), (), ()), {"W2.1": "ev"})
     ops = compile_doc(claim, session=None).operations
     assert payload(ops[0].facts[1].metadata)["record"] == record
-    edge, = [op for op in ops if isinstance(op, wk.CreateRelationship)]
+    (edge,) = [op for op in ops if isinstance(op, wk.CreateRelationship)]
     assert payload(edge.metadata)["index"] == 3
 
 
@@ -278,3 +278,74 @@ def test_historical_role_requires_both_source_revisions():
     assert not read({**pins, "prior": ["1", "changed"]})
     with pytest.raises(ValueError, match="object receipts"):
         read(pins, receipts[:-1])
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("limit", [2, 4])
+def test_proposal_support_is_specific_to_each_pair(limit, legacy):
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import (
+        batch_intent,
+        publication_batches,
+    )
+
+    def ref(i, targets=()):
+        name, line = f"A{i}", f"W2.{i}"
+        record = statement(name, evidence=[line], links=list(targets))
+        return Finding(name, record, (line,), (), targets)
+
+    claims = (ref(1, ("A3", "A4")), ref(2), ref(3, ("A1",)), ref(4))
+    batches, held = publication_batches(claims, limit, legacy=legacy)
+    assert not held
+    assert len(set(b.key for b in batches)) == len(batches)
+    assert batches == publication_batches(claims[::-1], limit, legacy=legacy)[0]
+    receipts = []
+    names = {}
+    edges = {}
+    for b in batches:
+        assert len(b.aliases) <= limit
+        intent = batch_intent(
+            "space",
+            "reader",
+            b,
+            document="doc",
+            revision="1",
+            campaign=None,
+            session=None,
+            audience_schema=True,
+            evidence={a: "ev-" + a for a in b.aliases},
+            receipts=tuple(receipts),
+        )
+        for op in intent.operations:
+            if isinstance(op, wk.CreateObject) and len(op.facts) > 1:
+                key = op.client_op_id
+                label = payload(op.facts[1].metadata)["local_id"]
+                names[wk.ResultOf(key)] = label
+                names[wk.DurableObjectRef(key)] = label
+                receipts.append(wk.CommittedObjectResult(key, key))
+                assert op.facts[1].metadata.evidence_ref_ids == ("ev-W2." + label[1:],)
+            elif (
+                isinstance(op, wk.CreateRelationship)
+                and payload(op.metadata)["kind"] == "proposal"
+            ):
+                pair = names[op.source], names[op.target]
+                assert pair not in edges
+                edges[pair] = op.metadata.evidence_ref_ids
+    assert set(edges) == {("A1", "A3"), ("A1", "A4"), ("A3", "A1")}
+    for pair, refs in edges.items():
+        expected = pair[:1] if legacy else pair
+        assert refs == tuple(sorted("ev-W2." + n[1:] for n in expected))
+
+
+def test_joint_limit_holds_only_the_edge():
+    from apps.live_control_server.integrations.worldkeeper.corpus_topology import (
+        publication_batches,
+    )
+
+    a = Finding("A1", statement("A1", links=["A2"]), ("W2.1",), (), ("A2",))
+    b = Finding("A2", statement("A2"), ("W2.2",), ())
+    batches, held = publication_batches((a, b), 1)
+    assert [f.local_id for batch in batches for f in batch.findings] == ["A1", "A2"]
+    assert [(h.target, h.reason, h.link_index) for h in held] == [
+        ("A2", "proposal_evidence_limit", 0)
+    ]
+    assert batches[0].findings[0].record["links"] == ["A2"]

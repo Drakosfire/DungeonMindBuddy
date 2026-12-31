@@ -1,5 +1,7 @@
 """Internal authorized World snapshot from completed corpus publication receipts."""
 
+from dataclasses import dataclass
+
 from psycopg.rows import tuple_row
 from graph_memory.extraction.corpus_reader.identity import RoleKey, Occurrence
 from graph_memory.extraction.corpus_reader.role_graph import (
@@ -19,11 +21,23 @@ def _supported(pin, current):
         return pin == current
     # Metadata edits advance the object counter without replacing evidence.
     revision = pin[0]
-    return (isinstance(revision, str) and revision.isascii() and revision.isdecimal()
-            and len(revision) <= 10 and (current[2] or 1) <= int(revision) <= int(current[0]))
+    return (
+        isinstance(revision, str)
+        and revision.isascii()
+        and revision.isdecimal()
+        and len(revision) <= 10
+        and (current[2] or 1) <= int(revision) <= int(current[0])
+    )
 
 
-def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
+@dataclass(frozen=True, order=True)
+class EvidenceGap:
+    document: str
+    claim: str
+    sources: tuple[str, ...]
+
+
+def _receipt(world, document, campaign, manifest, receipts, pins, owners):
     if manifest["document"] != document or (
         campaign is not None and manifest["campaign"] != campaign
     ):
@@ -33,16 +47,25 @@ def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
     claims = manifest["claims"]
     if (
         len(objects) != len(receipts)
+        or any(r.get("claim") not in claims for r in roles)
         or len(set(objects.values())) != len(objects)
         or set(objects) != set(claims) | {r["locator"] for r in roles}
         or len(objects) != len(claims) + len(roles)
     ):
         raise ValueError("Inconsistent object receipts")
-    for role in roles:
-        c = claims[role["claim"]]
+    gaps = {}
+    for locator, c in claims.items():
         if document not in c["pins"]:
             raise ValueError("No current source")
-        if any(not _supported(pin, pins.get(doc)) for doc, pin in c["pins"].items()):
+        missing = tuple(
+            sorted(
+                doc
+                for doc, pin in c["pins"].items()
+                if not _supported(pin, pins.get(doc))
+            )
+        )
+        if missing:
+            gaps[locator] = EvidenceGap(document, objects[locator], missing)
             continue
         scopes = {campaign} if campaign else set()
         if owners is not None:
@@ -51,6 +74,17 @@ def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
             )
         if len(scopes) > 1 or manifest["campaign"] != next(iter(scopes), None):
             raise ValueError("Publication scope differs from pinned evidence")
+    return objects, gaps
+
+
+def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
+    objects, gaps = _receipt(
+        world, document, campaign, manifest, receipts, pins, owners
+    )
+    for role in manifest["roles"]:
+        if role["claim"] in gaps:
+            continue
+        c = manifest["claims"][role["claim"]]
         key = RoleKey(document, c["local"], role["role"], role["index"])
         o = Occurrence(
             key, world, manifest["campaign"], c["fingerprint"], role["surface"]
@@ -72,8 +106,59 @@ def current_graph(conn, *, world, native_world, version, additions=()):
     """
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
         lock_binding(cur, (world, native_world, version))
-        cur.execute(
-            f"""
+        pins, owners, batches = _snapshot(cur, world, native_world, version)
+        edges = tuple(
+            e
+            for doc, campaign, manifest, receipts in batches or []
+            for e in endpoints(
+                world,
+                doc,
+                None if campaign == world else campaign,
+                manifest,
+                receipts,
+                pins,
+                owners,
+            )
+        )
+        assignments = replay(
+            conn,
+            world=world,
+            native_world=native_world,
+            version=version,
+            current=reviewable(edges),
+            endpoints=edges,
+            additions=additions,
+        )
+        return project(edges, assignments)
+
+
+def evidence_gaps(conn, *, world, native_world, version):
+    """Internal whole-World review only. Never grants permission to reprocess."""
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
+        lock_binding(cur, (world, native_world, version))
+        pins, owners, batches = _snapshot(cur, world, native_world, version)
+        return _gaps(world, pins, owners, batches)
+
+
+def _gaps(world, pins, owners, batches):
+    results = set()
+    for doc, campaign, manifest, receipts in batches or ():
+        _, gaps = _receipt(
+            world,
+            doc,
+            None if campaign == world else campaign,
+            manifest,
+            receipts,
+            pins,
+            owners,
+        )
+        results.update(gaps.values())
+    return tuple(sorted(results))
+
+
+def _snapshot(cur, world, native_world, version):
+    cur.execute(
+        f"""
             WITH readable AS (
                 SELECT world_id,source_id,revision_id,content_sha256,context_sha256,reader_version
                 FROM ingest.current_document_ingest_input WHERE world_id=%s
@@ -127,29 +212,6 @@ def current_graph(conn, *, world, native_world, version, additions=()):
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
                 FROM batches) FROM pins
         """,
-            (world, world, world, world, version, native_world),
-        )
-        pins, owners, batches = cur.fetchone()
-        edges = tuple(
-            e
-            for doc, campaign, manifest, receipts in batches or []
-            for e in endpoints(
-                world,
-                doc,
-                None if campaign == world else campaign,
-                manifest,
-                receipts,
-                pins,
-                owners,
-            )
-        )
-        assignments = replay(
-            conn,
-            world=world,
-            native_world=native_world,
-            version=version,
-            current=reviewable(edges),
-            endpoints=edges,
-            additions=additions,
-        )
-        return project(edges, assignments)
+        (world, world, world, world, version, native_world),
+    )
+    return cur.fetchone()

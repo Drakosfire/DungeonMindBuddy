@@ -250,7 +250,9 @@ def process(root, work, saved, operation, current):
     if expected is None or "layout" in expected:
         head = document.current(repo, binding)
         if not supports_topology(repo, binding["native_world_id"], head):
-            raise ValueError("Corpus topology needs a relationship-capable World profile")
+            raise ValueError(
+                "Corpus topology needs a relationship-capable World profile"
+            )
     active, earlier, owners, manifest, verify = _manifest(work, saved, operation)
     result = _read(work, operation, active, earlier, current, manifest, verify)
     # Only trusted work-level receipts are eligible. Freeze even an empty set
@@ -266,15 +268,20 @@ def process(root, work, saved, operation, current):
         result = editorial.apply_reviews(result, reviews)
     holds = [asdict(h) for h in result.admission.holds]
     # Resume a pinned pre-topology journal without mixing two publication schemes.
-    layout = "topology-v1"
+    layout = "topology-v2"
     legacy = expected is not None and "layout" not in expected
     findings = result.admission.findings
     if legacy:
         jobs = [("claim:" + f.local_id, f, None, result) for f in findings]
     else:
-        if expected is not None and expected["layout"] != layout:
+        if expected is not None and expected["layout"] not in ("topology-v1", layout):
             raise ValueError("Unknown publication layout")
-        batches, additional = scoped_batches(result, owners, MAX_NATIVE_TEXT_SPANS)
+        batches, additional = scoped_batches(
+            result,
+            owners,
+            MAX_NATIVE_TEXT_SPANS,
+            legacy=expected is not None and expected["layout"] == "topology-v1",
+        )
         holds.extend(asdict(h) for h in additional)
         jobs = [(b.key, None, b, scoped) for b, scoped in batches]
     keys = [f"hold:{i}" for i in range(len(holds))]
