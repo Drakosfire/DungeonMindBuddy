@@ -528,9 +528,9 @@ def test_owned_record_prefix_checks_only_new_events_and_rechecks_replaced_prefix
     consumed = []
     advance = records._advance
 
-    def tracked(state, query, events):
+    def tracked(state, query, events, *, execution):
         consumed.append(len(events))
-        return advance(state, query, events)
+        return advance(state, query, events, execution=execution)
 
     monkeypatch.setattr(records, "_advance", tracked)
     assert _record_judgment(prefix.validate, query, events[:3]) == ("PASS", None)
@@ -545,3 +545,59 @@ def test_owned_record_prefix_checks_only_new_events_and_rechecks_replaced_prefix
     assert consumed[-2:] == [5, 5]
     assert _record_judgment(prefix.validate, query, events) == ("PASS", None)
     assert consumed[-1] == 0  # A rejected replacement did not publish its state.
+
+
+def test_writer_tool_receipt_reopens_only_its_selected_record_continuation():
+    from hashlib import sha256
+    from application_state.agent_conversation import native_record_execution as records
+    from application_state.agent_conversation.first_read import FirstRead, tools
+    from application_state.agent_conversation.native_execution import (
+        NativeWriterAuthorizedV1, SurfaceNativeExecutionV1,
+    )
+    from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceStartedV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    q, ledger = _settled_record_case()
+    attempt = uuid4()
+    call = FirstRead(provider_attempt_id=attempt, name="read_source", call_id="call_first",
+                     arguments='{"detail":"Look up the current situation."}')
+    opening = NativeRetrievalSelectedV1.model_construct(
+        event_id=uuid4(), optional_research=True, operation="finish_retrieval", selected_handles=())
+    writer = NativeWriterAuthorizedV1.model_construct(
+        provider_attempt_id=attempt, first_read_offer=True, pi_direct=True,
+        tool_schema_sha256=t.canonical_sha256(tools()))
+    sent = t.ProviderOutcomeEventV1.model_construct(provider_attempt_id=attempt, outcome="sdk_entered")
+    received = t.ProviderOutcomeEventV1.model_construct(
+        provider_attempt_id=attempt, outcome="response_received", status_code=200,
+        request_id=f"generationengine:{attempt}", response_sha256=sha256(call.raw().encode()).hexdigest())
+    start = NativePlaySourceStartedV1.model_construct(
+        sequence=4, intent_event_id=opening.event_id, first_read=call)
+    policy = SimpleNamespace(action=SimpleNamespace(surface_id="world", intent=SimpleNamespace(reference_kinds=())))
+
+    def turn(events):
+        return SurfaceNativeExecutionV1.model_construct(policy=policy, events=events)
+
+    before = [opening, writer, sent, received]
+    events = [*before, start, *ledger.events]
+    records.validate(q, turn(events))
+    prefix = records._OwnedRecordPrefix()
+    for end in range(1, len(events) + 1):
+        prefix.validate(q, turn(events[:end]))
+
+    for invalid in (
+        before,  # An offer or terminal prose alone never permits another read.
+        [*before, start.model_copy(update={"first_read": None})],
+        [*before, start.model_copy(update={"first_read": call.model_copy(update={"provider_attempt_id": uuid4()})})],
+        [*before[:-1], received.model_copy(update={"response_sha256": "a" * 64}), start],
+        [*before, start, start],
+    ):
+        for validate in (records.validate, prefix.validate):
+            with pytest.raises(ValueError):
+                validate(q, turn([*invalid, *ledger.events]))
+
+    # The writer's response authorizes research, not selection on Jev's behalf.
+    _, _, choice, grant, _ = ledger.events
+    reused = grant.model_copy(update={"provider_attempt_id": attempt})
+    for validate in (records.validate, prefix.validate):
+        with pytest.raises(ValueError, match="current controller/query grant"):
+            validate(q, turn([*before, start, choice, reused]))
