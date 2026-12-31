@@ -30,10 +30,14 @@ def install(conn, *, world, subject, binding, profile, entries):
     if not entries or not all((world, subject, binding, profile)):
         raise ValueError("Incomplete reference catalog")
     rows = {}
+    positions = {}
     for target, job, earlier in entries:
         _validate(target, earlier)
         if str(UUID(target)) != target or target in rows or any(d not in rows for d in earlier):
             raise ValueError("Expected distinct references in arrival order")
+        if earlier != sorted(earlier, key=positions.__getitem__):
+            raise ValueError("Expected selection in arrival order")
+        positions[target] = len(rows)
         rows[target] = (job, earlier)
 
     active = conn.execute(

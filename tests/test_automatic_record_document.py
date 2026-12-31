@@ -659,6 +659,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 reference_catalog.install(conn, **{**options, "binding":"expired"}, entries=catalog)
             with pytest.raises(ValueError,match="arrival order"):
                 reference_catalog.install(conn, **options, entries=list(reversed(catalog)))
+            with pytest.raises(ValueError,match="selection in arrival order"):
+                reference_catalog.install(conn, **options, entries=catalog[:2]+[(doc,job.work_id,[a,b])])
             with pytest.raises(ValueError,match="Unverified"):
                 reference_catalog.install(conn, **options, entries=catalog[:2]+[(doc,-1,[])])
             assert reference_catalog.selections(conn, **options) is None
