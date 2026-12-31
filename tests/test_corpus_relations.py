@@ -56,3 +56,69 @@ def test_parts_review_and_withdrawal():
     assert project_relations(g, [context]).incoming["w", "c", "context", "whole"] == (
         context,
     )
+
+
+def test_location_review_is_bound_to_both_documents_and_scoped_mentions():
+    from graph_memory.extraction.corpus_reader.rebinding import rebind_reviews
+
+    a = Occurrence(RoleKey("first", "1", "actor", 0), "w", "c", "v1", "guide")
+    b = Occurrence(RoleKey("next", "2", "actor", 0), "w", "c", "v2", "visitor")
+
+    def snapshot(second=b, omit=None):
+        edges = (
+            Endpoint("x", "one", a, ("p",), "School"),
+            Endpoint("y", "two", second, ("q",), "Harbor"),
+        )
+        mentions = [
+            replace(o, key=replace(o.key, role="mention:text", end=6), surface=e.text)
+            for o, e in zip((a, second), edges)
+        ]
+        decisions = [
+            Decision(str(i), m, m.surface, "verified mention")
+            for i, m in enumerate(mentions)
+            if i != omit
+        ]
+        assignments = resolve(
+            (a, second, *(d.occurrence for d in decisions)), decisions
+        )
+        return edges, assignments, project(edges, assignments)
+
+    edges, assignments, graph = snapshot()
+    r = Review(
+        "loc",
+        "w",
+        "c",
+        "School",
+        "located_in",
+        "Harbor",
+        "reviewed source",
+        Proof("x", "v1", ("p",)),
+        (Proof("y", "v2", ("q",)),),
+    )
+    assert not project_relations(graph, []).incoming
+    result = project_relations(graph, [r, r])
+    assert result.incoming["w", "c", "entity", "Harbor"] == (r,)
+    assert result.outgoing["w", "c", "entity", "School"] == (r,)
+    assert result.by_claim["x"] == result.by_claim["y"] == (r,)
+    assert not graph.identities
+    assert not project_relations(graph, [r], ["loc"]).outgoing
+    for invalid in (
+        snapshot(omit=0)[2],
+        snapshot(omit=1)[2],
+        snapshot(replace(b, campaign="other"))[2],
+        snapshot(replace(b, key=replace(b.key, document="first")))[2],
+    ):
+        assert not project_relations(invalid, [r]).incoming
+    for stale in (
+        replace(r, witness=replace(r.witness, fingerprint="changed")),
+        replace(r, external=(replace(r.external[0], evidence=("other",)),)),
+    ):
+        assert not project_relations(graph, [stale]).incoming
+    with pytest.raises(ValueError, match="external witness"):
+        project_relations(graph, [replace(r, external=())])
+    new = tuple(
+        replace(e, claim=e.claim + "2", role_object=e.role_object + "2") for e in edges
+    )
+    (moved,) = rebind_reviews("w", edges, new, [r])
+    rebuilt = project_relations(project(new, assignments), [moved])
+    assert rebuilt.by_claim["x2"] == rebuilt.by_claim["y2"] == (moved,)
