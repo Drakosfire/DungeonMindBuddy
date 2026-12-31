@@ -54,6 +54,26 @@ def lookup(world, document, request_id=None):
         """, (world, document, request_id, request_id)).fetchone()
 
 
+def previous_completed(work_id):
+    """Most recent completed extraction within this reserved processing authority."""
+    with checked_unit_of_work() as conn:
+        return conn.execute("""
+            SELECT prior.work_id, prior.operation_id, prior.attempt_id
+            FROM ingest.document_revision_work w
+            JOIN ingest.processing_operation op ON op.work_id=w.work_id
+            JOIN ingest.document_revision_work old ON old.world_id=w.world_id
+                AND old.source_id=w.source_id AND old.reader_version=w.reader_version
+                AND old.campaign_id IS NOT DISTINCT FROM w.campaign_id
+                AND old.work_id<w.work_id AND old.completed_at IS NOT NULL
+            JOIN ingest.processing_operation prior ON prior.work_id=old.work_id
+                AND prior.subject=op.subject AND prior.binding=op.binding
+                AND prior.profile=op.profile AND prior.state='finished'
+                AND prior.session_number IS NOT DISTINCT FROM op.session_number
+            WHERE w.work_id=%s AND op.state='reading'
+            ORDER BY old.work_id DESC LIMIT 1
+        """, (work_id,)).fetchone()
+
+
 def begin(work_id, attempt):
     with checked_unit_of_work() as conn:
         return conn.execute("""
