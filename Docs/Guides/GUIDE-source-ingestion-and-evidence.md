@@ -447,3 +447,14 @@ bytes count overlapping windows once. Uncovered bytes exclude an explicitly
 declared substantive prefix and may include whitespace. Publisher declarations,
 catalog completeness, and observed query results are separate measurements.
 Always verify query selection, authorization and citation reopening separately.
+
+### Reviewing evidence after an earlier page changes
+
+The internal `ingest.role_publication.evidence_gaps` read reports affected
+durable claim IDs and unsupported page IDs on current completed corpus
+receipts. Use it only inside an authorized whole-World operation at the
+verified native binding. A missing pin can mean a permission change.
+Never expose the report to clients or use it to authorize a read or rerun.
+The same check filters role endpoints. Multiple roles on a claim produce
+one gap. Pages without current receipts require separate lifecycle checks.
+This read does not schedule extraction or alter publication history.

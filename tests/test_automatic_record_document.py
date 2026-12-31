@@ -592,12 +592,15 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         row, = read_publication_candidates(job.work_id).values()
         assert row.state == "published" and row.candidate_id == "claim:A1"
         return
-    from application_state.ingest.role_publication import current_graph
+    from application_state.ingest.role_publication import current_graph, evidence_gaps
     from graph_memory.extraction.corpus_reader.identity import Decision
     def graph(*decisions):
         with psycopg.connect(application_state_dsn) as conn:
             return current_graph(conn, world=space, native_world=binding.native_world_id,
                                  version=binding.binding_version, additions=decisions)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert not evidence_gaps(conn, world=space, native_world=binding.native_world_id,
+                                 version=binding.binding_version)
     snapshot = graph()
     assert len(snapshot.roles) == (2 if mode == "cycle" else 1)
     fin = next(link.endpoint for link in snapshot.roles.values()
