@@ -520,7 +520,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits,heldD
       return {...previous,[slots.available]:entry};
     });
     if (saved) heldDrafts.remove(key);
-    input.current?.focus({preventScroll:true});
+    if (conflict) library.refreshActive();
+    else input.current?.focus({preventScroll:true});
   }
   const [buildReview,setBuildReview]=useState<string>();
   const placement=workspace.placement;

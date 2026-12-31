@@ -955,7 +955,7 @@ it("a confirmed refusal can retire displaced active history without copying a ru
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
 });
 
-it("restores an unsent World message after reload without replay or overwriting a newer draft",async()=>{
+it.each([false,true])("restores an unsent World message without replay or overwriting a newer draft (reload %s)",async reload=>{
   const held="A thought held during the switch.  ";
   const newer="A newer unsent draft.";
   const view=render(host("plan"));
@@ -974,10 +974,11 @@ it("restores an unsent World message after reload without replay or overwriting 
   // The newer draft pins the view. The rejected message still needs a
   // reload copy before React teardown or any later peer switch happens.
   await screen.findByText(/Unsent text from earlier conversations/);
-  view.unmount();
-
-  render(host("plan"));
-  await ready();
+  if (reload) {
+    view.unmount();
+    render(host("plan"));
+    await ready();
+  }
   const recovery=screen.getByText(/Unsent text from earlier conversations/);
   fireEvent.click(recovery);
   const original=screen.getByText(held.trim());
@@ -985,7 +986,9 @@ it("restores an unsent World message after reload without replay or overwriting 
   const composer=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   expect(composer).toHaveValue(newer);
   fireEvent.click(screen.getByRole("button",{name:"Use as draft"}));
-  expect(composer).toHaveValue(held);
+  await ready();
+  const restored=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(restored).toHaveValue(held);
   expect(screen.queryByText(/Unsent text from earlier conversations/)).toBeNull();
   expect(post).toHaveBeenCalledTimes(1);
 
@@ -993,7 +996,7 @@ it("restores an unsent World message after reload without replay or overwriting 
   await screen.findByText("Answer 2");
   expect(post.mock.calls[1][0]).toMatchObject({message:held,
     conversation_baseline:{expected_active_conversation_id:nextId,expected_pointer_revision:4}});
-  expect(composer).toHaveValue(newer);
+  expect(restored).toHaveValue(newer);
 });
 
 it("retains a refusal arriving after an explicit thread switch without posting it again",async()=>{
