@@ -147,10 +147,10 @@
 .build-compact .build-process-strip > .build-source-mode-toggle > button:hover {
   background: var(--ui-border-subtle);
 }
-.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu > button.surface-context-action) {
+.app-chrome-header .build-compact .build-receipt-menu > button.surface-context-action {
   color: var(--ui-text-secondary);
 }
-.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu--compact > button) {
+.app-chrome-header .build-compact :is(.build-process-action, .build-receipt-menu--compact > button.surface-context-action) {
   color: var(--build-highlight);
 }
 .build-compact .build-receipt-menu > button [role=status] {color: inherit}
