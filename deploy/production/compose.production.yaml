@@ -8,6 +8,7 @@ services:
       target: api
     image: dungeonmindbuddy:review-build
     init: true
+    restart: "on-failure:5"
     ports:
       - "127.0.0.1:${BUDDY_HTTP_BIND_PORT:-8080}:8000"
     environment:
