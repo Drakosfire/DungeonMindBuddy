@@ -138,6 +138,12 @@ def _process(root, work, binding, retired):
         for row in receipts:
             _, facts, _ = view._subject(row.durable_object_id)
             live = any(f.predicate == "dnd5e:summary" for f in facts)
+            if live and any(
+                f.predicate == "dnd5e:associated_with"
+                and getattr(f.value, "entity_id", None) in retired
+                for f in facts
+            ):
+                raise ValueError("Native relationship still points at a retired claim")
             if live == (row.durable_object_id in retired):
                 raise ValueError("Native state differs from repair receipts")
         view.check()

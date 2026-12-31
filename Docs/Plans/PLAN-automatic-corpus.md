@@ -753,3 +753,22 @@ with an empty default. The scheduler defers prior editorial reviews.
 Before the first native write, a durable marker binds the complete set
 of prior claim IDs to the source window and withdrawal set. If the inputs
 change during recovery, reconcile the pending generation before continuing.
+
+### Verified comparisons for topology-v1 imports
+
+Legacy repair requires a separate immutable assessment under legacy_key.
+A trusted offline importer must match the original work, run, binding,
+claim locators, complete admitted records, source ranges, fingerprints and
+durable IDs before adding this assessment. Store scope as [work ID, run,
+binding version, native World] and legacy_comparisons_v1 keyed by original
+claim locator. Each value contains object (durable ID), fingerprint (the
+original manifest hash), comparison (the recomputed comparison_v1) and
+targets (all admitted outbound proposal target durable IDs). Never edit
+the original published rows. This supplement does not change link evidence.
+
+If a surviving source still points to a withdrawn target, automatic repair
+stops before inference. The scheduler also checks for a surviving native
+relationship to a retired endpoint. Unreviewed original holds continue to
+block automatic processing. The database cases legacy_safe and legacy_repair
+exercise opposite directions of dependency, with missing and mismatched
+receipts covered before the edit.

@@ -35,8 +35,9 @@ def _require_complete(cur, work_id, version, space):
         (work_id, digest([PROFILE, run, version, "expected"])),
     )
     row = cur.fetchone()
-    if not row or row[0].get("layout") != "topology-v2":
+    if not row or row[0].get("layout") not in ("topology-v1", "topology-v2"):
         raise ValueError("Missing topology publication plan")
+    layout = row[0]["layout"]
     expected = row[0]["keys"]
     cur.execute(
         """
@@ -50,6 +51,40 @@ def _require_complete(cur, work_id, version, space):
     )
     if not expected or sorted(expected) != sorted(key for (key,) in cur):
         raise ValueError("Incomplete prior publication")
+    if layout == "topology-v2":
+        return {}
+    cur.execute(
+        """
+        SELECT receipt FROM ingest.document_publication_assessment
+        WHERE work_id=%s AND request_sha256=%s
+    """,
+        (work_id, legacy_key(work_id, run, version, space)),
+    )
+    saved = cur.fetchone()
+    if not saved or saved[0].get("scope") != [work_id, run, version, space]:
+        raise ValueError("Missing verified legacy comparisons")
+    return saved[0]["legacy_comparisons_v1"]
+
+
+def legacy_key(work_id, run, version, space):
+    return digest(["legacy-comparisons-v1", PROFILE, work_id, run, version, space])
+
+
+def _supplement(claim, locator, durable, legacy, retired):
+    if "comparison_v1" in claim:
+        return claim
+    saved = legacy.get(locator)
+    if (
+        not saved
+        or saved["object"] != durable
+        or saved["fingerprint"] != claim["fingerprint"]
+    ):
+        raise ValueError("Mismatched legacy comparison")
+    # Legacy edges cited only the source. A live source can retain an
+    # obsolete edge when its target is withdrawn independently.
+    if durable not in retired and set(saved["targets"]).intersection(retired):
+        raise ValueError("Legacy proposal requires target withdrawal")
+    return dict(claim, comparison_v1=saved["comparison"])
 
 
 def _comparison_receipt(claim, document):
@@ -116,7 +151,7 @@ def prior_snapshot(conn, binding, work_id, a, earlier, owners, retired):
     from psycopg.rows import tuple_row
 
     with conn.cursor(row_factory=tuple_row) as cur:
-        _require_complete(cur, work_id, version, space)
+        legacy = _require_complete(cur, work_id, version, space)
         pins, scopes, batches = role_publication._snapshot(
             cur, a.world, space, version, a.document, work_id
         )
@@ -134,7 +169,11 @@ def prior_snapshot(conn, binding, work_id, a, earlier, owners, retired):
         if not retired or {g.claim for g in gaps} != set(retired):
             raise ValueError("Stale repair gaps")
         for _, _, manifest, objects in batches:
-            for claim in manifest["claims"].values():
+            durable = {r["client_op_id"]: r["durable_object_id"] for r in objects}
+            for locator, original in manifest["claims"].items():
+                claim = _supplement(
+                    original, locator, durable[locator], legacy, retired
+                )
                 local = claim["local"]
                 if local in prior or "comparison_v1" not in claim:
                     raise ValueError("Missing or ambiguous comparison receipt")
