@@ -37,8 +37,10 @@ from graph_memory.extraction.worldbuilding_extraction_profile import (
 from graph_memory.ingestion.extraction_run import ExtractionRunStatus
 
 
-MAX_READER_ATTEMPTS = 3
 from .memory_watch import run_memory_operation
+
+
+MAX_READER_ATTEMPTS = 3
 
 _LOG = logging.getLogger(__name__)
 _RETRYABLE_FAILURES = {"interrupted_reader", "model", "extraction", "incomplete"}
