@@ -89,6 +89,7 @@
       "tests/test_creative_partner.py",
       "tests/test_creative_baseline.py",
       "tests/test_benchmark_families.py",
+      "tests/test_agency_borderline.py",
       "tests/test_benchmark_group_queue.py",
       "tests/test_twm_loop_ballot.py",
       "tests/test_twm_opening_transfer.py",
