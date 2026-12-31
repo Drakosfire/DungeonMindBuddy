@@ -8,7 +8,7 @@ from ..integrations.worldkeeper.corpus_topology import (
 )
 
 
-def scoped_batches(result, owners, limit):
+def scoped_batches(result, owners, limit, *, legacy=False):
     active = result.active
     scopes = {}
     findings = result.admission.findings
@@ -49,7 +49,7 @@ def scoped_batches(result, owners, limit):
         )
     jobs = []
     for scope, group in sorted(groups.items(), key=lambda item: item[0] or ""):
-        batches, held = publication_batches(tuple(group), limit)
+        batches, held = publication_batches(tuple(group), limit, legacy=legacy)
         holds.extend(held)
         for batch in batches:
             scoped = result
