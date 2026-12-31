@@ -2366,3 +2366,31 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
             vote.validate_menu(recorded, captured=flash.body(swapped))
     with pytest.raises(ValueError):
         vote.validate_menu(absent, captured=flash.body(absent))
+
+
+@pytest.mark.parametrize("share,other,expected", [
+    (.39, .31, None), (.4, .3, "edit_document"), (.43, .35, "edit_document"),
+    (.45, .45, None), (.50, .50, None), (.51, .49, "edit_document"),
+])
+def test_edit_vote_replay(share, other, expected):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update=dict(domain_menu="document_v4", authoring_intent="request_v2",
+                                         capabilities=("write_document", "edit_document", "undo_document")))
+    payload = base.model_dump(mode="json", by_alias=True)
+    assert "edit_vote" not in payload
+    previous = c.parse_native_retrieval_input(payload, surface_id="world")
+    current = c.parse_native_retrieval_input(dict(payload, edit_vote="unique_40_v1"), surface_id="world")
+    assert previous.digest != current.digest
+    assert prepare_decision(previous).questions == prepare_decision(current).questions
+    assert prepare_decision(previous).state == prepare_decision(current).state
+    for parent in (previous, current):
+        restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        for key in ("edit_document", "write_document", "undo_document"):
+            vote = result(answers={"requested_work": ChoiceDecisionAnswer(
+                selected=key, probabilities={key: share, "discuss": other, "read_source": 1-(share+other)})})
+            allowed = expected if parent is current and key == "edit_document" else (key if share > .5 else None)
+            assert c.selected_world_action(restored, vote) == allowed
+    with pytest.raises(ValueError):
+        c.parse_native_retrieval_input(dict(payload, edit_vote="unknown"), surface_id="world")

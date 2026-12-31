@@ -44,3 +44,19 @@ def test_no_false_split_and_retained_read(monkeypatch):
 def test_missing_probability_cannot_establish_a_split(monkeypatch):
     assert resolution(monkeypatch, "write_document", None) == [
         ("original", "Action resolution", "A majority could not be verified for write_document. Continue in chat.")]
+
+
+def test_edit_vote_trace_uses_recorded_rule(monkeypatch):
+    steps = []
+    monkeypatch.setattr(provider_transcript, "application_step", lambda *args: steps.append(args))
+    event = Row(controller_attempt_id="original", world_action=None, revision_response=None)
+    vote = Row(selected="edit_document", probabilities={"edit_document": .43, "discuss": .43, "read_source": .14})
+    result = Row(answers={"requested_work": vote})
+    _record_action_resolution(event, result, "discuss", edit_vote="unique_40_v1")
+    assert "unique leading Action vote of at least 40%" in steps.pop()[-1]
+    vote.probabilities.update(discuss=.37, read_source=.20)
+    _record_action_resolution(event, result, "discuss")
+    assert "more than half" in steps.pop()[-1]
+    event.world_action = "edit_document"
+    _record_action_resolution(event, result, "edit_document", edit_vote="unique_40_v1")
+    assert not steps

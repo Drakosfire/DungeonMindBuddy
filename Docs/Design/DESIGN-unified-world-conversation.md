@@ -225,3 +225,16 @@ unsaved selection text in the location record or substitute the current editor.
 If the saved basis no longer matches, explain which page needs refreshing.
 Before emitting these records, deploy readers and enable the separate continuation
 and commit checks. A location answer cannot settle a missing-title claim.
+
+### Document edit vote and replay
+
+A fresh World opening offering edit_document records edit_vote=unique_40_v1
+on the decision parent. This host policy is part of the parent digest and
+stays out of the model request. Only edit_document can advance with a
+unique lead at or above 40%. Other gated actions retain the strict majority
+rule. Permission, target resolution, revision and Undo checks still apply.
+
+Always evaluate a saved decision against its original parent. Absent
+edit_vote means strict majority, even on a new reader. Never upgrade an
+old rejection into a write. Deploy readers together. After marked writes,
+recover forward with a reader that understands both parent shapes.

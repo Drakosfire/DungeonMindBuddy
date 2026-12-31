@@ -349,23 +349,26 @@ def has_graph_guidance(execution):
     return False
 
 
-def lacks_action_majority(choice, probabilities):
+def below_action_threshold(choice, probabilities, *, edit_vote=None):
     """Shared reason for narrowing a raw Action vote in dispatch and trace."""
+    if choice == "edit_document" and edit_vote == "unique_40_v1":
+        share = (probabilities or {}).get(choice, 0)
+        return not (0.40 <= share <= 1 and all(
+            value < share for key, value in probabilities.items() if key != choice))
     gated = (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
              or choice in (CANCEL_CONNECT, EDITABLE_CHAT))
     return gated and (not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1)
 
 
-def conversation_work(choice, probabilities):
-    """Only the selected effect can advance. A split vote stays in conversation.
+def conversation_work(choice, probabilities, *, edit_vote=None):
+    """Apply the recorded Action rule without substituting a different effect.
 
-    A menu splits non-Connect work across discussion, guidance, reading and
-    local edits. Winning a plurality among them does not settle a write.
-    Never infer another effect from the distribution or change the raw vote.
+    Unmarked openings keep the strict majority used when they were saved.
+    Only a marked document edit can advance on a unique 40% plurality.
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if lacks_action_majority(choice, probabilities):
+    if below_action_threshold(choice, probabilities, edit_vote=edit_vote):
         return "discuss"
     return choice
 

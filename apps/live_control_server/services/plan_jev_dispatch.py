@@ -342,6 +342,8 @@ class PlanJevDispatch:
                     if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
                         fields["suggestion_origin"] = fields["draft_origin"]
                         fields["result_format"] = "proposal_v1"
+                if "edit_document" in fields["capabilities"]:
+                    fields["edit_vote"] = "unique_40_v1"
                 from .world_experiment import configure_opening
                 configure_opening(getattr(adapter, "trace", None), fields)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
@@ -1025,7 +1027,7 @@ class PlanJevDispatch:
                     else:
                         # A preview without a registered proposal stays in chat.
                         self.world_work = opening_choice(event) or "discuss"
-                    _record_action_resolution(event, result, self.world_work)
+                    _record_action_resolution(event, result, self.world_work, edit_vote=getattr(self.parent, "edit_vote", None))
                 self.selection = selected_fields["requested_work"] if placement else selected
                 return self.selection
 
@@ -1158,9 +1160,9 @@ class PlanJevDispatch:
                             await client.aclose()
 
 
-def _record_action_resolution(event, result, effective):
+def _record_action_resolution(event, result, effective, *, edit_vote=None):
     """Explain a narrowed fresh Action vote, after the selection was recorded."""
-    from application_state.agent_conversation.surface_action_catalog import WORLD_SUGGESTIONS, lacks_action_majority
+    from application_state.agent_conversation.surface_action_catalog import WORLD_SUGGESTIONS, below_action_threshold
     from .provider_transcript import application_step
 
     work = result.answers["requested_work"]
@@ -1169,12 +1171,14 @@ def _record_action_resolution(event, result, effective):
     if event.revision_response is not None and event.revision_response.relation != "new_topic":
         return
     suggestion = work.selected in WORLD_SUGGESTIONS
-    if lacks_action_majority(work.selected, work.probabilities):
+    if below_action_threshold(work.selected, work.probabilities, edit_vote=edit_vote):
         subject = "The proposed edit" if suggestion else f"The selected action ({work.selected})"
         share = (work.probabilities or {}).get(work.selected)
         reason = (f"{subject} did not receive more than half the Action vote."
                   if share is not None and 0 <= share <= 0.5
                   else f"A majority could not be verified for {work.selected}.")
+        if work.selected == "edit_document" and edit_vote == "unique_40_v1":
+            reason = "Editing requires a unique leading Action vote of at least 40%."
     elif not suggestion:
         return
     elif intent := result.answers.get("requested_result"):
