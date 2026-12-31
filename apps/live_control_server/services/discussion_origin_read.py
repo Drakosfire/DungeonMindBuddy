@@ -118,6 +118,9 @@ def saved_context(adapter, turn, surface, *, orientation=False):
             if adapter.authorize_saved_context(turn.world_id) is not None:
                 raise ValueError("Cannot resume a saved read without authorization")
         return last.discussion_saved
+    if orientation and (not callable(getattr(adapter, "authorize_saved_context", None))
+                        or not callable(getattr(adapter, "resolve_saved_context", None))):
+        return None
     if adapter.authorize_saved_context(turn.world_id) is not None:
         raise ValueError("Cannot read saved work without authorization")
     try:
