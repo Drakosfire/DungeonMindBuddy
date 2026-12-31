@@ -220,7 +220,8 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
     const {target,idempotency_key,purpose}=event;
     const build=purpose==="build_authoring";
     const surface=build ? "build" : "plan";
-    const placement=build ? reader.build : reader.authoring;
+    const boundary=record(target) && target.saved_boundary===true;
+    const placement=build ? (boundary ? reader.savedBoundary : reader.build) : reader.authoring;
     const {expected_active_conversation_id:active,expected_pointer_revision:pointer}=delivery.baseline;
     const work=origin.saved?.work;
     let capture=null;

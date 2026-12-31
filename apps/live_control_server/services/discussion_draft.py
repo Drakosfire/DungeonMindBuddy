@@ -26,6 +26,8 @@ class PlacementTarget(StrictModel):
 
 
 class BuildTarget(PlacementTarget):
+    saved_boundary: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
     def matches(self, capture, world, client_turn_id):
         basis = capture.basis
         return (basis.world_id == world and basis.document_id == self.document_id

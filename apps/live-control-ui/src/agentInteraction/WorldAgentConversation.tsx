@@ -346,6 +346,28 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   // Autosave can retire placement without retiring an independent card excerpt.
   const livePlacement=useRef<DraftReader["authoring"]>(undefined);
   const liveBuild=useRef<DraftReader["build"]>(undefined);
+  // A section is pinned by the saved document. Moving the cursor after
+  // Send retires an excerpt or cursor, but does not change that section.
+  const [contentGeneration, refreshContent]=useState(0);
+  const boundary=useMemo(()=>{
+    if (!build?.composeBridge || build.savedSource?.worldId!==world || !source?.watchExcerpt) return;
+    let active=false;
+    const reader=buildReader(build.composeBridge,world,bound=>{
+      if (!active || guestBuildActive() || bound.instance!==origin.instance || (bound.saved && "text_selection" in bound.saved && bound.saved.text_selection)) return false;
+      const original=source();
+      const work=bound.saved?.work;
+      return !!original && original.account===account && original.surface==="build" && original.worldId===world
+        && original.documentId===work?.object_id && original.revision===work.expected_revision;
+    });
+    return {reader, mount(){
+      try {
+        const stop=source.watchExcerpt!(()=>{active=false;refreshContent(n=>n+1);},true);
+        active=true;
+        return ()=>{active=false;stop();};
+      } catch { active=false; }
+    }};
+  },[account,origin,world,source,build?.composeBridge,build?.savedSource,registry?.build?.token,contentGeneration]);
+  useLayoutEffect(()=>boundary?.mount(),[boundary]);
   const draftReader=useMemo<DraftReader|undefined>(() => {
     if (excerpt && build?.composeBridge && build.savedSource?.worldId===world && source?.watchExcerpt) {
       const placement:NonNullable<DraftReader["build"]>=buildReader(build.composeBridge,world,bound=>{
@@ -354,7 +376,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
         const work=bound.saved?.work;
         return !!original && original.documentId===work?.object_id && original.revision===work.expected_revision;
       });
-      return {...excerpt,build:placement};
+      return {...excerpt,build:placement,savedBoundary:boundary?.reader};
     }
     if (!excerpt || plan?.worldId!==world || !plan.pageReady || !plan.documentId || !plan.surfaceInstanceId
         || plan.revision==null || !plan.editBridge || plan.saveInFlight || (plan.playableEditTargetStale && !plan.editorSelectionActive)) return excerpt;
@@ -364,7 +386,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
         && !guestBuildActive() && bound.surface==="plan" && bound.instance===origin.instance
         && plan.currentGeneration?.()===edit);
     return {...excerpt,authoring};
-  },[excerpt,origin,world,edit,source,build?.composeBridge,build?.savedSource,registry?.build?.token,plan?.selectionGeneration,
+  },[boundary,excerpt,origin,world,edit,source,build?.composeBridge,build?.savedSource,registry?.build?.token,plan?.selectionGeneration,
     plan?.worldId,plan?.pageReady,documentId,plan?.revision,plan?.editBridge,plan?.saveInFlight,sceneId,
     plan?.playableEditTarget?.kind,plan?.playableEditTarget?.id,plan?.playableEditTargetGeneration,
     plan?.editorSelectionActive,plan?.playableEditTargetStale,plan?.sectionScopeKey,registry?.plan?.token]);
