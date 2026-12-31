@@ -665,3 +665,21 @@ narrow to its pinned list and must pass the existing exact manifest check.
 After installation use a catalog-aware successor for recovery. An older
 worker ignores this journal key and may select unrelated pages. Restore the
 pre-install backup only before any subsequent writes and under a write fence.
+
+### Partial withdrawal compiler
+
+The isolated corpus_repair planner takes complete authorized before/after
+reader results for the same active revision, exact prior claim receipts and
+verified withdrawn claim IDs. It retains unchanged survivors and their role
+objects. It creates replacement claims with full admitted metadata and emits
+links across the boundary separately with evidence from both endpoints.
+A changed survivor, ambiguous receipt or publication hold stops compilation.
+
+The native comparison starts after withdrawal with one surviving object and
+its role, then compares the repaired cycle with a clean build. This tests
+planning and native writes only. The worker must still verify liveness and
+source authority, persist repair generations and recover interrupted writes
+before automatic repair can be enabled.
+
+Uncited sources still present in the edited window cannot justify withdrawal.
+Renumbering the active reference requires separate supersession.
