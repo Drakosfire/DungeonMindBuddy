@@ -737,6 +737,30 @@ the procedure. After restarting, verify the serving image ID, approved
 persistent mount, loopback binding, and readiness. Record the result with the
 release evidence.
 
+### Diagnose sudden Buddy memory growth
+
+Production Buddy samples its current resident memory once per second and
+records `buddy_memory` in the existing Uvicorn logs. An `armed` record confirms
+that the sampler started. A sample above 1536 MiB or a one-second rise of
+128 MiB records memory, active and recently completed operations, and bounded
+thread code locations. While above the threshold Buddy records new growth
+and a periodic sample about every 15 seconds while the sampler can run.
+
+Read only the incident window from the same container and correlate the UTC
+timestamp with Docker's OOM event and the host kernel record. Match the
+registered HTTP route and existing turn trace ID against the timing logs.
+For search publication, match the generation to the existing worker logs.
+An HTTP thread identifier belongs to the request owner. Synchronous handlers
+can be running on other threads in the recorded stacks. Named background
+thread-pool operations carry the identifier of their executing thread.
+The memory entries carry code locations and operation metadata. They omit
+raw URLs, arguments, frame locals, and Page or conversation content.
+
+RSS belongs to the process. Concurrent operations and allocations already
+retained before a sample can make ownership ambiguous. The samples provide
+the code and work observed around the increase, including work that has yet
+to log a completion.
+
 ### Retire superseded release images
 
 The shared production retention helper retires completed routine release
