@@ -88,16 +88,17 @@ export function BuildSelectionTools({editor,title,world,formatting=true}:{
     const escape=(event:KeyboardEvent)=>{if (event.key==="Escape") close();};
     document.addEventListener("selectionchange",update);
     document.addEventListener("keydown",escape);
-    window.addEventListener("scroll",close,true);
-    window.addEventListener("resize",close);
+    const dismiss=()=>{close();setMenu(null);};
+    window.addEventListener("scroll",dismiss,true);
+    window.addEventListener("resize",dismiss);
     editor.on("selectionUpdate",update);
     editor.on("blur",blur);
     return ()=>{
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange",update);
       document.removeEventListener("keydown",escape);
-      window.removeEventListener("scroll",close,true);
-      window.removeEventListener("resize",close);
+      window.removeEventListener("scroll",dismiss,true);
+      window.removeEventListener("resize",dismiss);
       editor.off("selectionUpdate",update);
       editor.off("blur",blur);
     };
@@ -116,6 +117,7 @@ export function BuildSelectionTools({editor,title,world,formatting=true}:{
       setMenu({...captured,anchor});
     };
     const contextMenu=(event:MouseEvent)=>{
+      if (event.shiftKey) return;
       const hit=editor.view.posAtCoords({left:event.clientX,top:event.clientY});
       const selection=editor.state.selection;
       if (hit && hit.pos>=selection.from && hit.pos<=selection.to)
@@ -162,7 +164,10 @@ export function BuildSelectionTools({editor,title,world,formatting=true}:{
         className="build-selection-chat-action" aria-label={chatLabel} title={chatLabel}
         onClick={()=>{
           const captured=menu ?? read();
-          if (captured) setComposer({...captured,anchor});
+          if (captured) {
+            const rect=captured.range?.getBoundingClientRect();
+            setComposer({...captured,anchor:rect ? {left:rect.left,top:rect.bottom+8} : anchor});
+          }
           setMenu(null);
           setPoint(null);
         }}>

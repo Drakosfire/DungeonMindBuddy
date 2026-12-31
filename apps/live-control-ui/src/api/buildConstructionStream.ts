@@ -99,7 +99,7 @@ export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "su
   saved_lineup?: SavedLineup;
   pending_scene?: PendingScene;
   surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
-  client_work_state:"none";
+  client_work_state:"none" | "new_unsaved";
 };
 
 export type StreamedWorldTurn = import("./types").WorldQuestionRequest | WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;

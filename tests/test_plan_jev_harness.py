@@ -259,10 +259,11 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
 
 
 def test_chat_about_build_selection(application_state_dsn, monkeypatch, tmp_path, request):
+    from types import SimpleNamespace
     from application_state.agent_conversation import library
 
     selection = "  The lantern dims. ✧\nThen the blue ones answer.  "
-    captured = dict(title="The watch", text="", selection=selection, truncated=False, chat_about_selection=True)
+    captured = dict(title="The watch", text="", selection=selection, truncated=False)
     question = "What quiet complications could follow from this?"
     turn = _world_discussion(
         application_state_dsn, monkeypatch, tmp_path, "build", "direct", request,
@@ -276,6 +277,13 @@ def test_chat_about_build_selection(application_state_dsn, monkeypatch, tmp_path
     assert preview["selected_passage"] == row["selected_passage"]
     saved = library.read_saved_outcome(turn.world_id, turn.idempotency_key)
     assert {"kind": "selected_passage", "value": row["selected_passage"]} in saved["attachments"]
+    dialogue, _, _ = AgentConversationService().opening_context(turn.world_id, turn.conversation_id)
+    assert json.loads(dialogue[0]["content"]) == {"question": question, "quoted_build_selection": row["selected_passage"]}
+    from apps.live_control_server.routes.conversation_library import _project_selected_passages
+    _project_selected_passages(SimpleNamespace(headers={"x-buddy-selected-passage": "1"}), [row])
+    assert row["selected_passage"] == preview["selected_passage"]
+    _project_selected_passages(SimpleNamespace(headers={}), [row])
+    assert "selected_passage" not in row
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
@@ -1529,7 +1537,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
     if evidence in {"section", "opening", "branch"}:
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
-    selection_chat = bool(draft and draft.get("chat_about_selection"))
+    selection_chat = bool(legacy_excerpt and not legacy_excerpt["text"] and legacy_excerpt["selection"].strip())
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         **({"conversation_baseline": dict(expected_active_conversation_id=None, expected_pointer_revision=0,
@@ -1548,7 +1556,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
-        client_work_state="none" if selection_chat or saved_origin or surface in {"play", "workspace", "index"} or evidence == "replace_selection" else "new_unsaved",
+        client_work_state="none" if saved_origin or surface in {"play", "workspace", "index"} or evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',

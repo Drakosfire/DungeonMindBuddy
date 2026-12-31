@@ -780,7 +780,7 @@ export interface WorldConversationSubmission {
 }
 
 export interface WorldQuestionRequest extends WorldConversationSubmission {
-  working_text?: {chat_about_selection?: true; requested_change?: "title" | "opening" | "replace_selection" | "append" | "section" | "branch"; title: string; text: string; selection: string; truncated: boolean};
+  working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append" | "section" | "branch"; title: string; text: string; selection: string; truncated: boolean};
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
   turn_id: string;

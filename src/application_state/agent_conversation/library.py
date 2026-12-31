@@ -422,8 +422,9 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         rows = conn.execute(
             f"""SELECT turn_id,conversation_id,sequence,status,{repo.delivery_status_sql()} AS delivery_status,user_text,assistant_text,idempotency_key,
                 revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,
-                CASE WHEN t.graph_context_execution #>> '{{policy,action,intent,working_text,chat_about_selection}}' = 'true'
-                    THEN t.graph_context_execution #> '{{policy,action,intent,working_text}}' END AS discussion_selection,
+                jsonb_path_query_first(t.graph_context_execution,
+                    '$.policy.action.intent ? (@.schema == "dmb_world_question_intent_v1" && @.surface_id == "build").working_text
+                        ? (@.text == "" && @.truncated == false && !exists(@.requested_change))') AS discussion_selection,
                 {statement_access.MESSAGE_ACCESS}{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
@@ -470,7 +471,7 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             for key in ("sequence", "status", "user_text", "assistant_text")
         }
         message["turn_id"] = str(row["turn_id"])
-        if selection := row.get("discussion_selection"):
+        if (selection := row.get("discussion_selection")) and selection["selection"].strip():
             message["selected_passage"] = {"title": selection["title"], "text": selection["selection"]}
         edge = lineage.get(row["turn_id"])
         if edge and (edge["root_id"] is not None or edge["successor_id"] is not None):

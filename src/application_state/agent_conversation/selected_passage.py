@@ -8,6 +8,6 @@ def selected_passage(turn):
     action = getattr(getattr(execution, "policy", None), "action", None)
     if isinstance(action, NativeWorldActionV1):
         working_text = action.intent.working_text
-        if working_text and working_text.chat_about_selection:
+        if action.intent.surface_id == "build" and working_text and working_text.selection_only:
             return {"title": working_text.title, "text": working_text.selection}
     return None

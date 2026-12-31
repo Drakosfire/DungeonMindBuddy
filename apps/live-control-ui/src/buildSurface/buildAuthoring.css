@@ -269,7 +269,18 @@
   overflow-wrap: anywhere;
   border-inline-start: 2px solid var(--ui-border-strong);
 }
-.build-selection-composer textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; }
+.build-selection-composer textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: .35rem .5rem;
+  resize: vertical;
+  font: inherit;
+  color: var(--ui-text-primary);
+  background: var(--ui-background-app);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+}
 .build-selection-composer p { margin: 0; }
 .build-selection-composer__actions { display: flex; justify-content: flex-end; gap: .35rem; }
 ::highlight(build-discussion-selection) { background-color: #e3c683; color: #24201a; }

@@ -1523,7 +1523,7 @@ it("sends a frozen Build selection into the active World chat and opens its save
   expect(screen.getByRole("button",{name:"Open conversation"})).toHaveAttribute("aria-expanded","false");
   expect(post.mock.calls[0][0]).toMatchObject({
     message:"What happens next?",primary_work:null,
-    working_text:{title:passage.title,text:"",selection:passage.text,truncated:false,chat_about_selection:true},
+    working_text:{title:passage.title,text:"",selection:passage.text,truncated:false},
     conversation_baseline:{expected_active_conversation_id:id},
   });
   await act(async ()=>finish());
