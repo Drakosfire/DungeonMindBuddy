@@ -10,6 +10,18 @@
 .world-conversation-dock > .conversation-dock__reader > .app-shell:has(.app-wrap[data-workspace-layout="bounded"]) {
   flex: 1 1 0;
 }
+/* Give the Prep document room to scroll above an overlapping conversation. */
+.world-conversation-dock--prep.is-expanded:not(.is-fullscreen):is([data-placement="bottom"], [data-placement="float"]) > .conversation-dock__reader {
+  --prep-conversation-clearance: calc(var(--conversation-dock-height) + var(--prep-float-offset, 0px) + 32px);
+  padding-block-end: 0;
+  scroll-padding-block-end: var(--prep-conversation-clearance);
+}
+.world-conversation-dock--prep[data-placement="float"] > .conversation-dock__reader {
+  --prep-float-offset: var(--conversation-dock-float-bottom);
+}
+.world-conversation-dock--prep.is-expanded:not(.is-fullscreen):is([data-placement="bottom"], [data-placement="float"]) .world-owned-plan {
+  padding-block-end: max(3rem, var(--prep-conversation-clearance));
+}
 .world-conversation-dock > .conversation-dock__conversation {
   overflow-wrap: anywhere;
 }
