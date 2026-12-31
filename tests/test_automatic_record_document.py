@@ -492,7 +492,7 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "window_refresh", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
     cycle = mode in ("cycle", "cycle_v1", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
@@ -528,6 +528,21 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     world_id=space,document_id=earlier_id,expected_revision=prior.page.object_revision,
                     expected_content_sha256=prior_rev.content_sha256,kind="worldbuilding",campaign_id=owner,
                     request_id=uuid4(),subject=subject,binding_token=recap_ingest_context.recap_binding_token(binding))
+    if mode == "window_refresh":
+        extra = pages.create_page(world_id=space, title="Earlier", campaign_id=space,
+            require_processing_intent=True, metadata=pages.PageMetadata(document_class="lore"))
+        extra_id = str(extra.page.work_object_id)
+        def authorize_extra(text):
+            state = pages.snapshot_page(extra_id, world_id=space)
+            page_state, revision = pages.commit_page(extra_id, text, world_id=space,
+                expected_revision=state.page.object_revision,
+                expected_working_copy_revision=state.working_copy_revision)
+            document_readiness.request_processing(
+                world_id=space, document_id=extra_id, expected_revision=page_state.page.object_revision,
+                expected_content_sha256=revision.content_sha256, kind="worldbuilding", campaign_id=space,
+                request_id=uuid4(), subject="owner", binding_token=recap_ingest_context.recap_binding_token(binding))
+        monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+        authorize_extra("large " * 6000)
     draft=pages.create_page(world_id=space,title="Fin",campaign_id=space,require_processing_intent=True,
         metadata=pages.PageMetadata(document_class="lore"))
     doc=str(draft.page.work_object_id)
@@ -603,6 +618,22 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert worker_entry.read_markdown_import(tmp_path,job)
     assert len(calls)==1
     assert ops.get_operation(job.work_id)["state"]=="finished"
+    from apps.live_control_server.services.corpus_input_comparison import compare_completed, InputComparison
+    def compare():
+        return compare_completed(binding=binding, subject="owner")
+    assert compare_completed(binding=binding, subject="other") == ()
+    assert compare() == (InputComparison(job.work_id, True, True),)
+    assert len(calls) == 1
+    if mode == "window_refresh":
+        monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+        authorize_extra("Short enough to enter the request.")
+        assert compare() == (InputComparison(job.work_id, False, False),)
+        assert len(calls) == 1
+        assert ops.get_operation(job.work_id)["state"] == "finished"
+        from apps.live_control_server.services import corpus_input_comparison
+        monkeypatch.setattr(corpus_input_comparison, "_requests", lambda *args: {})
+        assert compare() == (InputComparison(job.work_id, None, None),)
+        return
     if mode == "legacy_retry":
         row, = read_publication_candidates(job.work_id).values()
         assert row.state == "published" and row.candidate_id == "claim:A1"
@@ -766,6 +797,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert not read_publication_candidates(refreshed.work_id)
                 from apps.live_control_server.services.document_receipts import read_receipts
                 receipt = read_receipts(space, doc, "owner", current["request_id"], defer_support=True)
+                assert compare() == (InputComparison(refreshed.work_id, True, True),)
                 assert receipt["current_revision"]
                 assert receipt["receipt"]["state"] == "completed"
                 assert receipt["receipt"]["publication"] == "published"

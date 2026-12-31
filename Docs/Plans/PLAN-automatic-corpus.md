@@ -624,3 +624,18 @@ Test with the reserved worker title_refresh and dependent_refresh cases.
 Restoring original bytes after a content edit is different. The new immutable
 revision needs fresh evidence even when an identical model answer is reusable.
 Recovery of unsupported dependent claims still requires a separate decision.
+
+### Compare completed corpus inputs
+
+The internal compare_completed scan takes a verified binding and subject and
+reads that owner's current finished corpus jobs in one read-only snapshot.
+It resolves metadata acknowledgements to their original work. Rebuild input
+selection considers all eligible earlier pages, including pages skipped by
+the original history budget. Retries still reopen their pinned selection.
+
+Compare both the normalized reuse scope and each exact request. Recaps replay
+the archived questions response to construct the second request. Missing
+archives are unknown. Old receipts without a scope cannot establish reuse
+authority. Results describe extraction inputs only. Even matching inputs
+require separate evidence, revision and authorization checks before writing.
+This scan neither schedules inference nor replaces any graph state.

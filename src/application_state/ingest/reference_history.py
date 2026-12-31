@@ -1,15 +1,16 @@
 """Select earlier eligible Worldbuilding inputs in a repeatable saved-page snapshot."""
 
+from contextlib import nullcontext
 from application_state.content.pages import page_read_snapshot
 from graph_memory.extraction.worldbuilding_extraction_profile import (
     WORLDBUILDING_PROFILE,
 )
 
 
-def earlier_pages(work, operation, pinned):
+def earlier_pages(work, operation, pinned, *, snapshot=None):
     if work.is_recap:
         raise ValueError("Reference history requires a Worldbuilding page")
-    with page_read_snapshot() as conn:
+    with (nullcontext(snapshot) if snapshot is not None else page_read_snapshot()) as conn:
         return conn.execute(
             """
             SELECT w.work_object_id::text, w.campaign_id, w.object_revision,
