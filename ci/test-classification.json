@@ -863,6 +863,7 @@
       "tests/test_corpus_claims.py",
       "tests/test_corpus_input_comparison.py",
       "tests/test_corpus_reader.py",
+      "tests/test_corpus_role_candidates.py",
       "tests/test_build_decision_context.py",
       "tests/test_build_destination_menu.py",
       "tests/test_build_document_proposal.py",
