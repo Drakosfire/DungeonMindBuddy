@@ -73,6 +73,16 @@ it('shows the received graph immediately with reduced motion', () => {
   }
 })
 
+it.each([
+  [{ sequence: 1, stage: 'native_retrieval' }, 'World Graph search started.'],
+  [{ sequence: 1, stage: 'source', operation: 'read', label: 'Session 1 recap' }, 'Started reading Session 1 recap'],
+] as const)('describes the received event without announcing live work after settlement', (frame, label) => {
+  render(<BuddyLiveRetrieval frames={[frame]} settled />)
+  expect(screen.getByRole('region', { name: 'Recorded retrieval trail' })).toBeVisible()
+  expect(screen.getByText(label)).toBeVisible()
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
 it('shows saved-source operations before any recorded graph hop', () => {
   vi.useFakeTimers()
   const pending = render(<BuddyLiveRetrieval frames={[

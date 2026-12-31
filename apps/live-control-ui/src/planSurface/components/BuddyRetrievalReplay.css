@@ -132,6 +132,7 @@
   pointer-events: none;
 }
 .buddy-retrieval-replay__hop[data-current-hop] { animation: buddy-crawl-draw .35s ease-out both; }
+.buddy-retrieval-replay[data-settled] .buddy-retrieval-replay__hop[data-current-hop] { animation: none; }
 @keyframes buddy-crawl-draw {
   from { stroke-dasharray: 0 1; }
   to { stroke-dasharray: 1 0; }
