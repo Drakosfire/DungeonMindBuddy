@@ -11,6 +11,7 @@ from graph_memory.extraction.corpus_reader.role_graph import (
 )
 from .role_decisions import lock_binding, replay
 from .document_work import _CURRENT_INPUT
+from .processing_operation import PUBLICATION_ORIGINS
 
 
 def _supported(pin, current):
@@ -156,7 +157,7 @@ def _gaps(world, pins, owners, batches):
     return tuple(sorted(results))
 
 
-def _snapshot(cur, world, native_world, version):
+def _snapshot(cur, world, native_world, version, document=None):
     cur.execute(
         f"""
             WITH readable AS (
@@ -202,8 +203,11 @@ def _snapshot(cur, world, native_world, version):
                     c.payload->'result'->'object_results' AS receipts
                 FROM ingest.document_revision_work work
                 JOIN readable input ON {_CURRENT_INPUT}
-                JOIN ingest.document_publication_candidate c ON c.work_id=work.work_id
+                LEFT JOIN ({PUBLICATION_ORIGINS}) origin ON origin.work_id=work.work_id
+                JOIN ingest.document_publication_candidate c
+                  ON c.work_id=coalesce(origin.publication_work_id,work.work_id)
                 WHERE work.world_id=%s AND work.completed_at IS NOT NULL
+                  AND (%s::uuid IS NULL OR work.source_id=%s)
                   AND c.binding_version=%s AND c.state='published'
                   AND c.kind='source_observation'
                   AND c.payload->'binding'->>'native_world_id'=%s
@@ -212,6 +216,6 @@ def _snapshot(cur, world, native_world, version):
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
                 FROM batches) FROM pins
         """,
-        (world, world, world, world, version, native_world),
+        (world, world, world, world, document, document, version, native_world),
     )
     return cur.fetchone()

@@ -54,6 +54,82 @@ def lookup(world, document, request_id=None):
         """, (world, document, request_id, request_id)).fetchone()
 
 
+# A metadata acknowledgement has a new operation ID but retains the original
+# publication run ID. Both Graph and Build must resolve the same source work.
+PUBLICATION_ORIGINS = """
+    SELECT job.work_id, original.work_id AS publication_work_id,
+           origin.page_revision AS publication_revision
+    FROM ingest.processing_operation op
+    JOIN ingest.document_revision_work job ON job.work_id=op.work_id
+    JOIN ingest.processing_operation origin ON origin.operation_id::text=op.run_id
+      AND origin.state='finished' AND origin.run_id=op.run_id
+      AND origin.subject=op.subject AND origin.binding=op.binding
+      AND origin.profile=op.profile
+      AND origin.session_number IS NOT DISTINCT FROM op.session_number
+    JOIN ingest.document_revision_work original ON original.work_id=origin.work_id
+      AND original.world_id=job.world_id AND original.source_id=job.source_id
+      AND original.revision_id=job.revision_id AND original.completed_at IS NOT NULL
+      AND original.reader_version=job.reader_version
+      AND original.campaign_id IS NOT DISTINCT FROM job.campaign_id
+    WHERE op.state='finished' AND op.run_id<>op.operation_id::text
+      AND job.completed_at IS NOT NULL AND origin.page_revision<op.page_revision
+"""
+
+
+def metadata_publication(conn, world, document, subject, binding, profile, session, version, request_id):
+    """Find the actual published run behind a completed metadata-only predecessor."""
+    row = conn.execute("""
+        SELECT op.run_id, op.subject, op.binding, op.profile, m.ready_object_revision<w.object_revision
+        FROM ingest.document_processing_target t
+        JOIN content.page_metadata m ON m.work_object_id=t.source_id
+        JOIN content.work_object w ON w.work_object_id=t.source_id
+        JOIN ingest.document_revision_work job ON job.world_id=t.world_id
+          AND job.source_id=t.source_id AND job.revision_id=t.revision_id
+          AND job.reader_version=t.reader_version AND job.completed_at IS NOT NULL
+          AND job.context_sha256=encode(sha256(convert_to(jsonb_build_array(
+              t.target_sha256,m.ready_object_revision)::text,'UTF8')),'hex')
+        JOIN ingest.processing_operation op ON op.work_id=job.work_id
+          AND op.state='finished' AND op.page_revision=m.ready_object_revision
+          AND op.session_number IS NOT DISTINCT FROM %s
+        JOIN ingest.processing_operation origin ON origin.operation_id::text=op.run_id
+          AND origin.state='finished' AND origin.run_id=op.run_id
+        JOIN ingest.document_revision_work original ON original.work_id=origin.work_id
+          AND original.source_id=t.source_id AND original.world_id=t.world_id
+          AND original.revision_id=t.revision_id AND original.completed_at IS NOT NULL
+        WHERE t.world_id=%s AND t.source_id=%s AND m.require_processing_intent
+          AND t.binding_status='active' AND m.ready_context_sha256=t.target_sha256
+          AND m.ready_object_revision<=w.object_revision
+          AND NOT EXISTS (SELECT FROM ingest.processing_request previous
+              WHERE previous.request_id=%s AND previous.work_id=op.work_id)
+          AND origin.page_revision>=coalesce(m.recap_source_revision_floor,1)
+          AND EXISTS (SELECT FROM ingest.document_publication_candidate c
+              WHERE c.work_id=origin.work_id AND c.binding_version=%s
+                AND c.state='published' AND c.kind='source_observation'
+                AND c.payload->'assessment' ? 'corpus_roles_v1')
+    """, (session, world, document, request_id, version)).fetchone()
+    if row and row[1:4] != (subject, binding, profile):
+        raise ApplicationStateConflictError("Processing authority changed")
+    return (row[0],row[4]) if row else (None,False)
+
+
+def acknowledge_publication(conn, work, run):
+    """Record an authorized request for a still-current run without dispatch."""
+    from .document_work import _CURRENT_INPUT
+    op = conn.execute("""
+        UPDATE ingest.processing_operation SET state='finished', run_id=%s,
+            attempt_id=%s, updated_at=clock_timestamp()
+        WHERE work_id=%s AND state='queued' RETURNING work_id
+    """, (run, uuid4(), work.work_id)).fetchone()
+    done = conn.execute(f"""
+        UPDATE ingest.document_revision_work work SET completed_at=clock_timestamp()
+        FROM ingest.current_document_ingest_input input
+        WHERE {_CURRENT_INPUT} AND work.work_id=%s AND work.completed_at IS NULL
+        RETURNING work.work_id
+    """, (work.work_id,)).fetchone()
+    if not op or not done:
+        raise ApplicationStateConflictError("Processing target changed")
+
+
 def previous_completed(work_id):
     """Most recent completed extraction within this reserved processing authority."""
     with checked_unit_of_work() as conn:
@@ -68,6 +144,7 @@ def previous_completed(work_id):
             JOIN ingest.processing_operation prior ON prior.work_id=old.work_id
                 AND prior.subject=op.subject AND prior.binding=op.binding
                 AND prior.profile=op.profile AND prior.state='finished'
+                AND prior.run_id=prior.operation_id::text
                 AND prior.session_number IS NOT DISTINCT FROM op.session_number
             WHERE w.work_id=%s AND op.state='reading'
             ORDER BY old.work_id DESC LIMIT 1
