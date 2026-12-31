@@ -75,6 +75,7 @@ def open_outline(adapter, turn):
 
 
 class BuildArguments(CursorArguments):
+    section_id: str | None = None
     target: Literal["cursor", "open_page", "unresolved"]
     operation: Literal["insert_at_caret", "replace", "clarify", "append", "section_start", "section_end"]
     page_reference: str

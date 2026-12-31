@@ -59,3 +59,8 @@ def test_open_page_target_menu():
         "insert_at_caret", "replace", "clarify", "section_start", "section_end", "append",
     }
     assert schema["properties"]["section_id"]["type"] == ["string", "null"]
+    args = caret.BuildArguments.model_validate(dict(
+        target="open_page", title="", operation="section_end", section_id="section2",
+        first_id=None, last_id=None, requires_recap=False, campaign=None, session=None,
+        session_literal=None, background_campaigns=[], replacement="Bells.", page_reference="", quote=""))
+    assert args.section_id == "section2"
