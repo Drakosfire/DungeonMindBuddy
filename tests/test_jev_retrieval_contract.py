@@ -212,12 +212,12 @@ def test_proposal_needs_agreement_before_placement(origin, proposal):
         with pytest.raises(ValueError):
             decode_selection(parent, bad)
     for key in (proposal, proposal + "_with_source"):
-        for works, acts, outcome in [(1.,1.,"use_action"), (.5,1.,"use_action"), (1.,.5,"use_action"),
+        for works, acts, outcome in [(1.,1.,"use_action"), (.39,1.,"use_action"), (.4,1.,"use_action"), (.5,1.,"use_action"), (1.,.5,"use_action"),
                                       (1.,0.,"develop_in_chat"), (1.,0.,"answer_in_chat")]:
             decision = vote(key, outcome, works, acts)
             assert decode_selection(current, decision).operation == (
                 "finish_retrieval" if key == proposal else "discover_more")
-            assert c.selected_world_action(current, decision) == (key if works > .5 and acts > .5 else None)
+            assert c.selected_world_action(current, decision) == (key if works >= .40 and acts > .5 else None)
     for key in ("discuss", "read_source", "read_saved_work"):
         decision = vote(key, "use_action")
         assert c.selected_world_action(current, decision) is None

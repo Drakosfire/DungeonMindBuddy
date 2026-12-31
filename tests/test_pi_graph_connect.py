@@ -147,7 +147,7 @@ def test_saved_build_relationship_scope_ignores_inactive_source_vote(choice, sco
     assert build.opening_discussion_scope(execution, request, response, "discuss") == scope
 
 
-@pytest.mark.parametrize("share,expected", [(0.31, "discuss"), (0.5, "discuss"), (0.81, "graph_connect")])
+@pytest.mark.parametrize("share,expected", [(0.31, "discuss"), (0.40, "graph_connect"), (0.5, "graph_connect"), (0.81, "graph_connect")])
 def test_shared_opening_split_vote_never_creates_another_effect(share, expected):
     from application_state.agent_conversation.surface_action_catalog import conversation_work
     votes = {"graph_connect": share, "discuss": (1-share)/3,

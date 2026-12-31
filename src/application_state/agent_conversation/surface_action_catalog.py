@@ -349,23 +349,25 @@ def has_graph_guidance(execution):
     return False
 
 
-def lacks_action_majority(choice, probabilities):
-    """Shared reason for narrowing a raw Action vote in dispatch and trace."""
+ACTION_THRESHOLD = 0.40
+
+
+def below_action_threshold(choice, probabilities):
+    """An effect needs a unique leading Action with at least 40% support."""
     gated = (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
              or choice in (CANCEL_CONNECT, EDITABLE_CHAT))
-    return gated and (not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1)
+    if not gated:
+        return False
+    share = (probabilities or {}).get(choice, 0)
+    return not (ACTION_THRESHOLD <= share <= 1 and all(
+        value < share for key, value in probabilities.items() if key != choice))
 
 
 def conversation_work(choice, probabilities):
-    """Only the selected effect can advance. A split vote stays in conversation.
-
-    A menu splits non-Connect work across discussion, guidance, reading and
-    local edits. Winning a plurality among them does not settle a write.
-    Never infer another effect from the distribution or change the raw vote.
-    """
+    """Narrow only the selected effect. Never substitute a different effect."""
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if lacks_action_majority(choice, probabilities):
+    if below_action_threshold(choice, probabilities):
         return "discuss"
     return choice
 

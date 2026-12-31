@@ -1160,7 +1160,7 @@ class PlanJevDispatch:
 
 def _record_action_resolution(event, result, effective):
     """Explain a narrowed fresh Action vote, after the selection was recorded."""
-    from application_state.agent_conversation.surface_action_catalog import WORLD_SUGGESTIONS, lacks_action_majority
+    from application_state.agent_conversation.surface_action_catalog import ACTION_THRESHOLD, WORLD_SUGGESTIONS, below_action_threshold
     from .provider_transcript import application_step
 
     work = result.answers["requested_work"]
@@ -1169,12 +1169,15 @@ def _record_action_resolution(event, result, effective):
     if event.revision_response is not None and event.revision_response.relation != "new_topic":
         return
     suggestion = work.selected in WORLD_SUGGESTIONS
-    if lacks_action_majority(work.selected, work.probabilities):
+    if below_action_threshold(work.selected, work.probabilities):
         subject = "The proposed edit" if suggestion else f"The selected action ({work.selected})"
         share = (work.probabilities or {}).get(work.selected)
-        reason = (f"{subject} did not receive more than half the Action vote."
-                  if share is not None and 0 <= share <= 0.5
-                  else f"A majority could not be verified for {work.selected}.")
+        if share is None or not 0 <= share <= 1:
+            reason = f"No valid Action share was recorded for {work.selected}."
+        elif share < ACTION_THRESHOLD:
+            reason = f"{subject} received {share:.2%}, below the {ACTION_THRESHOLD:.0%} Action threshold."
+        else:
+            reason = f"{subject} did not lead the Action vote outright."
     elif not suggestion:
         return
     elif intent := result.answers.get("requested_result"):

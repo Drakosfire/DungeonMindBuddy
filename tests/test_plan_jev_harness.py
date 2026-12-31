@@ -374,8 +374,8 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
             response = await original(self, req)
             body = response.json()
             vote = body["answers"]["requested_work"]
-            weights = {"editable_chat_drafts": .45, "discuss": .40, "read_source": .15}
-            vote.update(choice="editable_chat_drafts", confidence=.45,
+            weights = {"editable_chat_drafts": .39, "discuss": .36, "read_source": .25}
+            vote.update(choice="editable_chat_drafts", confidence=.39,
                         probabilities={key: weights.get(key, 0.) for key in vote["probabilities"]})
             return httpx2.Response(200, request=req, json=body)
 

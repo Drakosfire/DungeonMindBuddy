@@ -22,11 +22,11 @@ def resolution(monkeypatch, choice, share, *, revision=None, action=None, effect
 @pytest.mark.parametrize("choice", ["write_document", "edit_document", "undo_document",
                                     "cancel_connection", "editable_chat_drafts", "preview_sky_accent"])
 def test_split_action_explained_on_original_attempt(monkeypatch, choice):
-    for share in (0.46, 0.5):
+    for share in (0.39, 0.3999):
         assert conversation_work(choice, {choice: share}) == "discuss"
         assert resolution(monkeypatch, choice, share) == [
             ("original", "Action resolution",
-             f"The selected action ({choice}) did not receive more than half the Action vote. Continue in chat.")]
+             f"The selected action ({choice}) received {share:.2%}, below the 40% Action threshold. Continue in chat.")]
     assert conversation_work(choice, {choice: 0.51}) == choice
     assert not resolution(monkeypatch, choice, 0.51, action=choice)
     assert not resolution(monkeypatch, choice, 0.51)
@@ -43,4 +43,13 @@ def test_no_false_split_and_retained_read(monkeypatch):
 
 def test_missing_probability_cannot_establish_a_split(monkeypatch):
     assert resolution(monkeypatch, "write_document", None) == [
-        ("original", "Action resolution", "A majority could not be verified for write_document. Continue in chat.")]
+        ("original", "Action resolution", "No valid Action share was recorded for write_document. Continue in chat.")]
+
+
+@pytest.mark.parametrize("share", [.40, .43, .50])
+def test_action_threshold_includes_unique_leader_only(monkeypatch, share):
+    key = "edit_document"
+    votes = {key: share, "discuss": .30, "read_source": .70-share}
+    assert conversation_work(key, votes) == key
+    assert not resolution(monkeypatch, key, share)
+    assert conversation_work(key, {key: share, "discuss": share, "read_source": 1-2*share}) == "discuss"
