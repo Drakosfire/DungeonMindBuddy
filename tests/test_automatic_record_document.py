@@ -770,6 +770,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert receipt["receipt"]["state"] == "completed"
                 assert receipt["receipt"]["publication"] == "published"
                 assert receipt["receipt"]["revision"] == updated.page.object_revision
+                alias = receipt["receipt"]
+                assert alias["publication_origin_run_id"] == alias["run_id"] == str(ops.get_operation(job.work_id)["operation_id"])
+                assert str(alias["operation_id"]) != alias["run_id"]
                 assert len(calls) == 1
             # Changing the text must still reserve real work.
             state = pages.snapshot_page(doc, world_id=space)

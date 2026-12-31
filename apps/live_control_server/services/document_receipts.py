@@ -100,6 +100,10 @@ def _work_receipt(job, run, rows, page):
         source="requested" if operation else "automatic", revision=revision,
         content_sha256=job["content_sha256"], session=job["session_number"] or request.get("session"),
         campaign_id=job["campaign_id"], state=state, operation_id=operation,
+        publication_origin_run_id=run["run_id"] if (
+            run and run.get("source_domain") == "corpus" and job.get("publication_work_id")
+            and run["run_id"] != str(operation)
+        ) else None,
         progress=dict(version=1, scheduled_at=job["scheduled_at"], completed_at=job["completed_at"])
         if operation else None,
         profile=job["profile"] or (run and run["profile_id"]), reader_version=job["reader_version"],
