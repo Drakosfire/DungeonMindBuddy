@@ -903,6 +903,9 @@ describe("canonical local guest entry", () => {
 
       await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain(planId));
       expect(await screen.findByRole("button", { name: "Save Adventure", exact: true }, { timeout: 4000 })).toBeVisible();
+      expect(screen.getByTestId("app-chrome-center").closest(".app-wrap"))
+        .toHaveAttribute("data-workspace-layout", "content");
+      expect(document.querySelector(".world-conversation-dock")).toHaveClass("world-conversation-dock--prep");
       expect(fetchMock.mock.calls.map(([path]) => String(path))
         .filter(path => path.startsWith("/api/live/plan-view?") ||
           path.startsWith("/api/live/workspace-documents/world-plans?") ||

@@ -19,7 +19,6 @@ export function AdventureWorkspace({ route, admitted }: { route: keyof typeof ad
   return <AppChrome
     activeRoute={route}
     contextScope={{ surfaceId: route, admitted }}
-    workspaceLayout={route === "plan" ? "bounded" : "content"}
   >
     {!admitted ? <main className="app-status" role="status">Verifying page selection…</main> : <Mode />}
   </AppChrome>;
