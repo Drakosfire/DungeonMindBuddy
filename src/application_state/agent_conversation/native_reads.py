@@ -48,7 +48,8 @@ class _NativeReadOperation:
             observe_native_reference, observe_native_source_reference,
         )
         from .native_batch_completion import conclude_selected_batch
-        if self.producer not in {
+        from .ranked_world import produce
+        if self.producer not in {produce,
             authorize_read, observe_read, observe_selected_read_locked, capture_native_input,
             authorize_native_reference, observe_native_reference, observe_native_source_reference,
             authorize_direct_sources_locked, observe_direct_source_locked, observe_direct_sources_locked,

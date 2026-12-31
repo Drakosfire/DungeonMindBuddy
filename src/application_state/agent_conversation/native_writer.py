@@ -138,7 +138,7 @@ def recoverable_writer_handoff(turn):
     selections = native_selection_types()
     from .native_play_source_settlement import NativePlaySourceStartedV1
     boundary = next((e.sequence for e in events if type(e) is NativePlaySourceStartedV1 and e.first_read), -1)
-    finished = any(type(event) is NativeReadBatchConcludedV1
+    finished = any(type(event) in (NativeReadBatchConcludedV1, t.RankedWorldPassageV1)
                    or type(event) in selections and event.operation == 'finish_retrieval'
                    for event in events[boundary + 1:])
     if type(action) is NativeBuildActionV1:

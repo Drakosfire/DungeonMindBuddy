@@ -3457,7 +3457,9 @@ class AgentConversationService:
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
                         authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked,
                         following_lexical_grant_id, _following_passage_grant_id)
-                    family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
+                    from .ranked_world import produce
+                    from .native_corpus import RankedWorldPassageV1
+                    family = ({produce: RankedWorldPassageV1, authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
                         observe_direct_sources_locked: NativeDirectSourceObservedV1,
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
                         observe_body_reads_locked: NativeBodyReadObservedV1}.get(native_source_materializer.producer)
@@ -4288,6 +4290,13 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_native_reference, event_id=event_id,
             authorization_event_id=authorization_event_id, materialize=materialize)
+
+    def observe_ranked_world(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, materialize):
+        from .ranked_world import produce
+        return self._append_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=produce, event_id=event_id, materialize=materialize)
 
     def observe_native_authored_source(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, reference_index, materialize):

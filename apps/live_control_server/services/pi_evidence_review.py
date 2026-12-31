@@ -199,6 +199,9 @@ class EvidenceReview:
         if limits.final_first_batch:
             self._within_limits(limits)
         self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
+        from .world_ranked import search
+        if search(adapter):
+            return None
         self.driver.finished = False
         return self.driver.prepare_rounds(**self.decision_options)
 

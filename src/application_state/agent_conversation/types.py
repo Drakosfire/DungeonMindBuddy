@@ -39,7 +39,7 @@ from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPage
 from graph_memory.ingestion.selection_context import NativeStatementSelectionV1
 from .native_statement_input import NativeStatementContextReceiptV1, NativeStatementWriterPolicyV1, NativeStatementWriterPolicyV2, NativeStatementInputEventV1
 from .native_statement_answer import NativeStatementCompletionV1
-from .native_corpus import (NativeCorpusAuthorityV1, NativeBodyCatalog, NativeBodySearchAuthorizedV1,
+from .native_corpus import (RankedWorldPassageV1, NativeCorpusAuthorityV1, NativeBodyCatalog, NativeBodySearchAuthorizedV1,
     NativeInitialSourceSearchAuthorizedV1 as NativeInitialSourceSearchAuthorizedV1,
     NativePlanRequestSearchAuthorizedV1 as NativePlanRequestSearchAuthorizedV1,
     NativeBodySearchObservedV1, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
@@ -2822,7 +2822,7 @@ class RetainedAuthoredContextV1(StrictModel):
 class RetainedNativeContextV1(StrictModel):
     # These are the original owner-validated records, never new acquisitions.
     catalog: NativeBodyCatalog
-    read: Annotated[NativeBodyReadObservedV1 | NativeDirectSourceObservedV1 | NativeAuthoredSourceReadV1, Field(discriminator="kind")]
+    read: Annotated[NativeBodyReadObservedV1 | NativeDirectSourceObservedV1 | NativeAuthoredSourceReadV1 | RankedWorldPassageV1, Field(discriminator="kind")]
     occurrences: tuple[RetainedContextOccurrenceV1, ...] = Field(min_length=1)
 
     @model_validator(mode="after")

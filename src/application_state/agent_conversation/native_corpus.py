@@ -858,6 +858,29 @@ def native_direct_source_handle(authority, source_artifact_id, source_revision_i
     return "native-direct-source:" + sha256(canonical(identity).encode()).hexdigest()
 
 
+class RankedWorldPassageV1(NativeBodyEvent):
+    """One Core result, in response order. An empty batch has a single null receipt."""
+    kind: Literal["ranked_world_passage_v1"] = "ranked_world_passage_v1"
+    settlement_id: UUID
+    incomplete: bool
+    query_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    rank: int = Field(ge=1, strict=True)
+    total: int = Field(ge=0, strict=True)
+    catalog: NativePublishedPassage | None
+    excerpt: NativeCorpusExcerptV1 | None
+
+    @model_validator(mode="after")
+    def bound_passage(self):
+        if not self.total:
+            if self.rank != 1 or self.catalog is not None or self.excerpt is not None:
+                raise ValueError("Empty Core search cannot contain evidence")
+        elif self.rank > self.total or self.catalog is None or self.excerpt is None:
+            raise ValueError("Unbound ranked passage")
+        else:
+            verify_published_recap_excerpt(self.catalog, self.excerpt)
+        return self
+
+
 class NativeAuthoredSourceReadV1(NativeBodyEvent):
     """A human-selected read; its retained input is the grant, never a provider vote."""
     kind: Literal['native_authored_source_read_v1'] = 'native_authored_source_read_v1'
@@ -875,7 +898,7 @@ class NativeBodyProviderIncludedV1(NativeBodyEvent):
     frame_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-NATIVE_BODY_EVENTS = (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1,
+NATIVE_BODY_EVENTS = (RankedWorldPassageV1, NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodyProviderIncludedV1, NativeAuthoredSourceReadV1,
     NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1)
 
@@ -1021,6 +1044,9 @@ def validate_native_body_events(execution):
             outcome = event.outcome
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             selection = event
+        elif isinstance(event, RankedWorldPassageV1):
+            if event.excerpt is not None:
+                reads[event.event_id] = event
         elif isinstance(event, NativeAuthoredSourceReadV1):
             if writer:
                 raise ValueError('Human source acquisition cannot follow the writer')
@@ -1165,14 +1191,14 @@ def validate_native_body_events(execution):
 def acquired_body_reads(execution):
     """All successful acquisitions, including those subsequently excluded."""
     return tuple(event for event in execution.events
-        if isinstance(event, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1)) and event.excerpt is not None)
+        if isinstance(event, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1, RankedWorldPassageV1)) and event.excerpt is not None)
 
 
 def acquired_body_catalogs(execution):
     catalogs = {catalog.catalog_sha256: catalog for event in execution.events
         if isinstance(event, NativeBodySearchObservedV1) for catalog in event.catalogs}
     catalogs.update({event.catalog.catalog_sha256: event.catalog for event in execution.events
-                    if isinstance(event, (NativeAuthoredSourceReadV1, NativeDirectSourceObservedV1))
+                    if isinstance(event, (NativeAuthoredSourceReadV1, NativeDirectSourceObservedV1, RankedWorldPassageV1))
                     and event.catalog is not None})
     return catalogs
 
@@ -1340,7 +1366,7 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
                 section.byte_start, section.byte_end, section.line_start, section.line_end)
         return read.byte_start <= section.byte_start and read.byte_end >= section.byte_end
 
-    return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
+    return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1, RankedWorldPassageV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
             passages and not current_selection_only and e.excerpt.selector_policy == 'native_full_document_v1'
@@ -1418,7 +1444,7 @@ def writer_passage_supports(execution, selector, *, catalogs=None):
         catalog = catalogs[read.excerpt.catalog_sha256]
         # A GM-selected World document already has an exact extent. Discovery
         # reads still require a selected passage or a verified short note.
-        if (_is_writer_passage(read, catalog)
+        if (type(read) is RankedWorldPassageV1 or _is_writer_passage(read, catalog)
                 or type(read) is NativeAuthoredSourceReadV1 and execution.policy.action.surface_id == "world"):
             supports.append(NativeBodySupport(selector(read), read, catalog))
     exact = {support.handle for support in supports}
@@ -1594,7 +1620,7 @@ def prove_body_writer_input(turn, authorization, raw, *, sequence, event_id):
 @dataclass(frozen=True)
 class NativeBodySupport:
     handle: str
-    read: NativeBodyReadObservedV1 | NativeAuthoredSourceReadV1
+    read: NativeBodyReadObservedV1 | NativeAuthoredSourceReadV1 | RankedWorldPassageV1
     catalog: NativeBodyCatalog
     selected_lines: tuple[int, int] | None = None
 
@@ -1773,7 +1799,8 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
 
 def body_input_partial(execution):
     from .authored_graph_references import WorldSourceUnavailableV1
-    return any(isinstance(event, WorldSourceUnavailableV1) or isinstance(event, NativeBodySearchObservedV1)
+    return any(isinstance(event, RankedWorldPassageV1) and (event.incomplete or not event.total)
+        or isinstance(event, WorldSourceUnavailableV1) or isinstance(event, NativeBodySearchObservedV1)
         and (event.unavailable_source_count > 0 or event.published_recaps_incomplete)
         or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
 

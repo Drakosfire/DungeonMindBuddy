@@ -60,6 +60,7 @@ class PlanSessionCommand(str, Enum):
     AUTHORED_GRANT = 'authorize_native_authored_reference'
     AUTHORED_OBSERVATION = 'observe_native_authored_reference'
     AUTHORED_SOURCE = 'observe_native_authored_source'
+    RANKED_WORLD = 'observe_ranked_world'
     BUILD_OPENING = 'authorize_build_opening_with_prompt'
     BUILD_QUERY_SETTLED = 'settle_build_native_query'
     BUILD_WORK = 'record_build_requested_work_resolution'

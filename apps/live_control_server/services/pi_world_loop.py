@@ -418,11 +418,14 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 binding = _bind(binding, completed.wire())
                 worker.reply(completed.wire(), "read", binding)
                 follow = reviewer.start(completed, event, opening.parent.capabilities)
-                try:
-                    binding, pending_read = await _serve_reads(
-                        worker, follow, binding, measure, reviewer, first=True)
-                finally:
-                    await follow.close()
+                if follow is None:
+                    pending_read = True
+                else:
+                    try:
+                        binding, pending_read = await _serve_reads(
+                            worker, follow, binding, measure, reviewer, first=True)
+                    finally:
+                        await follow.close()
                 projected = False
                 completed = await deliver(project)
                 if not projected or isinstance(completed, FirstRead):

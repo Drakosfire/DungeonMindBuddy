@@ -847,6 +847,17 @@ def validate_decision_phases(execution):
             writer = None
             retrieval_finished = False
             auth = outcome = selected = None
+        elif isinstance(event, t.RankedWorldPassageV1):
+            from .ranked_world import validate
+            if writer is not None or retrieval_finished or pending_sources:
+                raise ValueError("Unexpected World result")
+            if event.rank == 1:
+                validate(execution, event.sequence)
+            elif (not isinstance(events[event.sequence-1], t.RankedWorldPassageV1)
+                  or events[event.sequence-1].rank != event.rank-1):
+                raise ValueError("Missing preceding ranked World passage")
+            retrieval_finished = event.rank == max(1, event.total)
+            continue
         elif isinstance(event, NativeReadBatchConcludedV1):
             # Exact read closure joins the real query at context binding;
             # this phase owner checks the actual controller intent and order.

@@ -670,8 +670,9 @@ def native_read_event_ids(events):
     """One inclusion inventory for the current native writer."""
     return tuple(sorted((event.event_id for event in events if isinstance(event, (
         t.NativePlanStatementReadObservedV1, t.NativePlanAssertionReadObservedV1,
-        t.NativeBodyReadObservedV1, t.NativeAuthoredSourceReadV1, BuildAuthoredReferenceReadV2,
-        t.BuildPriorBodyEvidenceAdmittedV1))), key=str))
+        t.NativeBodyReadObservedV1, t.NativeAuthoredSourceReadV1, t.RankedWorldPassageV1, BuildAuthoredReferenceReadV2,
+        t.BuildPriorBodyEvidenceAdmittedV1))
+        and not (isinstance(event, t.RankedWorldPassageV1) and not event.total)), key=str))
 
 
 class NativeBuildQuerySettledV1(Strict):
@@ -853,7 +854,7 @@ SurfaceNativeEvent = Annotated[
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
     | NativePlaySourceStartedV1 | NativePlaySourceSettledV1 | WorldSessionRead | WorldSheetRead
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
-    | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
+    | t.RankedWorldPassageV1 | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
