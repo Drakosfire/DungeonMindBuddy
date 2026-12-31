@@ -492,7 +492,7 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "window_refresh", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
     cycle = mode in ("cycle", "cycle_v1", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
@@ -624,6 +624,76 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert compare_completed(binding=binding, subject="other") == ()
     assert compare() == (InputComparison(job.work_id, True, True),)
     assert len(calls) == 1
+    if mode == "catalog":
+        from application_state.ingest import reference_catalog
+        from application_state.ingest.reference_history import earlier_pages
+
+        monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+        monkeypatch.setattr(corpus_worker, "_manifest", original_manifest)
+        def capture(req):
+            calls.append(req)
+            text = req["input"].split("Current document\n")[1]
+            return response({"brief":"Fin", "assertions":[statement("A1", evidence=[text.split()[0]])]})
+
+        monkeypatch.setattr(corpus_worker, "respond", capture)
+
+        def add(label):
+            draft = pages.create_page(world_id=space, title=label, campaign_id=space,
+                require_processing_intent=True, metadata=pages.PageMetadata(document_class="lore"))
+            ident = str(draft.page.work_object_id)
+            ready, content = pages.commit_page(ident, label + " may be a ghost.\n", world_id=space,
+                expected_revision=draft.page.object_revision, expected_working_copy_revision=None)
+            reserved = document_readiness.request_processing(**{**request, "document_id":ident,
+                "request_id":uuid4(), "expected_revision":ready.page.object_revision,
+                "expected_content_sha256":content.content_sha256})
+            assert worker_entry.read_markdown_import(tmp_path, reserved)
+            return ident, reserved
+
+        a, first = add("First")
+        b, second = add("Second")
+        options = dict(world=space, subject="owner", binding=request["binding_token"],
+                       profile=corpus_worker.PROFILE)
+        catalog = [(b,second.work_id,[]),(a,first.work_id,[]),(doc,job.work_id,[b,a])]
+        with psycopg.connect(application_state_dsn) as conn:
+            with pytest.raises(ValueError,match="active binding"):
+                reference_catalog.install(conn, **{**options, "binding":"expired"}, entries=catalog)
+            with pytest.raises(ValueError,match="arrival order"):
+                reference_catalog.install(conn, **options, entries=list(reversed(catalog)))
+            with pytest.raises(ValueError,match="selection in arrival order"):
+                reference_catalog.install(conn, **options, entries=catalog[:2]+[(doc,job.work_id,[a,b])])
+            with pytest.raises(ValueError,match="Unverified"):
+                reference_catalog.install(conn, **options, entries=catalog[:2]+[(doc,-1,[])])
+            assert reference_catalog.selections(conn, **options) is None
+            reference_catalog.install(conn, **options, entries=catalog)
+            reference_catalog.install(conn, **options, entries=catalog)
+            with pytest.raises(ValueError,match="already installed"):
+                reference_catalog.install(conn, **options, entries=catalog[:2])
+        assert not earlier_pages(first,ops.get_operation(first.work_id),None)
+        op = ops.get_operation(job.work_id)
+        assert [r[0] for r in earlier_pages(job,op,None)] == [b,a]
+        assert [r[0] for r in earlier_pages(job,op,[a])] == [a]
+        assert not earlier_pages(job,op,[])
+        assert compare()[0] == InputComparison(job.work_id,False,False)
+        state = pages.snapshot_page(doc,world_id=space)
+        ready,content = pages.commit_page(doc,"Fin may be a ghost.\nNew text.\n",world_id=space,
+            expected_revision=state.page.object_revision,
+            expected_working_copy_revision=state.working_copy_revision)
+        new = document_readiness.request_processing(**{**request,"request_id":uuid4(),
+            "expected_revision":ready.page.object_revision,"expected_content_sha256":content.content_sha256})
+        assert worker_entry.read_markdown_import(tmp_path,new)
+        assert "Earlier documents\nW1.1 Second may be a ghost.\nW2.1 First may be a ghost." in calls[-1]["input"]
+        assert "Current document\nW3.1 Fin" in calls[-1]["input"]
+        assert compare()[-1] == InputComparison(new.work_id,True,True)
+        other, later = add("Later")
+        assert [r[0] for r in earlier_pages(later,ops.get_operation(later.work_id),None)] == [doc,a,b]
+        assert [r[0] for r in earlier_pages(new,ops.get_operation(new.work_id),None)] == [b,a]
+        state = pages.snapshot_page(b, world_id=space)
+        pages.commit_page(b,"No longer approved.\n",world_id=space,
+            expected_revision=state.page.object_revision,
+            expected_working_copy_revision=state.working_copy_revision)
+        assert [r[0] for r in earlier_pages(new,ops.get_operation(new.work_id),None)] == [a]
+        assert not earlier_pages(new,ops.get_operation(new.work_id),[b])
+        return
     if mode == "window_refresh":
         monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
         authorize_extra("Short enough to enter the request.")
