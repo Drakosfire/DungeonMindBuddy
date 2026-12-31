@@ -9,6 +9,7 @@ def test_outline_context_is_partial():
     assert orientation_text("# Heading\n\nLead\n\n## Next\n\nBody") == "Heading\nLead\nNext"
     assert orientation_text("# Title\n\n## Secrets\n\nPrivate body") == "Title\nSecrets"
     assert orientation_text("# Title\n\nPrivate body\n\n---") == "Title"
+    assert orientation_text("# Title\n\n> Intro\n\nLater body\n\nMore") == "Title"
     assert orientation_text("Unstructured body") == "Title only"
 
 
