@@ -614,3 +614,10 @@ Preserve the [campaign evidence and open contrasts](../Reports/REPORT-agent-inte
 ## Delivery discipline
 
 Use the [Think With Me scoring process](../../evals/think_with_me/assessment.md), [Conversation First agreement](ROADMAP-conversation-first.md#working-agreement-with-think-with-me) and [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md). Register comparisons before inference. Retain first attempts, independent reviews, replay evidence, regressions and unknowns. Link detailed reports from the current checkpoint. Keep the next user-visible outcome, owner and unresolved release gates here.
+
+### Creative Partnership BP1 · open-page orientation
+
+For World discussion on a pinned Build page or focused Adventure element, supply the authorized
+introduction and headings as background independently of corpus retrieval. Keep explicit saved
+reads, selected text, revisions and actions separate. Never use orientation as citation proof.
+Compare the isolated Elderwyld Build probe with the deployed release before rollout.

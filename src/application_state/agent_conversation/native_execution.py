@@ -441,6 +441,25 @@ class SavedDiscussionExcerpt(Strict):
             raise ValueError("Saved discussion excerpt changed its World or origin")
 
 
+def orientation_origin(execution):
+    """Ambient saved context never grants a source read, edit or citation."""
+    action = execution.policy.action
+    if action.surface_id != "world":
+        return None
+    intent = action.intent
+    origin = intent.origin_work
+    if (not origin or intent.working_text or intent.client_work_state != "none"
+            or intent.pending_scene or origin.text_selection or intent.surface_id not in ("build", "plan")
+            or (intent.surface_id == "plan" and not origin.playable_target)):
+        return None
+    choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
+    if not choices or any(e.world_action or e.preview_capability or e.graph_guidance
+                          or e.draft_origin or e.saved_origin or e.revision_response
+                          or e.revision_destination for e in choices):
+        return None
+    return intent.surface_id
+
+
 def requested_saved_origin(execution):
     if execution.policy.action.surface_id == "world":
         for event in execution.events:
@@ -1371,6 +1390,11 @@ class SurfaceNativeExecutionV1(Strict):
                         except ApplicationStateValidationError as exc:
                             raise ValueError("Invalid Adventure placement on writer") from exc
                     saved_origin = requested_saved_origin(prefix)
+                    if not saved_origin and event.discussion_saved is not None:
+                        saved_origin = orientation_origin(prefix)
+                        if (not isinstance(event.discussion_saved, SavedDiscussionExcerpt)
+                                or event.discussion_saved.focused_recap):
+                            raise ValueError("Page orientation cannot supply recap evidence")
                     if bool(saved_origin) != (event.discussion_saved is not None):
                         raise ValueError("Saved discussion text must match the preceding World choice")
                     if saved_origin:
