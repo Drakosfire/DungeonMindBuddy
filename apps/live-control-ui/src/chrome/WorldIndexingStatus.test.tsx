@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiFetch } from "../api/liveTransport";
-import { WorldIndexingStatus } from "./WorldIndexingStatus";
+import { useWorldIndexingStatus } from "./useWorldIndexingStatus";
 
 vi.mock("../api/liveTransport", () => ({ apiFetch: vi.fn() }));
 
@@ -17,18 +17,19 @@ it("refreshes after a save and clears the notice when indexing completes", async
     .mockResolvedValueOnce({ pending: true })
     .mockResolvedValueOnce({ pending: false });
 
-  await act(async () => { render(<WorldIndexingStatus worldId="river/world" />); });
-  expect(screen.queryByText("Indexing saved pages and recaps…")).toBeNull();
+  const {result} = renderHook(() => useWorldIndexingStatus("river/world", true, "owner"));
+  await act(async () => {});
+  expect(result.current).toBe(false);
   expect(read).toHaveBeenCalledWith(
     "/api/live/agent/worlds/river%2Fworld/search-publication",
     expect.objectContaining({ cache: "no-store" }),
   );
 
   await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
-  expect(screen.getByRole("status")).toHaveTextContent("Indexing saved pages and recaps…");
+  expect(result.current).toBe(true);
 
   await act(async () => vi.advanceTimersByTimeAsync(5_000));
-  expect(screen.queryByText("Indexing saved pages and recaps…")).toBeNull();
+  expect(result.current).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(read).toHaveBeenCalledTimes(3);
 });
@@ -39,18 +40,19 @@ it("discards a status read when leaving its World", async () => {
     .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }))
     .mockResolvedValueOnce({ pending: false });
 
-  const view = render(<WorldIndexingStatus worldId="river" />);
+  const {result, rerender} = renderHook(({worldId}) => useWorldIndexingStatus(worldId, true, "owner"),
+    {initialProps: {worldId: "river"}});
   const originalSignal = read.mock.calls[0]?.[1]?.signal;
-  await act(async () => view.rerender(<WorldIndexingStatus worldId="other" />));
+  await act(async () => rerender({worldId: "other"}));
   expect(originalSignal?.aborted).toBe(true);
   await act(async () => complete?.({ pending: true }));
-  expect(screen.queryByText("Indexing saved pages and recaps…")).toBeNull();
+  expect(result.current).toBe(false);
 });
 
 it("checks after saving without opening a local session on mount", async () => {
   const read = vi.mocked(apiFetch).mockResolvedValueOnce({ pending: true });
-  render(<WorldIndexingStatus worldId="river" checkOnMount={false} />);
+  const {result} = renderHook(() => useWorldIndexingStatus("river", false, null));
   expect(read).not.toHaveBeenCalled();
   await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
-  expect(screen.getByRole("status")).toHaveTextContent("Indexing saved pages and recaps…");
+  expect(result.current).toBe(true);
 });

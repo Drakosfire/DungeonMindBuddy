@@ -301,9 +301,3 @@
 .app-nav-world-context .app-world-selector__menu > button[aria-current=true] {
   box-shadow: inset 2px 0 var(--ui-accent-action);
 }
-
-.app-nav-indexing-status {
-  color: var(--buddy-text-muted, #adb6c4);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
