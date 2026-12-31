@@ -14,10 +14,11 @@ export function WorldLiveRetrieval({row}:{row:Row}) {
 
   const live = row.observation === "sending" && !row.preview?.trim();
   const open = choice ?? (live || inspecting);
-  return <details className="world-conversation-retrieval" data-conversation-progress="" open={open}
-    onFocus={()=>setInspecting(true)}
-    onBlur={event=>{if (!event.currentTarget.contains(event.relatedTarget)) setInspecting(false)}}>
+  return <details className="world-conversation-retrieval" data-conversation-progress="" open={open}>
     <summary onClick={event=>{event.preventDefault();setChoice(!open)}}>Retrieval trail</summary>
-    {open && <LiveRetrieval frames={frames} settled={!live} firstHopImmediately/>}
+    {open && <div onFocus={()=>setInspecting(true)}
+      onBlur={event=>{if (!event.currentTarget.contains(event.relatedTarget)) setInspecting(false)}}>
+      <LiveRetrieval frames={frames} settled={!live} firstHopImmediately/>
+    </div>}
   </details>;
 }
