@@ -492,9 +492,9 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "catalog", "window_refresh", "cycle", "cycle_v1", "legacy_repair", "legacy_safe", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
-    cycle = mode in ("cycle", "cycle_v1", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh")
+    cycle = mode in ("cycle", "cycle_v1", "legacy_repair", "legacy_safe", "repair", "repair_interrupted", "repair_unknown", "dependent_refresh", "title_refresh")
     if mode not in ("legacy_profile", "legacy_retry"):
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
         monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
@@ -584,7 +584,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert "Current document\nW2.1 Fin may be a ghost." in req["input"]
         if cycle:
             return response({"brief":"Fin", "assertions":[
-                statement("A1", evidence=["W2.1"], links=["A2"]),
+                statement("A1", evidence=["W2.1"], links=[] if mode=="legacy_safe" else ["A2"]),
                 statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
         if mode == "format_reuse":
             return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W2.2","W1.1"])]})
@@ -594,14 +594,14 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         from apps.live_control_server.integrations.worldkeeper import corpus_topology
         groups = corpus_topology._object_groups
         monkeypatch.setattr(corpus_topology, "_object_groups", lambda findings, limit: groups(findings, 2))
-        if mode == "cycle_v1":
+        if mode in ("cycle_v1","legacy_repair","legacy_safe"):
             run = str(ops.get_operation(job.work_id)["operation_id"])
             plan = corpus_worker.digest([corpus_worker.PROFILE, run, binding.binding_version, "expected"])
-            keys = [corpus_topology._key("corpus-batch-v1", [x], [y])
+            keys = [corpus_topology._key("corpus-batch-v1", [x], [] if mode=="legacy_safe" and x=="A1" else [y])
                     for x,y in (("A1","A2"), ("A2","A1"))]
             corpus_worker.journal.save_publication_assessment(job.work_id, plan, {
                 "layout":"topology-v1",
-                "keys":[prefix+k for prefix in ("objects:", "proposals:") for k in keys],
+                "keys":[prefix+k for prefix in ("objects:", "proposals:") for k in keys if not (mode=="legacy_safe" and prefix=="proposals:" and k==keys[0])],
                 "reviews":corpus_worker.editorial.digest({}),
             })
     with monkeypatch.context() as patch:
@@ -775,8 +775,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert history.assignment.disposition == "withdrawn" and history.assignment.identity is None
     if cycle:
         rows = list(read_publication_candidates(job.work_id).values())
-        assert len(rows)==4 and all(r.state=="published" for r in rows)
-        assert len([r for r in rows if r.candidate_id.startswith("proposals:")])==2
+        assert len(rows)==(3 if mode=="legacy_safe" else 4) and all(r.state=="published" for r in rows)
+        assert len([r for r in rows if r.candidate_id.startswith("proposals:")])==(1 if mode=="legacy_safe" else 2)
         from apps.live_control_server.services.automatic_record_identity import select
         reader = select(repo, worker.native.binding(space), None)
         ids = [obj["durable_object_id"] for r in rows for obj in r.payload["result"]["object_results"]]
@@ -799,10 +799,10 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     link_refs[a.subject_entity_id, a.value.entity_id] = set(a.metadata.evidence_ref_ids)
         assert {claims[x]: len(refs) for x, refs in summary_refs.items()} == {"A1": 1, "A2": 2}
         for x, meta, y in directed:
-            expected = summary_refs[x] | summary_refs[y] if meta["kind"] == "proposal" and mode!="cycle_v1" else summary_refs[x]
+            expected = summary_refs[x] | summary_refs[y] if meta["kind"] == "proposal" and mode not in ("cycle_v1","legacy_repair","legacy_safe") else summary_refs[x]
             assert link_refs[x,y] == expected
         assert sorted((claims[x], claims[y]) for x, meta, y in directed
-                      if meta["kind"] == "proposal") == [("A1","A2"), ("A2","A1")]
+                      if meta["kind"] == "proposal") == ([("A2","A1")] if mode=="legacy_safe" else [("A1","A2"), ("A2","A1")])
         assert sorted((claims[x], meta["role"], names[y]) for x, meta, y in directed
                       if meta["kind"] == "role") == [("A1","about","Fin"), ("A2","about","Ash")]
         assert set(snapshot.claims) == set(claims)
@@ -816,7 +816,34 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                         job, saved, ops.get_operation(job.work_id), snapshot=conn)
                 return corpus_worker.reader.read(active, earlier, respond=respond), owners
 
-        if mode in ("cycle", "dependent_refresh", "repair", "repair_interrupted", "repair_unknown"):
+        if mode in ("legacy_repair","legacy_safe"):
+            from apps.live_control_server.services import corpus_repair_publication as repair
+            from apps.live_control_server.integrations.worldkeeper.corpus_repair import comparison
+            op = ops.get_operation(job.work_id)
+            with pages.page_read_snapshot() as conn:
+                saved = pages.saved_page_in_transaction(conn,doc,world_id=space)
+                active, earlier, owners = corpus_worker._inputs(job,saved,op,snapshot=conn)
+            result = corpus_worker.reader.read(active,earlier,respond=fake)
+            known = {f.local_id:f for f in result.admission.findings}
+            ids_by_local = {v:k for k,v in claims.items()}
+            supplement = {}
+            for row in rows:
+                for locator,c in row.payload["assessment"]["corpus_roles_v1"]["claims"].items():
+                    f = known[c["local"]]
+                    supplement[locator] = dict(object=ids_by_local[f.local_id],
+                        fingerprint=c["fingerprint"], comparison=comparison(result,f),
+                        targets=[ids_by_local[t] for t in f.related])
+            scope = [job.work_id,str(op["operation_id"]),binding.binding_version,binding.native_world_id]
+            with psycopg.connect(application_state_dsn) as conn, conn.cursor() as cur:
+                with pytest.raises(ValueError,match="Missing verified"):
+                    repair._require_complete(cur,job.work_id,binding.binding_version,binding.native_world_id)
+            corpus_worker.journal.save_publication_assessment(job.work_id,repair.legacy_key(*scope),
+                dict(scope=scope,legacy_comparisons_v1=supplement))
+            with psycopg.connect(application_state_dsn) as conn, conn.cursor() as cur:
+                assert repair._require_complete(cur,job.work_id,binding.binding_version,binding.native_world_id)==supplement
+            with pytest.raises(ValueError,match="Mismatched legacy"):
+                repair._supplement(c,locator,"wrong-object",supplement,set())
+        if mode in ("cycle", "legacy_repair", "legacy_safe", "dependent_refresh", "repair", "repair_interrupted", "repair_unknown"):
             earlier_doc = str(page.document_id)
             before = pages.snapshot_page(earlier_doc, world_id=space)
             pages.commit_page(earlier_doc, "Earlier statement retracted.\n", world_id=space,
@@ -825,13 +852,52 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             assert set(graph().claims) == {fin.claim}
             _, remaining, _ = reader._subject(fin.claim)
             assert any(a.predicate == "dnd5e:summary" for a in remaining)
-            assert not any(a.predicate == "dnd5e:associated_with" and
-                           a.metadata.domain_metadata[0].payload["kind"] == "proposal"
-                           for a in remaining)
+            assert any(a.predicate == "dnd5e:associated_with" and
+                       a.metadata.domain_metadata[0].payload["kind"] == "proposal"
+                       for a in remaining) == (mode == "legacy_repair")
             with psycopg.connect(application_state_dsn) as conn:
                 gap, = evidence_gaps(conn, world=space, native_world=binding.native_world_id,
                                      version=binding.binding_version)
                 assert (gap.document, gap.sources, claims[gap.claim]) == (doc, (earlier_doc,), "A2")
+        if mode in ("legacy_repair","legacy_safe"):
+            from apps.live_control_server.services import corpus_repair_worker as scheduler
+            if mode == "legacy_safe":
+                monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+                monkeypatch.setenv("DMB_CORPUS_REPAIR_WORLD",space)
+                def updated_answer(req):
+                    assert "Earlier statement retracted" in req["input"]
+                    return response({"brief":"Fin","assertions":[
+                        statement("A1",evidence=["W2.1"]),
+                        statement("A2",evidence=["W2.2"],links=["A1"],entities=["Ash"],
+                                  proposition="Fin knows Ash.")]})
+                monkeypatch.setattr(corpus_worker,"respond",updated_answer)
+                assert scheduler.scan(tmp_path)==1
+                repaired=graph()
+                assert len(repaired.claims)==2 and set(repaired.claims)&set(claims)=={fin.claim}
+                assert repaired.identities==approved.identities
+                assert scheduler.scan(tmp_path)==0
+                return
+            with pages.page_read_snapshot() as conn:
+                saved = pages.saved_page_in_transaction(conn,doc,world_id=space)
+                active, earlier, owners = corpus_worker._inputs(job,saved,op,snapshot=conn)
+                with pytest.raises(ValueError,match="Legacy proposal"):
+                    repair.prior_snapshot(conn, worker.native.binding(space),job.work_id,
+                        active,earlier,owners,{gap.claim})
+            monkeypatch.setenv("DMB_CORPUS_READER","v1.1")
+            monkeypatch.setenv("DMB_CORPUS_REPAIR_WORLD",space)
+            previous=len(calls)
+            assert scheduler.scan(tmp_path)==0 and len(calls)==previous
+            # An incomplete supplement must not bypass the independent Core check.
+            with monkeypatch.context() as patch:
+                complete = repair._require_complete
+                def missing_targets(*args):
+                    return {k:dict(v,targets=[]) for k,v in complete(*args).items()}
+                patch.setattr(repair,"_require_complete",missing_targets)
+                current_job = scheduler.document_work.current_markdown_reader_work(space,job.source_id)
+                with pytest.raises(ValueError,match="Native relationship still points"):
+                    scheduler._process(tmp_path,current_job,worker.native.binding(space),{gap.claim})
+                assert len(calls) == previous
+            return
         if mode == "repair_unknown":
             from apps.live_control_server.services import corpus_repair_worker as scheduler
             monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
