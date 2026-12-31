@@ -883,6 +883,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             assert new_claim not in ids
             _, withdrawn, _ = current_reader._subject(gap.claim)
             assert not any(a.predicate == "dnd5e:summary" for a in withdrawn)
+            expected_support = set()
+            observed_support = []
             for x,y in ((fin.claim,new_claim),(new_claim,fin.claim)):
                 _, facts, _ = current_reader._subject(x)
                 links = [a for a in facts if a.predicate=="dnd5e:associated_with"
@@ -891,7 +893,17 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert len(links[0].metadata.evidence_ref_ids) == 2
                 summary, = (a for a in facts if a.predicate == "dnd5e:summary")
                 assert len(summary.metadata.evidence_ref_ids) == 1
-                assert set(summary.metadata.evidence_ref_ids) <= set(links[0].metadata.evidence_ref_ids)
+                expected_support.update(summary.metadata.evidence_ref_ids)
+                observed_support.append(set(links[0].metadata.evidence_ref_ids))
+                role, = (a.value.entity_id for a in facts if a.predicate=="dnd5e:associated_with"
+                         and a.metadata.domain_metadata[0].payload["kind"]=="role")
+                if x == fin.claim:
+                    assert names[role] == "Fin"
+                else:
+                    assert role not in ids
+                    _, role_facts, _ = current_reader._subject(role)
+                    assert [a.value.value for a in role_facts if a.predicate=="dnd5e:name"] == ["Ash"]
+            assert observed_support == [expected_support, expected_support]
             return
         if mode in ("dependent_refresh", "title_refresh"):
             from application_state.errors import ApplicationStateConflictError
