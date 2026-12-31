@@ -113,6 +113,8 @@ def saved_context(adapter, turn, surface, *, orientation=False):
         raise ValueError("Saved read differs from the original request")
     last = turn.graph_context_execution.events[-1]
     if type(last) in NATIVE_WRITER_TYPES:
+        if orientation and last.discussion_saved is None:
+            return None
         # An admitted request must replay the exact same bytes and scope.
         if last.discussion_saved != "unavailable":
             if adapter.authorize_saved_context(turn.world_id) is not None:

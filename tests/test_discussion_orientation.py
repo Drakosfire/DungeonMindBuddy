@@ -45,3 +45,6 @@ def test_missing_reader_leaves_discussion_alone():
     turn = NS(world_id="world", graph_context_execution=NS(policy=NS(action=NS(intent=intent)), events=[object()]))
     adapter = NS(request=NS(origin_work=origin, surface=NS(instance_id="instance")))
     assert saved_context(adapter, turn, "build", orientation=True) is None
+    from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
+    turn.graph_context_execution.events = [NativeWriterAuthorizedV1.model_construct(discussion_saved=None)]
+    assert saved_context(adapter, turn, "build", orientation=True) is None
