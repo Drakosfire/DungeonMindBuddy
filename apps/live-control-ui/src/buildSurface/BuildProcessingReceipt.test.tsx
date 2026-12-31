@@ -1,8 +1,8 @@
-import {act, cleanup, render, screen} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {setNativeGraphAccessToken} from "../api/liveTransport";
 import {assertExactRunHandoff, parseGraphReviewRunHandoff} from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
-import {ProcessingReceipt, receiptSummary} from "./BuildProcessingReceipt";
+import {ProcessingReceipt, ReceiptMenu, receiptSummary} from "./BuildProcessingReceipt";
 
 const worldId = "north";
 const documentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -239,4 +239,16 @@ it("shows saved outcomes while an independent current Graph read is pending",asy
   await tick(60000);
   expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps processing details available from the compact page-changed control", () => {
+  const mismatch = { key: "fixture", data: { ...data, revision: 1, current: null } } as Parameters<typeof ReceiptMenu>[0]["result"];
+  render(<ReceiptMenu {...props} label="Page changed" compactTrigger result={mismatch} />);
+  const trigger = screen.getByRole("button", {name: "Page changed"});
+  expect(trigger.closest(".build-receipt-menu")).toHaveClass("build-receipt-menu--compact");
+  fireEvent.click(trigger);
+  expect(screen.getByRole("dialog", {name: "Processing details"}))
+    .toHaveTextContent("Saved version differs from this page. Check your changes.");
+  fireEvent.keyDown(document, {key: "Escape"});
+  expect(screen.queryByRole("dialog", {name: "Processing details"})).toBeNull();
 });
