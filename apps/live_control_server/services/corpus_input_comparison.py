@@ -61,8 +61,8 @@ def compare_requests(work_id, active, prior, scope, attempt, original, archive):
     if len(archive) != (2 if active.recap else 1):
         return InputComparison(work_id, None, None)
     archive = archive.copy()
-    scopes = {entry.get("reuse_scope") for entry in archive.values()}
-    same = scopes == {scope} if None not in scopes else None
+    scopes = [entry.get("reuse_scope") for entry in archive.values()]
+    same = all(s == scope for s in scopes) if all(isinstance(s, str) for s in scopes) else None
 
     def replay(request):
         key = worker.digest([worker.PROFILE, str(attempt), original, request])
@@ -75,6 +75,10 @@ def compare_requests(work_id, active, prior, scope, attempt, original, archive):
         reader.read(active, prior, respond=replay)
     except _RequestChanged:
         return InputComparison(work_id, same, False)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+        # Old model payloads can be incompatible with current decoding or
+        # admission. Never treat an unreadable answer as a confirmed match.
+        return InputComparison(work_id, None, None)
     return InputComparison(work_id, same, not archive)
 
 

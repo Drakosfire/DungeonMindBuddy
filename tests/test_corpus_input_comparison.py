@@ -26,6 +26,13 @@ def test_recap_comparison_checks_both_requests_and_separates_scope():
     assert check(scope="new-owner") == result(1, False, True)
     assert check(history=page(1, "The ship sank."), scope="edited") == result(1, False, False)
     assert check(target=page(2, "New recap."), scope="edited") == result(1, False, False)
+    first = next(iter(archive.values()))
+    valid = first["response"]
+    for broken in (None, {}, {"status": "incomplete"}, response({"needs": "bad"})):
+        first["response"] = broken
+        assert check() == result(1, None, None)
+    first["response"] = valid
+    assert check() == result(1, True, True)
     for entry in archive.values():
         del entry["reuse_scope"]
     assert check() == result(1, None, True)
