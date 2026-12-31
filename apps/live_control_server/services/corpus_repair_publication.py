@@ -1,6 +1,7 @@
 """Recover one authorized repair from immutable packets, without re-extracting."""
 
 from dataclasses import asdict
+import re
 
 from fastapi.encoders import jsonable_encoder
 
@@ -51,6 +52,34 @@ def _require_complete(cur, work_id, version, space):
         raise ValueError("Incomplete prior publication")
 
 
+def _comparison_receipt(claim, document):
+    value = claim.get("comparison_v1")
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"active", "digest", "earlier"}
+        or not isinstance(value["digest"], str)
+        or not re.fullmatch("[0-9a-f]{64}", value["digest"])
+    ):
+        raise ValueError("Invalid comparison digest")
+    active, earlier = value["active"], value["earlier"]
+    expected = sorted([d, *pin] for d, pin in claim["pins"].items() if d != document)
+    if (
+        not isinstance(active, list)
+        or len(active) != 7
+        or active[2:5] != [document, *claim["pins"][document]]
+        or not isinstance(earlier, list)
+        or any(
+            not isinstance(p, list)
+            or len(p) != 3
+            or not all(isinstance(x, str) for x in p)
+            for p in earlier
+        )
+        or sorted(set(map(tuple, earlier))) != list(map(tuple, expected))
+    ):
+        raise ValueError("Inconsistent comparison pins")
+    return value
+
+
 def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
     """Caller owns the work and verifies native retirement before publication."""
     from .corpus_scope import scoped_batches
@@ -70,6 +99,16 @@ def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
         pins, scopes, batches = role_publication._snapshot(
             cur, a.world, space, version, a.document, work_id
         )
+        sources = {p.source for p in refreshed.passages.values()} | {a}
+        for s in sources:
+            pin = pins.get(s.document)
+            if (
+                not pin
+                or pin[:2] != [s.revision, s.digest]
+                or s.document not in owners
+                or scopes[s.document] != owners[s.document]
+            ):
+                raise ValueError("Stale refreshed source")
         gaps = role_publication._gaps(a.world, pins, scopes, batches)
         if not retired or {g.claim for g in gaps} != set(retired):
             raise ValueError("Stale repair gaps")
@@ -78,7 +117,7 @@ def plan_from_snapshot(conn, binding, work_id, refreshed, owners, retired):
                 local = claim["local"]
                 if local in prior or "comparison_v1" not in claim:
                     raise ValueError("Missing or ambiguous comparison receipt")
-                prior[local] = claim["comparison_v1"]
+                prior[local] = _comparison_receipt(claim, a.document)
             receipts.extend(
                 CommittedObjectResult(**r)
                 for r in objects

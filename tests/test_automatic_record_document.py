@@ -849,6 +849,16 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     return repair.plan_from_snapshot(conn, bound, job.work_id, result, owners, withdrawn)
             with pytest.raises(ValueError,match="Stale repair gaps"):
                 plan_after_edit(refreshed, {fin.claim})
+            stale_claim, = (claim for row in rows for claim in
+                row.payload["assessment"]["corpus_roles_v1"]["claims"].values()
+                if claim["local"] == "A2")
+            comparison = dict(stale_claim["comparison_v1"])
+            with pytest.raises(ValueError,match="comparison pins"):
+                repair._comparison_receipt(dict(stale_claim,comparison_v1=dict(
+                    comparison, earlier=[["fabricated","1","unknown"]])), doc)
+            comparison.pop("digest")
+            with pytest.raises(ValueError,match="comparison digest"):
+                repair._comparison_receipt(dict(stale_claim,comparison_v1=comparison),doc)
             plan = plan_after_edit(refreshed, {gap.claim})
             assert len(calls) == 1
             assert [r.durable_object_id for r in plan.retained] == [fin.claim]
@@ -938,6 +948,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 expected_revision=state.page.object_revision,
                 expected_working_copy_revision=state.working_copy_revision)
             assert set(graph().claims) == {fin.claim}
+            with pytest.raises(ValueError,match="Stale refreshed source"):
+                plan_after_edit(refreshed, {new_claim})
             latest, owners = read_window(edited)
             second = plan_after_edit(latest, {new_claim})
             identity, seal_key, _ = repair.publish_batches(
