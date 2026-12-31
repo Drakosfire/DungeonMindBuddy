@@ -78,7 +78,7 @@ def prepare_with_roles(
     else:
         if batch.key != local_id or not batch.findings:
             raise ValueError("Wrong corpus batch")
-        findings = batch.findings
+        findings = batch.findings + batch.targets
     active = result.active
     if (
         not fence.pages

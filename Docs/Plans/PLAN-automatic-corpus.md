@@ -571,3 +571,17 @@ Next, verify recovery on a changed-source database fixture. Reuse the existing
 revision and processing authorization boundaries. A stale dependency alone
 does not authorize another extraction. Check restoration, withdrawal, scope
 changes and retries before release.
+
+### Proposal evidence on new writes
+
+After #10409, a dependent claim may be withheld even while the claim
+referring to it remains supported. New topology-v2 jobs require the
+union of both endpoint evidence sets on each directed proposal. The
+individual claim and role facts keep their own evidence. Cross-batch
+proposals use an exact pair of saved object receipts and register both
+claims' spans under the same source fence. If the pair exceeds the span
+limit, hold that proposal at its original link index and retain each
+individually eligible claim. Existing topology-v1 plans resume with their
+original partition and source evidence. This does not backfill older
+links or schedule another extraction. Test with test_corpus_topology.py
+and the reserved corpus worker cycle case.
