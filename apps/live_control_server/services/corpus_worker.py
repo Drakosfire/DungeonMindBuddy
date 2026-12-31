@@ -229,11 +229,9 @@ def _read(work, operation, active, earlier, current, manifest, verify):
         if stored is None:
             if not dispatch:
                 raise ValueError("Unresolved extraction attempt")
+            reused = prior(request) if prior else None
             verify()
             if not current():
-                raise ValueError("Processing authority changed")
-            reused = prior(request) if prior else None
-            if prior and not current():
                 raise ValueError("Processing authority changed")
             stored = {"request": request, "reuse_scope": scope}
             if reused is None:

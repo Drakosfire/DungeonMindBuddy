@@ -571,6 +571,8 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             return response({"brief":"Fin", "assertions":[
                 statement("A1", evidence=["W2.1"], links=["A2"]),
                 statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"], proposition="Fin knows Ash.")]})
+        if mode == "format_reuse":
+            return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W2.2","W1.1"])]})
         return response({"brief":"Fin", "assertions":[statement("A1", evidence=["W2.1","W1.1"])]})
     monkeypatch.setattr(corpus_worker,"respond",fake)
     if cycle:
@@ -633,6 +635,16 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             "subject": "other" if mode == "subject_change" else "owner",
             "expected_content_sha256": revision.content_sha256})
         assert next_job.work_id != job.work_id
+        read = corpus_worker._read
+        def checked_read(*args):
+            result = read(*args)
+            span = result.passages["W2.2"]
+            # Saved pages canonicalize CRLF before admission.
+            assert span.source.digest == revision.content_sha256
+            assert span.start == len("Fin may be a ghost.\n")
+            assert revision.markdown.encode()[span.start:span.end] == b"Fin knows Ash."
+            return result
+        monkeypatch.setattr(corpus_worker, "_read", checked_read)
         assert worker_entry.read_markdown_import(tmp_path, next_job)
         assert len(calls) == (1 if mode == "format_reuse" else 2)
         link, = graph().roles.values()
@@ -997,3 +1009,27 @@ def test_corpus_event_placement(
             assert placement.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
         else:
             assert not placements
+
+
+def test_corpus_rechecks_history_after_reuse_miss(monkeypatch):
+    from apps.live_control_server.services import corpus_worker as corpus
+    from tests.test_corpus_reader import page
+
+    active, earlier = page(2), page(1)
+    invalidated = []
+    def miss(request):
+        invalidated.append(earlier.document)
+        return None
+
+    def verify():
+        if invalidated:
+            raise ValueError("Corpus history changed")
+
+    monkeypatch.setattr(corpus.operations, "begin", lambda *_: True)
+    monkeypatch.setattr(corpus.operations, "transition", lambda *_: None)
+    monkeypatch.setattr(corpus.journal, "read_publication_assessment", lambda *_: None)
+    monkeypatch.setattr(corpus, "_prior_reader", lambda *_: miss)
+    monkeypatch.setattr(corpus, "respond", lambda *_: pytest.fail("Dispatched withdrawn history"))
+    with pytest.raises(ValueError, match="Corpus history changed"):
+        corpus._read(SimpleNamespace(work_id=1), {"operation_id":"test", "state":"queued"},
+                     active, [earlier], lambda: True, {"sources":[[None]*6]*2}, verify)
