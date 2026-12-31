@@ -4,6 +4,7 @@ from dataclasses import asdict, replace
 from uuid import uuid5, NAMESPACE_URL
 
 from application_state.content import pages
+from application_state.ingest.reference_history import earlier_pages
 from application_state.ingest import processing_operation as operations
 from application_state.ingest import document_publication as journal
 from application_state.ingest.document_work import complete_document_work
@@ -67,6 +68,24 @@ def _inputs(work, saved, operation, pinned=None):
             number,
             work.is_recap,
             page.revision.markdown,
+        )
+
+    if not work.is_recap:
+        candidates = []
+        for doc, owner, revision, content_hash, markdown in earlier_pages(
+            work, operation, pinned
+        ):
+            owners[doc] = owner
+            candidates.append(
+                reader.Source(
+                    world, scope, doc, str(revision), content_hash, 1, False, markdown
+                )
+            )
+        active, earlier = reader.reference_window(source(saved, 1), candidates)
+        return (
+            active,
+            earlier,
+            {s.document: owners[s.document] for s in [active, *earlier]},
         )
 
     prior = {}

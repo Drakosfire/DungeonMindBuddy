@@ -264,3 +264,21 @@ def test_thematic_break_is_not_an_import_header_and_unclosed_metadata_stops_disp
     assert reader._lines(page(1, "---\nAda: The old bridge.\n---"))["1.2"].text == "Ada: The old bridge."
     with pytest.raises(ValueError, match="Unclosed source metadata"):
         reader.read(page(1, "---\nsource_class: hidden"), [], respond=lambda _: pytest.fail("sent"))
+
+
+def test_reference_window_compacts_aliases_and_replays_only_selected_pages():
+    inputs = [
+        page(1, "Retained", False),
+        page(2, "Ø" * 17000, False),
+        page(3, "Newest", False),
+    ]
+    target = page(4, recap=False)
+    active, selected = reader.reference_window(target, inputs)
+    assert [p.document for p in selected] == [inputs[0].document, inputs[2].document]
+    assert active.ordinal == 3
+    assert reader.reference_window(target, selected) == (active, selected)
+    history = reader._history(active, selected)
+    assert list(history) == ["W1.1", "W2.1"]
+    assert len(reader._section(history).encode()) <= reader.REFERENCE_HISTORY_BYTES
+    with pytest.raises(ValueError, match="Foreign"):
+        reader.reference_window(target, [replace(inputs[0], campaign="other")])

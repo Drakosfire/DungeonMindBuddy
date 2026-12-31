@@ -11,6 +11,18 @@ from .role_decisions import lock_binding, replay
 from .document_work import _CURRENT_INPUT
 
 
+def _supported(pin, current):
+    if current is None or pin[1] != current[1]:
+        return False
+    # Offline snapshots without a revision floor require exact pins.
+    if len(current) == 2:
+        return pin == current
+    # Metadata edits advance the object counter without replacing evidence.
+    revision = pin[0]
+    return (isinstance(revision, str) and revision.isascii() and revision.isdecimal()
+            and len(revision) <= 10 and (current[2] or 1) <= int(revision) <= int(current[0]))
+
+
 def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
     if manifest["document"] != document or (
         campaign is not None and manifest["campaign"] != campaign
@@ -30,7 +42,7 @@ def endpoints(world, document, campaign, manifest, receipts, pins, owners=None):
         c = claims[role["claim"]]
         if document not in c["pins"]:
             raise ValueError("No current source")
-        if any(pins.get(doc) != pin for doc, pin in c["pins"].items()):
+        if any(not _supported(pin, pins.get(doc)) for doc, pin in c["pins"].items()):
             continue
         scopes = {campaign} if campaign else set()
         if owners is not None:
@@ -62,19 +74,49 @@ def current_graph(conn, *, world, native_world, version, additions=()):
         lock_binding(cur, (world, native_world, version))
         cur.execute(
             f"""
-            WITH pins AS (
+            WITH readable AS (
+                SELECT world_id,source_id,revision_id,content_sha256,context_sha256,reader_version
+                FROM ingest.current_document_ingest_input WHERE world_id=%s
+                UNION ALL
+                -- Metadata-only revisions cannot authorize new processing. Reconstruct
+                -- the last authorized key (0251/0265) for completed receipts only.
+                SELECT t.world_id,t.source_id,t.revision_id,t.content_sha256,
+                       encode(sha256(convert_to(jsonb_build_array(
+                           t.target_sha256,m.ready_object_revision
+                       )::text,'UTF8')),'hex'),t.reader_version
+                FROM ingest.document_processing_target t
+                JOIN content.page_metadata m ON m.work_object_id=t.source_id
+                JOIN content.work_object w ON w.work_object_id=t.source_id
+                WHERE t.world_id=%s AND m.require_processing_intent
+                  AND t.binding_status='active'
+                  AND m.ready_object_revision<w.object_revision
+                  AND m.ready_object_revision>=coalesce(m.recap_source_revision_floor,1)
+                  AND m.ready_context_sha256=t.target_sha256
+                  AND NOT EXISTS (
+                      SELECT FROM workspace.purge_operation p
+                      WHERE p.world_id=t.world_id AND p.request->>'target_kind'='world'
+                  )
+            ), pins AS (
                 SELECT jsonb_object_agg(input.source_id::text,
-                    jsonb_build_array(p.object_revision::text,input.content_sha256)) AS pages,
+                    jsonb_build_array(p.object_revision::text,input.content_sha256,
+                        -- A legacy page without a cutoff may have reverted to old
+                        -- bytes. Require an exact pin if it has divergent history.
+                        coalesce(m.recap_source_revision_floor, CASE WHEN EXISTS (
+                            SELECT 1 FROM content.work_revision prior
+                            WHERE prior.work_object_id=p.work_object_id
+                              AND prior.content_sha256<>input.content_sha256
+                        ) THEN p.object_revision ELSE 1 END))) AS pages,
                     jsonb_object_agg(input.source_id::text,p.campaign_id) AS owners
-                FROM ingest.current_document_ingest_input input
+                FROM readable input
                 JOIN content.work_object p ON p.work_object_id=input.source_id
+                JOIN content.page_metadata m ON m.work_object_id=p.work_object_id
                 WHERE input.world_id=%s
             ), batches AS (
                 SELECT work.source_id::text,work.campaign_id,
                     c.payload->'assessment'->'corpus_roles_v1' AS manifest,
                     c.payload->'result'->'object_results' AS receipts
                 FROM ingest.document_revision_work work
-                JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
+                JOIN readable input ON {_CURRENT_INPUT}
                 JOIN ingest.document_publication_candidate c ON c.work_id=work.work_id
                 WHERE work.world_id=%s AND work.completed_at IS NOT NULL
                   AND c.binding_version=%s AND c.state='published'
@@ -85,7 +127,7 @@ def current_graph(conn, *, world, native_world, version, additions=()):
             SELECT pages,owners,(SELECT jsonb_agg(jsonb_build_array(source_id,campaign_id,manifest,receipts))
                 FROM batches) FROM pins
         """,
-            (world, world, version, native_world),
+            (world, world, world, world, version, native_world),
         )
         pins, owners, batches = cur.fetchone()
         edges = tuple(
