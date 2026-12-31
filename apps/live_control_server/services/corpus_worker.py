@@ -167,6 +167,53 @@ def _manifest(work, saved, operation):
     return active, earlier, owners, manifest, lambda: resolve(manifest)
 
 
+def _reuse_scope(active, earlier, manifest):
+    # Include even text hidden by the line filter. Only line endings and
+    # trailing blank lines can differ, and the actual request must match too.
+    return digest(
+        [
+            PROFILE,
+            active.world,
+            active.recap,
+            [
+                [
+                    s.document,
+                    s.ordinal,
+                    s.campaign,
+                    pin[5],
+                    digest(s.markdown.replace("\r\n", "\n").rstrip("\n")),
+                ]
+                for s, pin in zip([active, *earlier], manifest["sources"], strict=True)
+            ],
+        ]
+    )
+
+
+def _prior_reader(work_id, scope):
+    previous = operations.previous_completed(work_id)
+    if previous is None:
+        return None
+    prior_id, operation, attempt = previous
+    manifest = journal.read_publication_assessment(
+        prior_id, digest([PROFILE, str(operation), "sources"])
+    )
+    if not manifest or attempt != uuid5(NAMESPACE_URL, str(operation) + PROFILE):
+        return None
+
+    def read(request):
+        key = digest([PROFILE, str(attempt), manifest, request])
+        receipt = journal.read_publication_assessment(prior_id, key)
+        if (
+            receipt
+            and receipt.get("reuse_scope") == scope
+            and receipt.get("request") == request
+        ):
+            return prior_id, receipt["response"]
+        return None
+
+    return read
+
+
 def _read(work, operation, active, earlier, current, manifest, verify):
     attempt = uuid5(NAMESPACE_URL, str(operation["operation_id"]) + PROFILE)
     dispatch = operation["state"] == "queued" and operations.begin(
@@ -174,6 +221,7 @@ def _read(work, operation, active, earlier, current, manifest, verify):
     )
 
     def ask(request):
+        nonlocal prior
         if not current():
             raise ValueError("Saved page changed")
         key = digest([PROFILE, str(attempt), manifest, request])
@@ -184,11 +232,21 @@ def _read(work, operation, active, earlier, current, manifest, verify):
             verify()
             if not current():
                 raise ValueError("Processing authority changed")
-            stored = {"request": request, "response": respond(request)}
+            reused = prior(request) if prior else None
+            if prior and not current():
+                raise ValueError("Processing authority changed")
+            stored = {"request": request, "reuse_scope": scope}
+            if reused is None:
+                prior = None
+                stored["response"] = respond(request)
+            else:
+                stored["reused_work_id"], stored["response"] = reused
             journal.save_publication_assessment(work.work_id, key, stored)
         return stored["response"]
 
     try:
+        scope = _reuse_scope(active, earlier, manifest)
+        prior = _prior_reader(work.work_id, scope) if dispatch else None
         return reader.read(active, earlier, respond=ask)
     except Exception:
         operations.transition(work.work_id, "unknown")

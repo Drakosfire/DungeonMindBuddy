@@ -492,7 +492,7 @@ def _claim_pages(tmp_path, monkeypatch, native_core_dsn, *, timeline_campaign=No
     return first, latest, fence, repo
 
 
-@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
+@pytest.mark.parametrize("mode", ["legacy_profile", "legacy_retry", "single", "cycle", "cycle_v1", "format_reuse", "text_change", "subject_change", "earlier_edit", "restore_bytes", "visibility", "earlier_restore", "review_journal", "archive"])
 def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, mode):
     cycle = mode in ("cycle", "cycle_v1")
     if mode not in ("legacy_profile", "legacy_retry"):
@@ -618,6 +618,27 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     assert len(snapshot.roles) == (2 if cycle else 1)
     fin = next(link.endpoint for link in snapshot.roles.values()
                if link.endpoint.occurrence.surface == "Fin")
+    if mode in ("format_reuse", "text_change", "subject_change"):
+        monkeypatch.setattr(corpus_worker, "_manifest", original_manifest)
+        monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+        before = pages.snapshot_page(doc, world_id=space)
+        text = "Fin may be a ghost.\r\nFin knows Ash.\r\n\r\n"
+        if mode == "text_change":
+            text += "A new arrival.\n"
+        updated, revision = pages.commit_page(
+            doc, text, world_id=space, expected_revision=before.page.object_revision,
+            expected_working_copy_revision=before.working_copy_revision)
+        next_job = document_readiness.request_processing(**{
+            **request, "request_id": uuid4(), "expected_revision": updated.page.object_revision,
+            "subject": "other" if mode == "subject_change" else "owner",
+            "expected_content_sha256": revision.content_sha256})
+        assert next_job.work_id != job.work_id
+        assert worker_entry.read_markdown_import(tmp_path, next_job)
+        assert len(calls) == (1 if mode == "format_reuse" else 2)
+        link, = graph().roles.values()
+        assert link.endpoint.text == fin.text
+        assert set(link.endpoint.evidence) - set(fin.evidence)
+        return
     decision = Decision("test-fin",fin.occurrence,"entity/Fin","review")
     approved = graph(decision)
     assert graph() == approved
