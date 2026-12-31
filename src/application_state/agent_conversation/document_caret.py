@@ -41,7 +41,8 @@ class SavedBuildTarget:
                 != (str(page.document_id), page.object_revision, page.content_sha256)
                 or (basis.world_id, basis.document_id, basis.registry_revision, basis.content_sha256)
                 != (page.world_id, pin.object_id, pin.expected_revision, pin.expected_content_sha256)
-                or basis.selection is not None or not same_body
+                or (basis.selection is not None and not isinstance(self, OpenPageInsertion))
+                or not same_body
                 or page.content_sha256 != sha256_utf8(markdown) or leading_yaml(markdown)):
             raise Conflict("Build edit requires the exact saved Build draft")
 

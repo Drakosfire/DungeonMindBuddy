@@ -139,7 +139,7 @@ async def command(adapter, turn, args, context, matches, *, action):
     try:
         pin = placement._basis(adapter, turn, intent=intent)
         stage = "Editor capture failed"
-        captured = await placement._capture(adapter, turn, pin)
+        captured = await placement._capture(adapter, turn, pin, saved_boundary=inserting)
         if not captured:
             return reject("No matching editor snapshot returned",
                           "I couldn’t verify the open editor. Keep the saved page open and try again. Nothing changed.")
