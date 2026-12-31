@@ -221,7 +221,8 @@ def _project_loose_end_reply(request, message):
 
 
 def _project_selected_passages(request, rows):
-    if request.headers.get("x-buddy-selected-passage") != "1":
+    formats = {item.strip() for item in request.headers.get("accept", "").split(",")}
+    if "application/vnd.buddy.selected-passage-v1+json" not in formats:
         for row in rows:
             row.pop("selected_passage", None)
 
