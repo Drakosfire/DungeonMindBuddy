@@ -772,3 +772,15 @@ relationship to a retired endpoint. Unreviewed original holds continue to
 block automatic processing. The database cases legacy_safe and legacy_repair
 exercise opposite directions of dependency, with missing and mismatched
 receipts covered before the edit.
+
+### Occurrence-specific World evidence
+
+An authorized reviewer may set both world_decision and world_anchor to
+cite a single active World witness while preserving the campaign anchor.
+Use RoleGraph.world_role_pairs(campaign=...) in an authorized snapshot.
+Each pair identifies just the reviewed campaign role and its World witness.
+Neither identity expands through these pairs. Supersede the local decision
+without both fields to unlink it. Existing world_decision-only reviews
+retain the same-anchor identity-wide behavior. Deploy compatible readers
+before writing the new field and restore the prior journal before reverting
+to older readers. See tests/test_role_graph.py.

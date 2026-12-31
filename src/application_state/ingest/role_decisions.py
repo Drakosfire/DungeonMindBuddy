@@ -83,6 +83,8 @@ def replay(conn, *, world, native_world, version, current, additions=(), endpoin
             entries = []
             for identifier, d in pending.items():
                 body = asdict(d)
+                if d.world_anchor is None:
+                    del body["world_anchor"]
                 del body["identifier"]
                 entries.append((identifier, Jsonb(body)))
             cur.executemany(
