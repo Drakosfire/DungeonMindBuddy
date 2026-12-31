@@ -210,3 +210,69 @@ def test_shared_spelling_preserves_distinct_people_and_evidence():
     assert not graph.mentioned_by
     assert project(edges, resolve(rows, ())).surfaces == graph.surfaces
     assert project(edges[1:], resolve(rows[1:], ())).surfaces["w", "c", "Mayor"] == edges[1:2]
+
+
+def test_occurrence_world_review_preserves_local_peers_without_extending_authority():
+    w = Occurrence(RoleKey("book", "1", "about", 0), "world", None, "w", "Fin")
+    a = replace(w, campaign="one", fingerprint="a", surface="Sheriff")
+    b = replace(a, key=replace(a.key, document="later"), fingerprint="b")
+    os = (w, a, b)
+    es = [
+        Endpoint("c" + o.fingerprint, "r" + o.fingerprint, o, ("source",)) for o in os
+    ]
+    pub = Decision("pub", w, "Fin", "seed")
+    local = Decision("a", a, "office", "town")
+    peer = Decision("b", b, "office", "town")
+    review = Decision("link", a, "office", "named episode", ("a",), "pub", "Fin")
+
+    def view(*extra, link=review, current=os):
+        return project(
+            [e for e in es if e.occurrence in current],
+            resolve(current, (link, pub, peer, local, *extra)),
+        )
+
+    g = view()
+    assert g.world_role_pairs(campaign="one") == ((g.roles["ra"], g.roles["rw"]),)
+    assert not g.world_role_pairs(campaign="two")
+    assert not g.world_role_pairs(campaign=None)
+    for identity, links in g.identities.items():
+        assert g.related_roles(identity, campaign="one") == links
+    assert len(g.identities["world", "one", "office"]) == 2
+    for h in (
+        view(current=(a, b)),
+        view(current=(w, b)),
+        view(Decision("undo", a, "office", "unlink", ("link",))),
+        view(Decision("withdraw", w, None, "withdraw", ("pub",))),
+        view(replace(local, identifier="fork")),
+    ):
+        assert not h.world_role_pairs(campaign="one")
+    for invalid in (
+        replace(review, world_anchor=None),
+        replace(review, world_anchor="other"),
+        replace(review, world_decision=None),
+    ):
+        with pytest.raises(ValueError, match="World reference"):
+            view(link=invalid)
+
+
+def test_same_anchor_occurrence_review_does_not_expand_either_group():
+    w = Occurrence(RoleKey("book", "1", "about", 0), "world", None, "w", "Fin")
+    peer = replace(w, key=replace(w.key, local_id="2"), fingerprint="other")
+    a = replace(w, campaign="one", fingerprint="a")
+    b = replace(peer, campaign="one", fingerprint="b")
+    rows = (w, peer, a, b)
+    endpoints = [
+        Endpoint("c" + o.fingerprint, "r" + o.fingerprint, o, ("source",))
+        for o in rows
+    ]
+    decisions = [
+        Decision("pub", w, "Fin", "seed"),
+        Decision("other", peer, "Fin", "book"),
+        Decision("a", a, "Fin", "named episode", (), "pub", "Fin"),
+        Decision("b", b, "Fin", "later"),
+    ]
+    g = project(endpoints, resolve(rows, decisions))
+    assert g.world_role_pairs(campaign="one") == ((g.roles["ra"], g.roles["rw"]),)
+    for identity, links in g.identities.items():
+        assert len(links) == 2
+        assert g.related_roles(identity, campaign="one") == links

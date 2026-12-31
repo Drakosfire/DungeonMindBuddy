@@ -105,6 +105,34 @@ class RoleGraph:
 
     review_candidates: Mapping[str, RoleCandidate]
 
+    def world_role_pairs(self, *, campaign):
+        """Explicit occurrence-only reviews within an authorized campaign.
+
+        Each pair is the local link and its exact World witness. No peer
+        expansion on either side. Legacy identity-wide reviews stay separate.
+        """
+        if not campaign:
+            return ()
+        witnesses = {
+            (world, anchor, head): link
+            for (world, scope, anchor), links in self.identities.items()
+            if scope is None
+            for link in links
+            for head in link.assignment.active_decisions
+        }
+        pairs = []
+        for (world, scope, _), links in self.identities.items():
+            if scope != campaign:
+                continue
+            for link in links:
+                a = link.assignment
+                if a.world_anchor is None:
+                    continue
+                witness = witnesses.get((world, a.world_anchor, a.world_decision))
+                if witness is not None:
+                    pairs.append((link, witness))
+        return tuple(pairs)
+
     def related_roles(self, identity, *, campaign):
         """One authorized campaign plus World roles. No transitive scope hops.
 
@@ -119,7 +147,10 @@ class RoleGraph:
             return local
         left = self.identities.get((world, campaign, anchor), ())
         right = self.identities.get((world, None, anchor), ())
-        if not any(link.assignment.world_decision for link in left):
+        if not any(
+            link.assignment.world_decision and link.assignment.world_anchor is None
+            for link in left
+        ):
             return local
         return left + right
 
