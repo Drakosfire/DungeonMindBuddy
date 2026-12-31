@@ -11,6 +11,7 @@ import re
 from types import MappingProxyType
 from typing import Mapping
 
+from .role_candidates import RoleCandidate, candidates
 from .identity import Assignment, Occurrence, SPAN_FIELDS, SUBJECT_FIELDS
 
 
@@ -102,6 +103,8 @@ class RoleGraph:
     # Exact whole-field text only. No identity, participant or World inference.
     surfaces: Mapping[tuple[str, str | None, str], tuple[Endpoint, ...]]
 
+    review_candidates: Mapping[str, RoleCandidate]
+
     def related_roles(self, identity, *, campaign):
         """One authorized campaign plus World roles. No transitive scope hops.
 
@@ -151,7 +154,7 @@ def reviewable(endpoints):
         yield from parts(e.occurrence)
 
 
-def project(endpoints, assignments) -> RoleGraph:
+def project(endpoints, assignments, *, recaps=None) -> RoleGraph:
     """Join by full occurrence proof, never by a role label or assignment order."""
     endpoints = tuple(endpoints)
     remaining = {}
@@ -244,4 +247,5 @@ def project(endpoints, assignments) -> RoleGraph:
         freeze(mentioned_by),
         freeze(identities),
         freeze(surfaces),
+        candidates(roles, recaps or {}),
     )
