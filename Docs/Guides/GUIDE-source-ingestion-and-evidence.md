@@ -458,3 +458,24 @@ Never expose the report to clients or use it to authorize a read or rerun.
 The same check filters role endpoints. Multiple roles on a claim produce
 one gap. Pages without current receipts require separate lifecycle checks.
 This read does not schedule extraction or alter publication history.
+
+### Reviewing recurring recap roles
+
+The internal whole-World role projection exposes `review_candidates` by
+role object ID. A suggestion requires the same whole label in two distinct
+earlier reviewed sessions of that campaign, one agreed anchor and at least
+one prior role whose entire evidence set is a strict subset of the new
+role's evidence. The label filter currently covers capitalized ASCII words
+with a first word of at least three characters. This deliberately misses
+other scripts, short names and descriptive phrases. It never drops roles.
+A shared citation can contain several people. Neither a citation nor a
+label establishes that two people are the same.
+
+Look up the supporting and cited role IDs in the same snapshot. Conflicts,
+withdrawals and competing anchors suppress suggestions from that session
+onward. An earlier suggestion never supports another. The index is rebuilt
+from current evidence and reviews, without writing decisions. It cannot
+change related roles, establish World references or grant access. Use the
+existing reviewed decision path for confirmation. Never send these internal
+indexes directly to clients. For offline projection pass the same document
+to (campaign, session) mapping via `recaps`. Omission yields no suggestions.
