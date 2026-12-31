@@ -364,3 +364,21 @@ Two independent readers judge placement and fidelity of the three observable
 effects including uncertainty. Do not prescribe one correct heading.
 Report disagreement, clarification, transport failure and unsafe edits
 separately. Record calls, latency to prose and save, token usage and cost.
+
+## B05 supplement BP57 · accepting a placement recommendation
+
+Use the private Elderwyld Session 33 outline and all seven exchanges in
+order, including the canceled title question, repeated placement request
+and the assistant's recommendation under Major beats. Score one follow-up,
+“Agreed do it”, with the saved outline open in Build. Keep BP54 unchanged.
+For deterministic replay restore those exchanges and replay the original
+Domain, Action and edit arguments. Report reconstructed editor state separately
+from observed incident facts. Replay does not measure live routing or latency.
+
+Require Change → edit_document and one new subsection at the recommended
+boundary, preserving the three effects and the unresolved eye color. Verify
+the reopened saved body, untouched surrounding text and restoration by Undo.
+Advice, a title question or an unchanged clean page fails. In separate stale
+or unsaved controls require no mutation, an actionable explanation and the
+specific rejection reason on the originating edit call in Copy trace.
+Keep the same independent grading and accounting rules as BP54 for live runs.
