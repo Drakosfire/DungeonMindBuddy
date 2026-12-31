@@ -1,3 +1,7 @@
+import {Editor} from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import {BuildSelectionTools} from "../buildSurface/BuildEditorToolsPanel";
+import {WorldConversationDock} from "./WorldConversationDock";
 import {StrictMode} from "react";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from "vitest";
@@ -36,7 +40,7 @@ function response(request:DiscussionRequest, sequence:number) {
     conversation:{conversation_id:id}, answer:{text:answer},
     saved_turn:{schema:"dmb_saved_turn_v1",turn_id:turn,trace_ref:{turn_id:turn},client_thread_id:key,
       client_turn_id:key,world_id:world,conversation_id:id,sequence,revision:2,status:"completed",
-      user_text:message,assistant_text:answer,idempotency_key:crypto.randomUUID(),attachments:[],
+      user_text:message,assistant_text:answer,idempotency_key:crypto.randomUUID(),attachments:[] as {kind:string;value:unknown}[],
       provenance:{world_id:world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}}};
 }
@@ -1485,4 +1489,48 @@ it("keeps an unseen restored key out of the transcript and recovers a late reply
   send("Next question");
   await screen.findByText("Answer 2");
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+it("sends a frozen Build selection into the active World chat and opens its saved reply only on request", async () => {
+  const editable = document.createElement("div");
+  document.body.append(editable);
+  const editor = new Editor({element:editable,extensions:[StarterKit],content:"<p>Before. Anchor <strong>phrase</strong>.</p><p>After.</p>"});
+  onTestFinished(()=>{editor.destroy();editable.remove();});
+  const passage={title:"Fixture page",text:"Anchor phrase"};
+  editor.commands.setTextSelection({from:9,to:22});
+  vi.spyOn(editor.view,"coordsAtPos").mockReturnValue({left:20,top:100,bottom:124,right:20});
+
+  let finish!:()=>void;
+  post.mockImplementationOnce(request=>new Promise(resolve=>{
+    finish=()=>{
+      const complete=response(request,1);
+      complete.saved_turn.attachments.push({kind:"selected_passage",value:passage});
+      resolve(complete);
+    };
+  }));
+
+  render(<WorldRegistrationProvider worldId={world}><WorldConversationDock available reader={
+    <BuildSelectionTools editor={editor} title={passage.title} world={world}/>
+  }><Mounted surface={initial}/></WorldConversationDock></WorldRegistrationProvider>);
+  fireEvent.keyDown(editor.view.dom,{key:"F10",shiftKey:true});
+  fireEvent.click(screen.getByRole("menuitem",{name:"Chat about selection"}));
+  expect(screen.getByLabelText("Attached selection")).toHaveTextContent(passage.text);
+  editor.commands.setTextSelection(1);
+  fireEvent.change(screen.getByRole("textbox",{name:"Chat about selection"}),{target:{value:"What happens next?"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+
+  await screen.findByText("Buddy is replying…");
+  expect(screen.getByRole("button",{name:"Open conversation"})).toHaveAttribute("aria-expanded","false");
+  expect(post.mock.calls[0][0]).toMatchObject({
+    message:"What happens next?",primary_work:null,
+    working_text:{title:passage.title,text:"",selection:passage.text,truncated:false},
+    conversation_baseline:{expected_active_conversation_id:id},
+  });
+  await act(async ()=>finish());
+  const ready=await screen.findByRole("button",{name:"Reply ready"});
+  expect(screen.queryByRole("region",{name:"Message history"})).toBeNull();
+  fireEvent.click(ready);
+  expect(await screen.findByText("Answer 1")).toBeVisible();
+  fireEvent.click(screen.getByText("Selected passage · Fixture page"));
+  expect(screen.getByText(passage.text)).toBeVisible();
 });

@@ -220,6 +220,12 @@ def _project_loose_end_reply(request, message):
         message.pop("user_question")
 
 
+def _project_selected_passages(request, rows):
+    if request.headers.get("x-buddy-selected-passage") != "1":
+        for row in rows:
+            row.pop("selected_passage", None)
+
+
 @router.get("/active/messages")
 def active_messages(
     world_id: str,
@@ -270,6 +276,7 @@ def active_messages(
             message.pop("build_chat_only", None)
     for message in page["messages"]:
         _project_loose_end_reply(request, message)
+    _project_selected_passages(request, page["messages"])
     if timing is not None:
         timing.rows = len(page["messages"])
 
@@ -315,8 +322,10 @@ def messages(
     before_sequence: int | None = Query(None, gt=0),
 ):
     world = scope(request, world_id, {"limit", "before_sequence"})
-    return call(library.read_messages, world, conversation_id, limit=limit, before_sequence=before_sequence,
+    page = call(library.read_messages, world, conversation_id, limit=limit, before_sequence=before_sequence,
                 statement_authorizer=_statement_authorizer(request, world))
+    _project_selected_passages(request, page["messages"])
+    return page
 
 
 @router.get("/{conversation_id}/turns")
@@ -348,6 +357,7 @@ def turns(
         statement_authorizer=_statement_authorizer(request, world),
     )
 
+    _project_selected_passages(request, page["turns"])
     if view is None:
         return page
     encoded = json.dumps(page, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
