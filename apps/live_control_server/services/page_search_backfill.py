@@ -71,7 +71,7 @@ def _sweep(root, world_id, authorize, stopped):
             publish = publish_pending_recap if is_recap else publish_pending_page
             operation = "recap_search_publication" if is_recap else "page_search_publication"
             try:
-                with observe_memory(operation, fields=lambda: {"generation": work.generation}):
+                with observe_memory(operation, fields=lambda generation=work.generation: {"generation": generation}):
                     published = publish(root, work, authorize_world=authorize)
                 if world_id is not None:
                     authorize(world_id)
