@@ -845,7 +845,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 assert "Earlier statement retracted." in req["input"]
                 return response({"brief":"Fin", "assertions":[
                     statement("A1", evidence=["W2.1"], links=["A2"]),
-                    statement("A2", evidence=["W2.2"], links=["A1"], entities=["Ash"],
+                    statement("A2", evidence=["W2.2","W1.1"], links=["A1"], entities=["Ash"],
                               proposition="Fin knows Ash.")]})
 
             refreshed, owners = read_window(edited)
@@ -862,20 +862,37 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
             def authorize(world, space_id=None):
                 assert world == space and space_id in (None,binding.native_world_id)
 
-            for batch in plan.batches:
-                fence = corpus_worker.batch_fence(
-                    tmp_path, bound, refreshed, batch.aliases, owners, {}, authorize)
-                op = str(uuid4())
-                parent, packet, _ = corpus_worker.corpus_claim_writer.prepare_with_roles(
-                    repo, fence, refreshed, batch.key, op, batch=batch, receipts=tuple(receipts))
-                commit = corpus_worker.document.commit
-                args = (repo, bound, parent, packet)
-                producer = corpus_worker.commit.PRODUCER
-                assert commit(*args, None, producer, op, recover_only=True) is None
-                published = commit(*args, fence, producer, op)
-                recovered = commit(*args, None, producer, op, recover_only=True)
-                assert recovered == published
-                receipts.extend(recovered.object_results)
+            from apps.live_control_server.services import corpus_repair_publication as repair
+            args = (tmp_path, repo, bound, job.work_id, plan, refreshed, owners, authorize, {gap.claim})
+            source_pins, lines = repair._passage_pins(refreshed.passages)
+            assert len(source_pins) == 2 and len(lines) == 3
+            assert lines["W2.1"][0] == lines["W2.2"][0] == doc
+            assert refreshed.active.markdown not in repr(source_pins)
+            real_commit = repair.document.commit
+            lost = set()
+
+            def lose_reply(*params, **kw):
+                result = real_commit(*params, **kw)
+                if not kw.get("recover_only"):
+                    assert params[-1] not in lost
+                    lost.add(params[-1])
+                    raise ConnectionError("lost repair receipt")
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(repair.document, "commit", lose_reply)
+                for i in range(3):
+                    with pytest.raises(ConnectionError, match="lost repair"):
+                        repair.publish_batches(*args)
+                    assert len(lost) == i + 1
+                    assert graph().claims.keys() == {fin.claim}
+                def unavailable(*args, **kwargs):
+                    pytest.fail("Recovery must not readmit a source")
+                patch.setattr(repair, "batch_fence", unavailable)
+                identity, seal_key, additions = repair.publish_batches(*args)
+                assert repair.publish_batches(*args) == (identity, seal_key, additions)
+            receipts.extend(corpus_worker.CommittedObjectResult(**r)
+                            for _, objects in additions for r in objects)
             current_reader = select(repo, bound, None)
             new_claim, = (r.durable_object_id for r in receipts
                           if r.client_op_id == next(old.client_op_id for old in prior_receipts
@@ -890,9 +907,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                 links = [a for a in facts if a.predicate=="dnd5e:associated_with"
                          and a.metadata.domain_metadata[0].payload["kind"]=="proposal"]
                 assert [a.value.entity_id for a in links] == [y]
-                assert len(links[0].metadata.evidence_ref_ids) == 2
+                assert len(links[0].metadata.evidence_ref_ids) == 3
                 summary, = (a for a in facts if a.predicate == "dnd5e:summary")
-                assert len(summary.metadata.evidence_ref_ids) == 1
+                assert len(summary.metadata.evidence_ref_ids) == (1 if x == fin.claim else 2)
                 expected_support.update(summary.metadata.evidence_ref_ids)
                 observed_support.append(set(links[0].metadata.evidence_ref_ids))
                 role, = (a.value.entity_id for a in facts if a.predicate=="dnd5e:associated_with"
@@ -904,6 +921,52 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     _, role_facts, _ = current_reader._subject(role)
                     assert [a.value.value for a in role_facts if a.predicate=="dnd5e:name"] == ["Ash"]
             assert observed_support == [expected_support, expected_support]
+            from application_state.ingest.role_publication import finish_repair
+            def finish(key=seal_key):
+                with psycopg.connect(application_state_dsn) as conn:
+                    finish_repair(conn, world=space, native_world=binding.native_world_id,
+                        version=binding.binding_version, document=doc, work_id=job.work_id,
+                        identity=identity, seal_key=key)
+            with pytest.raises(ValueError, match="Missing completed repair"):
+                finish("0"*64)
+            assert set(graph().claims) == {fin.claim}
+            finish()
+            repaired = graph()
+            assert set(repaired.claims) == {fin.claim,new_claim}
+            assert repaired.identities == approved.identities
+            finish()
+            assert graph() == repaired
+            with psycopg.connect(application_state_dsn) as conn:
+                assert not evidence_gaps(conn, world=space,native_world=binding.native_world_id,
+                                         version=binding.binding_version)
+            state = pages.snapshot_page(earlier_doc, world_id=space)
+            pages.commit_page(earlier_doc,"Earlier statement retracted. Again.\n",world_id=space,
+                expected_revision=state.page.object_revision,
+                expected_working_copy_revision=state.working_copy_revision)
+            assert set(graph().claims) == {fin.claim}
+            latest, owners = read_window(edited)
+            second = repair_batches(refreshed, latest, space=binding.native_world_id,
+                receipts=tuple(r for r in receipts if r.durable_object_id in repaired.claims),
+                retired={new_claim}, limit=corpus_worker.MAX_NATIVE_TEXT_SPANS)
+            identity, seal_key, _ = repair.publish_batches(
+                tmp_path, repo, bound, job.work_id, second, latest, owners, authorize, {new_claim})
+            finish(seal_key)
+            final = graph()
+            assert len(final.claims) == 2 and set(final.claims) & set(repaired.claims) == {fin.claim}
+            assert final.identities == approved.identities
+            state = pages.snapshot_page(doc, world_id=space)
+            updated = pages.update_page(doc, world_id=space,
+                expected_revision=state.page.object_revision, title="Repaired Fin and Ash")
+            monkeypatch.setenv("DMB_CORPUS_READER", "v1.1")
+            alias = document_readiness.request_processing(**{**request,
+                "expected_revision":updated.page.object_revision, "request_id":uuid4()})
+            assert alias.completed and alias.work_id != job.work_id
+            assert graph() == final
+            state = pages.snapshot_page(doc, world_id=space)
+            pages.commit_page(doc,"Replacement text.\n", world_id=space,
+                expected_revision=state.page.object_revision,
+                expected_working_copy_revision=state.working_copy_revision)
+            assert not graph().claims
             return
         if mode in ("dependent_refresh", "title_refresh"):
             from application_state.errors import ApplicationStateConflictError
