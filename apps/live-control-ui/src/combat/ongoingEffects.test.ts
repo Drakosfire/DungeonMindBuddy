@@ -815,3 +815,12 @@ it("expires an outgoing penalty at the source start and a targeted advantage at 
   expect(step(step(step(checkpoint(away)))).effects?.active).toEqual([]);
   expect(step(back).effects?.active).toEqual([]);
 });
+
+it('shows attack posture on the recipient while preserving caster controls', () => {
+  const prone: OngoingEffect = {...focus, id:'fall', name:'Prone', concentration:false,
+    target_ids:['target'], summon_ids:[], standard:{kind:'prone', until:'removed',
+      origin_action:'strike', value:null, choice:null, trigger:null, spell:null, intent:null}};
+  const active = [focus, prone];
+  expect(rowEffects(active,'caster')).toEqual([focus]);
+  expect(rowEffects(active,'target')).toEqual([prone]);
+});
