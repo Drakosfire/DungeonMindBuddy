@@ -158,6 +158,15 @@ def read(
     )
     if observation is not None:
         return comparison
+    # Only Players exposes a save affordance. Keep earlier checks available
+    # without revealing a later list or offering an impossible correction.
+    if valid and comparison.get("active_view") and through <= 2147483647:
+        try:
+            last = bond_history.latest(reviews)
+            if not last or last["observation"]["session"] <= through:
+                comparison["can_record_attunement"] = True
+        except (TypeError, ValueError, KeyError):
+            pass  # malformed journal stays inspection-only
     from .. import activations, funding
     return dict(
         funding=funding.view(scope,sheet,principal) if isinstance(sheet, sheets.Snapshot) else None,

@@ -15,7 +15,7 @@ from application_state import player_sheets as store
 from apps.live_control_server.services import spell_rosters, starting_scores, starting_skills, training_grants, elective_choices
 from application_state.errors import ApplicationStateConflictError
 from apps.live_control_server.services.progression import class_options, equipment_options, compare_equipment, compare_features, compare_path, compare_progression, validate_choices
-from apps.live_control_server.services.player_inventory import service as inventory
+from apps.live_control_server.services.player_inventory import service as inventory, bond_recording
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import character_storage as readings
 from apps.live_control_server.services.character_review import Correction, Original
@@ -764,6 +764,13 @@ def item_capacity(request: Request, response: Response, world_id: str,
     with authorized(request, world_id) as (principal, scope, version):
         return inventory.read(scope, version, principal, pc_id, native_world_id,
                               binding_version, revision, campaign, through, observation=body)
+
+
+@router.post("/inventory/attunement")
+def record_attunement(request: Request, response: Response, world_id: str, body: bond_recording.Record):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, version):
+        return bond_recording.save(scope, version, principal, body, lambda: check(request, scope, version))
 
 
 @router.post("/inventory")

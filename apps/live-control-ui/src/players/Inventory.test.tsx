@@ -1201,7 +1201,7 @@ it("drops a pending result and selected copies when changing sessions",async()=>
 
 it("asks the worker about a focused rest only on request and clears it on edits",async()=>{
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
-    .mockResolvedValueOnce(json({...view,can_review:false,active_view:"six",items:[{...item,source:"graph",
+    .mockResolvedValueOnce(json({...view,can_review:false,can_record_attunement:true,active_view:"six",items:[{...item,source:"graph",
       reference:{title:"Amulet",source:"rule",pdf_page:8,evidence:"a".repeat(64),requirement:"required",instance:"copy"}}]}))
     .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true}))
     .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true,check:{outcome:"begin",reason:"begin"}}));
@@ -1223,12 +1223,15 @@ it("asks the worker about a focused rest only on request and clears it on edits"
   expect(get).toHaveBeenCalledTimes(3);
   fireEvent.click(submit);
   await screen.findByText(/qualifies for attunement/);
+  expect(screen.getByText("Record attunement")).toBeEnabled();
+  expect(get).toHaveBeenCalledTimes(4);
   expect(JSON.parse(String(get.mock.calls[3][2]?.body))).toEqual({
     view:"six",instance:"copy",active:[],complete:true,check:{intent:"begin",dead:false,no_replacement:true,
       rest:{minutes:62,start_points:4,contact:true,used_for_inspection:false,qualifying_activity:true,interruptions:[]}},
   });
   fireEvent.change(hp,{target:{value:"3"}});
   expect(screen.queryByText(/qualifies for attunement/)).toBeNull();
+  expect(screen.queryByText("Record attunement")).toBeNull();
   for(const [event,observed] of [
     ["takes_damage",{interruptions:["takes_damage"]}],
     ["identify",{used_for_inspection:true}],
@@ -1280,4 +1283,102 @@ it("keeps separation and release unresolved until observed and cancels a pending
   await waitFor(()=>expect(screen.queryByText("Checking…")).toBeNull());
   await act(async()=>{finish({...capacity,check:{outcome:"end",reason:"death"}});await pending;});
   expect(screen.queryByText(/Death ends/)).toBeNull();
+});
+
+const datedReport={...view,can_review:false,can_record_attunement:true,active_view:"report",expected:2,
+  attunement:{session:6,version:2,active:["copy"],instance:"copy",outcome:"begin"},
+  items:[{...item,source:"graph",reference:{title:"Amulet",source:"rule",pdf_page:8,
+    evidence:"a".repeat(64),requirement:"required",instance:"copy"}}]};
+async function throughSix(){
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByRole("button",{name:"Filters"}));
+  fireEvent.change(screen.getByLabelText("Through session"),{target:{value:"6"}});
+  fireEvent.click(screen.getByRole("button",{name:"Show"}));
+  await screen.findByText(/Through session 6/);
+}
+it("reuses an observed list, records an explicit end and reloads the same date after Undo",async()=>{
+  const cap={decision:"already_active",occupied:1,total:3,complete:true};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockResolvedValueOnce(json(datedReport))
+    .mockResolvedValueOnce(json(cap)).mockResolvedValueOnce(json({...cap,check:{outcome:"end",reason:"death"}}))
+    .mockResolvedValueOnce(json({version:3})).mockResolvedValueOnce(json({...datedReport,active_view:"ended",expected:3,
+      attunement:{...datedReport.attunement,active:[],version:3,outcome:"end"}}))
+    .mockResolvedValueOnce(json({version:4})).mockResolvedValueOnce(json({...datedReport,active_view:"corrected",expected:4}));
+  await throughSix();
+  expect(screen.getByText("Attuned at S6 · Gem")).toBeVisible();
+  fireEvent.click(screen.getByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  expect(await screen.findByRole("checkbox",{name:/this copy/})).toBeChecked();
+  fireEvent.click(screen.getByText("These are all"));
+  fireEvent.click(await screen.findByText("Check bond or release"));
+  fireEvent.change(await screen.findByLabelText("Since attuning"),{target:{value:"death"}});
+  fireEvent.click(screen.getByText("Check bond"));
+  const save=await screen.findByRole("button",{name:"Record end"});
+  expect(get).toHaveBeenCalledTimes(4);
+  fireEvent.click(save);
+  await screen.findByText("Attuned at S6 · None");
+  expect(get.mock.calls[4][1]).toBe("/inventory/attunement");
+  const write=JSON.parse(String(get.mock.calls[4][2]?.body));
+  expect(write).toEqual({native_world_id:"space",binding_version:1,pc_id:"pc",revision:3,
+    campaign:"a",session:6,expected:2,graph_revision:"r",operation_id:expect.any(String),
+    observation:{view:"report",instance:"copy",active:["copy"],complete:true,check:{intent:"observe",dead:true}}});
+  fireEvent.click(screen.getByText("Undo attunement end · Gem"));
+  await screen.findByText("Attuned at S6 · Gem");
+  const undo=JSON.parse(String(get.mock.calls[6][2]?.body));
+  expect(undo).toMatchObject({expected:3,undo:3,session:6});
+  expect(undo.operation_id).not.toBe(write.operation_id);
+  expect(undo.observation).toBeUndefined();
+  expect(get.mock.calls[7][1]).toMatch(/campaign=a&through=6/);
+});
+it("withholds stale claims after an unconfirmed save and never retries the write",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockResolvedValueOnce(json(datedReport))
+    .mockRejectedValueOnce(new TypeError("lost reply")).mockResolvedValueOnce(json({...datedReport,attunement:{review:true}}));
+  await throughSix();
+  fireEvent.click(screen.getByText("Undo attunement start · Gem"));
+  await screen.findByText(/Save unconfirmed/);
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText("Attuned at S6 · Gem")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Retry inventory"}));
+  await screen.findByText("Review attunement in Players.");
+  expect(get.mock.calls[3][1]).toMatch(/inventory\?.*through=6/);
+  expect(screen.queryByText(/Undo attunement/)).toBeNull();
+});
+it("shows a dated list on Combat sheets without exposing writes or Undo",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"example",world_id:"test",revision:21,placement:{campaign:"a",session:6}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue({...datedReport,encounter_id:"example",revision:21,session:6} as unknown as import("./Inventory").View);
+  const cap={decision:"already_active",occupied:1,total:3,complete:true} as const;
+  const compare=vi.spyOn(combat,"compareEncounterItems").mockResolvedValueOnce(cap)
+    .mockResolvedValueOnce({...cap,check:{outcome:"end",reason:"death"}});
+  render(<EncounterInventory.Provider value={{saved}}><Inventory {...props}/></EncounterInventory.Provider>);
+  open();
+  await screen.findByText("Attuned at S6 · Gem");
+  expect(screen.queryByText(/Undo attunement/)).toBeNull();
+  fireEvent.click(screen.getByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Check bond or release"));
+  fireEvent.change(await screen.findByLabelText("Since attuning"),{target:{value:"death"}});
+  fireEvent.click(screen.getByText("Check bond"));
+  await screen.findByText(/Death ends attunement/);
+  expect(screen.queryByText("Record end")).toBeNull();
+  read.mockRestore();compare.mockRestore();
+});
+
+it("keeps S6 inspectable without an edit or Undo while a later decision stands",async()=>{
+  const cap={decision:"already_active",occupied:1,total:3,complete:true};
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
+    .mockResolvedValueOnce(json({...datedReport,expected:3,can_record_attunement:undefined}))
+    .mockResolvedValueOnce(json(cap)).mockResolvedValueOnce(json({...cap,check:{outcome:"end",reason:"death"}}));
+  await throughSix();
+  expect(screen.getByText(/Through session 6 · Read only/)).toBeVisible();
+  expect(screen.getByText("Attuned at S6 · Gem")).toBeVisible();
+  expect(screen.queryByText(/Undo attunement/)).toBeNull();
+  fireEvent.click(screen.getByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Check bond or release"));
+  fireEvent.change(await screen.findByLabelText("Since attuning"),{target:{value:"death"}});
+  fireEvent.click(screen.getByText("Check bond"));
+  await screen.findByText(/Death ends attunement/);
+  expect(screen.queryByText("Record end")).toBeNull();
 });
