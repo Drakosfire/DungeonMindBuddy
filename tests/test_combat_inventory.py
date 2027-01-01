@@ -820,3 +820,34 @@ def test_placement_reads_fresh_complete_candidate_facts(hosted_inventory, monkey
     with pytest.raises(HTTPException) as stale:
         options()
     assert stale.value.status_code == 409 and not state.calls
+
+
+def test_placement_submission_stops_on_failed_selection(hosted_inventory, monkeypatch):
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import combat_encounters as route, players
+    from apps.live_control_server.services.player_inventory import display
+
+    state = hosted_inventory
+
+    @contextmanager
+    def authorized(*args):
+        yield state.owner, state.scope, 3
+
+    def unavailable(*args, **kwargs):
+        raise ValueError("projection failed")
+
+    def unexpected_write(**kwargs):
+        pytest.fail("placement write after selection failure")
+
+    monkeypatch.setattr(route, "require_combat_encounter_access", lambda *_: None)
+    monkeypatch.setattr(route, "_verified_world", lambda world: world)
+    monkeypatch.setattr(players, "authorized", authorized)
+    monkeypatch.setattr(display, "_read_facts", unavailable)
+    monkeypatch.setattr(route.encounter_state, "assign_placement", unexpected_write)
+    with pytest.raises(HTTPException) as error:
+        route.assign_position(
+            uuid4(), route.Assign(expected_revision=1, position=WHEN),
+            None, state.scope.world_id,
+        )
+    assert error.value.status_code == 503
+    assert state.calls == 0
