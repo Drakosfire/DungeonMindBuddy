@@ -25,6 +25,7 @@
       "tests/test_elapsed_speed.py",
       "tests/test_graph_cast.py",
       "tests/test_cast_permissions.py",
+      "tests/test_class_occurrences.py",
       "tests/test_character_binding.py",
       "tests/test_player_inventory.py",
       "tests/test_inventory_binding.py",
