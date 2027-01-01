@@ -54,10 +54,11 @@ def retained_picks(owner, witnesses):
     from . import feature_choices
 
     before, after = witnesses.before, witnesses.after
-    if before != after:
+    if before.picks != after.picks:
         raise Unavailable
     try:
         feature_choices.verify_program(before)
+        feature_choices.verify_program(after)
     except feature_choices.Unverified as exc:
         raise Unavailable from exc
     terms = _effects(attack_worker.BUNDLE)

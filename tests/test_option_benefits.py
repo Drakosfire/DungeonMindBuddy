@@ -191,14 +191,16 @@ def test_retained_grant_at_every_boundary(owner, group, key):
         previous = current
 
 
-@pytest.mark.parametrize("fault", ["foreign", "stale", "changed", "base", "duplicate", "group", "rank"])
+@pytest.mark.parametrize("fault", ["foreign", "stale", "stale_after", "changed", "base", "duplicate", "group", "rank"])
 def test_invalid_retained_grant_cannot_fall_back_to_base(fault):
     grant = selected(cleric_divine_order="cleric_thaumaturge")
     request = proposal("cleric", expanded("cleric", 3, grant), expanded("cleric", 4, grant, 1), grant)
     if fault == "foreign":
         request.retained.before = request.retained.after = selected(druid_primal_order="druid_magician")
     elif fault == "stale":
-        request.retained.before.program = request.retained.after.program = "0" * 64
+        request.retained.before.program = "0" * 64
+    elif fault == "stale_after":
+        request.retained.after.program = "0" * 64
     elif fault == "changed":
         request.retained.after = selected(cleric_divine_order="cleric_protector")
     elif fault == "base":
@@ -221,6 +223,9 @@ def test_unchanged_previous_grant_uses_the_same_verified_selection(monkeypatch):
     grant.program = feature_choices.PREVIOUS
     record.sheet.feature_choices = grant
     request = proposal("cleric", expanded("cleric", 1, grant), expanded("cleric", 2, grant, 1), grant)
+    assert spell_rosters.compare_change(request)["cantrips"]["within_limit"]
+
+    request.retained.after.program = feature_choices.PROGRAM
     assert spell_rosters.compare_change(request)["cantrips"]["within_limit"]
 
     def unavailable(*args):
