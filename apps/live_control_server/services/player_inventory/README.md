@@ -418,3 +418,27 @@ Use RulesEngine 9505d80. This release adds only the optional recipient
 program. The capacity and interval programs remain offline. Exercise
 tests/test_inventory_references.py with BUDDY_ATTACK_WORKER pointing
 to the built controls binary.
+
+### Observed attunement capacity
+
+With RulesEngine 12b844c, install the verified instance_limits.json
+from the [capacity replay](https://github.com/Drakosfire/RulesIngestion/pull/560).
+The existing progression and recipient artifacts match byte for byte.
+Do not install the interval program. A capacity response is advisory.
+
+A dated Players inventory or placed Combat view can include active_view.
+The owner submits this token, the instance in question, an array of
+active instance tokens and an explicit completeness flag. In Players
+use POST inventory/capacity with the same query as the dated read.
+In Combat repeat the placed inventory POST with item_check. Neither
+request saves anything. The owner read must resolve the same actor,
+saved revision, World binding, inventory history, and time. Clients
+cannot submit source IDs, class facts, limits, overrides or intervals.
+A stale selection requires a fresh read. An unplaced sheet or latest
+undated view supplies no time for this comparison.
+
+The active list is an observation independent of possession. An
+incomplete list can establish a duplicate or another positive limit,
+but it cannot prove free capacity. The worker checks earned exceptions
+and conflicts. A free slot does not establish qualification or active
+benefits. Compare only on demand. Never replay a declaration on refresh.
