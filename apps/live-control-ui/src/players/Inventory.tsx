@@ -36,7 +36,8 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={active_view?:string;funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+type Attunement={review:true}|{active:string[];session:number;version:number;outcome:"begin"|"end";instance:string};
+export type View={attunement?:Attunement;active_view?:string;funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -254,7 +255,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     if(preload&&!view)void load();
     else if(view?.economy)host?.publish?.(view.economy);
   },[preload]);
-  async function load(campaign?:string,time="",write?:object){
+  async function load(campaign?:string,time="",write?:object,bond=false){
     if(reading.current)return;
     reading.current=true;
     wait(true);warn("");announce("");
@@ -262,8 +263,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     try{
       if(combat&&write)throw Error("Review inventory in Players.");
       if(write){
-        await api(world,"/inventory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...identity,...write})});
-        saving=false;edit(undefined);announce("Observation saved.");
+        await api(world,bond?"/inventory/attunement":"/inventory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...identity,...write})});
+        saving=false;edit(undefined);announce(bond?"Attunement record updated.":"Observation saved.");
       }
       show(undefined);select(campaign);at(time);
       const q=new URLSearchParams(Object.entries(identity).map(([k,v])=>[k,String(v)]));
@@ -282,6 +283,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       if(pinnedGear&&readingGear===undefined)keepGear(!!panel.current?.open);
       show(result);select(result.campaign);
     }catch(err){
+      if(bond&&saving)show(undefined);
       warn(err instanceof TypeError
         ?saving?"Save unconfirmed. Check inventory before saving again.":"World items unavailable. Retry from the sheet toolbar."
         :message(err));
@@ -331,6 +333,21 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     return (await api(world,"/inventory/capacity?"+q,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(request)})).json();
   }
+  const last=view?.attunement;
+  const report=last&&"active" in last?last:undefined;
+  function copyName(instance:string){
+    const candidates=rows.filter(row=>row.reference?.instance&&row.reference.requirement!=="no_header_requirement");
+    const row=candidates.find(r=>r.reference?.instance===instance);
+    if(!row)return "Check item";
+    const twins=candidates.filter(r=>r.name===row.name);
+    return twins.length>1?row.name+" · "+(twins.indexOf(row)+1):row.name;
+  }
+  const canRecord=!combat&&!!view?.active_view&&!!through&&!!view.campaign;
+  function recordBond(change:{observation:Selection}|{undo:number}){
+    if(!view||!canRecord||busy)return;
+    void load(view.campaign,through,{campaign:view.campaign,session:Number(through),
+      expected:view.expected,graph_revision:view.graph_revision,operation_id:crypto.randomUUID(),...change},true);
+  }
   function slots(item:Entry){
     const ref=item.reference;
     if(!view||!ref?.instance||ref.requirement==="no_header_requirement")return null;
@@ -338,7 +355,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     if(!view.active_view||!session)return !position&&!through?
       <small>Choose a campaign and session in Filters to check slots.</small>:null;
     return <ActiveItems key={view.active_view+ref.instance} view={view.active_view} items={view.items}
-      instance={ref.instance} session={session} compare={compareItems}/>;
+      instance={ref.instance} session={session} compare={compareItems} recorded={report?.active}
+      save={canRecord?observation=>recordBond({observation}):undefined}/>;
   }
   const editor=<Editor sheetQuery={sheetQuery} key={editing==="new"?"new":editing?.key} world={world} items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
@@ -411,8 +429,15 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
         <small>{position.campaign} · S{position.session}
         {position.prior&&<> · Earlier inventory from {position.prior.campaign} through S{position.prior.through}</>}
         {" · Review in Players"}</small></details>}
-      {view&&!position&&<small>{view.campaign||"World only"}{through&&" · Through session "+through+" · Read only"}</small>}
+      {view&&!position&&<small>{view.campaign||"World only"}{through&&" · Through session "+through+(canRecord?"":" · Read only")}</small>}
     </div>
+    {last&&<div className="inv-tools">
+      {report?<small>Attuned at S{report.session} · {report.active.length?
+        report.active.map(copyName).join(", "):"None"}</small>
+        :<small>Review attunement in Players.</small>}
+      {report&&canRecord&&Number(through)===report.session&&<button type="button" disabled={busy}
+        onClick={()=>recordBond({undo:report.version})}>Undo attunement {report.outcome==="begin"?"start":"end"} · {copyName(report.instance)}</button>}
+    </div>}
     {view&&<>
       {!position&&!through&&!view.can_review&&<p>Link this character to the selected World or campaign before reviewing items.</p>}
       {editing==="new"&&editor}

@@ -11,7 +11,7 @@ export type Check={
     interruptions?:string[]; contact?:boolean; used_for_inspection?:boolean;
   };
 };
-type Props={selection:Selection; attuned:boolean; compare:(request:Selection)=>Promise<Capacity>};
+type Props={save?:(request:Selection)=>void; selection:Selection; attuned:boolean; compare:(request:Selection)=>Promise<Capacity>};
 
 function explain(reply:Capacity){
   if(reply.decision==="unverified")return "Verify the saved class and level in Players.";
@@ -53,7 +53,8 @@ function number(raw:string){
   return Number.isSafeInteger(n)&&n>=0?n:undefined;
 }
 
-function Observation({selection,attuned,compare}:Props){
+function Observation({selection,attuned,compare,save}:Props){
+  const [checked,setChecked]=useState<Selection>();
   const [mode,choose]=useState<Check["intent"]>(attuned?"observe":"begin");
   const [span,setSpan]=useState("unknown");
   const [feet,setFeet]=useState("");
@@ -92,16 +93,19 @@ function Observation({selection,attuned,compare}:Props){
         if(event==="identify")check.rest.used_for_inspection=true;
       }
     }
-    wait(true);show("");
+    wait(true);show("");setChecked(undefined);
     try{
-      const reply=await compare({...selection,check});
+      const request={...selection,check};
+      const reply=await compare(request);
+      if(save&&reply.decision!=="unverified"&&reply.complete&&reply.check?.outcome===(attuned?"end":"begin"))
+        setChecked(request);
       show(reply.decision!=="unverified"&&reply.check?.reason==="terminate"&&reply.check.outcome==="unknown"&&span==="unknown"
         ?"Report whether the character and item stayed together.":explain(reply));
     }
     catch(error){show(message(error));}
     finally{wait(false);}
   }
-  return <div className="inv-rest" onChange={()=>show("")}>
+  return <div className="inv-rest" onChange={()=>{show("");setChecked(undefined);}}>
     {attuned&&<>
       <label>Since attuning
         <select disabled={busy} value={span} onChange={e=>setSpan(e.target.value)}>
@@ -154,6 +158,11 @@ function Observation({selection,attuned,compare}:Props){
       </button>
     </div>
     <small role="status">{answer}</small>
+    {checked&&save&&<div className="inv-tools">
+      <button type="button" onClick={()=>{setChecked(undefined);show("");save(checked);}}>
+        {attuned?"Record end":"Record attunement"}
+      </button>
+    </div>}
   </div>;
 }
 
