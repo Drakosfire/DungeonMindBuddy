@@ -473,3 +473,56 @@ def test_record_catalog_retries_a_withdrawal_without_returning_stale_actors(
     view = creatures.catalog("managed")
     assert len(observed) == 2 and observed[0] < observed[1]
     assert view.targets == ()
+
+
+
+def test_record_catalog_uses_one_current_document_policy_per_source(
+    record_selected, monkeypatch,
+):
+    case = record_selected
+    source_projection = creatures.native.project_current_document_sources
+    source_id = case.lane.receipt.source_artifact_id
+    checks = []
+
+    def change_document_policy(space, items):
+        projected = source_projection(space, items)
+        if all(item[0].source_artifact_id != source_id for item in items):
+            return projected
+        checks.append(space)
+        if len(checks) == 1:
+            return projected
+        return tuple(
+            artifact.model_copy(update={"status": "retracted"})
+            if artifact.source_artifact_id == source_id else artifact
+            for artifact in projected
+        )
+
+    monkeypatch.setattr(creatures.native, "project_current_document_sources", change_document_policy)
+    first = creatures.catalog("managed")
+    assert first.targets
+    assert all(target.label != target.node_id for target in first.targets)
+    assert len(checks) == 1
+    assert creatures.catalog("managed").targets == ()
+    assert len(checks) == 2
+
+
+def test_record_catalog_admits_at_a_new_epoch_after_the_initial_pin(record_selected, monkeypatch):
+    case = record_selected
+    repo = case.lane.repo
+    read_facts = creatures.read_visible_record_facts
+    epochs = []
+
+    def withdraw_before_snapshot(*args, **kwargs):
+        assert not epochs, "The catalog retried its already coherent facts"
+        repo.withdraw_native_source(
+            space_id=case.bound["native_world_id"],
+            source_artifact_id=case.lane.receipt.source_artifact_id,
+            source_revision_id=case.lane.receipt.source_revision_id,
+        )
+        selected = read_facts(*args, **kwargs)
+        epochs.append(selected.head.source_epoch)
+        return selected
+
+    monkeypatch.setattr(creatures, "read_visible_record_facts", withdraw_before_snapshot)
+    assert creatures.catalog("managed").targets == ()
+    assert len(epochs) == 1

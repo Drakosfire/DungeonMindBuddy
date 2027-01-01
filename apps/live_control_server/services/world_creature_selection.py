@@ -96,6 +96,39 @@ def catalog(world_id, *, revision_id=None):
         raise ApplicationStateUnavailableError("Native creature contents are unavailable") from exc
 
 
+def _coherent_document_sources(expected_space):
+    # Core admits classifications and names in separate batches. A single
+    # catalog attempt must use the same current App policy for the same source.
+    decisions = {}
+
+    def source_key(item):
+        artifact, revision, _ = item
+        return artifact.source_artifact_id, revision.source_revision_id
+
+    def project(space, items):
+        if space != expected_space:
+            raise ValueError("Creature source World changed")
+        missing = {}
+        for item in items:
+            key = source_key(item)
+            if key not in decisions:
+                missing[key] = item
+        if missing:
+            projected = native.project_current_document_sources(space, tuple(missing.values()))
+            for (key, item), artifact in zip(missing.items(), projected, strict=True):
+                decisions[key] = (item, artifact)
+
+        result = []
+        for item in items:
+            prior, artifact = decisions[source_key(item)]
+            if prior != item:
+                raise ValueError("Creature source changed during admission")
+            result.append(artifact)
+        return tuple(result)
+
+    return project
+
+
 def _record_catalog(repo, world_id, bound, revision_id):
     """Read current creature facts at one verified head and source epoch."""
     database = repo.record_database
@@ -130,12 +163,16 @@ def _record_catalog(repo, world_id, bound, revision_id):
                 database, query=_CREATURE_FACTS, request=projection.request,
                 domain_contract=projection.domain_contract, semantic_profile=projection.semantic_profile,
                 domain_policy=projection.domain_policy,
-                source_projection=native.project_current_document_sources, authorize=authorize,
+                source_projection=_coherent_document_sources(space), authorize=authorize,
             )
         except KnowledgeStaleParentRevisionError:
             continue
         latest = current_head()
-        if selected.head != head or latest is None or latest.source_epoch != selected.head.source_epoch:
+        if (
+            selected.head.revision_id != head.revision_id
+            or latest is None
+            or latest.source_epoch != selected.head.source_epoch
+        ):
             continue
         return _creature_catalog(
             world_id, bound, head.revision_id, latest.revision_id, selected.assertions, "complete",
