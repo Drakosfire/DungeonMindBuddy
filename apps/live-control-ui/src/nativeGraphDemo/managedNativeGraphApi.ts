@@ -608,7 +608,6 @@ export function createManagedNativeGraphApi(
       if (binding && !sameBinding(binding, receivedBinding)) {
         throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
       }
-      binding = receivedBinding;
       return body.matches.map(item => ({
         schema: "dmb_authored_graph_reference_v1",
         managed_world_id: pin.managed_world_id,

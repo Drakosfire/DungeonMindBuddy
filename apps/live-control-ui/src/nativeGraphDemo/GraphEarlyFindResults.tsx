@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { AuthoredGraphReferenceV1 } from "../api/types";
 import { isGraphAccessDenied, NativeGraphDemoApiError, type NativeGraphDemoApi } from "./nativeGraphDemoApi";
 
@@ -12,15 +12,22 @@ type SearchResult = {
   | { readonly matches?: never; readonly error: string }
 );
 
-export function GraphEarlyFindResults({ query, search, onOpen }: {
+export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
   readonly query: string;
   readonly search: FindObjects;
+  readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly onOpen: (reference: AuthoredGraphReferenceV1) => void;
 }) {
   const term = query.trim();
   const length = [...term].length;
   const canSearch = length >= 2 && length <= 120;
   const [result, setResult] = useState<SearchResult>();
+  const matchesRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => () => {
+    if (matchesRef.current?.contains(document.activeElement)) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [inputRef]);
   useEffect(() => {
     setResult(undefined);
     if (!canSearch) return;
@@ -48,7 +55,7 @@ export function GraphEarlyFindResults({ query, search, onOpen }: {
   if (!result.matches?.length) return <p role="status">No indexed matches. Try another name or search the canvas when it opens.</p>;
   return <>
     <p role="status">Showing up to 20 indexed matches while the canvas opens.</p>
-    <ul aria-label="Matching graph objects">{result.matches.map(reference => (
+    <ul ref={matchesRef} aria-label="Matching graph objects">{result.matches.map(reference => (
       <li key={reference.node_id}>
         <button type="button" data-graph-search-result
           aria-label={`Open ${reference.label} (${reference.node_id})`} onClick={() => onOpen(reference)}>
