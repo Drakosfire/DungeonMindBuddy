@@ -1,0 +1,19 @@
+.buddy-paths { box-sizing:border-box; width:min(860px,96vw); height:min(840px,92dvh); padding:clamp(12px,2vw,24px); border:1px solid #655b46; border-radius:16px; background:#171a1c; color:#f5f0e5; overflow:hidden; color-scheme:dark }
+.buddy-paths[open] {display:flex; flex-direction:column; gap:12px}
+.buddy-paths::backdrop {background:#090c10bb}
+.buddy-paths :is(header,footer,.buddy-paths-tools,.buddy-paths-count,.buddy-paths-flow) {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.buddy-paths header,.buddy-paths-count {justify-content:space-between}
+.buddy-paths h2,.buddy-paths p {margin:0;line-height:1.45}
+.buddy-paths h2 {font-size:1.25rem}
+.buddy-paths :is(button,input,select) {font:inherit; border:1px solid #676b6a; color:inherit; background:#24292b; border-radius:7px; min-height:36px; padding:6px 10px; max-width:100%; overflow-wrap:anywhere}
+.buddy-paths button {cursor:pointer}
+.buddy-paths button:hover {border-color:#e4bb70}
+.buddy-paths :focus-visible {outline:2px solid #efc67d; outline-offset:2px}
+.buddy-paths input {flex:1 1 220px; min-width:0}
+.buddy-paths-list {overflow:auto; padding:4px; overflow-wrap:anywhere; overscroll-behavior:contain}
+.buddy-paths article {border-top:1px solid #474943; padding:17px 0; display:grid; gap:10px}
+.buddy-paths-count,.buddy-paths-meta,.buddy-paths footer {color:#d5c9b0;font-size:.89rem}
+.buddy-paths-flow button {background:#223937; border-color:#477873; color:#d0f4ec}
+.buddy-paths-flow strong {color:#f5ce87}
+.buddy-paths footer button:last-child {margin-left:auto}
+.buddy-paths input::placeholder {color:#c6c8c6; opacity:1}

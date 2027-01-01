@@ -464,6 +464,7 @@ def hosted(monkeypatch, request):
                for operation in OPERATIONS},
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
             ("POST", f"{EXPLORER}/find"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/find")],
+            ("POST", f"{EXPLORER}/paths"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/paths")],
             ("POST", f"{EXPLORER}/recent-connections"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/recent-connections")],
             ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
@@ -9986,3 +9987,36 @@ def test_hosted_equipment_requires_both_world_scopes(hosted, monkeypatch):
     result = post("POST", path, json=body)
     assert result.status_code == 200, result.text
     assert calls == [("managed", 1, f"hosted_dms:{OWNER}", encounter)]
+
+
+def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatch):
+    from apps.live_control_server.services import native_graph_paths
+    from unittest.mock import Mock
+
+    x = hosted
+    binding = x.lane.bound
+    revision = x.lane.repo.get_head(binding["native_world_id"]).head_revision_id
+    body = dict(managed_world_id="managed", native_world_id=binding["native_world_id"],
+                binding_version=3, revision_id=revision)
+    empty = SimpleNamespace(claims={})
+    roles = Mock(return_value=empty)
+    monkeypatch.setattr(native_graph_paths, "_roles", roles)
+    assert x.client.post("paths", json=body, session="other-session").status_code == 403
+    assert x.client.post("paths", json=body, origin="https://foreign.example.test").status_code == 403
+    for key, value in [("binding_version", 2), ("revision_id", "older"), ("native_world_id", "other")]:
+        response = x.client.post("paths", json={**body, key:value})
+        assert response.status_code == 409, response.text
+    roles.assert_not_called()
+    response = x.client.post("paths", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["claims"] == []
+    assert response.json()["scope"]["revision_id"] == revision
+    assert "no-store" in response.headers["cache-control"]
+
+    def revoke(bound):
+        x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return empty
+
+    roles.side_effect = revoke
+    denied = x.client.post("paths", json=body)
+    assert denied.status_code == 403 and "claims" not in denied.json()

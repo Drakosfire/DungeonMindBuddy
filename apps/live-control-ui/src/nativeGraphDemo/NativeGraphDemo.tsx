@@ -1,3 +1,4 @@
+import { GraphPaths } from "./GraphPaths";
 import { createGraphObjectSearch } from "../worldGraph/graphObjectSearch";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
@@ -656,13 +657,17 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [compactPreference, setCompactPreference] = useState<{ key?: string; enabled: boolean }>();
   const storedCompactOverview = useMemo(() => {
     try {
-      return compactPreferenceKey !== undefined && window.localStorage.getItem(compactPreferenceKey) === "true";
+      if (!compactPreferenceKey) return undefined;
+      const stored = window.localStorage.getItem(compactPreferenceKey);
+      return stored === "true" ? true : stored === "false" ? false : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   }, [compactPreferenceKey]);
-  const compactOverview = compactPreference && compactPreference.key === compactPreferenceKey
+  const overviewPreference = compactPreference && compactPreference.key === compactPreferenceKey
     ? compactPreference.enabled : storedCompactOverview;
+  const compactOverview = embedded && (graph?.nodes.length ?? 0) > 64
+    && (overviewPreference ?? mode === "managed");
   const [viewFocusId, setViewFocusId] = useState<LocalObjectId | null>(null);
   const [neighborhoodDepth, setNeighborhoodDepth] = useState(1);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
@@ -2511,9 +2516,13 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
             )}
             {!embedded && api.readChronology && <button type="button" className="native-demo-button native-demo-button--quiet"
               aria-expanded={chronologyOpen} onClick={() => setChronology(chronologyOpen ? null : { graph })}>Chronology</button>}
+            {embedded && mode === "managed" && api.readPaths && !pendingOperation && !isOptimisticGraph(graph) && (
+              <GraphPaths key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
+                inspect={id => { handleCanvasSelectionChange(id as LocalObjectId); requestCameraFocus(id); }} />
+            )}
             {embedded && !viewFocusId && !chronologyOpen && graph.nodes.length > 64 && (
               <button type="button" className="native-demo-button native-demo-button--quiet"
-                aria-pressed={compactOverview} onClick={() => {
+                onClick={() => {
                   const enabled = !compactOverview;
                   setCompactPreference({ key: compactPreferenceKey, enabled });
                   try {
@@ -2524,7 +2533,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                   cameraFocusRequestIdRef.current += 1;
                   setCameraFocusResetRequest({ requestId: cameraFocusRequestIdRef.current, fitView: true });
                 }}>
-                Compact overview
+                {compactOverview ? "Show full overview" : "Show compact overview"}
               </button>
             )}
             {focusedEventIds && viewFocusId && !chronologyOpen && (

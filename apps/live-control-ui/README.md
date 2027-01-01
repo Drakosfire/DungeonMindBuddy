@@ -284,3 +284,21 @@ Upload new sheet updates the selected PC. Edit sheet saves a correction with
 the same original. Every save has a revision, even at the same level. Select
 an earlier version to compare against current or view its exact source.
 Inventory is a collapsed notes field and gold balance.
+
+### Managed graph overview
+
+Embedded managed graphs with more than 64 loaded objects start in compact
+overview. Show full overview restores the full eligible set. The browser
+remembers either explicit choice by managed scope when storage is available.
+Search still covers all loaded objects. The display limit does not limit
+what the server reads or what Buddy can retrieve.
+
+### Explore connections
+
+On a managed graph, Explore connections reads the current revision on demand.
+Find a name or action, select a participant to follow reviewed occurrences,
+and inspect a claim to return to its original node and evidence. Identical
+spellings without a visible reviewed group remain separate. Worldbuilding
+subjects share a statement without gaining an invented relationship. The
+view preserves the original predicate, uncertainty and reported or proposed
+status. On a stale response close the view and refresh the graph.
