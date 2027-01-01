@@ -220,6 +220,8 @@ def read(scope, version, principal, saved, body):
     for item in items:
         if item["reviews"] and item["reviews"][-1].get("sheet_revision", sheet.revision) != sheet.revision:
             item.update(available=False, hold="Review this item against the current sheet in Players.")
+    from .player_inventory import references
+    references.project(items, scope, version, sheet)
     if valid and p.relation != "start":
         offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):

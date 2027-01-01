@@ -9158,6 +9158,13 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
     assert hosted.client.request("GET", path, session=session).status_code == expected
     assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    references = path + "/inventory/references"
+    assert hosted.client.request("GET", references, session=None).status_code == 401
+    response = hosted.client.request("GET", references, session=session)
+    assert response.status_code == expected
+    if expected == 200:
+        assert response.headers["cache-control"] == "no-store"
+        assert len(response.json()) == 258
     calls = []
     monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
     query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)
