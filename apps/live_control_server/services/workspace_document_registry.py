@@ -268,6 +268,7 @@ class WorkspaceDocumentSnapshot(BaseModel):
         "dmb_workspace_document_snapshot_v1"
     )
     record: WorkspaceDocumentRecord
+    supports_direct_page_save: bool = Field(default=False, exclude_if=lambda value: not value)
     working_copy_revision: int | None = Field(default=None, exclude_if=lambda value: value is None)
     page_presentation: PagePresentation | None = None
     layout_writer_profile: Literal["dmb_page_layout_writer_v1"] | None = Field(
@@ -948,6 +949,7 @@ def get_workspace_document_snapshot(
             return _playable_snapshot(snap)
         return WorkspaceDocumentSnapshot(
             record=_record_from_page(snap, from_working_copy=snap.from_working_copy),
+            supports_direct_page_save=snap.require_processing_intent and snap.page.status == "active",
             working_copy_revision=snap.working_copy_revision,
             markdown=snap.markdown,
             page_presentation=snap.presentation,

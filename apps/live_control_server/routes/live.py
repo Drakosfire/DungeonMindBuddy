@@ -91,6 +91,7 @@ from live_play.source_bundle import (
 )
 
 from apps.live_control_server.services.tiptap_markdown_write import (
+    AuthoredPageSaveRequest,
     TiptapMarkdownWriteCommitRequest,
     TiptapMarkdownWriteCommitResponse,
     TiptapMarkdownWriteError,
@@ -98,6 +99,7 @@ from apps.live_control_server.services.tiptap_markdown_write import (
     TiptapMarkdownWritePrepareResponse,
     commit_tiptap_markdown_write,
     prepare_tiptap_markdown_write,
+    save_authored_page,
     has_saved_media_references,
 )
 
@@ -839,6 +841,38 @@ def post_tiptap_markdown_write_commit(
     if request.headers.get("X-Buddy-Verify-Page-Save") == "1":
         response.verified_page_snapshot = _read_back_committed_page(request, response)
     return response.model_dump(mode="json")
+
+
+@router.post(
+    "/tiptap/markdown-write/page-save",
+    response_model=TiptapMarkdownWriteCommitResponse,
+)
+def post_authored_page_save(
+    body: AuthoredPageSaveRequest, request: Request,
+) -> dict[str, Any]:
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        hosted_world_media_owner,
+        require_hosted_build_page_world,
+    )
+
+    hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
+    if not hosted:
+        enforce_native_graph_gm(request)
+
+    def authorize_world(world_id: str) -> None:
+        require_hosted_build_page_world(request, world_id)
+
+    try:
+        receipt = save_authored_page(
+            request=body,
+            media_owner=hosted_world_media_owner(body.world_id) if hosted else "local_operator",
+            authorize_world=authorize_world if hosted else None,
+        )
+    except TiptapMarkdownWriteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    receipt.verified_page_snapshot = _read_back_committed_page(request, receipt)
+    return receipt.model_dump(mode="json")
 
 
 @router.post("/query", response_model=None)

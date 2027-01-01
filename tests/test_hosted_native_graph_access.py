@@ -709,6 +709,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/world-mechanics/associations/requests/{request_id}"): access.resolve_hosted_plan_world_context,
             ("POST", "/api/live/tiptap/markdown-write/prepare"): access.resolve_hosted_build_page,
             ("POST", "/api/live/tiptap/markdown-write/commit"): access.resolve_hosted_build_page,
+            ("POST", "/api/live/tiptap/markdown-write/page-save"): access.resolve_hosted_authored_page_save,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/prepare"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/confirm"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): access.resolve_hosted_conversation_world,
@@ -3359,6 +3360,129 @@ def test_hosted_page_commit_offers_only_current_authorized_snapshot(
         assert legacy.status_code == 200, legacy.text
         assert "verified_page_snapshot" not in legacy.json()
         assert legacy.json()["committed_revision"] == result["committed_revision"]
+
+
+def test_hosted_one_request_page_save_retains_observed_basis_and_exact_replay(
+    hosted, application_state_dsn,
+):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(
+        world_id="managed", title="Enrolled", require_processing_intent=True,
+    )
+    document = str(page.page.work_object_id)
+    route = "/api/live/tiptap/markdown-write/page-save"
+    snapshot_path = f"/api/live/workspace-documents/{document}/snapshot"
+    snapshot = hosted.client.request("GET", snapshot_path).json()
+    assert snapshot["supports_direct_page_save"] is True
+    body = {
+        "world_id": "managed",
+        "document_id": document,
+        "markdown": "# One-request Page\n\nThe verified save.\n",
+        "expected_revision": snapshot["loaded_revision"],
+        "expected_working_copy_revision": snapshot.get("working_copy_revision"),
+    }
+    assert hosted.client.request("POST", route, json=body, session="other-session").status_code == 403
+    assert hosted.client.request("POST", route, json={**body, "world_id": "foreign"}).status_code == 403
+
+    other = pages.save_draft(
+        document, "Another editor's draft.", world_id="managed",
+        expected_revision=body["expected_revision"],
+        expected_working_copy_revision=body["expected_working_copy_revision"],
+    )
+    assert other.page.object_revision == body["expected_revision"] + 1
+    assert hosted.client.request("POST", route, json=body).status_code == 409
+    saved_draft = hosted.client.request("GET", snapshot_path).json()
+    assert saved_draft["working_copy_revision"] != body["expected_working_copy_revision"]
+    assert saved_draft["markdown"] == "Another editor's draft."
+
+    body["expected_revision"] = saved_draft["loaded_revision"]
+    assert hosted.client.request("POST", route, json=body).status_code == 409
+    body["expected_working_copy_revision"] = saved_draft["working_copy_revision"]
+    lossy = hosted.client.request("POST", route, json={
+        **body, "markdown": "# Example\n\n| a | b |\n| :--- | ---: |\n| 1 | 2 |\n",
+    })
+    assert lossy.status_code == 422
+    assert hosted.client.request("GET", snapshot_path).json() == saved_draft
+
+    saved = hosted.client.request("POST", route, json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.headers["cache-control"] == "no-store"
+    receipt = saved.json()
+    opened = hosted.client.request("GET", snapshot_path).json()
+    assert receipt["committed_revision"] == body["expected_revision"] + 1
+    assert receipt["verified_page_snapshot"] == opened
+    assert opened["markdown"] == body["markdown"]
+    assert opened["content_sha256"] == receipt["normalized_content_sha256"]
+    replay = hosted.client.request("POST", route, json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == receipt
+    assert hosted.client.request("POST", route, json={**body, "markdown": "Different loss."}).status_code == 409
+
+    pages.save_draft(
+        document, "Keep this draft.", world_id="managed",
+        expected_revision=opened["loaded_revision"],
+        expected_working_copy_revision=opened["working_copy_revision"],
+    )
+    assert hosted.client.request("POST", route, json=body).status_code == 409
+    assert hosted.client.request("GET", snapshot_path).json()["markdown"] == "Keep this draft."
+
+
+def test_hosted_one_request_page_save_refuses_legacy_and_archived_pages(
+    hosted, application_state_dsn,
+):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    for enrolled in (False, True):
+        page = pages.create_page(
+            world_id="managed", title="Not eligible", require_processing_intent=enrolled,
+        )
+        if enrolled:
+            page = pages.update_page(
+                str(page.page.work_object_id), world_id="managed",
+                expected_revision=page.page.object_revision, status="discarded",
+            )
+        document = str(page.page.work_object_id)
+        body = {
+            "world_id": "managed",
+            "document_id": document,
+            "markdown": "Would change the document.",
+            "expected_revision": page.page.object_revision,
+            "expected_working_copy_revision": None,
+        }
+        response = hosted.client.request("POST", "/api/live/tiptap/markdown-write/page-save", json=body)
+        assert response.status_code == 409, response.text
+        assert pages.committed_page(document, world_id="managed").revision is None
+
+
+def test_hosted_one_request_page_save_rechecks_owner_under_the_write_lock(
+    hosted, application_state_dsn, monkeypatch,
+):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(
+        world_id="managed", title="Enrolled", require_processing_intent=True,
+    )
+    document = str(page.page.work_object_id)
+    body = {
+        "world_id": "managed", "document_id": document, "markdown": "Protected content.",
+        "expected_revision": page.page.object_revision, "expected_working_copy_revision": None,
+    }
+    commit = pages.commit_page
+
+    def transfer_then_commit(*args, **kwargs):
+        hosted.records["managed"] = hosted.records["managed"].model_copy(
+            update={"owner_subject": OTHER_OWNER},
+        )
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(pages, "commit_page", transfer_then_commit)
+    result = hosted.client.request("POST", "/api/live/tiptap/markdown-write/page-save", json=body)
+    assert result.status_code == 403
+    assert pages.committed_page(document, world_id="managed").revision is None
 
 
 def test_hosted_passage_returns_only_saved_text(hosted, application_state_dsn):
