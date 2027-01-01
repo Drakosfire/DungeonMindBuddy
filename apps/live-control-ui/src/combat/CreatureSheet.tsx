@@ -183,7 +183,7 @@ function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Cho
         <details><summary>Roll and {kinds.join(' / ')} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
           {kinds.map(kind=><label key={target+':'+kind}>{multiple?kind+' defense':'Defense'} <select name="defense"
-            disabled={!!known} defaultValue={typeof known==='string'?known:known?.[kind]}><option>normal</option><option>resistance</option><option>vulnerability</option><option>immunity</option></select></label>)}
+            disabled={!selected||!!known} defaultValue={typeof known==='string'?known:known?.[kind]}><option>normal</option><option>resistance</option><option>vulnerability</option><option>immunity</option></select></label>)}
         </details>
         <button className="item-step" type="submit" disabled={!selected}>Enter roll →</button>
       </form>}

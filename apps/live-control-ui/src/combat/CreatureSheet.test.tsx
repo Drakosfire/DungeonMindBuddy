@@ -185,7 +185,9 @@ it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing w
   screen.getByText('Volley · 2 × Sling');
   fireEvent.click(screen.getByLabelText('Volley · ranged'));
   const modal=within(screen.getByRole('dialog',{name:'Volley'}));
+  expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(true);
   fireEvent.click(modal.getByText('Scout'));
+  expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(false);
   fireEvent.change(modal.getByLabelText('Defense'),{target:{value:'resistance'}});
   fireEvent.click(modal.getByText(/Enter roll/));
   fireEvent.change(await modal.findByLabelText(/d20/),{target:{value:17}});
