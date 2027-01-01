@@ -160,8 +160,12 @@ World changes conflicted with inventory reads during the first attempt.
 persist on revisions. One shared hit had two owners and one payment
 in isolation. [Check a swap](../Reports/REPORT-rank-projection.md#check-a-swap-against-a-saved-choice)
 does not record a rest. Twelve warm switches measured 15–17 ms.
-Cold placeholders remain. Next verify [selected benefits](https://github.com/Drakosfire/DungeonOverMind/pull/828)
-against confirmed choices, list capacity and skill checks.
+Cold placeholders remain. [Selected class benefits](../Reports/REPORT-rank-projection.md#selected-class-benefits)
+qualify each owner's cantrip count and skill contributions. The
+[worker replay](https://github.com/Drakosfire/RulesIngestion/pull/538)
+covered 190 mixed rank splits. Live verification is pending.
+Verify changes across advancement and
+recovery separately. Keep overlapping checks separate until resolved.
 
 **Rank comparison** · [The verified worker](https://github.com/Drakosfire/RulesIngestion/pull/433)
 matches all 25,320 rank inputs. [Deployed and checked](../Reports/REPORT-rank-projection.md#production)

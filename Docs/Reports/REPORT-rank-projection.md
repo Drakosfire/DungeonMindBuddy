@@ -1506,3 +1506,56 @@ The initial source took several seconds to open. Both swap limits
 were visible in the unsaved draft. Closing preserved revision 1.
 This checks the live menus. Comparison with an earlier saved set
 was exercised in isolation only.
+
+## Selected class benefits
+
+[Graph comparison](https://github.com/Drakosfire/RulesIngestion/pull/537) ·
+[Worker replay](https://github.com/Drakosfire/RulesIngestion/pull/538) ·
+[Rank reader](https://github.com/Drakosfire/RulesEngine/pull/140) ·
+[Bundle](https://github.com/Drakosfire/DungeonMindBuddy/pull/10473) ·
+[Sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10475)
+
+Reproduce the worker study, then copy the exact compiler output
+to option_contributions.json in the existing attack bundle. Match
+the engine archive in Dockerfile.production. Test both sheets with
+the installed worker and tests/test_option_benefits.py.
+
+A Cleric 1 / Druid 1 with Thaumaturge and Magician gets four Cleric
+cantrips and three Druid cantrips. Open Spell lists in the revision
+editor. The extra pick belongs to that list. It grants neither a
+specific spell nor another spell slot. The shared sheet shows the
+source under each class list and the conditional bonuses under
+Saving throws & skills. With Wisdom 16, each contribution is +3
+on the specified Intelligence checks. Both include Arcana. No
+stacking decision has been verified.
+
+The old editor sent only class ranks. A count checked against those
+ranks rejected an expanded list. Scope the request and saved observation
+to the same picks, then ask the worker for the complete roster. Public
+tables stay unchanged. Never cache an individual's answer by class.
+Earlier base-count observations remain visible after a feature selection.
+The extra cantrip is marked unrecorded until chosen. A complete correction
+does not prove a legal swap. Suppress base-only swap checks when either
+version carries an extra allowance.
+
+Both trees passed 351 focused backend checks with one private sheet
+skip. The Players suite passed 120 checks and type checking. Coverage
+includes 40 class ranks, malformed replies, removing the choice, older
+base counts and independent ownership. The first inventory check caught
+the missing test classification. Run scripts/ci_contract.py inventory
+when adding a test module.
+
+In a local browser the shared component rendered the worker's two
+independent +3 sources and the 4 and 3 cantrip counts at panel widths
+345 and 720 px. The compact view wrapped the skill names. This used a
+synthetic revision, without changing any campaign record.
+
+[Serving runtime](https://github.com/Drakosfire/DungeonMindBuddy/pull/10474)
+and [sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10476)
+landed at 4bc7786710b5. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53072107061)
+is separate from activation. SSH and public requests timed out before
+activation. Confirm the healthy predecessor and matching receipt, then
+verify the editor against disposable records. Select both options on a
+Cleric 1 / Druid 1 draft. Open both lists and check their counts.
+Remove one option and verify only that owner's extra pick disappears.
+Close without saving. Confirm the revision stays unchanged.
