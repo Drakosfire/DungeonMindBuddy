@@ -6,7 +6,7 @@
 
 ### Delivery sequence
 
-[Delivered · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The Phase 0 inventory and Phase 1 signed-in journey are recorded below. **Active goal · [Phase 2, World Creative Direction](GOAL-world-creative-direction.md).** Build editing, the optional wizard and trace support are on main. [Elderwyld results](GOAL-world-creative-direction.md#phase-2-evidence) tie production at 21/28 with direction enabled. Readers missed the voice target. Hold deployment while testing the writer instructions. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
+[Delivered · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The Phase 0 inventory and Phase 1 signed-in journey are recorded below. **Active goal · [Phase 2, World Creative Direction](GOAL-world-creative-direction.md).** Build editing, the optional wizard and trace support are on main. [Elderwyld results](GOAL-world-creative-direction.md#phase-2-evidence) tie production at 21/28 with direction enabled. [Revised writer instructions](GOAL-world-creative-direction.md#voice-control) improved recognition for Elderwyld but missed the contrasting voice target. Hold release. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
 
 | Order | Deliverable | Evidence to advance |
 | --- | --- | --- |

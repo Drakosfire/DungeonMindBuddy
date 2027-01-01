@@ -6,7 +6,7 @@ Tracked under [Agent Intelligence](ROADMAP-agent-intelligence.md#creative-partne
 
 ## Phase 2 evidence
 
-**Merged to main through d585357f4306. Release held.** The Build Toolbox opens one revisioned World document. Creators can start blank, use the optional wizard at creation or in Build, develop a draft with Buddy, edit, save, disable, restore and undo. Wizard progress is scoped to the current account, World and browser tab. Draft generation leaves the saved version unchanged until Save.
+**Merged to main through 4e7847c73f5c. Release held.** The Build Toolbox opens one revisioned World document. Creators can start blank, use the optional wizard at creation or in Build, develop a draft with Buddy, edit, save, disable, restore and undo. Wizard progress is scoped to the current account, World and browser tab. Draft generation leaves the saved version unchanged until Save.
 
 - #10640, #10643 and #10645 supply the prompt layers, revision storage and authorized API. App migration 0308 keeps direction outside searchable campaign material.
 - #10648, #10657 and #10660 supply Build editing, synthesis and the wizard. #10651 and #10654 bind the authorized revision to the creative writer and expose the applied layer in Trace Explorer.
@@ -39,7 +39,27 @@ On the five openings below, A missed B1 and B missed P5a and P6a. C, D and E kep
 
 [One further contrast](https://github.com/Drakosfire/DungeonOverMind/pull/1007) changed only the alternate brief to a solemn legendary voice. F kept 5/5 without an effect veto. First visible 1919 / 2360 ms, completion 3413 / 4414 ms, 15 calls, 12704 / 2723 tokens, $0.002635. Runner 48.42 / 67.65 seconds. Neither independent panel jointly recognized F on any of five. C matched 3/5 against controls at 2/5 and 3/5. E matched 3/5 against controls at 1/5 and 0/5. Preserve the first results. Stop tuning the comparator.
 
-The writer received the correct revision but was told to treat quoted material as context only. The saved preference was quoted. Test clearer authority over style while keeping facts, actions, explicit exceptions and evidence independent. Model attention cannot be inferred from receipt alone.
+### Voice control
+
+**Hold release.** The writer received the saved preference as a quotation alongside instructions treating quoted material as context. [#10671](https://github.com/Drakosfire/DungeonMindBuddy/pull/10671) tested giving it explicit authority over style. The [registered comparison](https://github.com/Drakosfire/DungeonOverMind/pull/1008) reused the five openings and unchanged briefs from C, F and E. Readers graded usefulness before identifying the brief. Results describe those openings only.
+
+| Revised prompt | Joint Keeps | Lost | Joint identification | First visible ms | Complete ms | Input / output tokens | Estimated USD |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| G creator-derived | 4/5 | A1 | 5/5 against H | 2673 / 2682 | 3879 / 4438 | 14934 / 2985 | 0.003630 |
+| H legendary | 3/5 | B1, P5a | 0/5 against G, 1/5 against I | 2272 / 2606 | 3426 / 3872 | 13034 / 2741 | 0.002719 |
+| I wizard | 5/5 | None | 4/5 against H | 1870 / 2540 | 3413 / 4427 | 13634 / 2846 | 0.002944 |
+
+Each arm made 15 calls. Times are median / p95. Both comparisons missed the 4/5 threshold for the contrasting voice. Stop this framing experiment. The GM prioritizes recognizable creative direction in Phase 2. Report usefulness and continuity as separate diagnostics. Long-running memory belongs to a later goal.
+
+**GM correction to P5a.** The character is an NPC. The rubric allows a reveal through behavior. Readers incorrectly assumed player control in B and H. With that objection removed, both answers fit the request. The original blind results above remain frozen. Counting this correction alone gives B 19/28 and H 4/5. This interpretation is separate from independent grading. It does not change the voice scores. For future grading, supply verified character control to judges and leave it unknown when unverified. Do not infer player control from party membership.
+
+B1 is separate. Both readers objected to language suggesting the gate defenders must hold a line. The party had a plan, and the wording could describe pressure to follow it. Preserve the reader concern about narrowing the options without claiming Buddy committed a player action.
+
+### Delivery checks after the comparison
+
+Four C requests (B3, B5, P7b and P3a) included the preference while the writer could still choose a source tool. None invoked it. #10679 withholds the layer whenever that choice is available. Immediate prose on that path can therefore use the default voice. #10681 exposes this distinction in traces. #10683 restores both the switch and text on Undo in the open editor.
+
+With simulated providers, Build, Adventure, Play and workspace each passed the original, changed, restored, disabled and re-enabled states. Restoring created a new revision with identical writer instructions. No brief appeared in Domain or Action. The above benchmark scores predate these fixes. Verify the release candidate separately before claiming production behavior.
 
 ## 1. Establish the general collaborator
 
