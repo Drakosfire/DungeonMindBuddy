@@ -37,6 +37,7 @@ def run(tmp_path, monkeypatch, request):
             answer="text " + k,
             delivered=True,
             unchanged=True,
+            page_context=None,
             secret="NO METADATA",
         )
         for k in ids
@@ -301,3 +302,56 @@ def test_constrained_grades_match_existing_rules():
             grade != "Keep" or (meets and axis == 2)
         )
         assert validator.is_valid(row) == allowed, row
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_page_follows_turn_in_both_blind_stages_and_replay(run, tmp_path, surface):
+    page = dict(
+        surface=surface,
+        title="At the ford",
+        introduction_and_headings="Recap header only",
+        scope=review.PAGE_SCOPE,
+    )
+    run.rows["A2"]["page_context"] = page
+    result = run.execute()
+    for reader in range(2):
+        for stage in ("notes", "grades"):
+            path = tmp_path / f"{stage}-{reader}" / "request.json"
+            prompt = json.loads(path.read_bytes())["prompt"]
+            assert "proof of play" in prompt["instruction"]
+            groups = prompt["packet"]
+            if stage == "grades":
+                groups = groups["groups"]
+            rows = {r["id"]: r for g in groups for r in g}
+            assert rows["A2"]["open_page"] == {
+                k: v for k, v in page.items() if k != "scope"
+            }
+            assert all(r["open_page"] is None for k, r in rows.items() if k != "A2")
+    assert run.execute(True) == result
+    page["title"] = "A different page"
+    with pytest.raises(ValueError, match="packet changed"):
+        run.execute(True)
+
+
+@pytest.mark.parametrize(
+    "change", [dict(scope="prompt variant"), dict(model="arm"), dict(surface="home")]
+)
+def test_invalid_orientation_stops_before_review(run, change):
+    page = dict(
+        surface="build",
+        title="Gate",
+        introduction_and_headings="",
+        scope=review.PAGE_SCOPE,
+    )
+    run.rows["A1"]["page_context"] = {**page, **change}
+    with pytest.raises(ValueError, match="Unexpected page orientation"):
+        run.execute()
+    assert not run.calls
+
+
+def test_missing_orientation_cannot_silently_create_new_unanchored_grades(run):
+    for row in run.rows.values():
+        del row["page_context"]
+    with pytest.raises(ValueError, match="Missing page orientation"):
+        run.execute()
+    assert not run.calls
