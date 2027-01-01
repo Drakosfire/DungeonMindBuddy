@@ -1,8 +1,30 @@
 # Agent intelligence
 
-## Next delivery · Multi-turn intent
+## Creative partnership
 
-[Persistent Pi context, option B](GOAL-persistent-pi-context.md) is the next experiment. Restore native messages and authorized tool observations across Sends. Measure repeated reads, quality, latency and cost against production before promotion.
+**Help the GM develop an idea worth playing, keep the decisions that matter, and carry it into the game.** Buddy should know the World, challenge a weak premise, contribute something surprising and recognize when the GM wants a single line. Judge the result by what the GM can use at the table.
+
+### Delivery sequence
+
+[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). Start with the workspace census, then the existing Make work. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
+
+| Order | Deliverable | Evidence to advance |
+| --- | --- | --- |
+| 0 | Reconcile the workspace, branches, worktrees, open PRs and release references. | Every checkout and open PR accounted for, local main synchronized, obsolete work settled and valuable work protected. |
+| 1 | Finish Make and conversational authoring. | A GM brainstorms, gets a card in chat, saves it once, corrects it and undoes the correction across a reload. Verify signed-in production. |
+| 2 | Deliver reusable context layers and World Creative Direction in Build. | A creator can edit the direction between replies and observe a change in prose while facts, player choices and permissions hold. Compare blank, Elderwyld and contrasting direction separately from general quality. |
+| 3 | Study and deliver long-running creative memory. | Recover an unfinished idea across conversations, retain corrections, distinguish played events from prep and let the GM inspect and correct memory. |
+| 4 | Route models autonomously by task. | Measured gains against the current release justify the wait and cost. Routine requests stay fast without a model picker. |
+| 5 | Improve creative initiative and restraint. | Independent readers can use more complete conversations. Buddy explores, contributes, challenges or executes when appropriate and stops when asked. |
+| 6 | Prepare and run the Festival of Renewal in Buddy. | A three-hour Elderwyld one-shot for level-three guards proceeds from brainstorming to a saved outline, NPCs, interactive locations, playable Adventure and prepared combat. Reopen and run it. |
+
+**Direction.** Offer a short, optional, dismissible first-World conversation, available again in Build. Ask whether this is a World, campaign or one-shot. Offer visual genre bubbles, a few mood words, influences, example names, exclusions and a final optional paragraph. Generate an editable starting document. For an existing World, offer suggestions drawn from authorized material. Reserve the longer reflective interview and cross-World creator profile for later. Preserve the useful design and evaluation work in [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487) when reconciling its older sequence.
+
+**Architecture.** Before adding a new abstraction, examine Pi and its extension ecosystem. Make ownership, scope, precedence and the actual model input inspectable. Separate human instructions, editable learned preferences, dialogue, verified evidence and permissions. Study Hermes Agent, OpenClaw and persistent Pi implementations before choosing storage, consolidation, correction and forgetting. Treat [persistent Pi context](GOAL-persistent-pi-context.md) as an existing option to assess against observed gaps. Reuse Core for World facts. Test a contradiction that should preserve the joke alongside a fresh invitation to invent.
+
+**Judgment.** Benchmark several models on the same work. Initial response targets are 1–3 seconds for lookup, 2–5 for conversation, 5–15 for substantial ideas and 15–45 for complex preparation. Show progress during longer operations. Record first useful output and total time separately. Test full trajectories before changing defaults. Preserve existing holds. A second Luna pass kept the same 12 of 16 replies at more than twice the estimated writer cost in [one diagnostic](https://github.com/Drakosfire/DungeonOverMind/pull/995). Stop broad second-pass tuning.
+
+### Prior delivery and open acceptance
 
 **Shipped · Make chat versus saved work.** #10238 reached production via #10355 at 30f1bce1. On the matched creative panel the GM kept 23/28 versus 15/28, but neither full arc passed. The nine-family 371ec080 scorecard remains a historical baseline. Its original B05 Undo verification failed. Preserve that distinction.
 
@@ -10,15 +32,13 @@
 
 **Continuing contract · Make Domain → Action authoritative across Buddy.** Jev selects Domain. DeepSeek Flash selects Action and binds typed arguments for eligible Remember requests. Jev selects Action for Understand, Imagine, Decide, Make, Change and Run. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
-## Creative partnership
-
-**Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
+**Open · Sustained collaboration.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
 **Verified on isolated copies · Saving a brainstorm.** Earlier ordinary pages incorrectly included recap identifiers. Keep session and campaign binding exclusive to recaps. The [authoring check](https://github.com/Drakosfire/DungeonOverMind/pull/806) passed all seven requests with the Make candidate, including implicit and explicit saves, chat only, append, replace and both Undo operations. The earlier baseline stopped during Undo verification and remains diagnostic only.
 
-This is the single delivery plan for Think With Me. Reconciled against main `61c3554ce`. The scores below belong to the recorded builds. The [original experiment plan](ROADMAP-think-with-me.md) preserves prior decisions and protocols.
+This roadmap owns Think With Me delivery. The following snapshot was reconciled against `61c3554ce`. The scores below belong to the recorded builds. The [original experiment plan](ROADMAP-think-with-me.md) preserves prior decisions and protocols.
 
-**Candidate · Make.** On ordinary World openings offering Graph Add and document creation, distinguish a reply in chat from a request to create a persistent document. Preserve previously recorded menus. All new eligible opening receipts, including non-Make selections, require a reader that understands `reply_scope_v2`. After new writes, recover forward with compatible readers.
+**Historical Make contract · #10238.** On ordinary World openings offering Graph Add and document creation, distinguish a reply in chat from a request to create a persistent document. Preserve previously recorded menus. All new eligible opening receipts, including non-Make selections, require a reader that understands `reply_scope_v2`. After new writes, recover forward with compatible readers.
 On the isolated `371ec080` snapshot, [Quick](https://github.com/Drakosfire/DungeonOverMind/pull/803) and the [remaining creative cases](https://github.com/Drakosfire/DungeonOverMind/pull/804) together improved from 15 to 23 of 28 unanimous Keeps. Eight turns received the changed wording, improving from four to seven Keeps with no losses and eliminating both unintended saves. One other answer lost a Keep with identical requests. Neither six-turn planning arc passed. Median completion was 3.35 s versus 3.33 s and estimated product cost rose 1.5%. These are single observations. Keep the release decision separate from the isolated scores.
 
 | Phase | What shipped or was demonstrated | What remains |
@@ -587,7 +607,7 @@ Use [B04 Right Action](../../evals/right-action-coverage.md), [B05 authoring and
 
 ## Phase map
 
-The six phases describe capabilities that support delivery. Work on the gaps exposed by real GM tasks. Apply efficiency and recovery throughout.
+These six historical categories describe capabilities. Use the [delivery sequence](#delivery-sequence) above for current priorities. Work on the gaps exposed by real GM tasks. Apply efficiency and recovery throughout.
 
 | Phase | User outcome | Evidence |
 | --- | --- | --- |
