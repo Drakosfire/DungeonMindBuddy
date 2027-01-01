@@ -211,6 +211,14 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relation
                     ),
                 )
             )
+    return dict(
+        claims=claims,
+        groups=sorted(sorted(v) for v in groups.values() if len(v) > 1),
+        related=related_pairs(visible, continuity),
+    )
+
+
+def related_pairs(visible, continuity):
     related = set()
     for rid, match in (continuity or {}).items():
         if rid not in visible or visible[rid].assignment.disposition != "unresolved":
@@ -224,8 +232,4 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relation
                 and support.evidence in visible[rid].endpoint.evidence
             ):
                 related.add((rid, support.reviewed_role))
-    return dict(
-        claims=claims,
-        groups=sorted(sorted(v) for v in groups.values() if len(v) > 1),
-        related=sorted(related),
-    )
+    return sorted(related)
