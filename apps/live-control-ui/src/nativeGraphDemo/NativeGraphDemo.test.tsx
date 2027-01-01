@@ -184,14 +184,20 @@ it("skips the startup sample on a fast full response", async () => {
   expect(readRecentConnections).not.toHaveBeenCalled();
 });
 
-it("keeps recent links focused after a retryable failure and opens a same-World object link", async () => {
+it("keeps a focused recent link after failure and moves focus to its independently loaded object", async () => {
   const priorUrl = window.location.href;
   window.history.replaceState(null, "", "/graph?world=pilot");
   try {
     const pending = deferred<NativeGraph>();
+    const detail = deferred<NativeGraphEntity>();
     const readGraph = vi.fn(() => pending.promise);
-    const api = makeApi({ readGraph, readRecentConnections: async () => recentConnections });
-    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:pilot" });
+    const inspectCurrentNode = vi.fn(() => detail.promise);
+    const api = makeApi({ readGraph, inspectCurrentNode, readRecentConnections: async () => recentConnections });
+    const tree = (linkedNodeId?: string) => <SurfaceContextProvider>
+      <header className="app-chrome-header"><SurfaceContextHost /></header>
+      <NativeGraphDemo api={api} mode="managed" stateScopeId="managed:pilot" linkedNodeId={linkedNodeId} embedded />
+    </SurfaceContextProvider>;
+    const view = render(tree());
     const link = await screen.findByRole("link", { name: "Mara" });
     link.focus();
     await act(async () => pending.reject(new Error("Failed to fetch")));
@@ -199,9 +205,16 @@ it("keeps recent links focused after a retryable failure and opens a same-World 
     expect(link).toHaveFocus();
 
     fireEvent.click(link);
+    const target = new URLSearchParams(window.location.search).get("node");
     expect(window.location.pathname).toBe("/graph");
-    expect(new URLSearchParams(window.location.search).get("node")).toBe("entity:mara");
-    expect(api.readGraph).toHaveBeenCalledTimes(1);
+    expect(target).toBe("entity:mara");
+    view.rerender(tree(target!));
+    expect(screen.getByRole("region", { name: "The graph is not available yet" })).toHaveFocus();
+    expect(inspectCurrentNode).toHaveBeenCalledWith("entity:mara", expect.any(AbortSignal));
+    expect(readGraph).toHaveBeenCalledTimes(1);
+
+    await act(async () => detail.resolve(entityDetail(graph.revision_id, true)));
+    expect(screen.getByRole("heading", { name: "Unnamed object" })).toHaveFocus();
   } finally {
     window.history.replaceState(null, "", priorUrl);
   }

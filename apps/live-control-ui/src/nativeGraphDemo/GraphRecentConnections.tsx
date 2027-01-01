@@ -11,6 +11,7 @@ export function useRecentGraphConnections(api: NativeGraphDemoApi, enabled: bool
     sample: NativeGraphRecentConnections;
   }>();
   useEffect(() => {
+    setResult(undefined);
     const read = api.readRecentConnections;
     if (!enabled || !read) return;
     const controller = new AbortController();

@@ -624,15 +624,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [inspectionHistory, setInspectionHistory] = useState<string[]>([]);
   const inspectorHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const openingLinkedObjectRef = useRef<HTMLDivElement>(null);
+  const startupRegionRef = useRef<HTMLDivElement>(null);
   const recentFocusHandoffRef = useRef<NativeGraphDemoApi | null>(null);
   const handOffRecentFocus = useCallback(() => { recentFocusHandoffRef.current = api; }, [api]);
-  useLayoutEffect(() => {
-    if (!graph || recentFocusHandoffRef.current !== api) return;
-    recentFocusHandoffRef.current = null;
-    if (document.activeElement === document.body) {
-      document.getElementById("loaded-native-graph-canvas")?.focus({ preventScroll: true });
-    }
-  }, [api, graph]);
   const linkedFocusHandoffRef = useRef<{ graph: NativeGraph; nodeId: string } | null>(null);
   const focusInspectorRef = useRef(false);
   useLayoutEffect(() => {
@@ -697,6 +691,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   useLayoutEffect(() => {
     if (componentScopeRef.current === componentScope) return;
     componentScopeRef.current = componentScope;
+    recentFocusHandoffRef.current = null;
     linkedFocusHandoffRef.current = null;
     mountedOwnerRef.current = null;
     generationRef.current += 1;
@@ -811,6 +806,28 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       && !savedRead && !coldCreateOpen && !linkedEdgeId ? linkedNodeId ?? null : null,
     api,
   );
+  useLayoutEffect(() => {
+    if (recentFocusHandoffRef.current !== api) return;
+    const startupRegion = startupRegionRef.current;
+    const active = document.activeElement;
+    if (active !== document.body && active !== startupRegion) {
+      recentFocusHandoffRef.current = null;
+      return;
+    }
+    if (graph) {
+      recentFocusHandoffRef.current = null;
+      document.getElementById("loaded-native-graph-canvas")?.focus({ preventScroll: true });
+      return;
+    }
+    if (!linkedNodeId) return;
+    const heading = openingLinkedObjectRef.current?.querySelector("h2");
+    if (heading) {
+      recentFocusHandoffRef.current = null;
+      heading.focus({ preventScroll: true });
+    } else {
+      startupRegion?.focus({ preventScroll: true });
+    }
+  }, [api, graph, linkedNodeId, openingLinkedObject]);
   useEffect(() => {
     if (!unopenedLinkedNode || openedRecordLink.current === recordLink) return;
     openedRecordLink.current = recordLink;
@@ -2176,7 +2193,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
       <h1 className={embedded ? "native-demo-sr-only" : undefined}>{embedded ? mode !== "playground" || worldTitle ? `${worldTitle?.trim() || "Shared World"} graph` : "Buddy graph playground" : ""}</h1>
-      <div key="graph-startup" className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
+      <div key="graph-startup" ref={startupRegionRef} tabIndex={-1} className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
         {loading && <p role="status">{savedRead ? "Saved. Loading the current graph…" : "Opening the DungeonMind graph…"}</p>}
         {statusNotice}
         {storageNote}
@@ -2201,7 +2218,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
         {embeddedContext}
-        <div key="graph-startup" role="region" className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
+        <div key="graph-startup" ref={startupRegionRef} tabIndex={-1} role="region" className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
           <p className="native-demo-kicker">{embedded ? mode !== "playground" || worldTitle ? `BUDDY · ${worldTitle?.trim() || "SHARED WORLD"}` : "BUDDY · GRAPH PLAYGROUND" : "DUNGEONMIND · NATIVE GRAPH"}</p>
           <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : savedRead ? "Graph refresh failed" : "The graph is not available yet"}</h1>
           <p role="alert">{savedRead
