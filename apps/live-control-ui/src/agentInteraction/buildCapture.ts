@@ -5,7 +5,7 @@ import type {Origin} from "./conversationController";
 type Identity={conversationId:string; pointerRevision:number; idempotencyKey:string};
 type Capture=Omit<BuildProposalRequest,"instruction"|"reference_image_id"|"origin"> & {boundary_editor_json?:string};
 
-export function buildReader(bridge:BuildComposeBridge,world:string,mounted:(origin:Origin)=>boolean) {
+export function buildReader(bridge:BuildComposeBridge,world:string,mounted:(origin:Origin)=>boolean,target?:'savedBoundary') {
   function current(origin:Origin) {
     return origin.surface==="build" && origin.saved?.work.kind==="build" && mounted(origin);
   }
@@ -13,7 +13,7 @@ export function buildReader(bridge:BuildComposeBridge,world:string,mounted:(orig
     verify();
     const work=origin.saved?.work;
     if (work?.kind!=="build" || !current(origin)) return null;
-    const snapshot=await bridge.capture();
+    const snapshot=await bridge.capture(target);
     verify();
     const {basis,draftMarkdown,editorJson,contextualProse,pageBodyOffer,pageEndOffer}=snapshot;
     if (!current(origin) || basis.world_id!==world || basis.document_id!==work.object_id
