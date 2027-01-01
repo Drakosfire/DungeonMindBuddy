@@ -247,6 +247,26 @@ it("polls saved outcomes until settlement, then checks current Graph support onc
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it("retries current Graph support after a failed check on the normal backoff",async()=>{
+  const settled = {...data,current:{...current,support:"unknown",graph_check_pending:true}};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json(settled))
+    .mockResolvedValueOnce(new Response("unavailable",{status:503}))
+    .mockResolvedValueOnce(Response.json(settled))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<ProcessingReceipt {...props}/>);
+  await tick(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Last confirmed result");
+  await tick(1498);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await tick(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+
 it("keeps processing details available from the compact page-changed control", () => {
   const mismatch = { key: "fixture", data: { ...data, revision: 1, current: null } } as Parameters<typeof ReceiptMenu>[0]["result"];
   render(<ReceiptMenu {...props} label="Page changed" compactTrigger result={mismatch} />);
