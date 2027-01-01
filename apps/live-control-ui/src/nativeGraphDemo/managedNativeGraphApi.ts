@@ -734,6 +734,33 @@ export function createManagedNativeGraphApi(
       }
       return body as unknown as NativeGraphChronology;
     },
+    async inspectCurrentNode(nodeId, signal) {
+      if (signal.aborted) throw abortError();
+      const startedGeneration = generation;
+      const { response, body } = await send(INSPECTION_READ_PATH, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resolve: "current_record",
+          scope: { managed_world_id: managedWorldId, scope_mode: "world", campaign_id: null },
+          selection: { kind: "entity", entity_id: nodeId },
+        }),
+        signal,
+      }, startedGeneration);
+      if (signal.aborted) throw abortError();
+      if (!response.ok) await throwManagedResponseError(response, body);
+      if (!isRecord(body) || !isInspectionPin(body.scope) || body.scope.managed_world_id !== managedWorldId
+        || (binding && (body.scope.native_world_id !== binding.nativeWorldId
+          || body.scope.binding_version !== binding.bindingVersion))
+        || !isRecord(body.entity) || body.entity.found !== true || !isRecord(body.entity.identity)
+        || body.entity.identity.space_id !== body.scope.native_world_id
+        || body.entity.identity.revision_id !== body.scope.revision_id
+        || body.entity.identity.entity_id !== nodeId
+        || !isNativeGraphEntityForPin(body, body.scope) || body.entity.completeness.status !== "complete") {
+        throw invalidManagedGraph("The object response did not match the saved link in the selected World.");
+      }
+      return body;
+    },
     async inspectNode(graph, nodeId, signal) {
       if (signal?.aborted) throw abortError();
       const pin = assertCurrentSnapshot(graph, nodeId);

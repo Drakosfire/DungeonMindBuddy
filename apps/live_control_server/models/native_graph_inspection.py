@@ -72,7 +72,7 @@ class InspectionRead(Closed):
 class CurrentEntityRead(Closed):
     """Resolve only a live document link. Never infer current from a missing pin."""
 
-    resolve: Literal["current"]
+    resolve: Literal["current", "current_record"]
     scope: InspectionScope
     selection: EntitySelection
 

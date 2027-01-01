@@ -39,6 +39,7 @@ import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
 import type { AuthoredGraphReferenceV1 } from "../api/types";
 import { NativeGraphObjectPreview } from "../graphLens/NativeGraphObjectPreview";
 import { GraphEarlyFindResults } from "./GraphEarlyFindResults";
+import { OpeningLinkedObject, useOpeningLinkedObject } from "./OpeningLinkedObject";
 import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -778,6 +779,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   // Use the linked neighborhood for the first embedded projection. The effect
   // below still owns selection and camera focus once the canvas has committed.
   const canvasFocusId = viewFocusId ?? (embedded ? unopenedLinkedNode : null);
+  const openingLinkedObject = useOpeningLinkedObject(
+    recordLink,
+    embedded && mode === "managed" && !graph && !pendingOperation && !notice?.accessDenied
+      && !savedRead && !coldCreateOpen && !linkedEdgeId ? linkedNodeId ?? null : null,
+    api.inspectCurrentNode,
+  );
   useEffect(() => {
     if (!unopenedLinkedNode || openedRecordLink.current === recordLink) return;
     openedRecordLink.current = recordLink;
@@ -2132,7 +2139,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
       <h1 className={embedded ? "native-demo-sr-only" : undefined}>{embedded ? mode !== "playground" || worldTitle ? `${worldTitle?.trim() || "Shared World"} graph` : "Buddy graph playground" : ""}</h1>
-      <div className="native-demo-loading">
+      <div className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
         {loading && <p role="status">{savedRead ? "Saved. Loading the current graph…" : "Opening the DungeonMind graph…"}</p>}
         {statusNotice}
         {storageNote}
@@ -2145,6 +2152,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <span aria-hidden="true">+</span> Add object
             </button>
           </div> : null}
+        {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} />}
       </div>
     </main>;
   }
@@ -2155,7 +2163,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
         {embeddedContext}
-        <section className="native-demo-error-card" aria-labelledby="native-demo-title">
+        <section className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
           <p className="native-demo-kicker">{embedded ? mode !== "playground" || worldTitle ? `BUDDY · ${worldTitle?.trim() || "SHARED WORLD"}` : "BUDDY · GRAPH PLAYGROUND" : "DUNGEONMIND · NATIVE GRAPH"}</p>
           <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : savedRead ? "Graph refresh failed" : "The graph is not available yet"}</h1>
           <p role="alert">{savedRead
@@ -2173,6 +2181,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <a className="native-demo-button native-demo-button--light" href={openBuildHref} onClick={interceptPrimaryNavigationClick}>Open Build</a>
             ) : null}
           </div>
+          {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} />}
         </section>
       </main>
     );
