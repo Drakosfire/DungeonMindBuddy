@@ -2699,6 +2699,168 @@ def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypat
     exports.assert_not_called()
 
 
+def test_later_graph_read_retains_its_projection_in_either_completion_order(monkeypatch):
+    from collections import OrderedDict
+
+    from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+
+    owner = HostedOwnerGraphPrincipal("hosted_dms:owner", "gm", "hosted_owner", "managed", "owner")
+    retained = OrderedDict()
+    monkeypatch.setattr(_ConditionalGraph, "_retained_projections", retained)
+    for later_first in (False, True):
+        retained.clear()
+        earlier = _ConditionalGraph(owner, "managed", "1")
+        later = _ConditionalGraph(owner, "managed", "1")
+        reads = [(earlier, b"old"), (later, b"new")]
+        for request, body in reversed(reads) if later_first else reads:
+            request.remember_projection("validator", "proof", body)
+        assert retained[later.scope].body == b"new"
+
+
+def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
+    explorer, monkeypatch, native_core_dsn, application_state_dsn,
+):
+    from collections import OrderedDict
+    from dataclasses import asdict
+
+    from application_state.native_graph_explorer import NativeGraphExplorerStore
+    from application_state.world_catalog import service as catalog
+    from application_state.world_catalog.types import NativeGraphBindingRecord
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
+
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
+    from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
+    from apps.live_control_server.services.hosted_auth import (
+        AUTH_MODE_ENV, DEPLOYMENT_ENVIRONMENT_ENV, HOSTED_WORLD_ACCESS_ENV,
+    )
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from tests.application_state.test_world_catalog_postgres import _world
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    world, space = explorer.bound["managed_world_id"], explorer.bound["native_world_id"]
+    ready = _prepare(explorer, "create_object", name="Withdrawable fixture", object_kind="person")
+    assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
+    operation = ready.json()["operation_id"]
+    save = explorer.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": world, "operation_id": operation,
+    })
+    assert save.status_code == 200 and save.json()["status"] == "committed", save.text
+    admission = service._source_admission_id(operation, explorer.principal.subject, explorer.bound)
+    source = read_receipt(repo, space, admission, lambda: None)
+    assert source is not None
+
+    owner, successor = "subject:owner", "subject:successor"
+    binding = NativeGraphBindingRecord(
+        native_world_id=space, binding_version=explorer.bound["binding_version"], status="active",
+        validated_at="2026-10-20T04:05:06Z", validated_head_revision_id=repo.get_head(space).head_revision_id,
+    )
+    stored = catalog.save_world(_world(world, binding=binding, owner=owner), expected_revision=0)
+    monkeypatch.setenv(DEPLOYMENT_ENVIRONMENT_ENV, "production")
+    monkeypatch.setenv(AUTH_MODE_ENV, "hosted_dms")
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({world: [owner, successor]}))
+    monkeypatch.setattr(service.native, "binding", lambda world: asdict(resolve_managed_world_binding(world)))
+    monkeypatch.setattr(service, "NativeGraphExplorerStore", NativeGraphExplorerStore)
+    monkeypatch.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+
+    def set_principal(subject):
+        actor = HostedOwnerGraphPrincipal(f"hosted_dms:{subject}", "gm", "hosted_owner", world, subject)
+        explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: actor
+        return actor
+
+    actor = set_principal(owner)
+    exports = Mock(side_effect=PostgresKnowledgeRevisionRepository._read_record_graph)
+    monkeypatch.setattr(
+        PostgresKnowledgeRevisionRepository, "_read_record_graph", lambda self, *args: exports(self, *args)
+    )
+    route = "/api/live/native-graph-explorer/graph"
+    headers = {
+        "X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1", "X-Buddy-Graph-Timing": "1",
+    }
+    body = {"managed_world_id": world, "compact": True}
+
+    def open_tab():
+        return explorer.client.post(route, json=body, headers=headers)
+
+    first = open_tab()
+    assert "Withdrawable fixture" in first.text and first.status_code == 200
+    exports.assert_called_once()
+    exports.reset_mock()
+    same = open_tab()
+    assert same.status_code == 200 and same.content == first.content
+    assert same.headers["cache-control"] == "private, no-store"
+    assert same.headers["x-buddy-graph-projection"] == first.headers["x-buddy-graph-projection"]
+    assert "verified_head_revalidation" in same.headers["server-timing"]
+    exports.assert_not_called()
+
+    with monkeypatch.context() as no_head:
+        unavailable = Mock(side_effect=PersistenceUnavailableError("synthetic metadata outage"))
+        no_head.setattr(service, "read_record_head_if_active", unavailable)
+        rebuilt = open_tab()
+        assert rebuilt.status_code == 200 and rebuilt.content == first.content
+        assert "verified_head_revalidation" not in rebuilt.headers["server-timing"]
+        unavailable.assert_called_once()
+        exports.assert_called_once()
+
+    slow_full_read = _ConditionalGraph(actor, world, "1")
+    slow_retained_read = _ConditionalGraph(actor, world, "1")
+    slow_retained_read.display_requested = True
+    slow_retained_read.offer_retained_projection()
+    assert slow_retained_read.retained is not None
+
+    _create_test_object(explorer, "Second fixture", "person")
+    exports.reset_mock()
+    appended = open_tab()
+    assert appended.status_code == 200, appended.text
+    assert appended.json()["graph"]["revision_id"] != first.json()["graph"]["revision_id"]
+    assert "Second fixture" in appended.text
+    exports.assert_called_once()
+
+    # A delayed old read must not replace the freshly installed projection.
+    earlier_receipt = (
+        first.headers["x-buddy-graph-projection"], first.headers["x-buddy-graph-revalidation"], first.content,
+    )
+    slow_full_read.remember_projection(*earlier_receipt)
+    slow_retained_read.matched = True
+    slow_retained_read.remember_projection(*earlier_receipt)
+    exports.reset_mock()
+    latest = open_tab()
+    assert latest.status_code == 200 and latest.content == appended.content
+    exports.assert_not_called()
+
+    repo.withdraw_native_source(
+        space_id=space, source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id,
+    )
+    exports.reset_mock()
+    withdrawn = open_tab()
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["graph"]["revision_id"] == appended.json()["graph"]["revision_id"]
+    assert "Withdrawable fixture" not in withdrawn.text
+    exports.assert_called_once()
+
+    binding = binding.model_copy(update={"binding_version": binding.binding_version + 1})
+    stored = catalog.save_world(_world(world, binding=binding, owner=owner), expected_revision=stored.revision)
+    exports.reset_mock()
+    rebound = open_tab()
+    assert rebound.status_code == 200, rebound.text
+    assert rebound.json()["binding_version"] == binding.binding_version
+    exports.assert_called_once()
+
+    catalog.save_world(_world(world, binding=binding, owner=successor), expected_revision=stored.revision)
+    exports.reset_mock()
+    denied = open_tab()
+    assert denied.status_code == 403
+    assert "Second fixture" not in denied.text
+    exports.assert_not_called()
+    set_principal(successor)
+    transferred = open_tab()
+    assert transferred.status_code == 200 and "Second fixture" in transferred.text
+    exports.assert_called_once()
+
+
 def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
     from application_state.graph_support import GraphSupportGeneration
 
