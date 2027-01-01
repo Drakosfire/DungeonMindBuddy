@@ -34,6 +34,7 @@
       "tests/test_item_benefits.py",
       "tests/test_inventory_binding.py",
       "tests/test_item_actions.py",
+      "tests/test_creature_actions.py",
       "tests/test_action_economy.py",
       "tests/test_immediate_attacks.py",
       "tests/test_interventions.py",

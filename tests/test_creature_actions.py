@@ -181,3 +181,30 @@ def test_prompt_ownership_damage_and_retry(monkeypatch):
     assert result == run(x) and calls and len(current[0].draft.expenditures) == 1
     with pytest.raises(c.Conflict):
         run(x.model_copy(update=dict(defense="immunity")))
+
+
+@worker
+def test_miss_resistance_and_ineligible_turn():
+    card = next(v for v in c.menu()["actors"] if v["title"] == "Skeleton")
+    weapon = next(a for a in card["actions"] if "melee" in a["distances"])
+    saved = encounter(card)
+
+    miss = attempt(weapon, "melee")
+    result = c.resolve(saved, answer(miss, c.resolve(saved, miss, None), [1]), None)
+    assert result.entities == saved.draft.entities
+    assert result.last_cast.hits == 0 and result.last_cast.damage == 0
+    assert [cost.units for cost in result.expenditures] == [1]
+
+    resist = attempt(weapon, "melee").model_copy(update=dict(defense="resistance"))
+    hit = answer(resist, c.resolve(saved, resist, None), [17])
+    result = c.resolve(saved, answer(hit, c.resolve(saved, hit, None), "average"), None)
+    assert result.last_cast.hits == 1 and result.last_cast.damage == 3
+    assert result.entities[1].hp == 197
+
+    saved.draft.active_turn_entity_id = "t"
+    with pytest.raises(c.Conflict, match="turn"):
+        c.resolve(saved, miss, None)
+    saved.draft.active_turn_entity_id = "r"
+    saved.draft.entities[0].conditions = ["Stunned"]
+    with pytest.raises(c.Conflict, match="Stunned"):
+        c.resolve(saved, miss, None)
