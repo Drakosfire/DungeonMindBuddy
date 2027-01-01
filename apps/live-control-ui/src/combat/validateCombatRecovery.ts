@@ -105,6 +105,10 @@ export function validManualDraft(record:ManualCombatRecord, draft:ManualCombatDr
 }
 function validLinks(draft:AnyCombatDraft) {
   if(draft.schema!=='dmb_combat_encounter_draft_v1')return true;
+  if(draft.entities.some(a=>a.rule_actor && (
+    a.source!=="manual"||a.player_sheet||a.mechanics_snapshot||a.world_identity||a.deleted_mechanics||
+    a.companion_card||a.provenance.length||a.statblock_artifact_id||a.statblock_title||a.statblock_path||a.corpus_fingerprint
+  )))return false;
   const last=draft.last_cast;
   if(last?.impacts?.length){
     const rows=last.impacts;

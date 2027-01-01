@@ -28,7 +28,7 @@ def build_schema():
             if key == 'CastReceipt':
                 optional.update({'ability', 'payment', 'consequences', 'impacts', 'item_pc'})
             if key == 'CombatEntity':
-                optional.update({'companion', 'companion_card'})
+                optional.update({'companion', 'companion_card', 'rule_actor'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'CombatEncounterDraft':

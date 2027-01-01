@@ -148,3 +148,14 @@ it("keeps paid and nested attack receipts through recovery",()=>{
   expect(isCombatRecoveryDraft({...draft,expenditures:[receipt]})).toBe(true);
   expect(isCombatRecoveryDraft({...draft,expenditures:[{...receipt,units:-1}]})).toBe(false);
 });
+
+it('recovers an independent rules creature without accepting a merged source',()=>{
+  const rule_actor={release:'c'.repeat(64),definition:'pilot_1'};
+  const row={...actor,mechanics_snapshot:null,world_identity:null,rule_actor};
+  const accepts=(changes:object)=>isCombatRecoveryDraft({...draft,entities:[{...row,...changes}]});
+  expect(accepts({})).toBe(true);
+  expect(accepts({world_identity:target})).toBe(false);
+  expect(accepts({mechanics_snapshot:actor.mechanics_snapshot})).toBe(false);
+  expect(accepts({rule_actor:{...rule_actor,release:'old'}})).toBe(false);
+  expect(accepts({rule_actor:{...rule_actor,program:{}}})).toBe(false);
+});
