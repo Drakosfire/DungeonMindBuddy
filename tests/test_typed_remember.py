@@ -40,6 +40,7 @@ def test_scoped_choice_and_replay():
         document_title="Cartographer’s log",
         subject="map",
         question="Where is the map?",
+        overview_sessions=[],
     )
     result = flash.decode(stream(target))
     result.validate_menu(req, captured=wire)
@@ -201,3 +202,25 @@ def test_scope_union_and_unresolved_identity_have_distinct_local_queries():
         result.validate_menu(req, captured=wire)
         assert result.choice.query.records == records
         assert result.choice.query.terms == tuple(terms)
+
+
+def test_overview_argument_bound_to_action_version():
+    req = request("read_source", "read_saved_work_and_source", "discuss")
+    target = dict(action="read_source", document_title="", subject="recap", question="Catch me up.")
+    legacy = flash.body(req, legacy=True)
+    current = flash.body(req)
+    old = flash.decode(stream(target))
+    old.validate_menu(req, captured=legacy)
+    assert "overview_sessions" not in old.choice.target.model_dump()
+    overview = flash.decode(stream(dict(target, overview_sessions=[2, 3])))
+    overview.validate_menu(req, captured=current)
+    assert overview.choice.target.overview_sessions == (2, 3)
+    for response, other in [(old, current), (overview, legacy)]:
+        with pytest.raises(ValueError, match="recorded action schema"):
+            response.validate_menu(req, captured=other)
+    for invalid in (None, [True], [-1], [2.5], ["3"], "3"):
+        with pytest.raises(ValueError):
+            flash.resolve(json.dumps(dict(selection=dict(target, overview_sessions=invalid))), flash.READS)
+    with pytest.raises(ValueError):
+        flash.resolve(json.dumps(dict(selection=dict(target, action="read_saved_work_and_source",
+                                                      overview_sessions=[2]))), flash.READS)

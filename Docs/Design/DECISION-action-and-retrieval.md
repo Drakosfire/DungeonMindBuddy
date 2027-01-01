@@ -188,6 +188,22 @@ needs a substantive extent for those reads. A miss on published passages
 never authorizes a second search of older support text. A Core batch size
 limits a single request, not the number of references searched.
 
+Remember Action v2 supplies `overview_sessions` only on `read_source`. Use
+an empty array for topical questions. For a general refresher, name only
+explicitly requested session numbers. This field grants no source access.
+The offered, selected recap and its verified campaign and session still
+govern each read. Replay binds the field to the recorded schema.
+
+After a complete zero-match search of that recap's published passages,
+an overview can nominate one substantial passage from the same revision
+outside planning sections. Prefer the longest eligible span, then the
+earliest. Keep the original transfer budget, Core proof and citation path.
+A partial scan, unknown scope, or exhausted budget cannot trigger expansion.
+This sample cannot establish that the entire session was covered.
+
+Deploy the reader before accepting v2 records. After new records exist,
+retain the v2 reader during forward recovery.
+
 Check the actual provider bodies for discovery, review, writing and any repeated
 rounds. Splitting the entire source into individually numbered passages and
 forwarding every passage still transfers the entire source. Include unrelated

@@ -2995,7 +2995,7 @@ def test_grouped_recap_terms_preserve_individual_nomination_across_waves(monkeyp
     def search(access, refs, terms, *, max_matches):
         assert access is fresh.access and max_matches == len(refs)
         calls.append((tuple(refs), terms))
-        return SimpleNamespace(complete=True, matches=tuple(
+        return SimpleNamespace(complete=True, scanned_spans=len(refs), matches=tuple(
             matches[ref] for ref in refs if matches[ref].matched_terms[0] in terms
         ))
 
@@ -3110,3 +3110,43 @@ def test_direct_indivisible_note_keeps_exact_full_source_label(lane, text, eligi
         assert citation.excerpt_sha256 == catalog.source.revision.content_sha256
         session = catalog.model_copy(update={"source": catalog.source.model_copy(update={"session_scope": 1})})
         assert not bodies._is_writer_passage(read, session)
+
+
+@pytest.mark.parametrize("condition", ["overview", "topic", "other", "partial", "filtered", "unnamed", "no_campaign"])
+def test_only_explicit_overview_can_nominate_after_verified_miss(monkeypatch, condition):
+    source = SimpleNamespace(source_artifact=SimpleNamespace(source_artifact_id="id"),
+                             source_revision=SimpleNamespace(source_revision_id="v", content_sha256="a"*64))
+    key = ("id", "v", "a"*64)
+    fresh = SimpleNamespace(access=object(), source_presentation={
+        key: ("Recap", 4 if condition != "unnamed" else "unestablished", None if condition=="no_campaign" else "c")
+    })
+    monkeypatch.setattr(core, "is_registered_recap", lambda s: s is source)
+    monkeypatch.setattr(core, "_direct_term_searches", lambda *args: iter([SimpleNamespace(
+        matches=(), complete=condition != "partial", scanned_spans=int(condition != "filtered")
+    )]))
+    picked = object()
+    monkeypatch.setattr(core, "_overview_nomination", lambda *args: picked)
+    result = core._nominate_direct_recap(fresh, source, {"refresh"}, ["ref"],
+        budget=core.NativeRecapTransferBudget(lambda: None),
+        overview_sessions={"topic": (), "other": (5,)}.get(condition, (4,)))
+    assert result is (picked if condition == "overview" else None)
+
+
+def test_overview_excludes_whole_planned_unverified_and_over_budget(monkeypatch):
+    key = ("id", "r", "h")
+    lengths = {"whole": 100, "planned": 95, "unknown": 90, "refused": 85, "story": 70, "title": 5}
+    def records(keys):
+        for _, _, ref in keys:
+            yield SimpleNamespace(artifact=SimpleNamespace(source_artifact_id="id"),
+                revision=SimpleNamespace(source_revision_id="r", content_sha256="h"), body_size=100,
+                proof=SimpleNamespace(evidence_ref_id=ref, span_id=ref, start_byte=0, end_byte=lengths[ref]))
+    access = SimpleNamespace(parsed=SimpleNamespace(evidence_by_id={
+        ref: SimpleNamespace(source_span_ref_id=ref) for ref in lengths
+    }), source_view=SimpleNamespace(get_native_span_metadata=records))
+    monkeypatch.setattr(core, "_recap_span_pin", lambda a, r, proof: proof)
+    monkeypatch.setattr(core, "_recap_passage_planning", lambda a, p: p.span_id if p.span_id in
+                        ("planned", "unknown") else "outside_planning_section")
+    budget = SimpleNamespace(allows_pin=lambda p: p.span_id != "refused")
+    assert core._overview_nomination(access, key, lengths, budget).pin.span_id == "story"
+    with pytest.raises(ValueError, match="differs"):
+        core._overview_nomination(access, ("id", "r", "other"), lengths, budget)
