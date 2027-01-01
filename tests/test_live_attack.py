@@ -267,7 +267,7 @@ def test_handler(monkeypatch):
     monkeypatch.setattr(
         c,
         "evaluate",
-        lambda *args: {
+        lambda *args, equipment: {
             "status": "proposal",
             "cast": UID,
             "ended": [],

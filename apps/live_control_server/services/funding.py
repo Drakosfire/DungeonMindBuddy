@@ -329,7 +329,7 @@ def view(scope, sheet, principal, turn=None):
         return None
 
 
-def settle(saved, row, x, turn, state):
+def settle(saved, row, x, turn, state, *, equipment=None):
     grants, reading, stock = state[:3]
     independent = state[3] if len(state) == 4 else None
     view = project(*state, turn=turn)
@@ -375,7 +375,7 @@ def settle(saved, row, x, turn, state):
     composite = route and route["effect"]["kind"] in ("program", "bundle")
     check(bool(composite) == bool(x.facts))
     if composite:
-        result = actions.resolve(saved, row, x, turn, query, route)
+        result = actions.resolve(saved, row, x, turn, query, route, equipment=equipment)
         if result.get("status") == "ask":
             return result
     elif grants:
@@ -559,7 +559,9 @@ def use(scope, version, saved, x, authorize, principal):
             scope, version, sheet.pc_id, saved.placement.campaign, conn=conn
         )
         turn = action_economy.Turn(saved, x.actor, vars(sheet.sheet), rows, x.cast)
-        draft = settle(saved, row, x, turn, state)
+        from .combat_equipment import Contributions
+        equipment = Contributions(scope, version, principal, saved, conn)
+        draft = settle(saved, row, x, turn, state, equipment=equipment)
         if isinstance(draft, dict):
             authorize()
             return draft

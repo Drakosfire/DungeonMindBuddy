@@ -248,3 +248,37 @@ def handle(scope, version, principal, encounter_id, x, authorize):
         return dict(
             status="saved", record=result.model_dump(mode="json", by_alias=True)
         )
+
+
+class Contributions:
+    """Recheck a relevant actor once within a decision, then under the write lock.
+
+    Some actions ask for dice before opening their final transaction. Do
+    not let a target's equipment change between quotation and payment.
+    """
+
+    def __init__(self, scope, version, principal, saved, conn=None):
+        self.saved = saved
+        self.context = (scope, version, principal, saved)
+        self.conn = conn
+        self.checked = {}
+
+    def __call__(self, actor, prop):
+        if actor not in self.checked:
+            event = latest(self.saved, actor)
+            if not event or not event.result.get("observation"):
+                return None
+            if not self.context[2]:
+                raise Conflict(STALE)
+            if self.conn is None:
+                with checked_unit_of_work() as conn:
+                    result = current(conn, *self.context, actor)
+            else:
+                result = current(self.conn, *self.context, actor)
+            self.checked[actor] = result
+        return self.checked[actor].get(prop)
+
+    def before_save(self, conn):
+        for actor, values in self.checked.items():
+            if values != current(conn, *self.context, actor):
+                raise Conflict(STALE)

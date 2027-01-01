@@ -227,7 +227,7 @@ def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(f, "bind", lambda *_: state)
         m.setattr(stock.db, "history", lambda *args, **kwargs: [])
-        m.setattr(f, "settle", lambda *_: dict(status="ask"))
+        m.setattr(f, "settle", lambda *_, equipment: dict(status="ask"))
 
         def revoke():
             raise Conflict("revoked")

@@ -264,7 +264,7 @@ def follow(saved, row, x, turn, route):
     )
 
 
-def resolve(saved, row, x, turn, query, route):
+def resolve(saved, row, x, turn, query, route, *, equipment=None):
     from . import combat_items, immediate, standard_actions, roll_cast
 
     f = x.facts
@@ -327,11 +327,7 @@ def resolve(saved, row, x, turn, query, route):
                 # This route records the final d20 supplied at the table.
                 for kind, target, source in (("against", who, row.id), ("outgoing", row.id, None)):
                     ended.extend(e.id for e in standard_actions.terms(draft,target,kind,source=source))
-                actors[who]["ac"] = (
-                    roll_cast.project_armor(saved)["projections"]
-                    .get(who, {})
-                    .get("effective", dest.ac)
-                )
+                actors[who]["ac"] = roll_cast.target_armor(saved, dest, equipment)
                 ended.extend(
                     e.id
                     for e in active(draft)
