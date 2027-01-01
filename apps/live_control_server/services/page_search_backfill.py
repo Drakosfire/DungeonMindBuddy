@@ -1,4 +1,4 @@
-"""Publish committed Page work through the same owners on startup and on demand."""
+"""Publish committed Page and recap search work from the durable queue."""
 
 import asyncio
 from collections.abc import Callable
@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 from threading import Event
 
-from application_state.ingest.document_search_work import pending_document_search_work
+from application_state.ingest.document_search_work import pending_document_search_work, watch_document_search_work
 from .. import config
 from .document_search_publication import publish_pending_page
 from .memory_watch import observe_memory
@@ -101,19 +101,39 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
         if stopped():
             raise PermissionError("Stopping Page publication")
 
-    while not stop.is_set():
+    loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+
+    def wake():
         try:
-            check(None)
-            await asyncio.to_thread(_sweep, root, None, check, stopped)
-        except asyncio.CancelledError:
-            cancelled.set()
-            raise
-        except config.WorldGraphAuthorityConfigurationError:
-            _LOG.warning("Page search disabled by mounted authority configuration")
-            return
-        except Exception as exc:
-            _LOG.warning("Page search queue unavailable (%s)", type(exc).__name__)
-        try:
-            await asyncio.wait_for(stop.wait(), retry_seconds)
-        except TimeoutError:
-            continue
+            loop.call_soon_threadsafe(ready.set)
+        except RuntimeError:
+            # Shutdown can race a save hint. Startup will sweep persisted work.
+            pass
+
+    with watch_document_search_work(wake):
+        while not stop.is_set():
+            # Clear before the sweep so a save during it triggers another round.
+            ready.clear()
+            try:
+                check(None)
+                await asyncio.to_thread(_sweep, root, None, check, stopped)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            except config.WorldGraphAuthorityConfigurationError:
+                _LOG.warning("Page search disabled by mounted authority configuration")
+                return
+            except Exception as exc:
+                _LOG.warning("Page search queue unavailable (%s)", type(exc).__name__)
+            await _wait_for_next_sweep(stop, ready, retry_seconds)
+
+
+async def _wait_for_next_sweep(stop: asyncio.Event, ready: asyncio.Event, timeout: float) -> None:
+    waiters = (asyncio.create_task(stop.wait()), asyncio.create_task(ready.wait()))
+    try:
+        await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)

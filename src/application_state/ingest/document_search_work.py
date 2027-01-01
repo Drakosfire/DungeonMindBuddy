@@ -1,7 +1,9 @@
 """Core search publication for committed Pages, independent of Graph enrollment."""
 
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Lock
 from uuid import UUID
 
 from psycopg.conninfo import make_conninfo
@@ -9,7 +11,7 @@ from psycopg.conninfo import make_conninfo
 from application_state.cli import assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.ingest.document_support_work import _UNCLAIMED
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import after_commit, unit_of_work
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +30,34 @@ class DocumentSearchWork:
     recap_campaign_id: str | None
     visibility: str
     authority_state: str
+
+
+_listeners: set[Callable[[], None]] = set()
+_listener_lock = Lock()
+
+
+@contextmanager
+def watch_document_search_work(wake: Callable[[], None]) -> Iterator[None]:
+    """Subscribe to in-process save hints. The durable work table stays authoritative."""
+    with _listener_lock:
+        _listeners.add(wake)
+    try:
+        yield
+    finally:
+        with _listener_lock:
+            _listeners.discard(wake)
+
+
+def _notify_document_search_work() -> None:
+    with _listener_lock:
+        listeners = tuple(_listeners)
+    for wake in listeners:
+        wake()
+
+
+def wake_search_after_page_save(conn, *, world_id: str) -> None:
+    if not world_id.startswith("guest-"):
+        after_commit(conn, _notify_document_search_work)
 
 
 # The save generation covers revision, visibility and lifecycle. The Page
