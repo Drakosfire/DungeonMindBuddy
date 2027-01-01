@@ -15,6 +15,9 @@ def test_direction_provenance_stays_on_host():
     prompt = original.with_creative_direction(world_id='private-world', direction=direction)
     assert prompt.components[:-1] == original.components
     extra = prompt.components[-1]
+    assert (extra.name, extra.version) == ('world_creative_direction', '2')
+    assert 'from the first line' in extra.text
+    assert 'saved style setting' in extra.text
     assert prompt.instructions == original.instructions + '\n\n' + extra.text
     assert json.loads(extra.text.split('\n', 1)[1]) == text
     assert 'current GM request takes precedence' in extra.text
