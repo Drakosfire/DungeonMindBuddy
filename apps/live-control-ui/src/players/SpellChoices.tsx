@@ -123,7 +123,8 @@ function CheckChange({world,catalog,sheet,owner,before,after}:{
 }
 
 // One draft per class. Remount when class levels or the World binding change.
-export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
+export function SpellChoices({world,catalog,sheet,set,mark,baseline,priorGrants}:{
+  priorGrants?:string[];
   baseline?:Sheet["spell_rosters"];
   world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;mark:(v:boolean)=>void;
 }){
@@ -179,8 +180,11 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
         const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
-          {prior&&menu&&(!source||prior.cantrips.length!==source.cantrips||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
-          {original&&prior&&source&&!source.benefits?.length&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
+          {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program?
+            <small>Review changed list</small>:prior.cantrips.length!==source.cantrips&&
+            <small>{source.benefits?.length&&prior.cantrips.length<source.cantrips?
+              "Choose the extra "+title(key)+" cantrip.":"Review "+title(key)+" cantrips."}</small>)}
+          {original&&prior&&source&&!priorGrants?.includes(key)&&!source.benefits?.length&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
             original.program===menu.program&&[0,1].includes(prior.rank-original.rank)&&
             JSON.stringify(original)!==JSON.stringify(prior)&&
             <CheckChange key={JSON.stringify([original,prior])} before={original} after={prior}

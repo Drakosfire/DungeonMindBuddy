@@ -56,6 +56,7 @@ def comparison(sheet):
     if not sheet.spell_rosters:
         return {}
     keys, choices = sources(sheet.classes, sheet.level)
+    base = choices
     choices, context = _qualified(keys, sheet.level, choices, sheet)
     result = {}
     for owner, pick in sheet.spell_rosters.items():
@@ -70,7 +71,10 @@ def comparison(sheet):
             selected["collection"] = pick.collection
         roster = dict(source=owner, cantrips=pick.cantrips, prepared=selected)
         request = dict(roster=roster)
-        if context:
+        # Earlier revisions could record only the printed count. Verify that exact
+        # observation under its original contract and disclose the unfilled choice.
+        unfilled = bool(choices[owner].get("benefits")) and len(pick.cantrips) == base[owner]["cantrips"]
+        if context and not unfilled:
             request = dict(contributions=dict(context, roster=roster))
         answer = attack_worker.ask(
             dict(rank_lookup=dict(ranks=keys, total=sheet.level, **request))
@@ -79,7 +83,7 @@ def comparison(sheet):
             raise ValueError(
                 f"Check {owner.title()} spell counts, choices and book evidence."
             )
-        menu = choices[owner]
+        menu = base[owner] if unfilled else choices[owner]
         by_id = menu["identified"]
         # Match every returned identity, name and tier to the sealed menu.
         # A refusal, stale worker or partial reply must never publish a subset.
@@ -123,6 +127,8 @@ def comparison(sheet):
             field: sorted([row["label"] for row in expected[field]])
             for field in ("cantrips", "prepared")
         }
+        if unfilled:
+            result[owner]["unfilled_cantrips"] = choices[owner]["cantrips"] - menu["cantrips"]
         extra = observed.difference(pick.prepared)
         if extra:
             result[owner]["unprepared"] = sorted(by_id[k][0] for k in extra)
