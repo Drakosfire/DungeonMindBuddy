@@ -56,6 +56,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerCreateRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
+    NativeGraphExplorerFindRequest,
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerWorldRequest,
     canonical_operation_id,
@@ -794,6 +795,43 @@ def _revalidate_compact_graph(bound, principal, conditional):
     if not conditional.matched:
         conditional.admitted_support = support
     return conditional.matched
+
+
+def find_objects(
+    request: NativeGraphExplorerFindRequest, principal: NativeGraphPrincipal,
+) -> dict[str, Any]:
+    """Search current admitted records without opening the canvas export."""
+    from .native_graph_reads import _navigation_labels
+    from .native_graph_record_search import record_navigation_subjects
+
+    _require_gm(principal)
+    if principal.auth_method == "hosted_guest":
+        raise NativeGraphExplorerError("find_forbidden", "Find requires World owner access.", 403)
+    bound, _ = _authorized_binding(request.managed_world_id, principal)
+    try:
+        head = native.read_repository().get_head(bound["native_world_id"])
+        if head is None:
+            raise NativeGraphExplorerError("find_unavailable", "Find is available when the Graph opens.", 409)
+        pin = InspectionPin(
+            managed_world_id=request.managed_world_id,
+            native_world_id=bound["native_world_id"],
+            binding_version=bound["binding_version"],
+            revision_id=head.head_revision_id,
+        )
+        rows = record_navigation_subjects(bound, pin, principal, request.query.strip(), 20)
+        if rows is None:
+            raise NativeGraphExplorerError("find_unavailable", "Find is available when the Graph opens.", 409)
+        hits, _, subjects = rows
+        labels = _navigation_labels(subjects)
+        return {
+            "scope": pin.model_dump(mode="json"),
+            "matches": [
+                {"node_id": hit.entity.entity_id, "label": labels[hit.entity.entity_id]}
+                for hit in hits[:len(subjects)]
+            ],
+        }
+    finally:
+        _assert_binding(bound, principal, authorize_after_read=True)
 
 
 def create_context(

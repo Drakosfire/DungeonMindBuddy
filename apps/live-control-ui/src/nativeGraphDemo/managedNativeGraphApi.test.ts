@@ -61,6 +61,29 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("pins indexed matches to the verified World and refuses a changed binding", async () => {
+    const scope = {
+      managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
+      revision_id: nativeGraph.revision_id, scope_mode: "world", campaign_id: null,
+    };
+    const matches = [{ node_id: "entity:lina", label: "Lina" }];
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ scope: { ...scope, managed_world_id: "managed-b" }, matches }))
+      .mockResolvedValueOnce(response({ scope, matches }))
+      .mockResolvedValueOnce(response({ scope: { ...scope, binding_version: 2 }, matches }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    const signal = new AbortController().signal;
+    await expect(api.findObjects!("Lina", signal)).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    await expect(api.findObjects!("Lina", signal)).resolves.toEqual([{
+      schema: "dmb_authored_graph_reference_v1", managed_world_id: "managed-a",
+      native_world_id: nativeGraph.world_id, binding_version: 1, graph_revision: nativeGraph.revision_id,
+      node_id: "entity:lina", label: "Lina",
+    }]);
+    await expect(api.findObjects!("Lina", signal)).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    expect(fetcher.mock.calls.every(([path]) => path === "/api/live/native-graph-explorer/find")).toBe(true);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ managed_world_id: "managed-a", query: "Lina" });
+  });
+
   it("uses compact Add context without fetching a canvas and refuses cold Connect", async () => {
     const operationId = "4a4a77ef-4182-4050-86cf-e9c7e06935f8";
     const fetcher = vi.fn()

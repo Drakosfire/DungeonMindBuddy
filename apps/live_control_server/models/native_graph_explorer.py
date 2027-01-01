@@ -38,6 +38,10 @@ class NativeGraphExplorerMentionSearch(Closed):
     query: Annotated[str, Field(min_length=2, max_length=120)]
 
 
+class NativeGraphExplorerFindRequest(NativeGraphExplorerWorldRequest):
+    query: Annotated[str, Field(min_length=2, max_length=120, pattern=r"\S")]
+
+
 class NativeGraphExplorerObjectDraft(Closed):
     managed_world_id: ManagedWorldId
     native_world_id: NativeWorldId
