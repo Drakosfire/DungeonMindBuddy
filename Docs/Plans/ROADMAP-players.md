@@ -14,8 +14,11 @@ Offline checks cover 140 requirements, 581 ending cases and 882 unknowns.
 [Inventory comparison](../Reports/REPORT-rank-projection.md#individual-copy-comparison)
 verified historical custody in synthetic scenarios. The
 [reviewed source picker](../../apps/live_control_server/services/player_inventory/README.md#individual-item-references)
-covers 258 definitions. Verify the signed-in release. Focused intervals,
-active bonds and benefits remain separate.
+[passed signed-in search](../Reports/REPORT-rank-projection.md#signed-in-item-references).
+Both readers agreed on all 258 synthetic handoffs. Next project
+verified recipient matches from the saved revision. Keep missing
+evidence unknown. Focused intervals, active bonds and benefits remain
+separate.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached
