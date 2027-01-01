@@ -95,7 +95,8 @@ function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
-    <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    <small>{source.benefits?.length?"With feature":"Base limits"} · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    {source.benefits?.map(({label,amount})=><div key={label}>{label} · +{amount} cantrip{amount===1?"":"s"}</div>)}
     <ReplacementRules label={label} source={source}/>
     {source.book&&<BookGains label={label} book={source.book}/>}
     <div><small>Class list only. Other grants apply separately.</small></div>

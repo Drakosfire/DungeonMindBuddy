@@ -3,7 +3,7 @@ import {api,type Catalog,type SourceChoices} from "./api";
 import {ReplacementRules} from "./Spells";
 import type {Sheet,SpellRoster} from "./importSheet";
 
-type Source=Pick<SourceChoices,"change"|"cantrip_change">&{rank:number;book:boolean;cantrips:number;prepared:number;options:{id:string;label:string;tier:number}[]};
+type Source=Pick<SourceChoices,"change"|"cantrip_change"|"benefits">&{rank:number;book:boolean;cantrips:number;prepared:number;options:{id:string;label:string;tier:number}[]};
 type Menu={program:string;sources:Record<string,Source>};
 const title=(owner:string)=>owner.charAt(0).toUpperCase()+owner.slice(1);
 
@@ -38,6 +38,7 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
     if(event.key==="Escape"){event.preventDefault();event.stopPropagation();cancel();}
   }}>
     <strong>{title(owner)} · {menu.rank}</strong>
+    {menu.benefits?.map(({label,amount})=><small key={label}>{label} · +{amount} cantrip{amount===1?"":"s"} included</small>)}
     <ReplacementRules label={title(owner)} source={menu}/>
     {menu.book&&<div className="pc-row">
       <button type="button" className="pc-choice" aria-pressed={!inBook} onClick={()=>{viewBook(false);filter("");showSelected(false);}}>Preparation</button>
@@ -132,6 +133,8 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
   const [owner,edit]=useState("");
   const {native_world_id,binding_version}=catalog;
   const {classes,level,spell_rosters:saved}=sheet;
+  const request=JSON.stringify({native_world_id,binding_version,classes,level,view:"spells",
+    starting_class:sheet.starting_class,subclasses:sheet.subclasses,feature_choices:sheet.feature_choices});
 
   useEffect(()=>{
     if(!attempt)return;
@@ -139,11 +142,11 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
     const {signal}=controller;
     fail("");
     void api(world,"/class-options",{method:"POST",headers:{"Content-Type":"application/json"},signal,
-      body:JSON.stringify({native_world_id,binding_version,classes,level,view:"spells"})})
+      body:request})
       .then(r=>r.json()).then(data=>{if(!signal.aborted)show(data);})
       .catch(e=>{if(!signal.aborted)fail(e.message||"Unable to load spell lists.");});
     return ()=>controller.abort();
-  },[world,native_world_id,binding_version,classes,level,attempt]);
+  },[world,request,attempt]);
 
   const returnKey=useRef("");
   const trigger=useRef<HTMLButtonElement>(null);
@@ -169,15 +172,15 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline}:{
     <summary>Spell lists{saved?" · recorded":""}</summary>
     {error?<div role="alert">{error} <button type="button" onClick={()=>load(n=>n+1)}>Retry</button></div>:
       !menu?<small>Checking class levels…</small>:!owners.length?<small>No class spell list at this level.</small>:
-      <small>Record current choices. Leave spells granted by other features out.</small>}
+      <small>Include extra class picks. Leave always-prepared spells out.</small>}
     {owner&&menu?<Picker owner={owner} menu={menu.sources[owner]} program={menu.program}
       saved={saved?.[owner]} apply={list=>record(owner,list)} cancel={()=>choose("")}/>:
       owners.map(key=>{
         const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
-          {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
-          {original&&prior&&source&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
+          {prior&&menu&&(!source||prior.cantrips.length!==source.cantrips||prior.rank!==source.rank||prior.program!==menu.program)&&<small>Review changed list</small>}
+          {original&&prior&&source&&!source.benefits?.length&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
             original.program===menu.program&&[0,1].includes(prior.rank-original.rank)&&
             JSON.stringify(original)!==JSON.stringify(prior)&&
             <CheckChange key={JSON.stringify([original,prior])} before={original} after={prior}

@@ -265,6 +265,8 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
   const {world,catalog,record}=props;
   const p=record.sheet;
   const progression=record.progression?.total===p.level?record.progression:undefined;
+  const benefits=Object.values(progression?.selection??{}).flatMap(row=>row.benefits??[]);
+  const skills=benefits.flatMap(row=>row.check.skills);
   const current=catalog.sheets.find(s=>s.pc_id===record.pc_id);
   const earned=p.elective_choices?.advances?progression?.advancement:undefined;
   const pools=earned?.growth?.pools??progression?.growth?.pools;
@@ -329,6 +331,12 @@ export function CharacterSheet({pending=false,turnPending=false,commands,...prop
         {progression.training_awards.map(({label,rank,items},i)=><p key={i}>
           <b>{label}</b> · {rank?"Level "+rank:"Origin"} · {items.join(", ")}
         </p>)}</details>}
+      {progression?.benefits_unverified&&<small>Feature benefits unavailable. Review class choices in Players.</small>}
+      {benefits.map(({label,check})=><div key={label}>
+        <b>{label}</b> · {check.bonus===null?"Needs "+check.modifier:"+"+check.bonus} on {check.axis.toUpperCase().slice(0,3)} checks
+        {" ("+check.skills.map(id=>id.replace(/^skill_/,"").replaceAll("_"," ")).join(", ")+")"}
+      </div>)}
+      {new Set(skills).size<skills.length&&<small>Overlapping bonuses shown separately. Check which apply before adding.</small>}
       <SkillRows sheet={p} rows={progression?.core_skills}/></details>
     </div>}
     <div>

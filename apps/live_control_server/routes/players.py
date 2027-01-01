@@ -132,17 +132,17 @@ class ClassRanks(store.Record):
     level: int = Field(ge=1, le=20, strict=True)
 
 
-class EquipmentContext(ClassRanks):
+class ChoiceContext(ClassRanks):
     starting_class: store.Name | None = None
     subclasses: dict[store.Name, store.Name] = Field(default_factory=dict, max_length=20)
     feature_choices: store.FeatureChoices | None = None
 
 
-class EquipmentOptionsRequest(EquipmentContext):
+class EquipmentOptionsRequest(ChoiceContext):
     view: Literal["equipment"]
 
 
-class EquipmentChangeRequest(EquipmentContext):
+class EquipmentChangeRequest(ChoiceContext):
     view: Literal["compare_equipment"]
     event: store.Name
     before: store.FeatureChoices
@@ -165,16 +165,20 @@ class SpellChangeRequest(ClassRanks):
     after: store.SpellRoster
 
 
+class SpellOptionsRequest(ChoiceContext):
+    view: Literal["spells"]
+
+
 class ClassOptionRequest(ClassRanks):
     class_path: store.ClassPath | None = None
 
 
 class ClassViewRequest(ClassOptionRequest):
-    view: Literal["classes", "spells"] = "classes"
+    view: Literal["classes"] = "classes"
 
 
 @router.post("/class-options")
-def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellChangeRequest | FeatureChangeRequest | EquipmentOptionsRequest | EquipmentChangeRequest):
+def options(request: Request, response: Response, world_id: str, body: ClassViewRequest | SpellOptionsRequest | SpellChangeRequest | FeatureChangeRequest | EquipmentOptionsRequest | EquipmentChangeRequest):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (_, scope, version):
         if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
@@ -188,10 +192,10 @@ def options(request: Request, response: Response, world_id: str, body: ClassView
                 return compare_features(body)
             if isinstance(body, SpellChangeRequest):
                 return spell_rosters.compare_change(body)
-            if body.view == "spells":
-                if body.class_path is not None:
-                    raise ValueError("Choose one comparison at a time.")
-                return spell_rosters.menu(body.classes, body.level)
+            if isinstance(body, SpellOptionsRequest):
+                if body.feature_choices is None:
+                    return spell_rosters.menu(body.classes, body.level)
+                return spell_rosters.menu(body.classes, body.level, body)
             if body.class_path is not None:
                 return compare_path(body.classes, body.level, body.class_path)
             return class_options(body.classes, body.level)

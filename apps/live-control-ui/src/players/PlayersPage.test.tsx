@@ -2351,3 +2351,34 @@ it("checks equipment exchanges from a saved source without saving the sheet or a
   expect(write).not.toHaveBeenCalled();
   write.mockRestore();offer.mockRestore();
 });
+
+it.each([false,true])("keeps overlapping checks separate on the selected sheet (combat=%s)",combat=>{
+  const choice=(label:string)=>({ceiling:1,cantrips:3,prepared:4,options:[],benefits:[{label,amount:1,
+    check:{axis:"intelligence",modifier:"wisdom",minimum:1,skills:["skill_arcana"],bonus:3}}]});
+  const record={...records[1],sheet:{...records[1].sheet,level:2},
+    progression:{total:2,bonus:2,selection:{pilot:choice("Reader"),scout:choice("Scholar")}}};
+  const props={world:"test",catalog:data,combatSpells:combat?()=>null:undefined};
+  const view=render(<CharacterSheet pending record={record} {...props}/>);
+  fireEvent.click(screen.getByText("Saving throws & skills"));
+  expect(screen.getAllByText(/\+3 on INT checks \(arcana\)/)).toHaveLength(2);
+  expect(screen.getByText(/Overlapping bonuses/)).toBeVisible();
+  view.rerender(<CharacterSheet pending record={records[1]} {...props}/>);
+  expect(screen.queryByText(/Overlapping bonuses/)).toBeNull();
+});
+
+it("requests the selected owner's extra cantrip without recording it",async()=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,feature_choices:{program,picks:{path:["reader"]}}};
+  const read=vi.spyOn(client,"api").mockClear().mockResolvedValueOnce(Response.json({program,
+    sources:{pilot:{rank:2,cantrips:3,prepared:1,book:false,benefits:[{label:"Reader",amount:1}],options:[]}}}));
+  const write=vi.fn();
+  render(<SpellChoices world="test" sheet={sheet} set={write} mark={vi.fn()} catalog={data}/>);
+  fireEvent.click(screen.getByText(/Spell lists/));
+  fireEvent.click(await screen.findByText("Choose Pilot spells"));
+  expect(JSON.parse(String(read.mock.calls[0][2]?.body)).feature_choices).toEqual(sheet.feature_choices);
+  expect(screen.getByText("Reader · +1 cantrip included")).toBeVisible();
+  expect(screen.getByText(/Cantrips 0\/3/)).toBeVisible();
+  expect(write).not.toHaveBeenCalled();
+});
