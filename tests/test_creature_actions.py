@@ -43,7 +43,11 @@ def attempt(action, mode):
         cast=uuid4(),
         revision=1,
         mode=mode,
-        defense="normal",
+        defense=(
+            {part["kind"]: "normal" for part in action["damage"]["components"]}
+            if "components" in action["damage"]
+            else "normal"
+        ),
         commit=True,
         answers=[],
     )
@@ -60,7 +64,7 @@ def answer(x, prompt, value):
 
 def test_only_installed_actors_and_typed_inputs():
     menu = c.menu()
-    assert len(menu["actors"]) == 152
+    assert len(menu["actors"]) == 234
     card = menu["actors"][0]
     x = attempt(card["actions"][0], "melee")
     for field in ("program", "cost", "eligible", "actor_state", "revision_token"):
@@ -96,10 +100,13 @@ def test_all_installed_deliveries_commit_and_undo_without_a_sheet():
                 x = answer(x, ask, [18])
                 outcome = c.resolve(saved, x, None)
                 damage = action["damage"]
-                if "fixed" not in damage:
-                    assert outcome["decision"]["average"] == damage["average"]
-                    outcome = c.resolve(saved, answer(x, outcome, "average"), None)
-                expected = damage.get("fixed", damage.get("average"))
+                expected = 0
+                for part in damage.get("components", [damage]):
+                    if "fixed" not in part:
+                        assert outcome["decision"]["average"] == part["average"]
+                        x = answer(x, outcome, "average")
+                        outcome = c.resolve(saved, x, None)
+                    expected += part.get("fixed", part.get("average"))
                 assert (
                     outcome.last_cast.hits == 1 and outcome.last_cast.damage == expected
                 )
@@ -118,7 +125,7 @@ def test_all_installed_deliveries_commit_and_undo_without_a_sheet():
                 assert undone.entities == saved.draft.entities
                 assert undone.expenditures[0].voided
                 modes += 1
-    assert modes == 181
+    assert modes == 277
 
 
 @worker
@@ -208,3 +215,92 @@ def test_miss_resistance_and_ineligible_turn():
     saved.draft.entities[0].conditions = ["Stunned"]
     with pytest.raises(c.Conflict, match="Stunned"):
         c.resolve(saved, miss, None)
+
+
+def test_previous_release_requires_exact_reconstruction():
+    from copy import deepcopy
+
+    _, data = c.installed()
+    altered = deepcopy(data)
+    previous = altered["previous"][0]
+    key = previous["actions"].pop()
+    with pytest.raises(ValueError, match="release changed"):
+        c.previous_actions(altered)
+    previous["actions"].append(key)
+    altered["programs"][key]["ports"]["offer"]["cost"]["amount"] = 0
+    with pytest.raises(ValueError, match="release changed"):
+        c.previous_actions(altered)
+
+
+@worker
+def test_previous_creature_keeps_its_grants_without_gaining_actions():
+    menu = c.menu()
+    card = next(a for a in menu["actors"] if a["title"] == "Priest Acolyte")
+    saved = encounter(card)
+    row = saved.draft.entities[0]
+    (prior,) = menu["previous"]
+    row.rule_actor = row.rule_actor.model_copy(update={"release": prior})
+    assert c.verify_pin(saved, row).release == prior
+    with pytest.raises(c.ApplicationStateValidationError):
+        c.verify_pin(saved, row, adding=True)
+    old, new = card["actions"]
+    assert (
+        old["key"] in menu["previous"][prior]
+        and new["key"] not in menu["previous"][prior]
+    )
+    with pytest.raises(c.Conflict, match="listed attack"):
+        c.resolve(saved, attempt(new, "melee"), None)
+    x = attempt(old, "ranged")
+    result = c.resolve(saved, answer(x, c.resolve(saved, x, None), [1]), None)
+    assert result.last_cast.hits == 0 and len(result.expenditures) == 1
+    assert result.entities[0].rule_actor.release == prior
+
+
+@worker
+def test_component_choices_and_defenses_are_bound_before_commit():
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Assassin")
+    saved = encounter(card)
+    saved.draft.entities[1].temp_hp = 2
+    x = attempt(card["actions"][0], "ranged")
+    for bad in (
+        "normal",
+        {},
+        {"Piercing": "normal"},
+        {"Poison": "normal", "Fire": "normal"},
+    ):
+        with pytest.raises(c.Conflict, match="damage type"):
+            c.resolve(saved, x.model_copy(update={"defense": bad}), None)
+    x = x.model_copy(
+        update={"defense": {"Piercing": "resistance", "Poison": "immunity"}}
+    )
+    x = answer(x, c.resolve(saved, x, None), [20])
+    first = c.resolve(saved, x, None)
+    assert (
+        first["decision"]["damage_type"] == "Piercing"
+        and "average" not in first["decision"]
+    )
+    x = answer(x, first, [3, 4])
+    second = c.resolve(saved, x, None)
+    assert second["decision"]["damage_type"] == "Poison" and second["decision"][
+        "pools"
+    ] == [{"dice": 12, "sides": 6}]
+    assert not saved.draft.expenditures
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, answer(x, first, [2] * 12), None)
+    with pytest.raises(c.Conflict):
+        c.resolve(
+            saved,
+            x.model_copy(
+                update={"defense": {"Piercing": "normal", "Poison": "immunity"}}
+            ),
+            None,
+        )
+    result = c.resolve(saved, answer(x, second, [2] * 12), None)
+    assert result.entities[1].hp == 197 and result.entities[1].temp_hp == 0
+    assert len(result.expenditures) == 1
+    assert (
+        c.cast_commit.undo(
+            saved.model_copy(update=dict(revision=2, draft=result)), x.cast
+        ).entities
+        == saved.draft.entities
+    )
