@@ -48,10 +48,21 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
   const [kind, filter] = useState("");
   const [focus, select] = useState(initial);
   const [limit, show] = useState(30);
-  const {names, root, cards} = useMemo(() => {
+  const {names, root, cards, matches} = useMemo(() => {
     const names = new Map(graph.nodes.map(n => [n.id,n.name]));
     const root = new Map<string,string>();
     for (const group of paths.groups) for (const id of group) root.set(id,group[0]);
+    const owner = new Map<string, Paths["claims"][number]>();
+    for (const c of paths.claims) for (const [id] of c.roles) owner.set(id,c);
+    const matches = new Map<string, Map<string, string>>();
+    for (const [id,prior] of paths.related) {
+      const source = owner.get(id), witness = owner.get(prior);
+      if (!source || !witness || source===witness || names.get(id)!==names.get(prior)) continue;
+      const links = matches.get(source.id) ?? new Map<string,string>();
+      const label = witness.session ? "Session "+witness.session : "Worldbuilding";
+      links.set(witness.id, names.get(id)+" · "+label+" · "+names.get(witness.id));
+      matches.set(source.id,links);
+    }
     const cards = paths.claims.map(c => ({
       c, key: [names.get(c.id), c.category, c.predicate,
         ...c.roles.map(([id])=>names.get(id)),
@@ -60,7 +71,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
         ...(c.kind==="event" ? c.roles.filter(([,role])=>role==="target").map(([id])=>[c.predicate,names.get(id)].join(" ")) : [])].join(" ").toLowerCase(),
       people: new Set(c.roles.map(([id])=>root.get(id) ?? id)),
     })).sort((a,b)=>(b.c.session ?? 0)-(a.c.session ?? 0));
-    return {names,root,cards};
+    return {names,root,cards,matches};
   },[graph,paths]);
   const sessions = useMemo(() => Array.from(new Set(cards.flatMap(({c}) =>
     c.session == null ? [] : [c.session]))).sort((a,b)=>b-a), [cards]);
@@ -71,6 +82,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
       case "": return true;
       case "item": return Boolean(c.semantic?.facets.length);
       case "directed": return Boolean(c.semantic?.edges.length);
+      case "shared": return matches.has(c.id);
       case "reviewed": return Boolean(c.reviewed?.length);
       default: return c.kind===kind;
     }
@@ -85,6 +97,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
       <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
         <option value="">All connections</option><option value="event">Events</option>
         <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
+        <option value="shared">Shared passages</option>
         <option value="reviewed">Reviewed links</option>
         <option value="directed">Derived relationships</option><option value="item">Crafted items</option>
       </select>
@@ -126,6 +139,12 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
             </> : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
           </div>}
           <p>{names.get(c.id)}</p>
+          {matches.has(c.id) && <div className="buddy-paths-reading">
+            <div className="buddy-paths-meta">Automatic match · Same name and passage. Identity unconfirmed.</div>
+            {Array.from(matches.get(c.id)!, ([id,label])=><div className="buddy-paths-flow" key={id}>
+              <button onClick={()=>follow(id)}>View related claim · {label}</button>
+            </div>)}
+          </div>}
           {Boolean(c.reviewed?.length) && <div className="buddy-paths-reading">
             <div className="buddy-paths-meta">Reviewed in this account</div>
             {c.reviewed?.map(([a,p,b])=><div className="buddy-paths-flow" key={JSON.stringify([a,p,b])}>
