@@ -12,3 +12,14 @@ it("spreads a 23-bubble focal neighborhood without modifying saved pins", () => 
   }
   expect(focusedGraphLayout(input, "missing")).toEqual(input);
 });
+
+it("keeps a neighborhood's arrangement independent of overview coordinates", () => {
+  const original = new Map([
+    ["hub", { x: 100, y: 100, radius: 60 }],
+    ["a", { x: 0, y: 100 }],
+    ["b", { x: 200, y: 200 }],
+    ["c", { x: 200, y: 0 }],
+  ]);
+  const rearranged = new Map([...original].reverse().map(([id, point]) => [id, { ...point, y: 200 - point.y }]));
+  expect(focusedGraphLayout(rearranged, "hub")).toEqual(focusedGraphLayout(original, "hub"));
+});
