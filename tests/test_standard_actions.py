@@ -668,7 +668,8 @@ def test_level_one_attack_and_magic_providers():
 
 
 @worker
-def test_damage_can_break_readied_spell_without_manual_modifier_review():
+@pytest.mark.parametrize("rolled,bonus,ends", [(9, 0, True), (9, 1, False), (8, 1, True)])
+def test_damage_can_break_readied_spell_without_manual_modifier_review(rolled, bonus, ends):
     from application_state.combat_encounters.effects import StandardTerm
     from tests.test_live_attack import fixture, active, c
 
@@ -679,12 +680,27 @@ def test_damage_can_break_readied_spell_without_manual_modifier_review():
     attempt.targets = ["b"]
     attempt.rulings = {"b": c.Ruling(scope="character", save=0)}
     binding = c.bind(pair, sheet, attempt)
-    for response in [dict(d20=[10], dice={}), dict(faces=[2, 3], apply=False), dict(d20=[2], dice={})]:
-        result = c.evaluate(saved, attempt, binding)
+
+    def equipment(actor, prop):
+        assert actor == "b"
+        if prop == "saving_throw":
+            return {"base": 0, "value": bonus}
+
+    def run():
+        return c.evaluate(saved, attempt, binding, equipment=equipment if bonus else None)
+
+    for response in [
+        dict(d20=[10], dice={}),
+        dict(faces=[2, 3], apply=False),
+        dict(d20=[rolled], dice={}),
+    ]:
+        result = run()
         attempt.answers.append(dict(request=result["request"], value=response))
-    result = c.evaluate(saved, attempt, binding)
-    assert result["status"] == "proposal" and result["ended"] == ["focus"]
-    assert not cast_commit.change(saved, attempt, result).effects.active
+    result = run()
+    assert result["status"] == "proposal"
+    assert result["ended"] == (["focus"] if ends else [])
+    assert bool(cast_commit.change(saved, attempt, result).effects.active) != ends
+    assert attempt.rulings["b"].save == 0
 
 
 @worker
