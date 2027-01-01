@@ -104,7 +104,7 @@ def pay(
     ) != current(prior):
         raise Conflict("Earlier inventory changed.")
     for r in rows:
-        if r["key"] == item["key"] and r["observation"]["session"] > p.session:
+        if "bond_event" not in r and r["key"] == item["key"] and r["observation"]["session"] > p.session:
             raise Conflict("Resolve later stock records in Players first.")
     expected = current(rows)
     event = dict(

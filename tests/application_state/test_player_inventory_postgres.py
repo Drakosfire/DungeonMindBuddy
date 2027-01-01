@@ -663,3 +663,25 @@ def test_recognized_attack(application_state_dsn, monkeypatch, printed):
         combat_cast.handle(scope, "owner", saved.encounter_id, undo, lambda: None)
         assert remaining() == 20
         assert view(repository_read())["item_turn"] == ready
+
+
+def test_bond_events_never_mask_competing_custody(application_state_dsn):
+    from types import SimpleNamespace
+    from application_state.unit_of_work import checked_unit_of_work
+
+    _seed_worlds()
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+    sheets.append(
+        scope, pc_id="other", expected=0, operation_id=uuid4(),
+        sheet=sheets.Sheet(name="Scout",level=1,extraction="manual"), pdf=b"%PDF-a",
+    )
+    args=(scope,3,"other","a")
+    for i,payload in enumerate([
+        dict(key="graph:i",observation=dict(state="carried",session=5)),
+        dict(key="graph:i",observation=dict(session=6),bond_event={"target":1}),
+    ]):
+        db.append(*args,revision=1,graph="r",expected=i,operation=uuid4(),payload=payload)
+    p=SimpleNamespace(campaign="a",session=6,prior=None)
+    with pytest.raises(ApplicationStateConflictError,match="competing"):
+        with checked_unit_of_work() as conn:
+            db.require_uncontested(conn,scope,3,"pc","graph:i",p)

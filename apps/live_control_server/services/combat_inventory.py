@@ -7,7 +7,7 @@ from pydantic import Field
 
 from application_state.combat_encounters.placement import Closed, RunEncounterScope
 from . import combat_placement
-from .player_inventory import active_items, service
+from .player_inventory import active_items, bond_history, service
 from .player_inventory.display import sheet_facts
 from .player_inventory.projection import (
     LINKS,
@@ -99,7 +99,7 @@ def _placed(rows, pc, p, decisions, sheet, encounter):
     if p.relation not in ("start", "end"):
         uncertain.update(
             r["key"] for r in now
-            if not r.get("stock_event") and r["observation"]["session"] == p.session
+            if not r.get("stock_event") and "bond_event" not in r and r["observation"]["session"] == p.session
             and (not encounter or r.get("counted_in") != str(encounter))
         )
     holders = set()
@@ -253,6 +253,7 @@ def read(scope, version, principal, saved, body):
         economy=turn.summary() if turn else None,
         stock_pin=stock_pin,
         **comparison,
+        **bond_history.recorded(scope, version, sheet, items, now, p.campaign, p.session, p.relation),
         definitions=service.options(),
         can_review=False,
         session=p.session,
