@@ -287,8 +287,8 @@ readable. Do not issue a replacement from a label.
 checked damage, payment, second-use refusal and Undo for 181 delivery
 modes. A miss spends the action. A changed target or ruling invalidates
 Retry. Keep unknown defenses with the GM. Related conditions and effects
-can hold an attack. This does not implement traits, Multiattack or
-the remaining 260 printed attacks. See the [roster evidence](https://github.com/Drakosfire/RulesIngestion/pull/576).
+can hold an attack. The first release left 260 printed attacks outside
+the roster. Keep traits and Multiattack separate. See the [roster evidence](https://github.com/Drakosfire/RulesIngestion/pull/576).
 
 [Live release](https://github.com/Drakosfire/DungeonMindBuddy/pull/10594)
 and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53150688137)
@@ -304,14 +304,41 @@ reduced the printed 4 to 2. Undo restored both copies to 13 HP and
 both spear choices. These four UI paths sample the service population.
 The deployment retry followed an SSH timeout and reused the same image.
 
-The next bounded population is 96 two-component attacks on 92 owners.
-Check the Acolyte’s melee and Assassin’s ranged profiles first. Freeze
-before the other 94. Earlier mixed saves and bonus damage already apply
-defenses by type before one HP and life transition. The ordinary attack
-reader and prompt currently bind one amount. Preserve a single attack,
-payment and critical result. Each component needs its own type, dice,
-flat amount and eligible average. Preserve the existing single-component
-programs and saved creature identities across additions.
+**One hit with multiple damage types** · The [reviewed roster](https://github.com/Drakosfire/RulesIngestion/pull/580)
+adds 96 attacks from 92 owners. The Priest Acolyte and Assassin established
+the contract. All 94 other lines transferred with frozen compilation.
+The [service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10597)
+verified hits, payment, second-use refusal and Undo across 277 modes on
+234 owners. The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/581)
+records service proof for 265 of 429 printed lines. Keep 164 held.
+
+The [sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10598)
+asks for one attack roll and shows each damage type. A GM can specify
+defenses separately. Combine repeated types before mitigation, settle HP
+once and spend one action. A fixed contribution needs no roll. A saved
+actor keeps the attacks from its original release, including when a later
+release adds an attack to the same owner.
+
+[Serving release](https://github.com/Drakosfire/DungeonMindBuddy/pull/10600)
+and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53156220037)
+passed signed-in practice checks. The earlier Guard retained both spear
+modes. The new picker listed 234 creatures. A Priest Acolyte’s mace
+dealt 5 bludgeoning and 2 radiant in one paid hit. The Assassin went
+from 97 HP to 90. Undo returned 97 HP and the action. On the next turn
+the Assassin’s crossbow dealt 8 piercing and 21 poison. GM-observed
+poison immunity left the Skeleton at 5 of 13 HP. Reload retained that
+value and the spent action. Undo restored both. Only these two new
+paths have signed-in evidence.
+The wizard still asks for the immune amount. Only skip a roll when
+the worker can show it has no remaining consequence. The defense was
+entered by the GM, so this does not prove automatic trait application.
+
+**[Attack composition](https://github.com/Drakosfire/DungeonOverMind/pull/963)** ·
+Measure how many printed sequences have every required strike on the
+same actor. Compare those dependencies with the 164 held attacks before
+extending execution. Distinguish references, mechanically complete choices
+and unresolved clauses. Keep one payment per ordinary attack until a
+reviewed parent action establishes a different cost.
 
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
 added table provenance. That audit measures source coverage only. Require
