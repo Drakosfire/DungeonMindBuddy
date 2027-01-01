@@ -401,6 +401,17 @@ coverage claim.
 
 Hold required mixes and replacement clauses.
 
+**H4 to H5 · Multiattack after a conditional hit** · Register
+`h4-posture-sequences`. Reconcile all 181 sequences against the 429
+attacks and 345 installed grants. Use Water Elemental and Stone Giant
+to test repeat and choice links. Freeze software for Ankylosaurus,
+Earth Elemental and Djinni. Require all legal orders, reject missing
+children and keep Brown Bear held until its one-of-each quota is proven.
+Replay on the same and different targets. Carry Prone between strikes,
+bind observed proximity only where needed and commit once. Verify
+cancellation, reload and Undo in practice before live credit. Record
+compiler, engine and live gains separately in the existing catalog.
+
 **H4 to H5 · Conditional hits** · The [audit](https://github.com/Drakosfire/RulesIngestion/pull/595)
 found 18 attacks where target size alone gates Prone. Another 19
 include other consequences. After Wolf and Stone Giant, [16 transferred](https://github.com/Drakosfire/RulesIngestion/pull/596)
