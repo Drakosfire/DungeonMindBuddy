@@ -1917,7 +1917,7 @@ def _complete_recap_term_batch(access, term_batches, slots, *, trace):
             for terms in term_batches:
                 requests += 1
                 search = search_admitted_native_spans(access, refs, terms, max_matches=len(refs))
-                if not search.complete:
+                if not search.complete or search.scanned_spans != len(refs):
                     return {}
                 # Core's stable term rank preserves each recap's candidate order.
                 for match in search.matches:
@@ -1957,14 +1957,55 @@ def _prefetch_direct_recap_matches(fresh, query, recaps, *, trace=None):
     return prefetched
 
 
+def _overview_nomination(access, source_key, published, budget):
+    """After a complete topical miss, choose one bounded narrative span by metadata."""
+    refs = {access.parsed.evidence_by_id[ref].source_span_ref_id: ref for ref in published}
+    if None in refs or len(refs) != len(published):
+        return None
+    keys = [(*source_key[:2], span) for span in refs]
+    choices = []
+    for key, record in zip(keys, access.source_view.get_native_span_metadata(keys), strict=True):
+        if record is None:
+            continue
+        proof = record.proof
+        if (proof.evidence_ref_id != refs[key[2]] or proof.span_id != key[2]
+                or (record.artifact.source_artifact_id, record.revision.source_revision_id,
+                    record.revision.content_sha256) != source_key):
+            raise ValueError('Overview passage differs from the selected recap')
+        pin = _recap_span_pin(record.artifact, record.revision, proof)
+        width = pin.end_byte - pin.start_byte
+        if (0 <= pin.start_byte < pin.end_byte <= record.body_size
+                and width < record.body_size and width <= MAX_NATIVE_TEXT_PASSAGE_BYTES
+                and _recap_passage_planning(access, pin) == 'outside_planning_section'
+                and budget.allows_pin(pin)):
+            choices.append(pin)
+    if not choices:
+        return None
+    # Favor substantial context over title fragments. Core reopens and verifies the exact pin.
+    best = min(choices, key=lambda pin: (pin.start_byte - pin.end_byte, pin.start_byte, pin.evidence_ref_id))
+    return _DirectRecapNomination(best, None)
+
+
 def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
                            pending_section_handles=frozenset(), adjacent=(), prefetched_matches=None,
-                           fallback_query=None):
+                           fallback_query=None, overview_sessions=()):
     revision = source.source_revision
     source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
     term_batches = _direct_recap_term_batches(fresh, source_key, query)
     if not term_batches:
         return None
+    if overview_sessions and isinstance(budget, NativeRecapTransferBudget) and is_registered_recap(source):
+        _, session, campaign = fresh.source_presentation.get(source_key, (None, None, None))
+        if campaign and session in overview_sessions:
+            if prefetched_matches is None:
+                searches = tuple(_direct_term_searches(fresh.access, published, term_batches))
+                prefetched_matches = tuple(m for search in searches for m in search.matches)
+                if (not all(search.complete for search in searches)
+                        or sum(search.scanned_spans for search in searches) != len(published) * len(term_batches)):
+                    if not prefetched_matches:
+                        return None
+            if not prefetched_matches:
+                return _overview_nomination(fresh.access, source_key, published, budget)
     if prefetched_matches is None and fallback_query:
         searches = tuple(_direct_term_searches(fresh.access, published, term_batches))
         prefetched_matches = tuple(match for search in searches for match in search.matches)
@@ -2085,6 +2126,7 @@ def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, c
     if not query:
         return None
     fallback_query = None
+    overview_sessions = ()
     if _registry_page(source):
         from .native_source_coverage import current_page_passages
 
@@ -2112,12 +2154,14 @@ def _read_selected_passage(fresh, source, user_text, *, reserve_transfer=None, c
     else:
         published, legacy, adjacent = _direct_recap_refs(fresh, source)
         candidates = published or legacy
+        if published and page_target is not None:
+            overview_sessions = page_target.overview_sessions
     if not candidates:
         return None
     budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
     nomination = _nominate_direct_recap(fresh, source, query, candidates, budget=budget,
         captured_passages=captured_passages, pending_section_handles=pending_section_handles,
-        adjacent=adjacent, fallback_query=fallback_query)
+        adjacent=adjacent, fallback_query=fallback_query, overview_sessions=overview_sessions)
     if nomination is None:
         return None
     passage = nomination.reusable_passage()
@@ -2298,7 +2342,8 @@ class DirectNativeSourceBatch:
                 nomination = _nominate_direct_recap(selected_context, source, query, published,
                     budget=budget, captured_passages=self.captured_passages,
                     pending_section_handles=self.pending_section_handles, adjacent=adjacent,
-                    prefetched_matches=prefetched.get(index))
+                    prefetched_matches=prefetched.get(index),
+                    overview_sessions=self.page_target.overview_sessions if not ordinary and self.page_target else ())
                 if nomination is not None:
                     passage = nomination.reusable_passage()
                     if passage is None:

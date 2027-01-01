@@ -2,6 +2,7 @@
 
 import json
 from types import SimpleNamespace
+from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 from .inventory_answer import InventoryQuery
 from .source_writer_output import strict_json
@@ -40,6 +41,9 @@ ALLOWED = (
 
 class EvidenceTarget(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+    overview_sessions: tuple[Annotated[int, Field(strict=True, gt=0)], ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     document_title: str
     subject: str
     question: str = Field(pattern=r"\S")
@@ -65,6 +69,10 @@ def resolve(raw, offered):
     if not isinstance(action, str) or action not in ALLOWED or action not in offered:
         raise ValueError("Action outside Remember menu")
     if action in READS:
+        if "overview_sessions" in values and (
+            action != "read_source" or not isinstance(values["overview_sessions"], list)
+        ):
+            raise ValueError("Invalid recap overview")
         return Choice(action=action, target=EvidenceTarget.model_validate(values))
     if action in CATALOG:
         return Choice(action=action, query=InventoryQuery.model_validate(values))
@@ -87,7 +95,7 @@ def menu(request):
     return {k: work.option_descriptions[k] for k in work.options if k in ALLOWED}
 
 
-def body(request):
+def body(request, *, legacy=False):
     criteria = menu(request)
     if "read_source" not in criteria or request.state["surface"] != "world":
         raise ValueError("Missing Remember read menu")
@@ -132,6 +140,18 @@ def body(request):
         (ALLOWED - READS - CATALOG, {}),
     ]:
         labels = [name for name in criteria if name in kinds]
+        if kinds == READS and not legacy and "read_source" in labels:
+            labels.remove("read_source")
+            branches.append(obj(dict(
+                action=dict(type="string", enum=["read_source"]),
+                **fields,
+                overview_sessions=dict(
+                    type="array", items=dict(type="integer", minimum=1),
+                    description="Only for an overall recap or refresher of explicitly numbered sessions, "
+                    "list those session numbers. For specific facts, topics, people, sequences, comparisons, "
+                    "planning or unspecified sessions return []. Never infer session numbers from other numbers.",
+                ),
+            )))
         if labels:
             branches.append(
                 obj(dict(action=dict(type="string", enum=labels), **fields))
@@ -174,7 +194,7 @@ def body(request):
         ],
         response_format=dict(
             type="json_schema",
-            json_schema=dict(name="remember_action_v1", strict=True, schema=schema),
+            json_schema=dict(name="remember_action_v1" if legacy else "remember_action_v2", strict=True, schema=schema),
         ),
     )
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
@@ -223,11 +243,15 @@ class FlashResult(BaseModel):
         }
 
     def validate_menu(self, request, *, captured=None):
-        if captured is not None and captured != body(request):
+        legacy = captured is not None and captured == body(request, legacy=True)
+        if captured is not None and not legacy and captured != body(request):
             raise ValueError("Changed Flash request")
         if decode(self.transport) != self:
             raise ValueError("Changed Flash response")
-        resolve(self.raw, menu(request))
+        choice = resolve(self.raw, menu(request))
+        if captured is not None and choice.action == "read_source":
+            if (choice.target.overview_sessions is None) != legacy:
+                raise ValueError("Remember target does not match the recorded action schema")
 
 
 def decode(wire):
