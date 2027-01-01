@@ -2718,8 +2718,9 @@ def test_later_graph_read_retains_its_projection_in_either_completion_order(monk
         assert retained[later.scope].body == b"new"
 
 
+@pytest.mark.parametrize("withdraw_during_revalidation", [False, True])
 def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
-    explorer, monkeypatch, native_core_dsn, application_state_dsn,
+    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation,
 ):
     from collections import OrderedDict
     from dataclasses import asdict
@@ -2727,9 +2728,14 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     from application_state.native_graph_explorer import NativeGraphExplorerStore
     from application_state.world_catalog import service as catalog
     from application_state.world_catalog.types import NativeGraphBindingRecord
+    from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
 
+    from apps.live_control_server.integrations.dungeonmind.native_registry_source import GraphProvenanceProof
     from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
     from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
     from apps.live_control_server.services.hosted_auth import (
@@ -2738,6 +2744,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
     from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
     from tests.application_state.test_world_catalog_postgres import _world
+    from tests.test_record_statement_write import convert_lane
 
     repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
     world, space = explorer.bound["managed_world_id"], explorer.bound["native_world_id"]
@@ -2795,6 +2802,75 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert "verified_head_revalidation" in same.headers["server-timing"]
     exports.assert_not_called()
 
+    other_space = "other-projection-world"
+    domain, profile = explorer.lane.domain, explorer.lane.profile
+    other_root = initialize_empty_knowledge_space(
+        repository=repo, space_id=other_space, initialization_id="other-projection-root",
+        created_at=datetime(2026, 10, 31, tzinfo=UTC), domain_contract=domain,
+        semantic_profile=profile, graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
+    db = repo.record_database
+    convert_lane(db, other_space, other_root.published_revision_id)
+
+    def publish_unrelated_source(key):
+        text = "An unrelated source in another World."
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        admission = NativeTextSourceAdmissionV1(
+            space_id=other_space, admission_id=key,
+            expected_parent_revision_id=repo.get_head(other_space).head_revision_id,
+            created_at=datetime(2026, 11, 1, tzinfo=UTC), body_text=text, expected_body_sha256=digest,
+            source_classification=service.SOURCE_CLASSIFICATION, authority="primary", visibility={"kind": "public"},
+            origin={"namespace": "test.document", "object_id": key, "revision_id": "1"},
+            spans=[dict(client_ref="text", evidence_role="support", start_byte=0, end_byte=len(text.encode()),
+                        expected_slice_sha256=digest)],
+        )
+        command = RecordSourceCommand(admission, domain, profile, lambda *_: True)
+        command.dispatch(db, command.prepare(db))
+
+    slow_before_source_change = _ConditionalGraph(actor, world, "1")
+    publish_unrelated_source("unrelated-one")
+    after_other_world = open_tab()
+    assert after_other_world.status_code == 200 and after_other_world.content == first.content
+    assert "verified_source_revalidation" in after_other_world.headers["server-timing"]
+    assert after_other_world.headers["x-buddy-graph-revalidation"] != first.headers["x-buddy-graph-revalidation"]
+    exports.assert_not_called()
+
+    # A full read begun before the successful refresh cannot replace it.
+    slow_before_source_change.remember_projection(
+        first.headers["x-buddy-graph-projection"], first.headers["x-buddy-graph-revalidation"], first.content,
+    )
+    fresh = open_tab()
+    assert fresh.content == first.content
+    assert "verified_head_revalidation" in fresh.headers["server-timing"]
+    exports.assert_not_called()
+
+    publish_unrelated_source("unrelated-two")
+    reopened = explorer.client.post(route, json=body, headers={
+        **headers,
+        "X-Buddy-Graph-Projection": after_other_world.headers["x-buddy-graph-projection"],
+        "X-Buddy-Graph-Revalidation": after_other_world.headers["x-buddy-graph-revalidation"],
+    })
+    assert reopened.status_code == 204 and not reopened.content
+    assert "verified_source_revalidation" in reopened.headers["server-timing"]
+    assert reopened.headers["x-buddy-graph-revalidation"] != after_other_world.headers["x-buddy-graph-revalidation"]
+    exports.assert_not_called()
+
+    # A second tab can still carry the token from before both refreshes.
+    staggered = explorer.client.post(route, json=body, headers={
+        **headers,
+        "X-Buddy-Graph-Projection": first.headers["x-buddy-graph-projection"],
+        "X-Buddy-Graph-Revalidation": first.headers["x-buddy-graph-revalidation"],
+    })
+    assert staggered.status_code == 204 and not staggered.content
+    assert "verified_head_revalidation" in staggered.headers["server-timing"]
+    assert staggered.headers["x-buddy-graph-revalidation"] == reopened.headers["x-buddy-graph-revalidation"]
+    exports.assert_not_called()
+
+    repeated = open_tab()
+    assert repeated.status_code == 200 and repeated.content == first.content
+    assert "verified_head_revalidation" in repeated.headers["server-timing"]
+    exports.assert_not_called()
+
     with monkeypatch.context() as no_head:
         unavailable = Mock(side_effect=PersistenceUnavailableError("synthetic metadata outage"))
         no_head.setattr(service, "read_record_head_if_active", unavailable)
@@ -2830,13 +2906,31 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert latest.status_code == 200 and latest.content == appended.content
     exports.assert_not_called()
 
-    repo.withdraw_native_source(
-        space_id=space, source_artifact_id=source.source_artifact_id,
-        source_revision_id=source.source_revision_id,
-    )
+    def withdraw():
+        repo.withdraw_native_source(
+            space_id=space, source_artifact_id=source.source_artifact_id,
+            source_revision_id=source.source_revision_id,
+        )
+
+    if withdraw_during_revalidation:
+        publish_unrelated_source("unrelated-three")
+        matches = GraphProvenanceProof.matches
+
+        def withdraw_after_matching(proof, reader):
+            assert matches(proof, reader)
+            race.setattr(GraphProvenanceProof, "matches", matches)
+            withdraw()
+            return True
+
     exports.reset_mock()
-    withdrawn = open_tab()
+    with monkeypatch.context() as race:
+        if withdraw_during_revalidation:
+            race.setattr(GraphProvenanceProof, "matches", withdraw_after_matching)
+        else:
+            withdraw()
+        withdrawn = open_tab()
     assert withdrawn.status_code == 200, withdrawn.text
+    assert "verified_source_revalidation" not in withdrawn.headers["server-timing"]
     assert withdrawn.json()["graph"]["revision_id"] == appended.json()["graph"]["revision_id"]
     assert "Withdrawable fixture" not in withdrawn.text
     exports.assert_called_once()
