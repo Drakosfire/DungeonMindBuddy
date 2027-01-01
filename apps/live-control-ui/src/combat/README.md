@@ -108,11 +108,15 @@ still adds a plain row, even if the name matches exactly.
 Open the document on the creature's row. On its turn choose the attack,
 then a target. Supply range band and defenses when relevant. Enter the
 tabletop die faces. The engine can offer printed average damage for
-an ordinary hit. Only settlement spends an action. Use **Undo attack**
+an ordinary hit. A hit with several damage types lists them together.
+Open the roll options to change defenses independently. Enter one roll
+or choose the offered average for each requested amount. Fixed damage
+is automatic. Only the final settlement spends an action. Use **Undo attack**
 before the next change to restore both HP and payment.
 
 The encounter caches one roster across turn changes. Selection uses the
-exact release and definition. A turn change refreshes the allowance
+exact release and definition. Older roster entries retain only the
+actions verified for that release. A turn change refreshes the allowance
 quote. The actor, encounter and revision scope the open roll form.
 Keep traits and complex actions at the table. See the
 [server contract](../../../live_control_server/services/attack_bundle/owned_attacks.md).

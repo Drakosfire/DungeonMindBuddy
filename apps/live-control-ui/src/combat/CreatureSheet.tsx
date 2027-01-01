@@ -4,7 +4,7 @@ import {AllowanceBar, PendingTurn} from '../players/AllowanceBar';
 import {Targets, useItemDialog} from '../players/ItemAction';
 import {ArmorValue} from './DerivedArmor';
 import {cell, useSource} from './encounterSources';
-import type {Attack, Delivery, RuleSource, Strike} from './ruleRoster';
+import type {Attack, Damage, Delivery, RuleSource, Strike} from './ruleRoster';
 import type {Casting} from './AttackCast';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 import './CreatureSheet.css';
@@ -24,9 +24,15 @@ export function useActiveCreature(draft:CombatEncounterDraft, casting?:Casting, 
 }
 
 function signed(n:number){return n<0?String(n):'+'+n;}
-function profile({bonus,damage:d}:Attack){
+function amountLabel(d:Damage){
   const amount='fixed' in d?d.fixed:d.dice+'d'+d.sides+(d.modifier?signed(d.modifier):'');
-  return signed(bonus)+' to hit · '+amount+' '+d.kind;
+  return amount+' '+d.kind;
+}
+function parts(attack:Attack){
+  return 'components' in attack.damage?attack.damage.components:[attack.damage];
+}
+function profile(attack:Attack){
+  return signed(attack.bonus)+' to hit · '+parts(attack).map(amountLabel).join(' + ');
 }
 function distance(attack:Attack,mode:Delivery){
   return (mode==='melee'?'Reach ':'Range ')+attack.distances[mode]!.join('/')+' ft';
@@ -36,8 +42,12 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
   rules:RuleSource;turn:ReturnType<typeof useActiveCreature>;commands:ReactNode;pending?:boolean;
 }){
   const pin=actor.rule_actor!;
-  const card=rules?.value?.release===pin.release
-    ?rules.value.actors.find(a=>a.definition===pin.definition):undefined;
+  const roster=rules?.value;
+  const definition=roster?.actors.find(a=>a.definition===pin.definition);
+  const prior=roster?.previous?.[pin.release];
+  const actions=roster?.release===pin.release?definition?.actions
+    :definition?.actions.filter(a=>prior?.includes(a.key));
+  const card=actions?.length?definition:undefined;
   const [choice,choose]=useState<Choice>();
   const current=draft.active_turn_entity_id===actor.id;
   const allowance=current&&turn.value;
@@ -55,7 +65,7 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
     {card?<section className="creature-profile">
       <small>{card.title} · SRD 5.2.1 p. {card.page}</small>
       <h3>Attacks</h3>
-      {card.actions.map(attack=>{
+      {actions?.map(attack=>{
         const pool=allowance&&allowance.balances.find(b=>b.key===attack.cost.pool);
         const disabled=!!waiting||ineligible||!casting||!pool||pool.left<attack.cost.amount;
         return <div className="sheet-strike" key={attack.key}>
@@ -76,7 +86,7 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
   </div>;
 }
 
-type Question={request:string;decision:{kind:'attack'|'damage';critical?:boolean;average?:number;
+type Question={request:string;decision:{kind:'attack'|'damage';critical?:boolean;average?:number;damage_type?:string;
   pools:{dice:number;sides:number}[]}};
 function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{casting:Casting;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
@@ -91,6 +101,8 @@ function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{cas
     typeof e.hp==='number'&&e.hp>0&&typeof e.max_hp==='number');
   const selected=rows.find(e=>e.id===target);
   const bounds=attack.distances[mode]!;
+  const kinds=[...new Set(parts(attack).map(d=>d.kind))];
+  const multiple='components' in attack.damage;
   async function send(body:Strike){
     if(lock.current)return;
     lock.current=true;pause(true);warn('');remember(body);
@@ -122,7 +134,8 @@ function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{cas
       {ask?<form key={ask.request} onSubmit={e=>{
         e.preventDefault();answer(new FormData(e.currentTarget).getAll('face').map(Number));
       }}>
-        <b>{ask.decision.kind==='attack'?'Attack roll':ask.decision.critical?'Critical hit · damage':'Damage'}</b>
+        <b>{ask.decision.kind==='attack'?'Attack roll':ask.decision.critical?'Critical hit · damage':'Damage'}
+          {ask.decision.damage_type&&' · '+ask.decision.damage_type}</b>
         {ask.decision.pools.flatMap((pool,k)=>Array.from({length:pool.dice},(_,i)=>
           <label key={k+'-'+i}>d{pool.sides} <input name="face" autoFocus={!k&&!i} type="number" min={1} max={pool.sides} required/></label>))}
         {ask.decision.average!==undefined&&<button type="button" onClick={()=>answer('average')}>Use {ask.decision.average}</button>}
@@ -130,14 +143,16 @@ function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{cas
       </form>:<form onSubmit={e=>{
         e.preventDefault();
         const data=new FormData(e.currentTarget);
+        const defenses=data.getAll('defense').map(String);
+        const defense=multiple?Object.fromEntries(kinds.map((kind,i)=>[kind,defenses[i]])):defenses[0];
         if(selected)void send({actor:actor.id,target,strike:attack.key,mode,cast:crypto.randomUUID(),
-          long_range:data.has('far'),defense:String(data.get('defense')),roll:String(data.get('roll')),answers:[]});
+          long_range:data.has('far'),defense,roll:String(data.get('roll')),answers:[]});
       }}>
         <Targets rows={rows} actor={actor} target={target} pick={id=>{warn('');pick(id);}} attack/>
         {bounds.length===2&&<label><input type="checkbox" name="far"/>Long range (over {bounds[0]} ft)</label>}
-        <details><summary>Roll and {attack.damage.kind} defense</summary>
+        <details><summary>Roll and {kinds.join(' / ')} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
-          <label>Defense <select name="defense"><option>normal</option><option>resistance</option><option>vulnerability</option><option>immunity</option></select></label>
+          {kinds.map(kind=><label key={kind}>{multiple?kind+' defense':'Defense'} <select name="defense"><option>normal</option><option>resistance</option><option>vulnerability</option><option>immunity</option></select></label>)}
         </details>
         <button className="item-step" type="submit" disabled={!selected}>Enter roll →</button>
       </form>}
