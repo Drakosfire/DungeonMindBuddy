@@ -1509,6 +1509,27 @@ it("applies revision resets before a simultaneous exact-object reveal and focus"
   expect(restored.y + (y + 56) * restored.zoom).toBeCloseTo(260);
 });
 
+it("packs the overview only when leaving a linked circle neighborhood", async () => {
+  const { record } = await graphRecord();
+  const [person, , location] = record.snapshot.objects;
+  const timing = vi.fn();
+  const props = { record, nodeShape: "circle" as const, onCanvasWorkTiming: timing };
+  const view = render(<WorldGraphCanvas {...props}
+    projectionOptions={{ fullCorpus: true, focusObjectId: person.id }}
+    cameraFocusRequest={{ nodeId: person.id, requestId: 1, selectNode: true }} />);
+  expect(screen.getByRole("button", { name: "Mara Venn, person" })).toHaveAttribute("aria-pressed", "true");
+  expect(document.querySelectorAll("[data-node-id]")).toHaveLength(3);
+  expect(document.querySelectorAll("[data-edge-id]")).toHaveLength(3);
+  expect(document.querySelector(`[data-node-id="${location.id}"]`)).toBeNull();
+  expect(timing.mock.calls.map(([phase]) => phase)).not.toContain("fallback layout");
+
+  view.rerender(<WorldGraphCanvas {...props} projectionOptions={{ fullCorpus: true }}
+    cameraFocusRequest={{ nodeId: null, requestId: 2 }} />);
+  expect(document.querySelectorAll("[data-node-id]")).toHaveLength(4);
+  expect(document.querySelectorAll("[data-edge-id]")).toHaveLength(4);
+  expect(timing.mock.calls.filter(([phase]) => phase === "fallback layout")).toHaveLength(1);
+});
+
 it("fits post-reset visibility without a previously selected distant isolate", async () => {
   const { record } = await graphRecord();
   const isolate = { ...record.snapshot.objects[0], id: `${record.snapshot.worldId}:distant-isolate` as LocalWorldRecord["snapshot"]["objects"][number]["id"], name: "Distant isolate" };

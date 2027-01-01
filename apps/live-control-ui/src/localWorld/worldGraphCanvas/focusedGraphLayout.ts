@@ -4,8 +4,8 @@ export function focusedGraphLayout(points: ReadonlyMap<string, FocusPoint>, focu
   const hub = points.get(focusId);
   if (!hub || points.size < 2) return new Map(points);
   const hubRadius = hub.radius ?? 56;
-  const neighbors = [...points].filter(([id]) => id !== focusId).sort(([a, pa], [b, pb]) =>
-    Math.atan2(pa.y - hub.y, pa.x - hub.x) - Math.atan2(pb.y - hub.y, pb.x - hub.x) || a.localeCompare(b));
+  // Direct links and in-app focus use the same order, regardless of overview pins.
+  const neighbors = [...points].filter(([id]) => id !== focusId).sort(([a], [b]) => a.localeCompare(b));
   const largest = Math.max(...neighbors.map(([, p]) => p.radius ?? 56));
   const arranged = new Map<string, FocusPoint>();
   let remaining = neighbors.length, cursor = 0, ring = hubRadius + largest + 200, maxExtent = 0, ringIndex = 0;
