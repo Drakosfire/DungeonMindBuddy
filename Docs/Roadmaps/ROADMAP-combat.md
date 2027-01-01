@@ -273,7 +273,12 @@ for its distinct production scope.
 
 **Verified source scope** · [The creature audit](https://github.com/Drakosfire/RulesIngestion/pull/399)
 found 1,336 named actions and traits in 336 blocks. Six labels share two
-records. The 1,330 individual anchors still need mechanical qualification.
+records. [429 printed attacks](https://github.com/Drakosfire/RulesIngestion/pull/570)
+occur on 333 owners. Start with the Skeleton and test the other simple
+lines against the same contract. Six of 175 simple lines have matching
+direct bonus, distance and damage fields. Keep all 429 in inspection
+until the action, actor, costs and outcomes are verified. A weapon link
+alone cannot supply the statblock's attack bonus.
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
 added table provenance. Neither audit adds live Combat actions. Require
 grant, authorization, resolution and reload proof for each capability.
