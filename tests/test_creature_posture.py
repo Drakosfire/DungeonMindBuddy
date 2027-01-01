@@ -153,7 +153,7 @@ def test_every_conditional_profile_across_entire_roster():
     count = 0
     for source in menu["actors"]:
         for action in source["actions"]:
-            if not (rule := action.get("on_hit")):
+            if "repeat" in action or not (rule := action.get("on_hit")):
                 continue
             test = rule["when"]
             saved = encounter(source)
@@ -200,3 +200,118 @@ def test_zero_hp_replaces_managed_posture_and_undo_restores_it_once(team):
         after.model_copy(update=dict(revision=3, draft=updated)), attack.cast
     )
     assert back.effects.active == [down] and back.entities == after.draft.entities
+
+
+def repeated():
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Ankylosaurus")
+    parent = next(a for a in card["actions"] if "repeat" in a)
+    child = next(a for a in card["actions"] if a["title"] == parent["repeat"]["title"])
+    saved = encounter(card)
+    x = attempt(parent, "melee").model_copy(
+        update=dict(property_value="Medium", immune=False)
+    )
+    return saved, x, child
+
+
+def hit(saved, x, faces):
+    prompt = c.resolve(saved, x, None)
+    assert prompt["decision"]["pools"] == [dict(dice=len(faces), sides=20)]
+    x = answer(x, prompt, faces)
+    return answer(x, c.resolve(saved, x, None), "average")
+
+
+@pytest.mark.parametrize("case", ["same", "split", "terminal", "far"])
+def test_provisional_grant_and_atomic_undo(case):
+    from tests.test_creature_actions import following
+
+    saved, x, child = repeated()
+    target = saved.draft.entities[1]
+    saved.draft.entities.append(target.model_copy(update=dict(id="u", order=3)))
+    if case == "terminal":
+        target.hp = 10
+    initial = saved.draft.model_dump()
+    first = hit(saved, x, [18])
+    interim = c.resolve(saved, first, None)
+    assert interim["decision"]["results"][0]["posture"] == child["key"]
+    assert saved.draft.model_dump() == initial
+    early = c.resolve(saved, first.model_copy(update={"finish": True}), None)
+    assert early.effects.active[0].standard.origin_action == child["key"]
+    assert saved.draft.model_dump() == initial
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, following(first), None)
+    split = case == "split"
+    second = following(
+        first, target="u" if split else "t", close=None if split else case != "far"
+    )
+    second = hit(saved, second, [18] if split else [18, 17])
+    result = c.resolve(saved, second, None)
+    assert len(result.expenditures) == 1
+    effects = result.effects.active if result.effects else []
+    assert [e.target_ids for e in effects] == (
+        [] if case == "terminal" else [["t"], ["u"]] if split else [["t"]]
+    )
+    assert all(e.standard.origin_action == child["key"] for e in effects)
+    assert len({e.id for e in effects}) == len(effects)
+    after = saved.model_copy(update=dict(revision=2, draft=result))
+    restored = c.cast_commit.undo(after, x.cast)
+    assert restored.entities == saved.draft.entities
+    assert restored.effects == saved.draft.effects
+    assert restored.expenditures[0].voided
+
+
+def test_missed_attack_does_not_authorize_proximity_or_a_new_historical_grant():
+    from tests.test_creature_actions import following
+
+    saved, x, _ = repeated()
+    first = answer(x, c.resolve(saved, x, None), [1])
+    assert "posture" not in c.resolve(saved, first, None)["decision"]["results"][0]
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, following(first, close=True), None)
+    assert c.resolve(saved, following(first), None)["decision"]["pools"][0]["dice"] == 1
+    src = saved.draft.entities[0]
+    src.rule_actor = src.rule_actor.model_copy(
+        update=dict(release=list(c.menu()["previous"])[-1])
+    )
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, x, None)
+
+
+def test_three_strikes_return_to_first_recipient_preserves_both_grants():
+    from tests.test_creature_actions import following, options_for
+
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Djinni")
+    (parent,) = card["combinations"]
+    options, defenses = options_for(card, parent)
+    bolt = next(a for a in options if "on_hit" in a)
+    saved = encounter(card)
+    saved.draft.entities.append(
+        saved.draft.entities[1].model_copy(update=dict(id="u", order=3))
+    )
+    x = attempt(bolt, "ranged").model_copy(
+        update=dict(
+            child=bolt["key"],
+            strike=parent["key"],
+            defense=defenses,
+            property_value="Medium",
+            immune=False,
+        )
+    )
+    first = hit(saved, x, [18])
+    second = hit(saved, following(first, target="u"), [18])
+    progress = c.resolve(saved, second, None)["decision"]
+    assert [(r["target"], r["posture"]) for r in progress["results"]] == [
+        ("t", bolt["key"]),
+        ("u", bolt["key"]),
+    ]
+    with pytest.raises(c.Conflict, match="within"):
+        c.resolve(saved, following(second, target="t"), None)
+    third = hit(saved, following(second, target="t", close=True), [18, 1])
+    final = c.resolve(saved, third, None)
+    amount = bolt["damage"]["average"]
+    assert [r.hp for r in final.entities[1:]] == [200 - 2 * amount, 200 - amount]
+    assert [e.target_ids for e in final.effects.active] == [["t"], ["u"]]
+    assert len(final.expenditures) == 1
+    undo = c.cast_commit.undo(
+        saved.model_copy(update=dict(revision=2, draft=final)), x.cast
+    )
+    assert undo.entities == saved.draft.entities and undo.effects == saved.draft.effects
