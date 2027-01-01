@@ -9189,6 +9189,11 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     assert hosted.client.request("GET", recipient, session=None).status_code == 401
     # No saved sheet. Only the owner reaches revision validation.
     assert hosted.client.request("GET", recipient, session=session).status_code == (409 if expected == 200 else expected)
+    limits = path + "/inventory/capacity?native_world_id=test&binding_version=1&pc_id=test&revision=1&campaign=a&through=2"
+    obs = dict(view="1"*64, instance="2"*64, active=[], complete=False)
+    for identity, status in [(None, 401), (session, expected)]:
+        response = hosted.client.request("POST", limits, session=identity, origin=FRONTEND_ORIGIN, json=obs)
+        assert response.status_code == status
     calls = []
     monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
     query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)

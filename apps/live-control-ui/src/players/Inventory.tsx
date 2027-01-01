@@ -1,3 +1,4 @@
+import {ActiveItems,type Selection,type Capacity} from "./ActiveItems";
 import {ItemReference,type CopyReference} from "./ItemReference";
 import {Funded,type Funding} from "./Funded";
 import {PreparedActor} from "../combat/preparedTurn";
@@ -35,7 +36,7 @@ export interface Entry {
   history:{session:number|null;relation:string;subject?:string;target?:string;from_name:string;to_name:string;refs:string[];identity_refs?:string[];assertion:string;confirmed:boolean;campaign:string}[];
   reviews:{version:number;observation:Finding}[];
 }
-export type View={funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={active_view?:string;funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -322,6 +323,23 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {title:"Sheet gear",items:gear,reserved:false},
   ];
   const sheetQuery=new URLSearchParams(Object.entries({...identity,operation_id:record.operation_id}).map(([k,v])=>[k,String(v)])).toString();
+  async function compareItems(request:Selection):Promise<Capacity>{
+    if(saved)return (await import("../combat/combatApi")).compareEncounterItems(saved,record,combat?.run,request);
+    const q=new URLSearchParams(sheetQuery);
+    q.set("campaign",view!.campaign);
+    q.set("through",through);
+    return (await api(world,"/inventory/capacity?"+q,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(request)})).json();
+  }
+  function slots(item:Entry){
+    const ref=item.reference;
+    if(!view||!ref?.instance||ref.requirement==="no_header_requirement")return null;
+    const session=position?.session??Number(through);
+    if(!view.active_view||!session)return !position&&!through?
+      <small>Choose a campaign and session in Filters to check slots.</small>:null;
+    return <ActiveItems key={view.active_view+ref.instance} view={view.active_view} items={view.items}
+      instance={ref.instance} session={session} compare={compareItems}/>;
+  }
   const editor=<Editor sheetQuery={sheetQuery} key={editing==="new"?"new":editing?.key} world={world} items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
     showFilter(false);
@@ -403,7 +421,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {groups.map(({title,items,reserved})=>(reserved||items.length>0)&&<details key={title} open={!reserved||readingGear===false} className="inv-group">
       <summary>{title} <small>· {reserved&&!view?
         <span role="status">{error?"Unavailable":retrying?"Reconnecting to World inventory…":"Checking inventory…"}</span>:items.length}</small></summary>
-      {items.map(item=><ItemCard sheetQuery={sheetQuery} key={item.key} item={item} revision={record.revision}
+      {items.map(item=><ItemCard slots={slots(item)} sheetQuery={sheetQuery} key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
         {item.reviews.at(-1)?.observation.binding&&<small>{view?.definitions?.[item.reviews.at(-1)!.observation.binding!.definition]?.name}</small>}

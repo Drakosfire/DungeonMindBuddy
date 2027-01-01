@@ -297,12 +297,23 @@ export async function readLight(world:string,id:string,revision:number,body:obje
   }));
 }
 
-export async function readEncounterInventory(record:AnyCombatRecord, sheet:{pc_id:string;revision:number;operation_id:string},scope?:RunEncounterScope){
+type InventorySheet={pc_id:string;revision:number;operation_id:string};
+type Check=import("../players/ActiveItems").Selection;
+
+export function readEncounterInventory(record:AnyCombatRecord,sheet:InventorySheet,scope?:RunEncounterScope){
+  return requestItems<import("../players/Inventory").View>(record,sheet,scope);
+}
+
+export function compareEncounterItems(record:AnyCombatRecord,sheet:InventorySheet,scope:RunEncounterScope|undefined,check:Check){
+  return requestItems<import("../players/ActiveItems").Capacity>(record,sheet,scope,check);
+}
+
+async function requestItems<T>(record:AnyCombatRecord,sheet:InventorySheet,scope?:RunEncounterScope,item_check?:Check){
   const run=scope?{run_id:scope.runId,scene_id:scope.sceneId}:undefined;
-  return readJson<import('../players/Inventory').View>(await fetchCombat(
+  return readJson<T>(await fetchCombat(
     scopedPath(record.world_id,'/'+encodeURIComponent(record.encounter_id)+'/inventory'),{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({expected_revision:record.revision,run,
+      body:JSON.stringify({expected_revision:record.revision,run,item_check,
         pc_id:sheet.pc_id,revision:sheet.revision,operation_id:sheet.operation_id}),
     }));
 }

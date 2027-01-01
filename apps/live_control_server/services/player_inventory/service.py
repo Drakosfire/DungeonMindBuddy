@@ -7,7 +7,7 @@ from application_state import player_inventory as db, player_sheets as sheets
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
 from apps.live_control_server.services import native_graph_inspection as inspection
 from .capabilities import options
-from . import references
+from . import active_items, references
 from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project_facts
 
 
@@ -70,7 +70,10 @@ def read(
     through=None,
     *,
     correction=None,
+    observation=None,
 ):
+    if correction is not None and observation is not None:
+        raise HTTPException(422, "An item check cannot save an observation.")
     if (native, binding) != (scope.native_world_id, version):
         raise HTTPException(409, "World changed. Reopen Players.")
     snapshots = sheets.history(scope, pc)
@@ -149,6 +152,12 @@ def read(
         )
         return {"version": expected + 1}
     references.project(items, scope, version, sheet)
+    comparison = active_items.compare(
+        scope, version, principal, sheet, items, campaign=campaign, session=through,
+        position=["players", graph, expected], observation=observation,
+    )
+    if observation is not None:
+        return comparison
     from .. import activations, funding
     return dict(
         funding=funding.view(scope,sheet,principal) if isinstance(sheet, sheets.Snapshot) else None,
@@ -160,4 +169,5 @@ def read(
         items=items,
         definitions=options(),
         can_review=valid and through is None,
+        **comparison,
     )
