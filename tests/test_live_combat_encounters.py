@@ -826,7 +826,11 @@ def test_saved_rules_creature_survives_edits_but_cannot_be_rebound(client):
         assert api.get(path).json() == edited.json()
 
 
-def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
+@pytest.mark.parametrize("repeated", [False, True])
+def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeated):
+    import os
+    if repeated and not os.getenv("BUDDY_ATTACK_WORKER"):
+        pytest.skip("requires installed worker")
     from uuid import uuid4
     from apps.live_control_server.routes import players
     from apps.live_control_server.services import creature_actions as service
@@ -846,7 +850,7 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
     response = http.post(cast, params=query, json={"roster": True})
     assert response.status_code == 200, response.text
     menu = response.json()
-    card = next(a for a in menu["actors"] if a["title"] == "Skeleton")
+    card = next(a for a in menu["actors"] if a["title"] == ("Animated Armor" if repeated else "Skeleton"))
     pin = dict(release=menu["release"], definition=card["definition"])
     rows = [
         dict(id="r", name="Watcher", order=1, ac=card["ac"], hp=card["hp"],
@@ -860,7 +864,7 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
         return http.put(path, params=query, json=dict(expected_revision=at, draft=body))
 
     prior = next(iter(menu["previous"]))
-    assert card["actions"][0]["key"] in menu["previous"][prior]
+    assert any(a["key"] in menu["previous"][prior] for a in card["actions"])
     # Previously saved grants cannot be issued on a new row.
     for bad in (dict(definition="other"), dict(release="0" * 64), dict(release=prior)):
         forged = [dict(rows[0], rule_actor={**pin, **bad}), rows[1]]
@@ -897,9 +901,12 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
                     strike=dict(actor="r", target="t", event=facts["event"],
                                 impact=dict(allocation=dict(taken=6), life=life)))
 
-    monkeypatch.setattr(service.attack_worker, "ask", worker)
-    action = next(a for a in card["actions"] if "ranged" in a["distances"])
-    request = dict(actor="r", target="t", revision=2, cast=str(uuid4()), mode="ranged",
+    if repeated:
+        action = next(a for a in card["actions"] if "repeat" in a)
+    else:
+        monkeypatch.setattr(service.attack_worker, "ask", worker)
+        action = next(a for a in card["actions"] if "ranged" in a["distances"])
+    request = dict(actor="r", target="t", revision=2, cast=str(uuid4()), mode="melee" if repeated else "ranged",
                    defense="normal", commit=True, strike=action["key"], answers=[])
 
     def post(body):
@@ -913,10 +920,19 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
     prompt = post(request)
     assert http.get(path, params=query).json()["revision"] == 2
     request["answers"] = [dict(request=prompt["request"], value=[18])]
-    request["answers"].append(dict(request="b" * 64, value="average"))
+    if repeated:
+        damage = post(request)
+        request["answers"].append(dict(request=damage["request"], value="average"))
+        assert post(request)["decision"]["remaining"] == 1
+        assert http.get(path, params=query).json() == accepted.json()
+        request["prior"] = [{k: request[k] for k in ("target","mode","defense","answers")}]
+        request["answers"] = []
+        request["answers"].append(dict(request=post(request)["request"], value=[1]))
+    else:
+        request["answers"].append(dict(request="b" * 64, value="average"))
     result = post(request)["record"]
     assert result == post(request)["record"] == http.get(path, params=query).json()
-    assert result["revision"] == 3 and result["draft"]["entities"][1]["hp"] == 10
+    assert result["revision"] == 3 and result["draft"]["entities"][1]["hp"] == (16-action["damage"]["average"] if repeated else 10)
     assert len(result["draft"]["expenditures"]) == 1
     assert http.post(cast, params=query, json=dict(request, target="r")).status_code == 409
     restored = post(dict(undo=request["cast"], revision=3))["record"]
