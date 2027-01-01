@@ -445,3 +445,11 @@ it("returns keyboard focus to the toolbox on Escape", async () => {
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
+
+it("offers Creative Direction in the managed World Toolbox", () => {
+  selectedWorldMock.managed = true;
+  sessionMock.current = makeSession();
+  renderBuildContext();
+  fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
+  expect(screen.getByRole("button", {name:"Creative Direction"})).toHaveAttribute("aria-haspopup","dialog");
+});
