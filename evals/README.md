@@ -870,6 +870,14 @@ guide paths and ten verified records keyed by ID. Verify each original Send,
 its preceding dialogue, SQL, display, reload and effects before passing the
 exact question, delivered answer and boolean `delivered` and `unchanged`.
 The latter covers campaign effects, excluding conversation history itself.
+
+Include `page_context` for every new review. Copy the verified terminal writer’s
+ambient page object for that Send. Use null only for verified absence. A missing
+writer request is incomplete evidence. Both blind reading stages receive the
+surface, title and partial page text as background. Keep model instructions,
+citations and the rest of the document out of this field. A page can explain a
+reference in the answer without establishing what happened in play. Preserve
+old review packets for exact replay. Keep any reassessment separate.
 Keep interrupted cases in the run ledger. Missing evidence prevents a
 complete assessment.
 
