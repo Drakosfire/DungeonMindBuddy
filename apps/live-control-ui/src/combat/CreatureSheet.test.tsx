@@ -162,3 +162,54 @@ it('binds each defense and damage choice to one attack, and filters grants by sa
     answers:[{request:'a',value:[17]},{request:'b',value:'average'},{request:'c',value:'average'}]});
   expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
 });
+
+it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing whether to %s',async path=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  draft.entities.push({...victim,id:'next',name:'Guard'});
+  const repeat={...card.actions[0],key:'burst',title:'Volley',repeat:{title:'Sling',count:2}};
+  const value={...menu,actors:[{...card,actions:[...card.actions,repeat]}]};
+  const send=vi.fn()
+    .mockResolvedValueOnce({status:'ask',request:'a',decision:{kind:'attack',pools:[{dice:1,sides:20}]}})
+    .mockResolvedValueOnce({status:'ask',request:'b',decision:{kind:'next',remaining:1,
+      results:[{target:victim.id,hit:true,hp:path==='split'?0:3}]}})
+    .mockResolvedValueOnce({status:'saved'});
+  const casting={send,key:'test',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  render(<CombatRosterWorkspace draft={draft} rules={{...rules,value}} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>);
+  fireEvent.click(screen.getByText('Open'));
+  await waitFor(()=>expect((screen.getByLabelText('Volley · ranged') as HTMLButtonElement).disabled).toBe(false));
+  screen.getByText('Volley · 2 × Sling');
+  fireEvent.click(screen.getByLabelText('Volley · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Volley'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.change(modal.getByLabelText('Defense'),{target:{value:'resistance'}});
+  fireEvent.click(modal.getByText(/Enter roll/));
+  fireEvent.change(await modal.findByLabelText(/d20/),{target:{value:17}});
+  fireEvent.click(modal.getByText(/Resolve/));
+  await modal.findByText(/Attack 2 of 2/);
+  if(path==='split'){
+    expect(modal.queryByText('Scout')).toBeNull();
+    fireEvent.click(modal.getByText('Guard'));
+    fireEvent.click(modal.getByText(/melee · Reach/));
+    fireEvent.click(modal.getByText(/Enter roll/));
+    expect(send.mock.calls[2][0]).toMatchObject({mode:'melee',target:'next',defense:'normal',
+      prior:[{target:victim.id,defense:'resistance',answers:[{request:'a',value:[17]}]}]});
+  }else if(path==='finish'){
+    fireEvent.click(modal.getByText('Finish after 1'));
+    expect(send.mock.calls[2][0]).toEqual({...send.mock.calls[1][0],finish:true});
+  }else if(path==='repeat'){
+    expect(modal.getByText('✓ Scout').parentElement?.textContent).toContain('3 HP');
+    expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(modal.getByText(/Enter roll/));
+    expect(send.mock.calls[2][0]).toMatchObject({target:victim.id,defense:'resistance',answers:[]});
+  }else{
+    fireEvent.click(modal.getByLabelText('Cancel attack'));
+    expect(send).toHaveBeenCalledTimes(2);
+  }
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
+});
