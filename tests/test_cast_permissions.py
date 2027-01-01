@@ -805,6 +805,7 @@ def test_legacy_tier_balance_does_not_pay_independent_spell(monkeypatch):
     assert run()["pools"] == [
         dict(
             pool="pact",
+            label="Pact Magic",
             level=2,
             capacity=2,
             sequence=0,

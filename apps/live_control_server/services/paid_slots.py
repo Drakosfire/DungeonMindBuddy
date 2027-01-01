@@ -58,6 +58,7 @@ def balances(conn, pin, caps, account=None):
         )
         rows.append(
             {
+                **({"label": rank_account.label(account)} if account else {}),
                 "level": tier,
                 "capacity": capacity,
                 "pool": pool,

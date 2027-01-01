@@ -75,6 +75,7 @@ function Offers(props:Context){
     {open&&<Choose {...props} {...open} close={()=>select(undefined)}/>}
   </>;
   if(!props.compact)return content;
+  if(!failed&&!count&&funding&&Object.values(funding.accounts).some(a=>a.tier))return content;
   if(!failed&&!count&&!retry)return null;
   return <details className="ability-options">
     <summary ref={summary}>{failed?"Check abilities":resolved?"Abilities · "+count:"Abilities"}</summary>

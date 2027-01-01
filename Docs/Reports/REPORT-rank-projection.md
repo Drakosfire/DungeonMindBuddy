@@ -1727,3 +1727,32 @@ A missing account artifact must hold payment. The first rest fixture
 accidentally retained server turn evidence. The staged writer rejected
 it correctly. After fixing the fixture, 608 checks passed with one
 private sheet skipped.
+
+### Recovery and visible balances
+
+[Payment #10491](https://github.com/Drakosfire/DungeonMindBuddy/pull/10491)
+landed on main at 5b7f50ddd6dd. Independent review cleared the
+corrected 274c525eb3e1 against 618f060a3975.
+
+An account can exist with no grant in the original funding menu.
+Render its balance even when there is no action button. In Combat
+open Uses & recovery to record a completed rest or correct a balance.
+Players shows the same balance read-only. A printed count cannot
+determine the remaining uses. The casting panel names the resource
+and leaves rest recording to the character.
+
+The host sends each event to the programs that own the affected
+accounts. Compare decisions when both readers cover the same account.
+The event writes one receipt per affected pool. A later spend
+invalidates an older quote. Undo of a rest on an unobserved account
+returns it to unobserved. Keep mixed spending held.
+
+In the focused local run 613 backend tests passed with one private
+sheet unavailable. The earlier Undo fixture lacked the transaction
+connection required by the lock. The corrected harness exercised
+both rest kinds at all 20 local levels, an independent source alongside
+a species resource, and a selected grant sharing its balance. The UI
+passed 237 tests and type checking. At viewport widths 380 and 1080
+a local synthetic exhausted account showed its own level and emitted
+the short rest event without horizontal overflow. No live rest or
+casting was performed. Repeat on a disposable sheet after activation.

@@ -4,7 +4,7 @@ import "./funding.css";
 import {CapabilityDialog,explain,type Program,type Damage} from "./CapabilityDialog";
 import type {CombatEncounterDraft} from "../combat/combatTypes";
 
-type Account={label:string;capacity:number;left:number|null;recover:Record<string,number|"full">};
+type Account={tier?:number;label:string;capacity:number;left:number|null;recover:Record<string,number|"full">};
 export type Route={attack?:number;dc?:number;sources?:string[];action:string;label:string;key:string;operation:string;turns:number;pool:string|null;ready:boolean;hold?:string|null;
   effect:{program?:Program;effects?:{kind:string;amount?:number}[];kind:string;sides?:number;add?:number;forbid?:string;rounds?:number;route?:{category:string;recall_hours:number}}};
 export type Funding={links?:{id:string;target:string;choice:string;move:boolean;remaining:number}[];witnesses?:Record<string,string>;token:string;routes:Route[];accounts:Record<string,Account>};
@@ -20,7 +20,7 @@ function description({effect:e}:Route){
   return "Track the effect and end it manually.";
 }
 export function Funded({view,host}:{view?:Funding|null;host?:Host}){
-  if(!view?.routes.length)return null;
+  if(!view||(!view.routes.length&&!Object.values(view.accounts).some(a=>a.tier)))return null;
   return <Controls key={view.token} view={view} host={host}/>;
 }
 
@@ -56,6 +56,9 @@ function Controls({view,host}:{view:Funding;host?:Host}){
     }
   }
   return <div className="funded" aria-busy={busy}>
+    {entries.map(([k,a])=>a.tier&&<div key={k} className="sheet-strike">
+      <b>{a.label}</b><span>Level {a.tier} · {balance(a)}</span>
+    </div>)}
     {[...new Set(routes.map(r=>r.action))].map(id=>{
       const options=routes.filter(r=>r.action===id);
       const first=options[0],die=first.effect.sides;

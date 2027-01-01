@@ -38,6 +38,13 @@ _RECEIPTS = {("warlock", "pact_magic"): "pact"}
 _QUALIFIERS = {"pact": "Pact"}
 
 
+def label(pool):
+    for owner, terms in _terms(attack_worker.BUNDLE).items():
+        if address(owner, terms["resource"]) == pool:
+            return terms["resource"].replace("_", " ").title()
+    raise progression._Unsupported
+
+
 def qualifier(pool):
     return _QUALIFIERS.get(pool)
 
@@ -88,3 +95,35 @@ def lookup(owner, rank, occurrence=None):
     ):
         raise progression._Unsupported
     return account
+
+
+class Bound(BaseModel, strict=True, extra="forbid", frozen=True):
+    owner: str
+    rank: PositiveInt
+    terms: Account
+
+    @property
+    def key(self):
+        return f"{self.terms.resource}:{self.terms.tier}"
+
+    def display(self, remaining):
+        terms = self.terms
+        if remaining is not None and remaining > terms.capacity:
+            remaining = None
+        return dict(
+            label=label(address(self.owner, terms.resource)),
+            tier=terms.tier,
+            left=remaining,
+            capacity=terms.capacity,
+            recover=terms.recover,
+        )
+
+
+def from_ranks(ranks, level):
+    if len(ranks) != 1 or type(level) is not int:
+        return None
+    ((owner, rank),) = ranks.items()
+    if level != rank or owner not in _terms(attack_worker.BUNDLE):
+        return None
+    terms = lookup(owner, rank)
+    return Bound(owner=owner, rank=rank, terms=terms)
