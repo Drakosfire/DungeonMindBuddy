@@ -1,0 +1,161 @@
+"""Exercise private decision lifetime on real App turns with fresh connections."""
+
+from uuid import uuid4
+
+import psycopg
+import pytest
+
+from application_state.agent_conversation import (
+    AgentConversationService,
+    creative_store as store,
+)
+from application_state.agent_conversation.creative_decisions import (
+    Scope,
+    Choice,
+    Adoption,
+    Revision,
+    adopt,
+)
+from application_state.agent_conversation.dialogue_projection import completed_pair
+from application_state.agent_conversation.native_statement_input import digest
+from application_state.agent_conversation.types import (
+    ConversationBaseline,
+    ConversationDeleteCommand,
+    TurnSubmission,
+    TurnResult,
+    world_turn_key,
+)
+from tests.application_state.test_agent_conversation_service import (
+    _submitted_intent,
+    _provenance,
+)
+from tests.application_state.test_conversation_trash import new, command
+
+WORLD = "world-one"
+GM = Scope(world=WORLD, actor="a" * 64, campaign="spring", branch="main", audience="gm")
+
+
+def allow(scope, turn):
+    assert scope == GM
+    return completed_pair(turn)
+
+
+def send(dsn, service, chat, question, reply):
+    client = str(uuid4())
+    admission = service.admit_conversation(
+        WORLD,
+        GM.actor,
+        client,
+        ConversationBaseline(
+            expected_active_conversation_id=chat,
+            expected_pointer_revision=service.get_world_pointer(WORLD).revision,
+        ),
+    )
+    turn = service.accept_turn(
+        TurnSubmission(
+            world_id=WORLD,
+            conversation_id=chat,
+            idempotency_key=world_turn_key(WORLD, client),
+            expected_conversation_revision=admission.conversation.revision,
+            user_text=question,
+            provenance=_provenance(),
+            submitted_intent_v1=_submitted_intent(WORLD, question),
+        )
+    )
+    with psycopg.connect(dsn) as conn:
+        with pytest.raises(ValueError):
+            store.pin_origin(
+                conn, admission, GM.model_copy(update={"actor": "b" * 64}), turn.turn_id
+            )
+        store.pin_origin(conn, admission, GM, turn.turn_id)
+    running = service.begin_turn(
+        WORLD, chat, turn.turn_id, expected_revision=turn.revision
+    )
+    service.complete_turn(
+        TurnResult(
+            world_id=WORLD,
+            conversation_id=chat,
+            turn_id=turn.turn_id,
+            expected_revision=running.revision,
+            assistant_text=reply,
+        )
+    )
+    with psycopg.connect(dsn) as conn:
+        return store.source(conn, GM, turn.turn_id, allow)
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_cold_decision(application_state_dsn, withdraw):
+    dsn = application_state_dsn
+    service = AgentConversationService()
+    chat = new(service)
+    offer = send(dsn, service, chat, "Decorations?", "A kite or a lantern.")
+    gm = send(dsn, service, chat, "Second. No kite. Who made it is open.", "Agreed.")
+    choice = Choice(adopted="lantern", rejected=("kite",), unresolved=("maker",))
+    original = adopt((offer,), gm, Adoption(offer_exchange=0, choice=choice))
+    with psycopg.connect(dsn) as conn:
+        store.save(conn, GM, original, allow)
+    other = new(service)
+    correction = send(
+        dsn, service, other, "Forget it" if withdraw else "Make it silver", "Understood"
+    )
+    with psycopg.connect(dsn) as conn:
+        assert store.current(conn, GM, gm.turn, allow) == original
+        for key, value in (
+            ("world", "other"),
+            ("actor", "b" * 64),
+            ("campaign", None),
+            ("branch", "alternative"),
+        ):
+            assert (
+                store.current(conn, GM.model_copy(update={key: value}), gm.turn, allow)
+                is None
+            )
+        assert store.current(conn, GM, gm.turn, lambda *_: None) is None
+        change = Revision(
+            operation="withdraw" if withdraw else "correct",
+            replacement=None
+            if withdraw
+            else choice.model_copy(update={"adopted": "silver lantern"}),
+        )
+        with pytest.raises(ValueError, match="Stale"):
+            store.change(
+                conn,
+                GM,
+                gm.turn,
+                allow,
+                expected="0" * 64,
+                turn_id=correction.turn,
+                revision=change,
+            )
+        updated = store.change(
+            conn,
+            GM,
+            gm.turn,
+            allow,
+            expected=digest(original),
+            turn_id=correction.turn,
+            revision=change,
+        )
+    with psycopg.connect(dsn) as conn:
+        assert store.current(conn, GM, gm.turn, allow) == (
+            None if withdraw else updated
+        )
+    service.set_conversation_trash(command(service, other), restore=False)
+    with psycopg.connect(dsn) as conn:
+        assert store.current(conn, GM, gm.turn, allow) is None
+    service.delete_conversation(
+        ConversationDeleteCommand(**command(service, other).model_dump())
+    )
+    with psycopg.connect(dsn) as conn:
+        assert store.current(conn, GM, gm.turn, allow) is None
+        assert conn.execute(
+            "SELECT superseded FROM agent.creative_revision"
+        ).fetchall() == [(True,)]
+    service.set_conversation_trash(command(service, chat), restore=False)
+    service.delete_conversation(
+        ConversationDeleteCommand(**command(service, chat).model_dump())
+    )
+    with psycopg.connect(dsn) as conn:
+        assert not conn.execute("SELECT 1 FROM agent.creative_revision").fetchall()
+        assert not conn.execute("SELECT 1 FROM agent.creative_origin").fetchall()

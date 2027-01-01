@@ -138,6 +138,8 @@ def test_fingerprint_deterministic_on_empty_head(application_state_dsn: str) -> 
         "media.storage",
         "agent.conversation",
         "agent.turn",
+        "agent.creative_origin",
+        "agent.creative_revision",
         "agent.turn_client_identity",
         "agent.turn_reference",
         "agent.turn_rules_execution",

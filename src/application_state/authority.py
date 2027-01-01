@@ -92,6 +92,8 @@ _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("media.storage", "media.storage", "asset_id"),
     ("agent.conversation", "agent.conversation", "conversation_id"),
     ("agent.turn", "agent.turn", "turn_id"),
+    ("agent.creative_origin", "agent.creative_origin", "turn_id"),
+    ("agent.creative_revision", "agent.creative_revision", "turn_id"),
     ("agent.turn_graph_write", "agent.turn_graph_write", "turn_id"),
     ("agent.capability_claim", "agent.capability_claim", "turn_id"),
     ("agent.objective_transition", "agent.objective_transition", "turn_id"),
