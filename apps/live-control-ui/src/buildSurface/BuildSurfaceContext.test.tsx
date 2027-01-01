@@ -445,3 +445,84 @@ it("returns keyboard focus to the toolbox on Escape", async () => {
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
+
+it("offers Creative Direction in the managed World Toolbox", () => {
+  selectedWorldMock.managed = true;
+  sessionMock.current = makeSession();
+  renderBuildContext();
+  fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
+  expect(screen.getByRole("button", {name:"Creative Direction"})).toHaveAttribute("aria-haspopup","dialog");
+});
+
+it("resumes Creative Direction per World and puts a proposal in the editor only on request", async () => {
+  const { DirectionEditor } = await import("./DirectionEditor");
+  const transport = await import("../api/liveTransport");
+  const request = vi.spyOn(transport,"apiFetch").mockResolvedValue(null);
+  const editor = (world: string) => <DirectionEditor key={world} world={world} close={() => {}} start/>;
+  try {
+    const view = render(editor("harbor"));
+    fireEvent.click(await screen.findByRole("button",{name:"Campaign"}));
+    fireEvent.click(screen.getByText("Next →"));
+    fireEvent.click(screen.getByText("Wry"));
+    view.rerender(editor("lantern"));
+    expect(await screen.findByRole("button",{name:"Campaign"})).toHaveAttribute("aria-pressed","false");
+    view.rerender(editor("harbor"));
+    expect(await screen.findByRole("button",{name:"Wry"})).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(screen.getByText("Next →"));
+    fireEvent.click(screen.getByText("Next →"));
+    request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+      result:{reply:"A suggestion.",draft:"Let weather speak."}});
+    fireEvent.click(screen.getByText("Draft direction"));
+    const use = await screen.findByText("Use draft in editor");
+    request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+      result:{reply:"It gives the storm a voice.",draft:null}});
+    fireEvent.change(screen.getByPlaceholderText(/Keep the humor/),{target:{value:"Why?"}});
+    fireEvent.click(screen.getByRole("button",{name:"Ask Buddy"}));
+    await screen.findByText(/It gives the storm/);
+    expect(use).toBeEnabled();
+    expect(screen.getByRole("button",{name:"Save"})).toBeDisabled();
+    fireEvent.click(use);
+    expect(screen.getByRole("button",{name:"Save"})).toBeEnabled();
+    expect(request.mock.calls.filter(([,init]) => init?.method === "POST").map(([url])=>url))
+      .toEqual(Array(2).fill("/api/live/worlds/harbor/creative-direction/draft"));
+  } finally {
+    request.mockRestore();
+    sessionStorage.removeItem('buddy:direction:v1:["local_operator",null,"harbor"]');
+  }
+});
+
+it.each([false, true])("undoes the last Creative Direction save including its switch (changed text %s)", async changeText => {
+  const { DirectionEditor } = await import("./DirectionEditor");
+  const transport = await import("../api/liveTransport");
+  const state = (version: number, enabled: boolean, changed: boolean) => ({
+    document: { world_id: "harbor", object_revision: version }, enabled,
+    revision: { work_revision_id: changed ? "new" : "old", revision_n: changed ? 2 : 1,
+      markdown: changed ? "A new voice." : "An old voice." },
+  });
+  const request = vi.spyOn(transport, "apiFetch").mockResolvedValueOnce(state(4, true, false));
+  try {
+    render(<DirectionEditor world="harbor" close={() => {}} />);
+    const toggle = await screen.findByRole("checkbox", { name: "Use in creative replies" });
+    if (changeText) {
+      request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+        result:{reply:"A suggestion.",draft:"A new voice."}});
+      fireEvent.click(screen.getByText("Develop with Buddy"));
+      fireEvent.change(screen.getByPlaceholderText(/Keep the humor/), {target:{value:"Try a new voice."}});
+      fireEvent.click(screen.getByRole("button", { name: "Ask Buddy" }));
+      fireEvent.click(await screen.findByText("Replace editor text with draft"));
+    }
+    fireEvent.click(toggle);
+    request.mockResolvedValueOnce(state(5, false, changeText));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(toggle).not.toBeChecked();
+    request.mockResolvedValueOnce(state(6, true, false));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toEqual({
+      expected_revision: 5, markdown: "An old voice.", enabled: true,
+    });
+    await screen.findByText("Last save undone.");
+    expect(toggle).toBeChecked();
+    expect(screen.queryByRole("button", {name:"Undo"})).toBeNull();
+  } finally { request.mockRestore(); }
+});

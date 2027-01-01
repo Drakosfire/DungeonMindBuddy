@@ -74,8 +74,19 @@ class AuthoredPageObject(_StoredDocument):
         return self
 
 
-_StoredContentObject = WorkObject | AuthoredPageObject
-_StoredKind = Literal["plan", "runbook", "worldbuilding_source"]
+class DirectionDocument(_StoredDocument):
+    """World preferences are neither playable nor a source of facts."""
+
+    kind: Literal["creative_direction"] = "creative_direction"
+    world_id: str = Field(min_length=1)
+    campaign_id: None = None
+    target_session: None = None
+    target_relpath: None = None
+    title: Literal["Creative Direction"] = "Creative Direction"
+
+
+_StoredContentObject = WorkObject | AuthoredPageObject | DirectionDocument
+_StoredKind = Literal["plan", "runbook", "worldbuilding_source", "creative_direction"]
 
 
 class WorkRevision(BaseModel):

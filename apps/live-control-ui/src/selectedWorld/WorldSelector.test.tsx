@@ -131,7 +131,7 @@ describe("World selector", () => {
     expect(await screen.findByText("No managed Worlds yet.")).toBeInTheDocument();
   });
 
-  it("creates a named World and opens its blank Plan directly", async () => {
+  it.each([false,true])("creates a named World with optional Creative Direction (%s)", async wizard => {
     vi.mocked(listWorldContainers).mockResolvedValue({
       schema_version: "dmb_world_container_registry_v1",
       records: [],
@@ -147,9 +147,11 @@ describe("World selector", () => {
     render(<SelectedWorldProvider locationSnapshot="/plan"><WorldSelector /></SelectedWorldProvider>);
     await user.click(screen.getByRole("button", { name: "World: Choose" }));
     await user.type(screen.getByLabelText("New World name"), "The Glass Orchard");
-    await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
+    if (wizard) await user.click(screen.getByRole("checkbox", {name:/worldbuilding wizard/}));
+    await user.click(screen.getByRole("button", { name: wizard ? "Create World and open wizard" : "Create World and open Adventure" }));
     await waitFor(() => expect(window.location.search).toBe("?world=glass-orchard"));
-    expect(window.location.pathname).toBe("/adventure");
+    expect(window.location.pathname).toBe(wizard ? "/build" : "/adventure");
+    expect(window.location.hash).toBe(wizard ? "#creative-direction" : "");
     expect(createWorldContainer).toHaveBeenCalledWith({ name: "The Glass Orchard" });
   });
 

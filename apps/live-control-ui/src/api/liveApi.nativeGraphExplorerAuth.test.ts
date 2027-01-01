@@ -2630,3 +2630,31 @@ it("keeps Combat sheet preloads passive without exempting cast mutations",async(
   expect(getReadWaveVersion()).toBe(before+12);
   expect(fetch).toHaveBeenCalledTimes(12);
 });
+
+it.each([false, true])("protects Creative Direction requests (hosted=%s)", async hosted => {
+  const api = await setup();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+    String(url).endsWith("/agent/local-session")
+      ? Response.json({ status: "active", csrf_token: "direction-csrf" })
+      : Response.json(null));
+  if (hosted) {
+    await api.ensureNativeGraphSession();
+    api.setNativeGraphAccessToken("local-bearer");
+    hostedOrigin();
+  }
+  const { apiFetch } = await import("./liveTransport");
+  const path = "/api/live/worlds/lantern-harbor/creative-direction";
+  await apiFetch(path, {cache:"no-store"});
+  await apiFetch(path + "/history", {cache:"no-store"});
+  await apiFetch(path, {method: "POST",cache:"no-store",body:JSON.stringify({ expected_revision: 0, markdown: "Cozy", enabled: true })});
+  await apiFetch(path + "/draft", {method:"POST",cache:"no-store",
+    body:JSON.stringify({question:"More warmth?",markdown:"Cozy",answers:{},history:[]})});
+  const calls = fetch.mock.calls.filter(([url]) => String(url).startsWith(path));
+  expect(calls).toHaveLength(4);
+  for (const [, init] of calls) {
+    expect(init).toMatchObject({credentials:"same-origin", cache:"no-store", redirect:"error"});
+    const headers = new Headers(init?.headers);
+    if (hosted) expect(headers.has("Authorization")).toBe(false);
+    if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "direction-csrf");
+  }
+});
