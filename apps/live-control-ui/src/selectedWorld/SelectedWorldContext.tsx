@@ -215,7 +215,7 @@ function useManagedWorldSelection(
     if (!selection.explicit && !selection.documentId && !selection.runId && !selection.extractionRunId) return;
     const catalogRequest = new AbortController();
     let cancelled = false;
-    const accessGeneration = getNativeGraphAccessGeneration();
+    const accessGeneration = hosted ? getNativeGraphAccessGeneration() : null;
     const readHostedEntry = async <T,>(read: () => Promise<T>): Promise<T> => {
       try {
         return await read();
