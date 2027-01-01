@@ -2699,6 +2699,25 @@ def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypat
     exports.assert_not_called()
 
 
+def test_later_graph_read_retains_its_projection_in_either_completion_order(monkeypatch):
+    from collections import OrderedDict
+
+    from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+
+    owner = HostedOwnerGraphPrincipal("hosted_dms:owner", "gm", "hosted_owner", "managed", "owner")
+    retained = OrderedDict()
+    monkeypatch.setattr(_ConditionalGraph, "_retained_projections", retained)
+    for later_first in (False, True):
+        retained.clear()
+        earlier = _ConditionalGraph(owner, "managed", "1")
+        later = _ConditionalGraph(owner, "managed", "1")
+        reads = [(earlier, b"old"), (later, b"new")]
+        for request, body in reversed(reads) if later_first else reads:
+            request.remember_projection("validator", "proof", body)
+        assert retained[later.scope].body == b"new"
+
+
 def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     explorer, monkeypatch, native_core_dsn, application_state_dsn,
 ):
@@ -2749,8 +2768,9 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     def set_principal(subject):
         actor = HostedOwnerGraphPrincipal(f"hosted_dms:{subject}", "gm", "hosted_owner", world, subject)
         explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: actor
+        return actor
 
-    set_principal(owner)
+    actor = set_principal(owner)
     exports = Mock(side_effect=PostgresKnowledgeRevisionRepository._read_record_graph)
     monkeypatch.setattr(
         PostgresKnowledgeRevisionRepository, "_read_record_graph", lambda self, *args: exports(self, *args)
@@ -2784,6 +2804,12 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         unavailable.assert_called_once()
         exports.assert_called_once()
 
+    slow_full_read = _ConditionalGraph(actor, world, "1")
+    slow_retained_read = _ConditionalGraph(actor, world, "1")
+    slow_retained_read.display_requested = True
+    slow_retained_read.offer_retained_projection()
+    assert slow_retained_read.retained is not None
+
     _create_test_object(explorer, "Second fixture", "person")
     exports.reset_mock()
     appended = open_tab()
@@ -2791,6 +2817,18 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert appended.json()["graph"]["revision_id"] != first.json()["graph"]["revision_id"]
     assert "Second fixture" in appended.text
     exports.assert_called_once()
+
+    # A delayed old read must not replace the freshly installed projection.
+    earlier_receipt = (
+        first.headers["x-buddy-graph-projection"], first.headers["x-buddy-graph-revalidation"], first.content,
+    )
+    slow_full_read.remember_projection(*earlier_receipt)
+    slow_retained_read.matched = True
+    slow_retained_read.remember_projection(*earlier_receipt)
+    exports.reset_mock()
+    latest = open_tab()
+    assert latest.status_code == 200 and latest.content == appended.content
+    exports.assert_not_called()
 
     repo.withdraw_native_source(
         space_id=space, source_artifact_id=source.source_artifact_id,

@@ -4,6 +4,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from threading import Lock
 from hashlib import sha256
+from itertools import count
 import re
 from time import perf_counter
 from typing import Annotated
@@ -83,6 +84,7 @@ def _call(operation, body, principal, *, service_guards_read=False):
 
 @dataclass(frozen=True, slots=True)
 class _RetainedProjection:
+    read_order: int
     validator: str
     revalidation: str
     body: bytes
@@ -90,6 +92,7 @@ class _RetainedProjection:
 
 class _ConditionalGraph:
     _proofs = OrderedDict()
+    _projection_orders = count()
     _retained_projections: OrderedDict[tuple[str, str, str, str], _RetainedProjection] = OrderedDict()
     _lock = Lock()
 
@@ -97,6 +100,12 @@ class _ConditionalGraph:
         self.scope = (principal.subject, principal.auth_method, principal.role, world)
         self.validator = validator
         self.retain_projection = isinstance(principal, HostedOwnerGraphPrincipal)
+        self.previous_projection: _RetainedProjection | None = None
+        self.read_order = -1
+        if self.retain_projection:
+            with self._lock:
+                self.read_order = next(self._projection_orders)
+                self.previous_projection = self._retained_projections.get(self.scope)
         self.retained: _RetainedProjection | None = None
         self.proof = None
         self.matched = False
@@ -125,8 +134,7 @@ class _ConditionalGraph:
     def offer_retained_projection(self):
         if not self.retain_projection or self.validator != "1" or not self.display_requested:
             return
-        with self._lock:
-            retained = self._retained_projections.get(self.scope)
+        retained = self.previous_projection
         if retained is not None:
             self.retained = retained
             self.validator = retained.validator
@@ -137,7 +145,14 @@ class _ConditionalGraph:
             return
         with self._lock:
             projections = self._retained_projections
-            projections[self.scope] = _RetainedProjection(digest, revalidation, body)
+            current = projections.get(self.scope)
+            if self.matched:
+                if current is not None and current is self.retained:
+                    projections.move_to_end(self.scope)
+                return
+            if current is not None and current.read_order > self.read_order:
+                return
+            projections[self.scope] = _RetainedProjection(self.read_order, digest, revalidation, body)
             projections.move_to_end(self.scope)
             while len(projections) > 2 or sum(len(entry.body) for entry in projections.values()) > service.MAX_GRAPH_RESPONSE_BYTES:
                 projections.popitem(last=False)
