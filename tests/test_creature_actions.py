@@ -387,3 +387,24 @@ def test_repeat_history_early_finish_terminal_and_split(split):
     )
     with pytest.raises(c.Conflict, match="listed attack"):
         c.resolve(saved, x, None)
+
+
+@worker
+def test_zero_damage_does_not_restore_the_previous_strike():
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Violet Fungus")
+    action = next(a for a in card["actions"] if "repeat" in a)
+    saved = encounter(card)
+    saved.draft.entities[1].temp_hp = 2
+    x = attempt(action, "melee").model_copy(update=dict(defense="resistance"))
+    for roll in (8, 1):
+        x = answer(x, c.resolve(saved, x, None), [18])
+        x = answer(x, c.resolve(saved, x, None), [roll])
+        result = c.resolve(saved, x, None)
+        if roll == 8:
+            assert result["decision"]["results"][0]["hp"] == 198
+            x = following(x)
+    assert result.entities[1].hp == 198 and result.entities[1].temp_hp == 0
+    assert result.last_cast.hits == 2 and result.last_cast.damage == 4
+    assert len(result.expenditures) == 1
+    after = saved.model_copy(update=dict(revision=2, draft=result))
+    assert c.cast_commit.undo(after, x.cast).entities == saved.draft.entities
