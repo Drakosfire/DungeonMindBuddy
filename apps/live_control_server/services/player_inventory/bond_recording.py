@@ -19,7 +19,7 @@ class Record(sheets.Record):
     pc_id: sheets.Name
     revision: int = Field(strict=True, gt=0)
     campaign: str = Field(min_length=1, max_length=256)
-    session: int = Field(strict=True, gt=0)
+    session: int = Field(strict=True, gt=0, le=2147483647)
     expected: int = Field(strict=True, ge=0)
     graph_revision: str = Field(min_length=1)
     operation_id: UUID
@@ -37,7 +37,7 @@ class Record(sheets.Record):
         return self
 
 
-def _compare(scope, version, principal, saved, body, rows, reviews):
+def _items(scope, version, saved, body, rows, reviews):
     evidence = facts(rows, saved.pc_id, body.campaign, body.session)
     if not evidence[0]:
         raise ApplicationStateConflictError("Refresh the inventory before saving.")
@@ -45,6 +45,11 @@ def _compare(scope, version, principal, saved, body, rows, reviews):
         evidence, saved.pc_id, body.campaign, body.session, saved, reviews
     )
     references.project(items, scope, version, saved)
+    return items
+
+
+def _compare(scope, version, principal, saved, body, rows, reviews):
+    items = _items(scope, version, saved, body, rows, reviews)
     req = body.observation
     witness = {}
     answer = active_items.compare(
@@ -95,16 +100,16 @@ def _receipt(rows, operation, fingerprint):
 def save(scope, version, principal, body, recheck):
     if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
         raise ApplicationStateConflictError("World changed. Reopen Players.")
-    history = sheets.history(scope, body.pc_id)
-    if not history or history[0].revision != body.revision:
-        raise ApplicationStateConflictError("Sheet changed. Reopen Players.")
-    saved = history[0]
-    args = (scope, version, saved.pc_id, body.campaign)
+    args = (scope, version, body.pc_id, body.campaign)
     operation = str(body.operation_id)
     fingerprint = references.digest(body.model_dump(mode="json"))
     reviews = db.history(*args)
     if retry := _receipt(reviews, operation, fingerprint):
         return retry
+    history = sheets.history(scope, body.pc_id)
+    if not history or history[0].revision != body.revision:
+        raise ApplicationStateConflictError("Sheet changed. Reopen Players.")
+    saved = history[0]
     if not reviews or reviews[-1]["version"] != body.expected:
         raise ApplicationStateConflictError("Inventory changed. Refresh this sheet.")
     graph, rows, _ = service.admitted(scope, version, principal)
@@ -124,8 +129,23 @@ def save(scope, version, principal, body, recheck):
                 "Select the latest decision at its recorded session."
             )
         key = last["key"]
-        keys = []
         event = bond_history.Undo(target=body.undo)
+        # Undo can restore several active copies, including ones outside
+        # the retracted decision. Check every restored claim under lock.
+        items = _items(scope, version, saved, body, rows, reviews)
+        after = [
+            *reviews,
+            dict(observation={"session": body.session}, bond_event=event.model_dump()),
+        ]
+        restored = bond_history.recorded(
+            scope, version, saved, items, after, body.campaign, body.session
+        )
+        active = restored.get("attunement", {}).get("active", [])
+        keys = [
+            item["key"]
+            for item in items
+            if (item.get("reference") or {}).get("instance") in active
+        ]
     else:
         key, keys, event = _compare(
             scope, version, principal, saved, body, rows, reviews

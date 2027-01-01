@@ -793,7 +793,39 @@ def test_dated_attunement_save_release_retry_and_undo(
     for other in [dict(undo=2), dict(undo=3, session=8), dict(undo=3, expected=2)]:
         with pytest.raises(ApplicationStateConflictError):
             save(record(**other))
+    with pytest.raises(ValidationError):
+        record(undo=3, session=2147483648)
+    assert record(undo=3, session=2147483647).session == 2147483647
+    sheets.append(
+        scope,
+        pc_id="other",
+        expected=0,
+        operation_id=uuid4(),
+        sheet=sheets.Sheet(name="Other", level=1, extraction="manual"),
+        pdf=b"%PDF-b",
+    )
+
+    def claim(expected, state):
+        db.append(
+            scope,
+            3,
+            "other",
+            "a",
+            revision=1,
+            graph="r",
+            expected=expected,
+            operation=uuid4(),
+            payload=dict(
+                key=inv["items"][0]["key"], observation=dict(state=state, session=7)
+            ),
+        )
+
     undo = record(undo=3)
+    claim(0, "carried")
+    with pytest.raises(ApplicationStateConflictError, match="competing"):
+        save(undo)
+    assert load()["expected"] == 3
+    claim(1, "transferred")
     assert save(undo) == save(undo) == dict(version=4)
     assert load()["attunement"]["active"] == [token]
     assert load()["items"] == inv["items"]
@@ -804,3 +836,16 @@ def test_dated_attunement_save_release_retry_and_undo(
     with pytest.raises(HTTPException):
         save(record(observation=end))
     assert load()["expected"] == 4
+
+    sheets.append(
+        scope,
+        pc_id="pc",
+        expected=1,
+        operation_id=uuid4(),
+        sheet=sheets.Sheet(
+            name="Scout", level=2, classes="Druid 2", extraction="manual"
+        ),
+        pdf=b"%PDF-c",
+    )
+    assert save(undo) == dict(version=4)
+    assert save(denied) == dict(version=2)
