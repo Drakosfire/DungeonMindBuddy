@@ -61,6 +61,32 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("checks the World and connection bounds on the startup sample", async () => {
+    const preview = {
+      scope: {
+        managed_world_id: "managed-a", native_world_id: "native-world-1", binding_version: 1,
+        scope_mode: "world", campaign_id: null, revision_id: "revision-1",
+      },
+      connections: [{
+        id: "edge:stays", predicate: "stays_at",
+        source: { id: "entity:lina", label: "Lina" },
+        target: { id: "entity:inn", label: "Lantern Inn" },
+      }],
+    };
+    const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(response(preview))
+      .mockResolvedValueOnce(response({ ...preview, scope: { ...preview.scope, managed_world_id: "managed-b" } }))
+      .mockResolvedValueOnce(response({ ...preview, connections: Array.from({ length: 9 }, () => preview.connections[0]) }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    const signal = new AbortController().signal;
+    await expect(api.readRecentConnections!(signal)).resolves.toEqual(preview);
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/live/native-graph-explorer/recent-connections");
+    await expect(api.readRecentConnections!(signal)).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    await expect(api.readRecentConnections!(signal)).rejects.toBeInstanceOf(NativeGraphDemoApiError);
+    await expect(api.readRecentConnections!(signal)).resolves.toBeNull();
+  });
+
   it("opens one current record without a canvas and rejects a different returned object", async () => {
     const scope = {
       managed_world_id: "managed-a", native_world_id: "native-world-1", binding_version: 1,

@@ -219,6 +219,19 @@ class _ConditionalGraph:
                 self._proofs.popitem(last=False)
 
 
+@router.post("/recent-connections")
+def recent_connections(
+    body: NativeGraphExplorerWorldRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+    response: Response,
+):
+    result = _call(service.recent_connections, body, principal, service_guards_read=True)
+    if result is None:
+        return Response(status_code=204)
+    response.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
 @router.post("/find")
 def find_objects(
     body: NativeGraphExplorerFindRequest,

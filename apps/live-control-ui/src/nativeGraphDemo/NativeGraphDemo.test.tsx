@@ -145,6 +145,91 @@ it("opens an exact indexed object while the canvas is still loading and ignores 
   }
 });
 
+const recentConnections = {
+  scope: {
+    managed_world_id: "pilot", native_world_id: graph.world_id, binding_version: 2,
+    revision_id: graph.revision_id, scope_mode: "world", campaign_id: null,
+  },
+  connections: [{
+    id: "assertion:stays", predicate: "stays_at",
+    source: { id: "entity:mara", label: "Mara" },
+    target: { id: "entity:inn", label: "Lantern Inn" },
+  }],
+} as const;
+
+it("shows recent admitted links while loading and hands keyboard focus to the complete canvas", async () => {
+  const pending = deferred<NativeGraph>();
+  const readRecentConnections = vi.fn(async (_signal: AbortSignal) => recentConnections);
+  const api = makeApi({ readGraph: () => pending.promise, readRecentConnections });
+  renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:pilot" });
+
+  const sample = await screen.findByRole("region", { name: "Recent connections" });
+  expect(within(sample).getByText("stays at")).toBeVisible();
+  const link = within(sample).getByRole("link", { name: "Mara" });
+  expect(link).toHaveAttribute("href", "/graph?world=pilot&node=entity%3Amara");
+  expect(screen.queryByTestId("graph-scene")).toBeNull();
+  link.focus();
+  await act(async () => pending.resolve(graph));
+
+  expect(screen.queryByRole("region", { name: "Recent connections" })).toBeNull();
+  expect(document.getElementById("loaded-native-graph-canvas")).toHaveFocus();
+  expect(screen.getByTestId("graph-scene").querySelectorAll("[data-node-id]")).toHaveLength(3);
+  expect(readRecentConnections.mock.calls[0][0].aborted).toBe(true);
+});
+
+it("skips the startup sample on a fast full response", async () => {
+  const readRecentConnections = vi.fn(async () => recentConnections);
+  renderEmbeddedDemo({ api: makeApi({ readRecentConnections }), mode: "managed", stateScopeId: "managed:pilot" });
+  expect(await screen.findByTestId("graph-scene")).toBeVisible();
+  expect(readRecentConnections).not.toHaveBeenCalled();
+});
+
+it("keeps a focused recent link after failure and moves focus to its independently loaded object", async () => {
+  const priorUrl = window.location.href;
+  window.history.replaceState(null, "", "/graph?world=pilot");
+  try {
+    const pending = deferred<NativeGraph>();
+    const detail = deferred<NativeGraphEntity>();
+    const readGraph = vi.fn(() => pending.promise);
+    const inspectCurrentNode = vi.fn(() => detail.promise);
+    const api = makeApi({ readGraph, inspectCurrentNode, readRecentConnections: async () => recentConnections });
+    const tree = (linkedNodeId?: string) => <SurfaceContextProvider>
+      <header className="app-chrome-header"><SurfaceContextHost /></header>
+      <NativeGraphDemo api={api} mode="managed" stateScopeId="managed:pilot" linkedNodeId={linkedNodeId} embedded />
+    </SurfaceContextProvider>;
+    const view = render(tree());
+    const link = await screen.findByRole("link", { name: "Mara" });
+    link.focus();
+    await act(async () => pending.reject(new Error("Failed to fetch")));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(link).toHaveFocus();
+
+    fireEvent.click(link);
+    const target = new URLSearchParams(window.location.search).get("node");
+    expect(window.location.pathname).toBe("/graph");
+    expect(target).toBe("entity:mara");
+    view.rerender(tree(target!));
+    expect(screen.getByRole("region", { name: "The graph is not available yet" })).toHaveFocus();
+    expect(inspectCurrentNode).toHaveBeenCalledWith("entity:mara", expect.any(AbortSignal));
+    expect(readGraph).toHaveBeenCalledTimes(1);
+
+    await act(async () => detail.resolve(entityDetail(graph.revision_id, true)));
+    expect(screen.getByRole("heading", { name: "Unnamed object" })).toHaveFocus();
+  } finally {
+    window.history.replaceState(null, "", priorUrl);
+  }
+});
+
+it("removes recent connections if the full Graph denies access", async () => {
+  const pending = deferred<NativeGraph>();
+  const api = makeApi({ readGraph: () => pending.promise, readRecentConnections: async () => recentConnections });
+  renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:pilot" });
+  expect(await screen.findByRole("region", { name: "Recent connections" })).toBeVisible();
+  await act(async () => pending.reject(new NativeGraphDemoApiError("Forbidden", "forbidden", 403)));
+  expect(await screen.findByRole("heading", { name: "Graph access unavailable" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Recent connections" })).toBeNull();
+});
+
 it("bounds document mentions by code point and discards stale links on retyping", async () => {
   vi.useFakeTimers();
   try {
