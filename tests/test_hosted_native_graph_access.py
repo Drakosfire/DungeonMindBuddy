@@ -9165,6 +9165,10 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     if expected == 200:
         assert response.headers["cache-control"] == "no-store"
         assert len(response.json()) == 258
+    recipient = path + "/inventory/recipient?native_world_id=test&binding_version=1&pc_id=test&revision=1&operation_id=00000000-0000-0000-0000-000000000001&source=example&evidence=absent"
+    assert hosted.client.request("GET", recipient, session=None).status_code == 401
+    # No saved sheet. Only the owner reaches revision validation.
+    assert hosted.client.request("GET", recipient, session=session).status_code == (409 if expected == 200 else expected)
     calls = []
     monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
     query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)
