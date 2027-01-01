@@ -7,7 +7,7 @@ from pydantic import Field
 
 from application_state.combat_encounters.placement import Closed, RunEncounterScope
 from . import combat_placement
-from .player_inventory import service
+from .player_inventory import active_items, service
 from .player_inventory.display import sheet_facts
 from .player_inventory.projection import (
     LINKS,
@@ -35,6 +35,7 @@ class Request(Closed):
     pc_id: str = Field(min_length=1, max_length=256)
     revision: int = Field(strict=True, ge=1)
     operation_id: UUID
+    item_check: active_items.Observation | None = None
 
 
 def verify(p, scope, version, graph, rows):
@@ -226,6 +227,14 @@ def read(scope, version, principal, saved, body):
         offer_missing_ammo(items, (*now, *prior))
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
+    stock_pin = token(saved, body.pc_id, *decisions, graph, training)
+    comparison = active_items.compare(
+        scope, version, principal, sheet, items, campaign=p.campaign,
+        session=p.session, position=["encounter", stock_pin, p.relation],
+        observation=body.item_check,
+    )
+    if body.item_check is not None:
+        return comparison
     from .action_economy import Turn
     actor=next(a for a in saved.draft.entities if matches(getattr(a,"player_sheet",None)))
     turn=Turn(saved,actor.id,vars(sheet.sheet),now,"inspect") if getattr(actor,"id",None) and getattr(saved.draft,"active_turn_entity_id",None) else None
@@ -242,7 +251,8 @@ def read(scope, version, principal, saved, body):
         items=items,
         item_turn=turn.equipment() if turn else item_turn(now, saved.encounter_id, saved.draft.round),
         economy=turn.summary() if turn else None,
-        stock_pin=token(saved,body.pc_id,*decisions,graph,training),
+        stock_pin=stock_pin,
+        **comparison,
         definitions=service.options(),
         can_review=False,
         session=p.session,
