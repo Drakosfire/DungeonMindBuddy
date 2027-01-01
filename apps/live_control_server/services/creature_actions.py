@@ -32,22 +32,30 @@ class Answer(Closed):
 Defense = Literal["normal", "resistance", "vulnerability", "immunity"]
 
 
-class Strike(Closed):
-    revision: int = Field(strict=True, gt=0)
-    cast: UUID
-    actor: str = Field(min_length=1, max_length=128)
+class Use(Closed):
     target: str = Field(min_length=1, max_length=128)
-    strike: str = Field(min_length=1, max_length=128)
     mode: Literal["melee", "ranged"]
     long_range: StrictBool = False
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
     defense: Defense | dict[str, Defense]
-    commit: Literal[True]
     answers: list[Answer]
+
+
+class Strike(Use):
+    revision: int = Field(strict=True, gt=0)
+    cast: UUID
+    actor: str = Field(min_length=1, max_length=128)
+    strike: str = Field(min_length=1, max_length=128)
+    commit: Literal[True]
+    # Keep existing single-attack request digests stable across upgrades.
+    prior: list[Use] = Field(
+        default_factory=list, max_length=6, exclude_if=lambda v: not v
+    )
+    finish: StrictBool = Field(default=False, exclude_if=lambda v: not v)
 
     @property
     def targets(self):
-        return [self.target]
+        return [u.target for u in self.prior] + [self.target]
 
 
 def previous_actions(data):
@@ -90,6 +98,22 @@ def installed():
         raise Conflict("Creature rules unavailable. Keep tracking manually.") from exc
 
 
+def profile_for(data, actions, offer):
+    if "sequence" not in offer:
+        return offer["profile"], {}
+    seq = offer["sequence"]
+    child = seq["child"]
+    if (
+        child not in actions
+        or actions[child]["sha256"] != seq["sha256"]
+        or not 2 <= seq["count"] <= 7
+    ):
+        raise Conflict("Check the installed creature actions.")
+    return data["programs"][child]["ports"]["offer"]["profile"], dict(
+        repeat=dict(count=seq["count"], title=actions[child]["title"])
+    )
+
+
 def menu():
     release, data = installed()
     actors = []
@@ -97,7 +121,7 @@ def menu():
         actions = []
         for key, info in card["actions"].items():
             offer = data["programs"][key]["ports"]["offer"]
-            terms = offer["profile"]
+            terms, extra = profile_for(data, card["actions"], offer)
             actions.append(
                 dict(
                     key=key,
@@ -107,6 +131,7 @@ def menu():
                     bonus=terms["bonus"],
                     damage=terms["damage"],
                     distances=terms["distances"],
+                    **extra,
                 )
             )
         actors.append(
@@ -150,21 +175,10 @@ def verify_pin(saved, row, *, adding=False):
     return pin
 
 
-def resolve(saved, x, equipment):
+def observation(saved, src, dst, x, profile, equipment):
+    if not dst or src == dst:
+        raise Conflict("Choose another saved combatant.")
     draft = saved.draft
-    actors = {r.id: r for r in draft.entities}
-    src, dst = actors.get(x.actor), actors.get(x.target)
-    if not src or not src.rule_actor or not dst or src == dst:
-        raise Conflict("Choose a saved creature and another combatant.")
-    pin = verify_pin(saved, src)
-    release, data = installed()
-    actions = data["actors"][pin.definition]["actions"]
-    if x.strike not in actions or (
-        pin.release != release and x.strike not in data["history"][pin.release]
-    ):
-        raise Conflict("Choose a listed attack on this creature.")
-    offer = data["programs"][x.strike]["ports"]["offer"]
-    profile = offer["profile"]
     damage = profile["damage"]
     parts = damage.get("components", [damage])
     if len(x.answers) > 1 + sum("dice" in part for part in parts):
@@ -194,8 +208,56 @@ def resolve(saved, x, equipment):
             raise Conflict(
                 f"{effect.name} may affect this attack. Resolve it at the table."
             )
-    a = combat_items.actor(src)
     b = combat_items.actor(dst)
+    b["ac"] = target_armor(saved, dst, equipment)
+    for kind, defense in sorted(defenses.items()):
+        if defense != "normal":
+            b["state"]["defenses"].append(
+                dict(source="review", kind=defense, damage_type=kind)
+            )
+    return b, dict(
+        target=x.target,
+        observed=dict(
+            mode=x.mode,
+            feet=bounds[-1 if x.long_range else 0],
+            eligible=True,
+            advantage=x.roll == "advantage",
+            disadvantage=x.roll == "disadvantage",
+        ),
+        answers=[v.model_dump() for v in x.answers],
+    )
+
+
+def resolve(saved, x, equipment):
+    draft = saved.draft
+    actors = {r.id: r for r in draft.entities}
+    src, dst = actors.get(x.actor), actors.get(x.target)
+    if not src or not src.rule_actor or not dst or src == dst:
+        raise Conflict("Choose a saved creature and another combatant.")
+    pin = verify_pin(saved, src)
+    release, data = installed()
+    actions = data["actors"][pin.definition]["actions"]
+    if x.strike not in actions or (
+        pin.release != release and x.strike not in data["history"][pin.release]
+    ):
+        raise Conflict("Choose a listed attack on this creature.")
+    offer = data["programs"][x.strike]["ports"]["offer"]
+    profile, extra = profile_for(data, actions, offer)
+    count = extra.get("repeat", {}).get("count", 1)
+    if len(x.prior) >= count or x.finish and len(x.prior) + 1 >= count:
+        raise Conflict("Check the number of attacks remaining.")
+    states = {}
+    uses = []
+    for item in [*x.prior, x]:
+        state, use = observation(
+            saved, src, actors.get(item.target), item, profile, equipment
+        )
+        if states.setdefault(item.target, state) != state:
+            raise Conflict(
+                "Use the same defenses for this target throughout the action."
+            )
+        uses.append(use)
+    a = combat_items.actor(src)
     turn = action_economy.Turn(saved, src.id, {}, [], x.cast)
     if reason := turn.reason("ordinary"):
         raise Conflict(reason)
@@ -208,22 +270,16 @@ def resolve(saved, x, equipment):
             "This attack needs a different payment. Resolve it at the table."
         )
     a.update(definition=pin.definition, version=saved.revision, can_act=True)
-    b["ac"] = target_armor(saved, dst, equipment)
-    for kind, defense in sorted(defenses.items()):
-        if defense != "normal":
-            b["state"]["defenses"].append(
-                dict(source="review", kind=defense, damage_type=kind)
-            )
     # Only the active turn is quoted. The release and exact saved occurrence
     # participate in the prompt context, including retcons with the same cursor.
+    effects = draft.effects
     n = (effects.cursor if effects else 0) + 1
     event = digest([str(saved.encounter_id), turn.windows, pin.release, str(x.cast)])
     left = turn.balances[cost["pool"]]["left"]
     facts = dict(
         action=x.strike,
         owner=x.actor,
-        target=x.target,
-        actors={x.actor: a, x.target: b},
+        actors={x.actor: a, **states},
         grant=dict(
             actor=x.actor,
             action=x.strike,
@@ -246,33 +302,64 @@ def resolve(saved, x, equipment):
             resolved=[],
             pools={x.actor: {cost["pool"]: left}},
         ),
-        observed=dict(
-            mode=x.mode,
-            feet=bounds[-1 if x.long_range else 0],
-            eligible=True,
-            advantage=x.roll == "advantage",
-            disadvantage=x.roll == "disadvantage",
-        ),
-        answers=[v.model_dump() for v in x.answers],
     )
+    if count > 1:
+        facts.update(uses=uses, finish=x.finish)
+    else:
+        facts.update(uses[0])
     result = attack_worker.ask(dict(owned_attack=dict(release=release, query=facts)))
     if result.get("status") == "ask":
         return result
-    if (
-        result.get("status") != "settled"
-        or result["debit"] != cost
-        or result["ledger"]["pools"][x.actor][cost["pool"]] != left - cost["amount"]
-        or result["strike"]["actor"] != x.actor
-        or result["strike"]["target"] != x.target
-        or result["strike"]["event"] != event
+    continuing = result.get("status") == "continue"
+    strikes = result.get("strikes", []) if count > 1 else [result.get("strike", {})]
+    if len(strikes) != len(uses) or any(
+        strike.get("actor") != x.actor
+        or strike.get("target") != target
+        or strike.get("event") != (digest([event, index]) if count > 1 else event)
+        for index, (strike, target) in enumerate(zip(strikes, x.targets))
     ):
         raise Conflict("Attack changed. Reopen the creature and check your rolls.")
-    outcome = combat_items.attack_event(result["strike"], dst)
+    if continuing and not x.finish and result.get("remaining") == count - len(uses) > 0:
+        # Return a summary only. Every request replays from the saved revision.
+        return dict(
+            status="ask",
+            request=digest(result),
+            decision=dict(
+                kind="next",
+                remaining=result["remaining"],
+                results=[
+                    dict(
+                        target=s["target"],
+                        hit=bool(s.get("impact")),
+                        hp=s.get("after", {}).get("state", {}).get("hp"),
+                    )
+                    for s in strikes
+                ],
+            ),
+        )
+    if (
+        result.get("status") != "settled"
+        or (len(uses) < count and not x.finish)
+        or result["debit"] != cost
+        or result["ledger"]["pools"][x.actor][cost["pool"]] != left - cost["amount"]
+    ):
+        raise Conflict("Attack changed. Reopen the creature and check your rolls.")
+    # A zero-damage hit must retain the last life state, not restore saved HP.
+    current = actors.copy()
+    outcomes = []
+    for strike in strikes:
+        target = strike["target"]
+        outcome = combat_items.attack_event(strike, current[target])
+        outcomes.append(outcome)
+        if life := outcome.get("life"):
+            current[target] = current[target].model_copy(
+                update=dict(hp=life["hp"], temp_hp=life["temporary"])
+            )
     receipt = dict(
-        events=[outcome],
+        events=outcomes,
         cast=str(x.cast),
         artifact=pin.release,
-        receipt=digest([result, outcome]),
+        receipt=digest([result, outcomes if count > 1 else outcomes[0]]),
         ended=[],
     )
     updated = cast_commit.change(saved, x, receipt)

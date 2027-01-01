@@ -20,20 +20,29 @@ do not prompt. Combine matching types before applying defenses, temporary
 HP and a single life transition. The GM judges
 eligibility, range band, roll circumstances and defenses. Resolve
 related effects or conditions at the table. This roster makes no claim
-about Multiattack, traits, limited uses or complete monster coverage.
+about mixed sequences, traits, limited uses or complete monster coverage.
+
+A repeated attack references one installed child. After a complete
+strike the GM can choose another target or finish early. Each submission
+replays the prior observations and bound answers from the original
+revision. No partial writes. Only final settlement spends one action
+and stores the ordered impacts together. Defenses for a repeated
+target must agree. The existing receipt supports up to seven impacts.
+Resolve anything beyond this limit manually.
 
 ## Reproduction
 
-- Rebuild the reviewed roster from RulesIngestion #580 and compare its
-  SHA-256 to the bundle field in component_roster/summary.json. Run
-  component_roster.verify_install with RulesEngine #154 (778a8b4d).
+- Rebuild the reviewed roster from RulesIngestion #586 and compare its
+  SHA-256 to the bundle field in repeated_roster/summary.json. Run
+  repeated_roster.verify_install with RulesEngine #156 (65ab1e1b).
   The installed release and checksum belong to the reviewed image.
   Never load a client-provided directory.
 - Set BUDDY_ATTACK_WORKER to the resulting attacks binary and run
   tests/test_creature_actions.py. The 169 original and 96 additional
-  attacks cover all 277 delivery modes across 234 definitions.
+  attacks cover all 277 delivery modes across 234 definitions. All 48 repeated grants share these children.
 - Run the saved roster test in tests/test_live_combat_encounters.py
-  through app-db. It uses a worker double to isolate authenticated
+  through app-db. It uses a worker double for a single
+  attack and the installed worker for repeated attacks. Check authenticated
   storage, stale submissions, retries, reopen and Undo.
 
 This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

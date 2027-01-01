@@ -93,6 +93,8 @@ def test_all_installed_deliveries_commit_and_undo_without_a_sheet():
     for card in c.menu()["actors"]:
         saved = encounter(card)
         for action in card["actions"]:
+            if "repeat" in action:
+                continue
             for mode in action["distances"]:
                 x = attempt(action, mode)
                 ask = c.resolve(saved, x, None)
@@ -238,7 +240,8 @@ def test_previous_creature_keeps_its_grants_without_gaining_actions():
     card = next(a for a in menu["actors"] if a["title"] == "Priest Acolyte")
     saved = encounter(card)
     row = saved.draft.entities[0]
-    (prior,) = menu["previous"]
+    prior, second = menu["previous"]
+    assert len(menu["previous"][second]) == 265
     row.rule_actor = row.rule_actor.model_copy(update={"release": prior})
     assert c.verify_pin(saved, row).release == prior
     with pytest.raises(c.ApplicationStateValidationError):
@@ -304,3 +307,104 @@ def test_component_choices_and_defenses_are_bound_before_commit():
         ).entities
         == saved.draft.entities
     )
+
+
+def following(x, **changes):
+    use = c.Use.model_validate(x.model_dump(include=set(c.Use.model_fields)))
+    return x.model_copy(update=dict(prior=[*x.prior, use], answers=[], **changes))
+
+
+@worker
+def test_every_repeated_action_one_debit_and_whole_undo():
+    total = 0
+    for card in c.menu()["actors"]:
+        for action in card["actions"]:
+            if "repeat" not in action:
+                continue
+            saved = encounter(card)
+            count = action["repeat"]["count"]
+            x = attempt(action, next(iter(action["distances"])))
+            for i in range(count):
+                x = answer(x, c.resolve(saved, x, None), [1])
+                result = c.resolve(saved, x, None)
+                if i + 1 < count:
+                    assert result["decision"]["remaining"] == count - i - 1
+                    assert result["decision"]["results"][-1]["hit"] is False
+                    assert not saved.draft.expenditures
+                    x = following(x)
+            assert len(result.expenditures) == 1 and not result.last_cast.hits
+            after = saved.model_copy(update=dict(revision=2, draft=result))
+            assert c.cast_commit.undo(after, x.cast).expenditures[0].voided
+            total += 1
+    assert total == 48
+
+
+@worker
+@pytest.mark.parametrize("split", [False, True])
+def test_repeat_history_early_finish_terminal_and_split(split):
+    menu = c.menu()
+    card = next(a for a in menu["actors"] if a["title"] == "Animated Armor")
+    action = next(a for a in card["actions"] if "repeat" in a)
+    saved = encounter(card)
+    target = saved.draft.entities[1]
+    saved.draft.entities.append(target.model_copy(update=dict(id="u", order=3)))
+    target.temp_hp = 1
+    if split:
+        target.hp = 1
+    x = attempt(action, "melee")
+    x = answer(x, c.resolve(saved, x, None), [18])
+    x = answer(x, c.resolve(saved, x, None), "average")
+    result = c.resolve(saved, x, None)
+    amount = action["damage"]["average"]
+    assert result["decision"]["results"] == [
+        dict(hit=True, target="t", hp=0 if split else 201 - amount)
+    ]
+    assert target.temp_hp == 1 and not saved.draft.last_cast
+    early = c.resolve(saved, x.model_copy(update={"finish": True}), None)
+    assert early.last_cast.hits == 1 and len(early.expenditures) == 1
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, following(x, defense="immunity"), None)
+    if split:
+        with pytest.raises(c.Conflict):
+            c.resolve(saved, following(x), None)
+    y = following(x, target="u" if split else "t")
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, y.model_copy(update=dict(cast=uuid4())), None)
+    y = answer(y, c.resolve(saved, y, None), [18])
+    y = answer(y, c.resolve(saved, y, None), "average")
+    result = c.resolve(saved, y, None)
+    assert result.last_cast.hits == 2 and len(result.expenditures) == 1
+    assert result.entities[1].hp == (0 if split else 201 - amount * 2)
+    assert result.entities[2].hp == (200 - amount if split else 200)
+    assert (
+        c.cast_commit.undo(
+            saved.model_copy(update=dict(revision=2, draft=result)), x.cast
+        ).entities
+        == saved.draft.entities
+    )
+    saved.draft.entities[0].rule_actor = saved.draft.entities[0].rule_actor.model_copy(
+        update=dict(release=list(menu["previous"])[1])
+    )
+    with pytest.raises(c.Conflict, match="listed attack"):
+        c.resolve(saved, x, None)
+
+
+@worker
+def test_zero_damage_does_not_restore_the_previous_strike():
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Violet Fungus")
+    action = next(a for a in card["actions"] if "repeat" in a)
+    saved = encounter(card)
+    saved.draft.entities[1].temp_hp = 2
+    x = attempt(action, "melee").model_copy(update=dict(defense="resistance"))
+    for roll in (8, 1):
+        x = answer(x, c.resolve(saved, x, None), [18])
+        x = answer(x, c.resolve(saved, x, None), [roll])
+        result = c.resolve(saved, x, None)
+        if roll == 8:
+            assert result["decision"]["results"][0]["hp"] == 198
+            x = following(x)
+    assert result.entities[1].hp == 198 and result.entities[1].temp_hp == 0
+    assert result.last_cast.hits == 2 and result.last_cast.damage == 4
+    assert len(result.expenditures) == 1
+    after = saved.model_copy(update=dict(revision=2, draft=result))
+    assert c.cast_commit.undo(after, x.cast).entities == saved.draft.entities
