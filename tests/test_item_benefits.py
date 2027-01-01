@@ -104,3 +104,39 @@ def test_existing_totals_and_unknown_basis_with_installed_worker():
         ]["value"]
         == 13
     )
+
+
+@pytest.mark.parametrize(
+    "facts,amount,total",
+    [
+        ({}, 1, 14),
+        ({"worn": False}, 1, 14),
+        ({"worn": True}, 2, 15),
+        ({"worn": True}, 1, 15),
+    ],
+)
+def test_bad_worker_support_never_supplies_a_total(monkeypatch, facts, amount, total):
+    witness = dict(
+        decision="applies",
+        source=key,
+        proof=capabilities.bundle()["proof"][key],
+        missing=[],
+    )
+    row = dict(
+        decision="resolved", sources={COPY: amount}, included=[], base=13, value=total
+    )
+    monkeypatch.setattr(
+        attack_worker,
+        "ask",
+        lambda _: dict(
+            actor="d" * 64,
+            hold=None,
+            copies={COPY: witness},
+            properties=dict(
+                armor_class=row, saving_throw=dict(decision="held", reason="basis")
+            ),
+        ),
+    )
+    with pytest.raises(HTTPException) as exc:
+        check({COPY: facts}, {"armor_class": []})
+    assert exc.value.status_code == 503

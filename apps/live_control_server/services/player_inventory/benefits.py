@@ -132,15 +132,21 @@ def compare(request, sheet, observed):
     if reply.copies.keys() != offer.keys():
         raise error
     expected = set(basis)
-    proof = capabilities.bundle()["proof"]
+    data = capabilities.bundle()
     for item in active:
         key = item["instance"]
         witness = reply.copies[key]
+        conditions = data["programs"][item["source"]]["ports"]["item"]["modifiers"][
+            "requirements"
+        ]
+        provided = item["observed"]
+        absent = sorted(conditions.keys() - provided.keys())
+        contradicted = any(conditions[k] != v for k, v in provided.items())
         if (
             witness.source != item["source"]
-            or witness.proof != proof[item["source"]]
-            or not set(witness.missing)
-            <= set(offer[key]["observations"]) - item["observed"].keys()
+            or witness.proof != data["proof"][item["source"]]
+            or (witness.decision == "inactive") != contradicted
+            or witness.missing != ([] if contradicted else absent)
             or bool(witness.missing) != (witness.decision == "unknown")
         ):
             raise error
@@ -161,6 +167,15 @@ def compare(request, sheet, observed):
             or result.sources.keys() != relevant
             or any(reply.copies[k].decision != "applies" for k in relevant)
             or not set(result.included) <= relevant
+            or any(
+                data["programs"][reply.copies[k].source]["ports"]["item"]["modifiers"][
+                    "add"
+                ][prop]
+                != amount
+                for k, amount in result.sources.items()
+            )
+            or result.value - result.base
+            != sum(v for k, v in result.sources.items() if k not in result.included)
         ):
             raise error
     return dict(
