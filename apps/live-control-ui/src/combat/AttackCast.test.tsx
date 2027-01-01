@@ -105,7 +105,7 @@ it.each([['Ray of Frost','311',1,'Sorcerer','Sorcerer'],['Ray of Frost','311',1,
 
 import {AttackCast} from './AttackCast';
 const balances=[{level:2,capacity:3,remaining:2,sequence:5},{level:3,capacity:2,remaining:1,sequence:8}];
-function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds",group=false,free=false){
+function paidFixture(options:number[],pools:import("./SlotChoice").Pool[]=balances,save=false,extra={},label="Inflict Wounds",group=false,free=false){
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
@@ -708,4 +708,18 @@ it('corrects equal-level balances by account and preserves both sequences',async
   expect(screen.getByRole("button",{name:/Shared · Level 2/}).hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByText("Save counts"));
   expect(save).toHaveBeenCalledWith({pact:1,"slot:2":2});
+});
+
+it('waits for a choice when a same-level balance is unknown',async()=>{
+  const send=paidFixture([2],[
+    {level:2,capacity:2,remaining:null,sequence:0,payer:"pact",label:"Pact Magic"},
+    {level:2,capacity:3,remaining:2,sequence:4,payer:"slot:2",label:"Shared"},
+  ]);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Scorching Ray"}));
+  const shared=await screen.findByRole("button",{name:"Shared · Level 2 · 2/3 left"});
+  expect(screen.getByText("Set remaining slots")).toBeTruthy();
+  expect(send.mock.calls.some(([a])=>a.slot)).toBe(false);
+  fireEvent.click(shared);
+  await screen.findByText(/Shared · Level 2 · 1 slot/);
+  expect(send.mock.lastCall?.[0]).toMatchObject({payer:"slot:2",sequences:{pact:0,"slot:2":4}});
 });

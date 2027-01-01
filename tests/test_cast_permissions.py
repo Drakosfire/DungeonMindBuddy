@@ -631,6 +631,13 @@ def test_ranked_repeating_save(monkeypatch, resource, mixed_payer):
     q = run()
     assert q["decision"]["target"] == "b"
     a.answers.append(dict(request=q["request"], value=dict(d20=[1], dice={})))
+    if mixed_payer:
+        other = "slot:2" if resource == "pact" else "pact"
+        with pytest.raises(c.Conflict):
+            run(a.model_copy(update={"payer": other}))
+        assert latest(None, None, None, None, other) == (1, 1)
+        assert latest(None, None, None, None, resource) == (1, 1)
+        assert current[0].revision == 2
     marker = pair[1].evidence.spans[-1]
     marker.text = "No"
     with pytest.raises(c.Conflict):
