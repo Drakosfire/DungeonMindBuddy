@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 from datetime import datetime, timezone
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
@@ -787,8 +788,13 @@ def _read_back_committed_page(
         if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
             require_hosted_build_page_world(request, world_id)
     except (WorkspaceDocumentRegistryError, HTTPException):
-        # The commit has succeeded. Let the ordinary snapshot request report
-        # the current authorization or read failure to clients.
+        return None
+    except Exception as exc:
+        # Optional readback cannot turn a durable commit into an apparent
+        # write failure. The ordinary editor GET can still verify the receipt.
+        logging.getLogger(__name__).warning(
+            "page_commit_readback_failed error_type=%s", type(exc).__name__,
+        )
         return None
     return snapshot
 
