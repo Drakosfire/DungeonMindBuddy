@@ -93,9 +93,10 @@ def _excerpt(world, origin, work, *, orientation=False):
         # Remove it before parsing links or extracting the introduction.
         if "\x00" in text:
             raise ValueError("No usable saved text")
-        text = text.removeprefix(leading_yaml(text))
-        if not text.strip():
-            text = "Title only"
+        if header := leading_yaml(text):
+            text = text.removeprefix(header)
+            if not text.strip():
+                text = "Title only"
     title = project_retained_source_markdown(title)
     text = project_retained_source_markdown(text)
     if "dmb-playable-element:" in text:

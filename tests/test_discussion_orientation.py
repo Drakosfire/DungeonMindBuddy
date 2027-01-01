@@ -78,6 +78,7 @@ def test_saved_build_orientation_uses_visible_page_after_checking_original_bytes
         (header, "# Gate\n\nRain\n\n## Voices\n\nSecret", "Gate\nRain\nVoices"),
         (header, "# Gate\n\nSecret", "Gate"),
         (header, "", "Title only"),
+        ("", "  ", None),
         (header, "---\nSign\n---\n\nSecret", "Sign"),
         ("---\nnote: |\n  ```\n---\n", "[Gate](/build?documentId=22222222-2222-4222-8222-222222222222)\n\nSecret", "Gate"),
     ]:
@@ -89,6 +90,10 @@ def test_saved_build_orientation_uses_visible_page_after_checking_original_bytes
                   title="Gate", markdown=text, recap_reference=None)
         work = NS(world_id="world", owner_id="world", owner_kind="world", kind="build",
                   object_id="page", revision=3, changed_since_expected=False, build_source=page)
+        if expected is None:
+            with pytest.raises(ValueError, match="No usable saved text"):
+                _excerpt("world", origin, work, orientation=True)
+            continue
         partial = _excerpt("world", origin, work, orientation=True)
         assert partial.text == expected and partial.truncated
         if envelope == header:
