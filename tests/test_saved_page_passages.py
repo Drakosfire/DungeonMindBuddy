@@ -429,6 +429,38 @@ def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatc
     assert calls[:4] == [1, 2, 3, 1]
 
 
+def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from uuid import UUID
+    from application_state.ingest.document_search_work import DocumentSearchWork
+    from apps.live_control_server.services import page_search_backfill as search
+
+    now = 0.0
+    calls = []
+    old = DocumentSearchWork(
+        world_id="test", source_id=UUID(int=1), generation=11,
+        revision_id=UUID(int=2), object_revision=3, native_world_id="native-test",
+        binding_version=6, content_sha256="a" * 64, campaign_id="campaign",
+        document_class="recap", recap_session=4, recap_campaign_id="campaign",
+        visibility="internal", authority_state="asserted",
+    )
+    changed = replace(old, binding_version=7)
+
+    def publish(root, world_id, authorize, work):
+        calls.append((now, work.binding_version))
+        return work == changed
+
+    monkeypatch.setattr(search, "_publish", publish)
+    monkeypatch.setattr(search, "monotonic", lambda: now)
+    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+
+    for now in range(0, 301, 15):
+        assert not attempt(old)
+    assert calls == [(t, 6) for t in (0, 15, 45, 105, 225)]
+    assert attempt(changed)
+    assert calls[-1] == (300, 7)
+
+
 def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     import asyncio
     from contextlib import nullcontext
