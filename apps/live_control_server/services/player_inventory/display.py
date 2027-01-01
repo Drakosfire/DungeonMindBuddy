@@ -5,6 +5,7 @@ from weakref import WeakValueDictionary
 
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.infrastructure.postgres.record_facts import (
+    RecordFactQuery,
     read_visible_record_facts,
 )
 from fastapi import HTTPException
@@ -65,7 +66,7 @@ def _base(scope, version, principal):
     return display.current_base(principal, bound, head, support), head.graph_schema
 
 
-def _select(base, subjects):
+def _read_facts(base, query):
     pin, schema = base
     domain, profile = graph.native.resolve_dungeonbuddy_descriptors(
         domain_ref=pin.domain,
@@ -82,7 +83,6 @@ def _select(base, subjects):
         ),
         graph_schema=schema,
     )
-    query = inventory_query(subjects)
     repo = graph.native.read_repository()
     if not graph.native.allows_direct_record_metadata(repo):
         raise ValueError("Record reader changed")
@@ -116,7 +116,68 @@ def _select(base, subjects):
     ):
         raise HTTPException(409, "World changed. Refresh inventory.")
     rows = tuple(graph.native.assertion_contract(a) for a in selected.assertions)
-    return pin.revision, rows, tuple(sorted(selected.scopes))
+    return profile, rows, tuple(sorted(selected.scopes))
+
+
+def _select(base, subjects):
+    _, rows, scopes = _read_facts(base, inventory_query(subjects))
+    return base[0].revision, rows, scopes
+
+
+def editor_catalog(scope, version, principal):
+    """Project only the characters offered in Players. Never authorize a write."""
+    from ..hosted_native_graph_access import HostedOwnerGraphPrincipal
+
+    if not isinstance(principal, HostedOwnerGraphPrincipal):
+        return None
+    try:
+        graph._require_gm(principal)
+        base = _base(scope, version, principal)
+        if base is None:
+            return None
+        term = "dnd5e:player_character"
+        query = RecordFactQuery(
+            predicates=frozenset(),
+            term_predicate="dnd5e:classification",
+            terms=frozenset({term}),
+            details=frozenset({"dnd5e:name", "dnd5e:classification"}),
+            subjects=frozenset(),
+            scope_axis=inventory_query().scope_axis,
+        )
+        profile, rows, _ = _read_facts(base, query)
+        names, types = {}, {}
+        for row in rows:
+            key, value = row.subject_entity_id, row.value
+            if row.predicate == query.term_predicate and value.kind == "term_ref":
+                types.setdefault(key, set()).add(value.term)
+            elif (
+                row.predicate == "dnd5e:name"
+                and value.kind == "literal"
+                and isinstance(value.value, str)
+            ):
+                names.setdefault(key, set()).add(value.value)
+        characters = [
+            dict(id=key, name=graph._display_name(key, names.get(key, set())))
+            for key, labels in types.items()
+            if labels == {term}
+        ]
+        if _base(scope, version, principal) != base:
+            raise HTTPException(409, "World changed. Reopen Players.")
+        return dict(
+            native_world_id=scope.native_world_id,
+            binding_version=version,
+            graph_revision=base[0].revision,
+            can_create=graph._profile_capabilities(profile)["create_pc"],
+            characters=sorted(
+                characters, key=lambda item: (item["name"].casefold(), item["id"])
+            ),
+        )
+    except (HTTPException, graph.NativeGraphExplorerError):
+        raise
+    except Exception:
+        raise HTTPException(
+            503, "Unable to load World characters. Reopen Players."
+        ) from None
 
 
 def sheet_facts(scope, version, principal, placement=None):
