@@ -1,3 +1,4 @@
+import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 import type { Paths } from "./graphPaths";
@@ -6,22 +7,25 @@ import "./GraphPaths.css";
 const reviewedVerb = {later_title:"later known as", member_of:"member of"} as const;
 
 interface Props {
+  storyOpen?:boolean;
+  closeStory?():void;
   graph: NativeGraph;
   read: NonNullable<NativeGraphDemoApi["readPaths"]>;
   initial: string | null;
   inspect(id: string): void;
 }
 
-export function GraphPaths({ graph, read, initial, inspect }: Props) {
+export function GraphPaths({ graph, read, initial, inspect, storyOpen, closeStory }: Props) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="native-demo-button native-demo-button--quiet" aria-haspopup="dialog"
       onClick={() => setOpen(true)}>Explore connections</button>
-    {open && <Connections graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => setOpen(false)} />}
+    {(open || storyOpen) && <Connections storyOpen={storyOpen} graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => {setOpen(false);closeStory?.();}} />}
   </>;
 }
 
-function Connections({ graph, read, initial, inspect, dismiss }: Props & {dismiss(): void}) {
+function Connections({ graph, read, initial, inspect, dismiss, storyOpen }: Props & {dismiss(): void}) {
+  const [story, setStory]=useState(Boolean(storyOpen));
   const dialog = useRef<HTMLDialogElement>(null);
   const [reply, setReply] = useState<{graph: NativeGraph; paths: Paths | null}>();
   useEffect(() => {
@@ -35,9 +39,11 @@ function Connections({ graph, read, initial, inspect, dismiss }: Props & {dismis
     return () => controller.abort();
   }, [graph, read]);
   return <dialog ref={dialog} className="buddy-paths" aria-label="World connections" onClose={dismiss}>
-    <header><h2>World connections</h2><button type="button" onClick={() => dialog.current?.close()}>Close</button></header>
+    <header><h2>{story?"Chronology":"World connections"}</h2>
+      {reply?.paths?.narrative && <button onClick={()=>setStory(!story)}>{story?"Connections":"Chronology"}</button>}<button type="button" aria-label="Close" title="Close" onClick={() => dialog.current?.close()}>×</button></header>
     {reply?.graph !== graph ? <p role="status">Loading connections…</p> :
       !reply.paths ? <p role="alert">Connections unavailable. Close this view and refresh the graph.</p> :
+      story && reply.paths.narrative ? <Story graph={graph} paths={reply.paths} initial={initial} inspect={id => {dismiss(); inspect(id);}} /> :
       <Browser graph={graph} paths={reply.paths} initial={initial} inspect={id => {dismiss(); inspect(id);}} />}
   </dialog>;
 }

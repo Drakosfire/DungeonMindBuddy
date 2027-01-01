@@ -503,3 +503,11 @@ same campaign. They identify passages to inspect, without assigning identities
 or inferring causality. Missing pins and duplicate positions leave records in
 the original claim list and increment the unplaced count. Source lines and
 extraction indices are independent. The response never includes passage bodies.
+
+On a managed World with an owner paths reader, Sessions and Chronology open
+the same companion view. Browse one session at a time. Use Source to compare
+the order of opening passages with extracted sequence. Name search matches
+text as well as roles. Following a role uses only the reviewed group or that
+one local occurrence. Earlier evidence opens a passage witness. Inspect claim
+returns to the existing World selection and evidence controls. The graph
+itself remains available behind the dialog.
