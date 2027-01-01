@@ -1,13 +1,14 @@
+import {ItemBenefits,type Offer,type Answers,type Benefits} from "./ItemBenefits";
 import {qualification,type Witness} from "./ItemReference";
 import {ItemInterval,type Check} from "./ItemInterval";
 import {useState} from "react";
 import type {Entry} from "./Inventory";
 import {message} from "./api";
 
-export type Selection={view:string; instance:string; active:string[]; complete:boolean; check?:Check};
+export type Selection={view:string; instance:string; active:string[]; complete:boolean; check?:Check;benefits?:Answers};
 export type Capacity={decision:"unverified"}|{
   decision:"already_active"|"available"|"copy_limit"|"total_limit"|"unknown";
-  occupied:number; total:number|null; complete:boolean; witness?:Witness; check?:{outcome:string;reason:string};
+  benefit_options?:Offer;benefits?:Benefits; occupied:number; total:number|null; complete:boolean; witness?:Witness; check?:{outcome:string;reason:string};
 };
 type Props={
   view:string; instance:string; items:Entry[]; session:number;
@@ -33,7 +34,7 @@ function report(reply:Capacity){
 function SelectionList({view,instance,items,compare,session,recorded,save}:Props){
   const [active,set]=useState<string[]>(recorded??[]);
   const [answer,show]=useState("");
-  const [follow,onResult]=useState<{selection:Selection;attuned:boolean}|null>(null);
+  const [follow,onResult]=useState<{selection:Selection;attuned:boolean;offer?:Offer}|null>(null);
   const [busy,wait]=useState(false);
   const rows=items.filter(i=>i.reference?.instance&&i.reference.requirement!=="no_header_requirement");
   async function check(complete:boolean){
@@ -45,7 +46,7 @@ function SelectionList({view,instance,items,compare,session,recorded,save}:Props
         ?qualification(reply.witness):"";
       show([report(reply),bond].filter(Boolean).join(" "));
       if(reply.decision==="already_active"&&active.includes(instance))
-        onResult({selection,attuned:true});
+        onResult({selection,attuned:true,offer:reply.benefit_options});
       if(reply.decision==="available"&&reply.complete&&complete&&!active.includes(instance)
         &&reply.total!=null&&reply.total>reply.occupied)
         onResult({selection,attuned:false});
@@ -74,6 +75,12 @@ function SelectionList({view,instance,items,compare,session,recorded,save}:Props
       <button type="button" disabled={busy} onClick={()=>void check(false)}>List incomplete</button>
     </div>
     <small role="status">{busy?"Checking slots…":answer}</small>
+    {follow?.offer&&<ItemBenefits offer={follow.offer} selection={follow.selection} compare={compare} name={id=>{
+      const item=rows.find(row=>row.reference?.instance===id);
+      if(!item)return "Item";
+      const same=rows.filter(row=>row.name===item.name);
+      return same.length>1?item.name+" · "+(same.indexOf(item)+1):item.name;
+    }}/>}
     {follow&&<ItemInterval {...follow} compare={compare} save={follow.selection.complete?save:undefined}/>}
   </>;
 }

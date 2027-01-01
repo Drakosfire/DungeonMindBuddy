@@ -1382,3 +1382,54 @@ it("keeps S6 inspectable without an edit or Undo while a later decision stands",
   await screen.findByText(/Death ends attunement/);
   expect(screen.queryByText("Record end")).toBeNull();
 });
+
+it("uses the active copies and asks only for the projected observations",async()=>{
+  const cap={decision:"already_active",occupied:1,total:3,complete:true,
+    benefit_options:{copy:{observations:["worn"],properties:["armor_class","saving_throw"]}}};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view)).mockResolvedValueOnce(json(datedReport))
+    .mockResolvedValueOnce(json(cap)).mockResolvedValueOnce(json({...cap,benefits:{
+      copies:{copy:{decision:"applies",missing:[]}},properties:{
+        armor_class:{decision:"resolved",value:16,base:15,included:[]},
+        saving_throw:{decision:"resolved",value:0,base:0,included:["copy"]},
+      }}}));
+  await throughSix();
+  fireEvent.click(screen.getByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Equipment bonuses"));
+  const worn=within(await screen.findByRole("group",{name:"Worn"}));
+  expect(worn.getByText("Yes")).toHaveAttribute("aria-pressed","false");
+  expect(screen.queryByText("Using a shield")).toBeNull();
+  fireEvent.click(worn.getByText("Yes"));
+  fireEvent.click(screen.getByText("None"));
+  fireEvent.click(screen.getByText("By stat"));
+  fireEvent.click(within(screen.getByRole("group",{name:"Saves included"})).getByText("Yes"));
+  fireEvent.click(screen.getByText("Check bonuses"));
+  expect(await screen.findByText("AC 16 · Saves 0 (Gem included)")).toBeVisible();
+  const body=JSON.parse(String(get.mock.calls[3][2]?.body));
+  expect(body.benefits).toEqual({observed:{copy:{worn:true}},included:{armor_class:[],saving_throw:["copy"]}});
+  expect(get.mock.calls[3][1]).toContain("/inventory/capacity?");
+  fireEvent.click(worn.getByText("No"));
+  expect(screen.queryByText(/AC 16 · Saves/)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox",{name:/this copy/}));
+  expect(screen.queryByText("Equipment bonuses")).toBeNull();
+});
+
+it("keeps incomplete evidence unresolved and discards the comparison on close",async()=>{
+  const {ActiveItems}=await import("./ActiveItems");
+  const cap={decision:"already_active",occupied:1,total:3,complete:true,
+    benefit_options:{copy:{observations:["on_person"],properties:["ability_check"]}}} as const;
+  const compare=vi.fn().mockResolvedValueOnce(cap).mockResolvedValueOnce({...cap,
+    benefits:{copies:{copy:{decision:"unknown",missing:["on_person"]}},properties:{ability_check:{decision:"held",reason:"observation"}}}});
+  render(<ActiveItems view="six" session={6} instance="copy" recorded={["copy"]}
+    items={datedReport.items as unknown as import("./Inventory").Entry[]} compare={compare}/>);
+  fireEvent.click(screen.getByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  const panel=await screen.findByText("Equipment bonuses");
+  fireEvent.click(panel);
+  fireEvent.click(await screen.findByText("Check bonuses"));
+  expect(await screen.findByText("Gem · confirm on your person")).toBeVisible();
+  expect(compare.mock.calls[1][0].benefits).toEqual({included:{},observed:{}});
+  fireEvent.click(panel);
+  await waitFor(()=>expect(screen.queryByText("Check bonuses")).toBeNull());
+});
