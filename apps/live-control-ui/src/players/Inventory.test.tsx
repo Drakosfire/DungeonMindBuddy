@@ -1062,6 +1062,7 @@ it("checks the pinned class only when a restricted card opens and never reports 
   const choice={title:"Borrowed Lamp",source:"lamp",pdf_page:8,requirement:"restricted",evidence:"a".repeat(64)};
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,source:"graph",reference:choice}]}))
     .mockResolvedValueOnce(json({classes:["cleric"],missing:[]}))
+    .mockResolvedValueOnce(json({classes:[],missing:[],witness:{feature:"Festival Songs",spell:"Wild Chorus"}}))
     .mockResolvedValueOnce(json({classes:[],missing:["spell_source"]}))
     .mockRejectedValueOnce(Error("Unavailable"));
   render(<Inventory {...props} record={{...props.record,operation_id:"pinned"}}/>);open();
@@ -1075,6 +1076,9 @@ it("checks the pinned class only when a restricted card opens and never reports 
     pc_id:"pc",revision:"3",native_world_id:"space",binding_version:"1",operation_id:"pinned",source:"lamp",evidence:choice.evidence
   });
   fireEvent.click(toggle);fireEvent.click(toggle);
+  expect(await screen.findByText(/Festival Songs grants Wild Chorus/)).toBeVisible();
+  fireEvent.click(toggle);fireEvent.click(toggle);
+  expect(screen.queryByText(/Wild Chorus/)).toBeNull();
   expect(await screen.findByText(/Check for spellcasting/)).toBeVisible();
   expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
   fireEvent.click(toggle);fireEvent.click(toggle);
@@ -1112,6 +1116,7 @@ it("checks individual copies at the saved Combat point and drops selections on c
       reference:{title:"Amulet",source:"rule",pdf_page:8,evidence:"a".repeat(64),requirement:"required",instance}}))};
   const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
   const compare=vi.spyOn(combat,"compareEncounterItems")
+    .mockResolvedValueOnce({decision:"available",occupied:1,total:3,complete:true,witness:{bond:"Other Gem"}})
     .mockResolvedValueOnce({decision:"copy_limit",occupied:1,total:3,complete:true})
     .mockResolvedValueOnce({decision:"unknown",occupied:0,total:3,complete:false});
   const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props}/></EncounterInventory.Provider>);
@@ -1123,6 +1128,11 @@ it("checks individual copies at the saved Combat point and drops selections on c
   const other=await screen.findByRole("checkbox",{name:/Gem · 2/});
   fireEvent.click(other);
   fireEvent.click(screen.getByText("These are all"));
+  expect(await screen.findByText(/Other Gem selected/)).toBeVisible();
+  fireEvent.click(other);
+  expect(screen.queryByText(/Other Gem selected/)).toBeNull();
+  fireEvent.click(other);
+  fireEvent.click(screen.getByText("These are all"));
   await screen.findByText(/limit for copies/);
   expect(compare).toHaveBeenCalledWith(saved,props.record,undefined,{view:"view7",instance:"left",active:["right"],complete:true});
   fireEvent.click(toggle);
@@ -1131,7 +1141,7 @@ it("checks individual copies at the saved Combat point and drops selections on c
   await screen.findByText("None attuned");
   fireEvent.click(screen.getByText("List incomplete"));
   await screen.findByText(/Other items may occupy slots/);
-  expect(compare.mock.calls[1][3]).toMatchObject({active:[],complete:false});
+  expect(compare.mock.calls[2][3]).toMatchObject({active:[],complete:false});
   page.unmount();compare.mockRestore();read.mockRestore();
 });
 

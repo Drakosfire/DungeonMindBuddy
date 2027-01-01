@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from .. import attack_worker
-from . import intervals, recipient, references
+from . import earned, intervals, recipient, references
 
 Token = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -115,16 +115,20 @@ def compare(
     if not ranks:
         return dict(decision="unverified")
     choice = refs[key]
+    active = [dict(instance=i, source=refs[i]["source"]) for i in sorted(ids)]
+    facts, labels = earned.collect(
+        choice, ranks, saved.sheet, [row for row in active if row["instance"] != key]
+    )
     request = dict(
         actor=actor,
         instance=key,
         source=choice["source"],
-        active=[dict(instance=i, source=refs[i]["source"]) for i in sorted(ids)],
+        active=active,
         complete=observation.complete,
         ranks=sorted(ranks.items()),
         total=saved.sheet.level,
         branches=sorted((saved.sheet.subclasses or {}).items()),
-        facts=[dict(role="membership", values=sorted(ranks), complete=False)],
+        facts=facts,
     )
     extra = {}
     if observation.check is None:
@@ -141,6 +145,8 @@ def compare(
         match.get("evidence"),
     ) != (actor, choice["source"], choice["evidence"]):
         raise error
+    if choice["requirement"] == "restricted":
+        extra.update(earned.witness(match, labels, ranks))
     try:
         cap = _Capacity.model_validate(result.get("capacity"))
     except ValidationError:

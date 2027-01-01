@@ -10,7 +10,14 @@ export type SourceChoice = {
 export type CopyReference = SourceChoice & {source:string;instance?:string};
 
 type Pinned={world:string;sheetQuery:string;choice:CopyReference};
-type Finding={classes:string[];missing:string[]};
+export type Witness={feature:string;spell:string}|{bond:string};
+type Finding={classes:string[];missing:string[];witness?:Witness};
+
+export function qualification(witness?:Witness){
+  if(!witness)return "";
+  return "bond" in witness?`Prerequisite met · ${witness.bond} selected`:
+    `Prerequisite met · ${witness.feature} grants ${witness.spell}`;
+}
 
 function Requirement({world,sheetQuery,choice}:Pinned){
   const [result,show]=useState<Finding|null>();
@@ -34,9 +41,10 @@ function Requirement({world,sheetQuery,choice}:Pinned){
   </div>;
   return <small role="status">
     {result===undefined?"Checking attunement requirements…":
+      result?.witness?qualification(result.witness):
       found?"Meets the class requirement · "+found:
-      missing.includes("spell_source")?"Check for spellcasting from a feature or trait.":
-      missing.includes("species")?"Check species or an existing attunement.":
+      missing.includes("spell_source")?"Check for spellcasting from a feature or trait. A spell list alone can’t verify its source.":
+      missing.includes("species")?"Check species or select an active item in the slot check.":
       "Class requirement unverified. Check the item’s rules."}
   </small>;
 }
