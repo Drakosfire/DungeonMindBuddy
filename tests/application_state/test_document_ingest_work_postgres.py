@@ -44,7 +44,7 @@ def _save(world, page, markdown):
 
 def test_search_retry_classifies_only_a_previously_indexed_binding(application_state_dsn):
     from application_state.ingest.document_search_work import (
-        complete_document_search_work, pending_document_search_work,
+        complete_document_search_work, document_search_publication_status, pending_document_search_work,
     )
     from application_state.unit_of_work import unit_of_work
 
@@ -53,11 +53,14 @@ def test_search_retry_classifies_only_a_previously_indexed_binding(application_s
         conn.execute("""UPDATE workspace.world_native_binding SET status = 'active',
                      validated_at = '2026-12-11T00:00:00Z', validated_head_revision_id = 'fixture',
                      initialization_revision_id = 'fixture' WHERE world_id = %s""", (world,))
+    assert document_search_publication_status(world) == "current"
     _save(world, page, "The ferry passed Tideglass.")
+    assert document_search_publication_status(world) == "saved_changes"
     fresh, = pending_document_search_work(world_id=world)
     assert not fresh.binding_recheck
     assert complete_document_search_work(fresh)
     assert not pending_document_search_work(world_id=world)
+    assert document_search_publication_status(world) == "current"
 
     with unit_of_work() as conn:
         conn.execute(
@@ -66,6 +69,16 @@ def test_search_retry_classifies_only_a_previously_indexed_binding(application_s
         )
     recheck, = pending_document_search_work(world_id=world)
     assert recheck.binding_recheck
+    assert document_search_publication_status(world) == "binding_recheck"
+
+    other = pages.create_page(world_id=world, title="Newly saved recap")
+    _save(world, other, "A new ferry reached the harbor.")
+    repair, new_save = pending_document_search_work(world_id=world)
+    assert repair == recheck
+    assert not new_save.binding_recheck
+    assert document_search_publication_status(world) == "saved_changes"
+    assert complete_document_search_work(new_save)
+    assert document_search_publication_status(world) == "binding_recheck"
     assert recheck.generation == fresh.generation
     assert recheck.binding_version != fresh.binding_version
 
@@ -76,6 +89,7 @@ def test_search_retry_classifies_only_a_previously_indexed_binding(application_s
     assert current.generation > recheck.generation
     assert not complete_document_search_work(recheck)
     assert complete_document_search_work(current)
+    assert document_search_publication_status(world) == "current"
 
 
 def test_automatic_publication_journal_preserves_prepared_and_committed_records(application_state_dsn):

@@ -6,7 +6,8 @@ import { useWorldIndexingStatus } from "./useWorldIndexingStatus";
 vi.mock("../api/liveTransport", () => ({ apiFetch: vi.fn() }));
 
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -55,4 +56,51 @@ it("checks after saving without opening a local session on mount", async () => {
   expect(read).not.toHaveBeenCalled();
   await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
   expect(result.current).toBe(true);
+});
+
+
+it("stops polling binding rechecks and starts again after a new save", async () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(apiFetch)
+    .mockResolvedValueOnce({ pending: true, pending_saved_changes: false })
+    .mockResolvedValueOnce({ pending: true, pending_saved_changes: true })
+    .mockResolvedValueOnce({ pending: true, pending_saved_changes: false });
+
+  const { result } = renderHook(() => useWorldIndexingStatus("river", true, "owner"));
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(result.current).toBe(false);
+
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  expect(result.current).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(result.current).toBe(false);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it("suspends pending polls in a hidden tab and shares the visibility and focus refresh", async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const read = vi.mocked(apiFetch)
+    .mockResolvedValueOnce({ pending: true, pending_saved_changes: true })
+    .mockResolvedValueOnce({ pending: false, pending_saved_changes: false });
+
+  const { result } = renderHook(() => useWorldIndexingStatus("river", true, "owner"));
+  await act(async () => {});
+  expect(result.current).toBe(true);
+  hidden.mockReturnValue(true);
+  await act(async () => {
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent(window, new CustomEvent("buddy:document-saved"));
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent(window, new Event("focus"));
+  });
+  expect(result.current).toBe(false);
+  expect(read).toHaveBeenCalledTimes(2);
 });
