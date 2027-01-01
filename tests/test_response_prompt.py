@@ -154,6 +154,13 @@ def test_direct_dialogue_has_only_applicable_components():
     assert "Leave limitations and requested_detail_gaps empty." in first.instructions
     assert later.components[:-1] == first.components
     assert later.components[-1].name == "dialogue_recall"
+    creative = compose_response_prompt(**options, prior_dialogue=True, player_feedback=True)
+    assert creative.components[:-1] == later.components
+    assert creative.components[-1].version == "2"
+    assert "change course" in creative.components[-1].text
+    assert creative.manifest()["components"][-1]["name"] == "player_feedback"
+    with pytest.raises(ValueError, match="requires direct discussion"):
+        compose_response_prompt(player_feedback=True)
     for key in ("revision_offers", "graph_guidance", "rules_instructions", "saved_work", "completed_sessions"):
         with pytest.raises(ValueError):
             compose_response_prompt(**options, **{key: True})

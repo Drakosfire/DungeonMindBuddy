@@ -431,6 +431,16 @@ def historical_world_saved_read(monkeypatch):
     monkeypatch.setattr(plan_jev_dispatch, "_saved_read_fields", lambda surface: {"saved_origin": surface})
 
 
+def test_make_on_open_page_does_not_request_player_feedback(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    markdown = "## The old pier"
+    origin = dict(work=dict(kind="build", object_id="private-page", expected_revision=3,
+                            expected_content_sha256=sha256(markdown.encode()).hexdigest()))
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "direct", request,
+                      message_override="Write a short card here.", discussion_domain="make",
+                      saved_origin=origin, saved_markdown=markdown)
+
+
 @pytest.mark.parametrize("surface,origin", [
     ("build", dict(work=dict(kind="build", object_id="private-page", expected_revision=3,
                             expected_content_sha256="a" * 64))),
@@ -1404,13 +1414,13 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
+                      recap=False, discussion_domain="imagine", message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = lineup_pin is not None
-    domain = "remember" if memory or lineup or draft_choice in ("find", "list") else "imagine"
+    domain = "remember" if memory or lineup or draft_choice in ("find", "list") else discussion_domain
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
@@ -1949,6 +1959,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert set(json.loads(packet["input"][2]["content"])) == {"user_question"}
             if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
                 if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
+                    from application_state.agent_conversation.response_prompt import PLAYER_FEEDBACK
+                    assert PLAYER_FEEDBACK.text not in packet["instructions"]
                     assert "Each factual segment" not in packet["instructions"]
             if adventure_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
@@ -3207,7 +3219,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if evidence == "direct" and surface in ("build", "plan"):
             saved_reader.assert_called_once()
             work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+            from application_state.agent_conversation.response_prompt import PLAYER_FEEDBACK
             assert work["page_context"]["surface"] == surface
+            assert PLAYER_FEEDBACK.text not in str(work)
+            instructions = json.loads(wire.calls[0].content)["instructions"]
+            assert instructions.count(PLAYER_FEEDBACK.text) == int(domain == "imagine")
             assert "saved_work" not in work and "Hidden sibling" not in str(work)
             assert "private-locator" not in str(work)
         if wants_saved:
@@ -3217,6 +3233,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             writer, = [e for e in turn.graph_context_execution.events if e.kind == "native_writer_authorized_v1"]
             packet = json.loads(wire.calls[0].content)
             work = json.loads(packet["input"][0]["content"])
+            from application_state.agent_conversation.response_prompt import PLAYER_FEEDBACK
+            assert PLAYER_FEEDBACK.text not in packet["instructions"]
             assert "current_draft" not in work and "A secret lantern" not in str(saved)
             assert b"A secret lantern" not in decisions.calls[0].content
             if focused:
