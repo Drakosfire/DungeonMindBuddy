@@ -216,7 +216,7 @@ it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing w
   expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
 });
 
-it.each(['switch','finish','previous','incomplete'])('links choices to installed attacks · %s',async path=>{
+it.each(['switch','finish','previous','incomplete','retry'])('links choices to installed attacks · %s',async path=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const {owner,victim,draft}=scene();
@@ -229,8 +229,9 @@ it.each(['switch','finish','previous','incomplete'])('links choices to installed
   const send=vi.fn()
     .mockResolvedValueOnce({status:'ask',request:'a',decision:{kind:'attack',pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:'ask',request:'b',decision:{kind:'next',remaining:1,
-      results:[{target:victim.id,hit:false,hp:null}]}})
-    .mockResolvedValueOnce({status:'saved'});
+      results:[{target:victim.id,hit:false,hp:null}]}});
+  if(path==='retry')send.mockRejectedValueOnce(new Error('Check the roll'));
+  send.mockResolvedValueOnce({status:'saved'});
   const casting={send,key:'test',allowances:async()=>({
     active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
   })} as unknown as Casting;
@@ -252,7 +253,12 @@ it.each(['switch','finish','previous','incomplete'])('links choices to installed
   fireEvent.click(modal.getByText(/Resolve/));
   await modal.findByText(/Attack 2 of 2/);
   modal.getByText(/1 · Sling · Scout · Miss/);
+  if(path==='retry'){
+    fireEvent.click(modal.getByText(/Enter roll/));
+    await modal.findByText('Retry');
+  }
   fireEvent.click(modal.getByText('Whip'));
+  expect(modal.queryByText('Retry')).toBeNull();
   modal.getByText(/\+5 to hit · 3 Cold/);
   modal.getByText(/Reach 10 ft/);
   expect(modal.queryByLabelText(/Long range/)).toBeNull();
@@ -263,7 +269,7 @@ it.each(['switch','finish','previous','incomplete'])('links choices to installed
   }else{
     fireEvent.click(modal.getByText(/Enter roll/));
     const defense={Force:'normal',Cold:'resistance'};
-    expect(send.mock.calls[2][0]).toMatchObject({strike:'pair',child:'lash',mode:'melee',target:victim.id,
+    expect(send.mock.calls.at(-1)![0]).toMatchObject({cast:send.mock.calls[0][0].cast,answers:[],strike:'pair',child:'lash',mode:'melee',target:victim.id,
       defense,long_range:false,prior:[{child:'watch',mode:'ranged',defense,long_range:true,answers:[{request:'a',value:[2]}]}]});
   }
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
