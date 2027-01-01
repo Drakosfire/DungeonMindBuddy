@@ -109,3 +109,13 @@ The first replay used the wrong test data type and later attempts mishandled the
 **Architecture decision.** Keep published prep in Core. When a GM adopts an idea in chat, the decision and its standing belong to Buddy. A document may cite or develop that idea without establishing that it happened. The first proof should test the decision alone, with no answer-bearing page. Require source and permission checks even when the target chat has no prior turns. A full transcript copy would fail the unrelated-chat control.
 
 **Next.** Measure an independently anchored cold follow-up against the serving baseline, with a nearby unrelated request, correction, withdrawal and source deletion. Keep the recovered historical evidence distinct from the controlled variant. Verify publication for every required document before scoring evidence recall.
+
+## Phase 3B • Decision binding
+
+The [binding](../../src/application_state/agent_conversation/creative_decisions.py) is a pure host contract. It does not activate memory. The first diagnostic targets a new GM chat after a creative choice, correction or withdrawal. In six scripted controls at release 8f22cc02, the identical follow-up produced identical Domain, Action and writer request bytes after adoption, correction, withdrawal, deletion and no history. The unrelated question differed. These controls measure the direct route only.
+
+- The semantic producer names the zero-based offer exchange and paraphrases the adopted idea, rejected alternatives and open questions. The index identifies the exchange, not a position in unstructured prose. Semantic fidelity inside a single reply needs independent grading. A suggestion or uncertain choice must not produce an adoption.
+- The host supplies the ordered, authorized offers and a distinct completed GM decision turn. It checks the origin actor and exact visible pair. A missing historical actor cannot be inferred from current World ownership. A correction supplies a complete replacement against the selected revision. A withdrawal closes that lineage.
+- The storage owner must supply the current head, enforce atomic comparison on update, and reload all sources under current permissions. Archive alone does not revoke access. Exclude trashed, deleted and revoked sources. Never query an older matching revision as a substitute. Only after relevance selection may the writer receive the current creative choice as data. It grants no permission and cannot establish a played event.
+
+[Boundary tests](../../tests/test_creative_decisions.py) use typed selections. Persistence, autonomous selection and request integration remain separate proofs.
