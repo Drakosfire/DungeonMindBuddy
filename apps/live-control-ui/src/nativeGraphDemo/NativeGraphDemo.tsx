@@ -771,15 +771,19 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   const openedRecordLink = useRef<string | null>(null);
   const linkedEdge = linkedEdgeId ? graph?.edges.find((edge) => edge.id === linkedEdgeId) : undefined;
+  const recordLink = JSON.stringify([stateScopeId, linkedNodeId, linkedEdgeId]);
+  const linkedTarget = linkedEdgeId ? linkedEdge?.source_id : linkedNodeId;
+  const unopenedLinkedNode = !pendingOperation && openedRecordLink.current !== recordLink
+    && linkedTarget && nodesById.has(linkedTarget) ? linkedTarget as LocalObjectId : null;
+  // Use the linked neighborhood for the first embedded projection. The effect
+  // below still owns selection and camera focus once the canvas has committed.
+  const canvasFocusId = viewFocusId ?? (embedded ? unopenedLinkedNode : null);
   useEffect(() => {
-    const link = JSON.stringify([stateScopeId, linkedNodeId, linkedEdgeId]);
-    if (!graph || pendingOperation || openedRecordLink.current === link) return;
-    const nodeId = linkedEdgeId ? linkedEdge?.source_id : linkedNodeId;
-    if (!nodeId || !graph.nodes.some((node) => node.id === nodeId)) return;
-    openedRecordLink.current = link;
-    handleCanvasSelectionChange(nodeId as LocalObjectId);
-    requestCameraFocus(nodeId);
-  }, [graph, handleCanvasSelectionChange, linkedEdge, linkedEdgeId, linkedNodeId, pendingOperation, requestCameraFocus, stateScopeId]);
+    if (!unopenedLinkedNode || openedRecordLink.current === recordLink) return;
+    openedRecordLink.current = recordLink;
+    handleCanvasSelectionChange(unopenedLinkedNode);
+    requestCameraFocus(unopenedLinkedNode);
+  }, [handleCanvasSelectionChange, recordLink, requestCameraFocus, unopenedLinkedNode]);
 
   const closeSelectedDetails = useCallback(() => {
     if (focusedNodeId || cameraFocusRequest?.nodeId) requestCameraFocus(null);
@@ -1743,21 +1747,21 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       ? { ...canvasSnapshot, relationships: overviewRelationships } : canvasSnapshot,
   [canvasSnapshot, overviewRelationships]);
   const focusedEventIds = useMemo(() => {
-    if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !viewFocusId
+    if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !canvasFocusId
       || neighborhoodDepth !== 1) return null;
-    const focus = canvasSnapshot.objects.find(node => node.id === viewFocusId);
+    const focus = canvasSnapshot.objects.find(node => node.id === canvasFocusId);
     if (!focus || focus.kind === "event") return null;
     const neighbors = new Set<string>();
     for (const edge of canvasSnapshot.relationships) {
-      if (edge.fromObjectId === viewFocusId) neighbors.add(edge.toObjectId);
-      if (edge.toObjectId === viewFocusId) neighbors.add(edge.fromObjectId);
+      if (edge.fromObjectId === canvasFocusId) neighbors.add(edge.toObjectId);
+      if (edge.toObjectId === canvasFocusId) neighbors.add(edge.fromObjectId);
     }
     const events = new Set<string>();
     for (const node of canvasSnapshot.objects) {
       if (node.kind === "event" && neighbors.has(node.id)) events.add(node.id);
     }
     return events.size ? events : null;
-  }, [api.readChronology, embedded, canvasSnapshot, mode, neighborhoodDepth, viewFocusId]);
+  }, [api.readChronology, embedded, canvasSnapshot, mode, neighborhoodDepth, canvasFocusId]);
   const focusedSnapshot = useMemo(() => {
     if (!canvasSnapshot || !focusedEventIds) return canvasSnapshot;
     return {
@@ -1767,7 +1771,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         !focusedEventIds.has(edge.fromObjectId) && !focusedEventIds.has(edge.toObjectId)),
     };
   }, [canvasSnapshot, focusedEventIds]);
-  const displayedSnapshot = viewFocusId ? focusedSnapshot : overviewSnapshot;
+  const displayedSnapshot = canvasFocusId ? focusedSnapshot : overviewSnapshot;
   const record = useMemo(
     () => graph && displayedSnapshot ? toCanvasRecord(graph, displayedSnapshot, layout) : null,
     [graph, displayedSnapshot, layout],
@@ -2505,7 +2509,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                     <SurfaceContextAction disabled={!canConnectGraph(graph) || Boolean(pendingOperation)} onClick={() => handleEmbeddedPanelChange(activePanel === "connect" ? null : "connect")}>Connect</SurfaceContextAction>
                   </> : undefined,
                   onCanvasWorkTiming: graphStartupTimingEnabled ? logGraphCanvasWork : undefined,
-                  projectionOptions: { fullCorpus: true, compactOverview: !chronologyLayout && compactOverview, maxNodes: 512, maxEdges: 1024, focusObjectId: chronologyLayout ? null : viewFocusId, revealObjectIds: chronologyLayout?.eventIds as LocalObjectId[] | undefined, neighborhoodDepth, ...(mode === "guest" || mode === "managed" && graph.nodes.length <= 50 ? { showUnconnected: true } : {}) },
+                  projectionOptions: { fullCorpus: true, compactOverview: !chronologyLayout && compactOverview, maxNodes: 512, maxEdges: 1024, focusObjectId: chronologyLayout ? null : canvasFocusId, revealObjectIds: chronologyLayout?.eventIds as LocalObjectId[] | undefined, neighborhoodDepth, ...(mode === "guest" || mode === "managed" && graph.nodes.length <= 50 ? { showUnconnected: true } : {}) },
                   creationKinds,
                   onCanvasCreateRequest: canCreateObject ? handleCanvasCreateRequest : undefined,
                   onConnectRequest: !readOnly && canConnectGraph(graph) ? handleConnectRequest : undefined,

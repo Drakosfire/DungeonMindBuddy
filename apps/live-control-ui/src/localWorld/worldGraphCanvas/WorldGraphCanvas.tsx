@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type {
   CommitSemanticResult,
   LocalObjectId,
+  LocalWorldId,
   LocalWorldRecord,
   WriteLayoutResult,
 } from "../localWorldRepository";
@@ -585,6 +586,7 @@ export function WorldGraphCanvas({
   const paletteFocusPendingRef = useRef(false);
   const paletteTriggerRef = useRef<HTMLElement | SVGSVGElement | null>(null);
   const originalCameraBeforeFocusRef = useRef<Camera | null>(null);
+  const lastOverviewWorldRef = useRef<LocalWorldId | null>(null);
   const cancelledPanCameraRef = useRef<Camera | null>(null);
   const lastCameraFocusRequestRef = useRef<number | null>(null);
   const lastCameraFocusClearRequestRef = useRef<number | null>(null);
@@ -672,6 +674,9 @@ export function WorldGraphCanvas({
 
   const selectedObject = projection.nodes.find((node) => node.id === selectedIds.at(-1));
   const focusedLayoutId = fullCorpus && nodeShape === "circle" ? projectionOptions?.focusObjectId : null;
+  useLayoutEffect(() => {
+    if (!focusedLayoutId) lastOverviewWorldRef.current = record.snapshot.worldId;
+  }, [focusedLayoutId, record.snapshot.worldId]);
   const focusLayoutKey = focusedLayoutId ? `${record.snapshot.worldId}:${record.localRevision}:${record.publishedRevisionId}:${record.layoutRevision}:${focusedLayoutId}` : null;
   const [temporaryFocusMoves, setTemporaryFocusMoves] = useState<{ key: string; points: Record<string, { x: number; y: number }> } | null>(null);
   const persistedPositions = useMemo(() => {
@@ -900,7 +905,12 @@ export function WorldGraphCanvas({
     if (cameraFocusRequest.selectNode) setSelectedIds([node.id]);
     const focusBaseline = resetFitCamera ?? cancelledPanCameraRef.current ?? camera;
     cancelledPanCameraRef.current = null;
-    if (!originalCameraBeforeFocusRef.current) originalCameraBeforeFocusRef.current = focusBaseline;
+    // A saved link can start in a neighborhood. Its temporary camera
+    // cannot serve as the return position for an overview it never showed.
+    if (!originalCameraBeforeFocusRef.current && (!focusedLayoutId
+      || lastOverviewWorldRef.current === record.snapshot.worldId)) {
+      originalCameraBeforeFocusRef.current = focusBaseline;
+    }
     const fitNeighborhood = focusedLayoutId && cameraFocusRequest.selectNode !== false;
     const zoom = fitNeighborhood ? Math.min(1.35, measuredViewport.width / graphBounds.overview.width, measuredViewport.height / graphBounds.overview.height) : Math.max(focusBaseline.zoom, 1.35);
     const focusPoint = persistedPositions.get(node.id) ?? node;
@@ -910,7 +920,7 @@ export function WorldGraphCanvas({
     setCamera({ zoom, x: measuredViewport.width / 2 - centerX * zoom,
       y: measuredViewport.height / 2 - centerY * zoom });
     onCameraFocusChange?.(node.id);
-  }, [camera, resetFitCamera, hiddenKinds, index, cameraFocusRequest, dimensions.height, dimensions.width, onCameraFocusChange, projection.nodes, viewport.height, viewport.width, focusedLayoutId, persistedPositions, graphBounds]);
+  }, [camera, resetFitCamera, hiddenKinds, index, record.snapshot.worldId, cameraFocusRequest, dimensions.height, dimensions.width, onCameraFocusChange, projection.nodes, viewport.height, viewport.width, focusedLayoutId, persistedPositions, graphBounds]);
 
 
   const creationSignature = creationKinds?.map((item) => `${item.kind}:${item.label}`).join("|") ?? "";
