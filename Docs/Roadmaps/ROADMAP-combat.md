@@ -22,9 +22,14 @@ are compared on demand at one dated position. A changed World binding
 requires [placement review](../Reports/REPORT-rank-projection.md#placement-review-after-a-binding-change).
 [Rest and bond checks](../Reports/REPORT-rank-projection.md#checking-an-observed-rest)
 use the same card and saved position. Each reader matched 1,820
-supported synthetic decisions. Eight prerequisites remain unresolved.
-Next distinguish earned spell grants from payment options and item
-magic. Persisting a bond and applying its benefits are separate gaps.
+supported synthetic decisions. [Earned item prerequisites](../Reports/REPORT-rank-projection.md#earned-item-prerequisites)
+now supply a positive example for each of the eight original gaps.
+Each reader matched 469 decisions including seven unknowns without
+a qualifying grant. Preserve uncertainty for undocumented spell origins.
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/564) matched
+700 reconstructed decisions per reader. Next preserve confirmed
+observations through reload and correction. Recheck the copy and
+time on both sheets. Benefits require a separate proof.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached

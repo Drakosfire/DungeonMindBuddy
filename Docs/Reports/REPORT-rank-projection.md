@@ -2262,3 +2262,67 @@ and source without an unrelated slot prompt. Combat retained the
 placement warning, withheld World items and kept printed gear.
 No live inventory or encounter changed. A positive check on an
 eligible reviewed production item is still unverified.
+
+### Earned item prerequisites
+
+[Buddy #10556](https://github.com/Drakosfire/DungeonMindBuddy/pull/10556)
+supplies the same actor facts to the item card and the slot and rest
+checks. A saved class rank may earn a fixed spell. A subclass grant
+requires the explicit saved branch on a manual sheet. An accepted
+PDF class field alone cannot supply that branch or extra capacity.
+The slot check can also use a different selected active instance.
+Possession, slot balances and the focused copy cannot satisfy that
+second observation.
+
+The narrow local sheet used a synthetic inventory and the installed
+worker. Pearl of Power named Druidic and Speak with Animals. Dwarven
+Thrower asked for evidence. Selecting the Belt of Dwarvenkind as the
+only active item showed one occupied slot and named the Belt. With
+5 starting HP, 60 minutes and no interruptions, the focused rest
+qualified without saving a bond.
+
+#### Replay against earned sources
+
+Take the two input and result pairs from the
+[registered comparison](https://github.com/Drakosfire/RulesIngestion/tree/30262a3aed6f62ac5bd57bf0e2e81eecfe10216c/evals/semantic_lifting/srd_effects/composition/foundations/rank_earned_recipients).
+Use the same worker and both dated projections. Follow project through
+construction of the observation, then call active_items.compare
+directly. Do not add any facts to the worker request. Match check.outcome
+against after for each heading and link. Require a witness exactly when
+before and after differ. For the 118 omitted headings require no view.
+
+Each reader matched 462 starts and seven unknowns. Of the starts,
+132 already had sufficient evidence, 329 used an earned grant and
+one used an active item. Each of seven spellcaster items saw all
+47 links across ten features. Several links can be earned at once.
+The sheet names one verified example. A Wizard with no verified
+grant stays unknown. These cases prove neither every spell origin
+nor a mechanical benefit. The single catalog retains its prior
+completion counts.
+
+[Serving #10558](https://github.com/Drakosfire/DungeonMindBuddy/pull/10558)
+at 9c3951d7 retained all 1,820 prior decisions per reader. The seven
+runtime and test files match main. The same test classification
+was inserted into the serving manifest. No worker pin changed.
+
+[Run 53126354700](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53126354700)
+staged and activated c7719dc48251 with the same image ID. Public
+readiness returned 200 and signed-out authentication returned 401.
+On a level-six Sorcerer still offering Accept reading, selecting
+Pearl of Power in the editor requested a feature or trait. Cancel
+restored the original five-foot light, consumption detail and session
+note. Old Bath House revision 328 showed the changed World link and
+27 sheet entries. No placement, item or party record changed. The
+positive cases are isolated fixture evidence only.
+
+### Dated bond replay
+
+[RulesIngestion #564](https://github.com/Drakosfire/RulesIngestion/pull/564)
+matched five decisions for each of 140 requirements on both readers.
+The serialized submission passed after rebuilding the same view.
+Moving it between Players and Combat was rejected. Each view carries
+different context. A durable record must preserve the copy, source,
+actor and position independently of that submission token. A transfer
+withheld the reference in both views. That does not establish whether
+the previous bond ended. A correction must leave earlier evidence
+available without silently reusing it as a later fact.
