@@ -36,6 +36,7 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
+from application_state.ingest.document_search_work import wake_search_after_page_save
 from application_state.unit_of_work import checked_unit_of_work
 from application_state.world_catalog.service import get_world, world_read_transaction
 
@@ -478,6 +479,7 @@ def commit_page_in_transaction(
         if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
             _mark_authored_markdown(conn, world_id, state.page.work_object_id, revision.work_revision_id)
         presentation.insert(conn, revision, proposed)
+        wake_search_after_page_save(conn, world_id=world_id)
     copy = repo.get_working_copy(conn, state.page.work_object_id)
     if copy is not None and copy.content_sha256 != revision.content_sha256:
         # Saving the already committed text explicitly discards a divergent
@@ -580,6 +582,8 @@ def update_page(
                 state.page.work_object_id,
             ),
         )
+        if persisted.status == "active" and persisted.current_revision_id is not None:
+            wake_search_after_page_save(conn, world_id=world_id)
         return _state(conn, document_id, world_id)
 
 
