@@ -1,3 +1,4 @@
+import {useRefreshEquipment} from "../combat/DerivedArmor";
 import {CombatEquipment} from "./CombatEquipment";
 import {ActiveItems,type Selection,type Capacity} from "./ActiveItems";
 import {ItemReference,type CopyReference} from "./ItemReference";
@@ -365,10 +366,12 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     filterButton.current?.focus();
   }
   // The filters disappear during a read. Keep keyboard focus on the results.
+  const refreshEquipment=useRefreshEquipment();
   function readScope(campaign?:string,time=""){
     showFilter(false);
     jumpTo(panel.current);
     prepared?.inventory.clear();
+    if(saved)refreshEquipment?.();
     void load(campaign,time);
   }
   const retry=!view&&!!error;

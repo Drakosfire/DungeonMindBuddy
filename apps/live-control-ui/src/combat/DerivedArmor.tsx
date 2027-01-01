@@ -5,15 +5,16 @@ import type {CombatEncounterDraft,CombatEntity} from './combatTypes';
 type Projection={recorded:number;effective:number;applied:{id:string;operator:'add'|'minimum';value:number}[]};
 type Adjustments={armor_class?:number;saving_throw?:number;ability_check?:number;stale?:boolean};
 type Status=Record<string,Adjustments>;
-type View={equipment?:Status;rows:Record<string,Projection>;draft:CombatEncounterDraft;error:boolean};
+type View={refresh:()=>void;equipment?:Status;rows:Record<string,Projection>;draft:CombatEncounterDraft;error:boolean};
 const Armor=createContext<View|null>(null);
 
 // Only the saved revision supplies grants. Hide obsolete totals during edits.
 export function ArmorProvider({world,id,revision,draft,dirty,children}:{
- world?:string|null;id:string;revision:number;draft:CombatEncounterDraft;dirty:boolean;children:ReactNode
+ world?:string|null;id:string;revision:number;draft:CombatEncounterDraft|null|undefined;dirty:boolean;children:ReactNode
 }){
- const active=draft.entities.some(row=>hasEquipment(draft,row.id))||draft.effects?.active.some(e=>(e.roll_grant?.armor||e.activation?.kind==="armor"));
- const key=active&&world&&!dirty?JSON.stringify([world,id,revision]):'';
+ const [generation,refresh]=useState(0);
+ const active=draft&&(draft.entities.some(row=>hasEquipment(draft,row.id))||draft.effects?.active.some(e=>(e.roll_grant?.armor||e.activation?.kind==="armor")));
+ const key=active&&world&&!dirty?JSON.stringify([world,id,revision,generation]):'';
  const [result,set]=useState<{key:string;equipment?:Status;rows:View['rows'];error:boolean}>();
  useEffect(()=>{
    if(!world||!key)return;
@@ -26,12 +27,16 @@ export function ArmorProvider({world,id,revision,draft,dirty,children}:{
    return ()=>{live=false};
  },[world,id,revision,key]);
  const current=result?.key===key?result:undefined;
- return <Armor.Provider value={active?{draft,equipment:current?.equipment,rows:current?.rows??{},error:!!current?.error||!world}:null}>{children}</Armor.Provider>;
+ return <Armor.Provider value={active&&draft?{draft,refresh:()=>refresh(n=>n+1),equipment:current?.equipment,rows:current?.rows??{},error:!!current?.error||!world}:null}>{children}</Armor.Provider>;
 }
 
 export function hasEquipment(draft:CombatEncounterDraft,actor:string){
  const event=draft.mechanical_changes?.slice().reverse().find(e=>!e.undone&&e.source==='equipment.observation'&&e.subject===actor);
  return !!event?.result.observation;
+}
+
+export function useRefreshEquipment(){
+ return useContext(Armor)?.refresh;
 }
 
 export function useEquipment(actor:string){

@@ -1,3 +1,4 @@
+import {EquipmentHint} from "./DerivedArmor";
 import {useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import type {Change} from './EffectAuthor';
@@ -54,6 +55,7 @@ export function LaterRoll({draft,row,due,settle,change}:{
       <fieldset disabled={busy}>
         {['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" checked={defense===d} onChange={()=>setDefense(d)}/>{d}</label>)}
         <label><input type="checkbox" checked={monster} onChange={e=>setMonster(e.target.checked)}/> Monster</label>
+        {focus&&<EquipmentHint actor={row.actor_id}/>}
         {focus&&<label>Constitution save bonus <input type="number" value={bonus} onChange={e=>setBonus(e.target.value)}/></label>}
         <button disabled={focus&&!bonus} onClick={()=>void send()}>Roll damage →</button>
       </fieldset></>:q.kind==='later_critical_dice'?<>

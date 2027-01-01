@@ -1524,3 +1524,30 @@ it("keeps stale equipment correctable without hiding other actors or accepting o
     await waitFor(()=>expect(send).toHaveBeenCalledWith({equipment:"clear",actor:"b",operation:expect.any(String)}));
   }finally{read.mockRestore()}
 });
+
+it("refreshes equipment even when only World custody changed",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const combat=await import("../combat/combatApi");
+  const {ArmorProvider,EquipmentHint}=await import("../combat/DerivedArmor");
+  const first={status:"armor",projections:{},equipment:{a:{saving_throw:1}}};
+  const quote=vi.spyOn(combat,"castDecision").mockResolvedValueOnce(first as never)
+    .mockResolvedValueOnce({...first,equipment:{a:{stale:true}}} as never);
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue({...view,can_review:false,session:3,encounter_id:"fight",revision:2});
+  const draft={entities:[{id:"a",hp:12}],mechanical_changes:[{source:"equipment.observation",subject:"a",result:{observation:"set"}}]} as unknown as import("../combat/combatTypes").CombatEncounterDraft;
+  const host={actor:draft.entities[0],draft,casting:{key:"a",send:vi.fn()}};
+  const saved={encounter_id:"fight",world_id:"test",revision:2,placement:{campaign:"a",session:3}} as Parameters<typeof combat.readEncounterInventory>[0];
+  try{
+    render(<ArmorProvider draft={draft} world="test" id="fight" revision={2} dirty={false}>
+      <EncounterInventory.Provider value={{saved}}><ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+        <EquipmentHint actor="a"/><Inventory {...props}/>
+      </ItemHost.Provider></EncounterInventory.Provider>
+    </ArmorProvider>);
+    expect(await screen.findByText(/Equipment adds/)).toBeVisible();
+    const refresh=screen.getByRole("button",{name:"Refresh inventory"});
+    await waitFor(()=>expect(refresh).toBeEnabled());
+    fireEvent.click(refresh);
+    expect(await screen.findByText("Recheck equipment in Inventory.")).toBeVisible();
+    expect(screen.queryByText(/Equipment adds/)).toBeNull();
+    expect(quote).toHaveBeenCalledTimes(2);
+  }finally{read.mockRestore();quote.mockRestore()}
+});
