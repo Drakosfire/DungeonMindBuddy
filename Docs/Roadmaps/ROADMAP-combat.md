@@ -31,10 +31,13 @@ a qualifying grant. Preserve uncertainty for undocumented spell origins.
 are live in Players. Combat reads the last supported list at its saved
 position. All 140 positive cases passed in isolation.
 [Observed equipment modifiers](https://github.com/Drakosfire/RulesIngestion/pull/566)
-resolved seven adjustments and ten combinations offline. First compare
-the saved sheet and applied bonuses through both inventory readers.
-Expose only unresolved facts, then verify action integration and Undo.
-No benefit credit yet.
+resolved seven adjustments and ten combinations offline.
+[Both sheets](../Reports/REPORT-rank-projection.md#comparing-equipment-bonuses)
+can compare four supported item definitions with the printed totals.
+Next, bind a confirmed observation to one placed Combat actor. Verify
+replacement, clearing, retry and Undo before applying the same verified
+sources to armor, saves and checks. Keep all four short of live execution
+credit until action results and recovery are verified.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached

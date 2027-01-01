@@ -2385,3 +2385,43 @@ and consumption note in the Session 5 read-only view without a bond prompt.
 The linked encounter at revision 328 still requires World placement
 review. Its 27 sheet items remained readable. No party record changed.
 The positive write and correction checks used isolated fixtures only.
+
+## Comparing equipment bonuses
+
+[Shared reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/10572) ·
+[Sheet control](https://github.com/Drakosfire/DungeonMindBuddy/pull/10574) ·
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/567)
+
+At a dated position open a reviewed, individually held item in Inventory.
+Confirm the complete current attunement list including that copy. Equipment
+bonuses asks for the relevant observations and which adjustments are
+already on the sheet. Select a choice again to clear it. Check bonuses
+compares AC with the printed value and shows the change to saves and
+checks. Neither the saved attunements nor possession alone establishes
+wear. A result expires with this comparison. It changes no rolls.
+
+Cloak of Protection was the control. Ring of Protection, Stone of Good
+Luck and Bracers of Defense used the same installed logic. Of 258 headings
+the other 254 lacked a complete supported modifier program. Each reader
+checked the four individual sets, all ten allowed pairs and triples,
+14 already-included cases, 28 missing facts and 28 stale requests.
+The population trial used simulated storage and the installed worker.
+Keep the catalog unchanged for this comparison.
+
+Reproduce with the pinned replay, the focused inventory tests, the
+owner route checks and the shared sheet tests. Verify at 355 and 960
+pixels with the real worker and a disposable worn cloak. Printed AC 12
+became 13 in the comparison and the save adjustment was +1. The control
+fits both widths. Confirm that clearing the printed basis leaves the
+wear choice intact. Ship the paired items and binding manifests together
+with [the compatible worker](https://github.com/Drakosfire/RulesEngine/pull/151).
+An items-only update passed the isolated trial but failed full startup.
+Retain the crossed-pair rejection tests.
+
+[Release #10575](https://github.com/Drakosfire/DungeonMindBuddy/pull/10575)
+activated 091b57deb022 in [run 53134844642](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53134844642).
+The staged and live digests matched, readiness returned 200 and anonymous
+identity returned 401. Signed-in Players showed the mushroom light and
+Session 5 note without an attunement offer. Old Bath House revision 328
+showed the placement warning and 27 printed items. No World link or
+party data changed. The positive comparison used isolated inventory.
