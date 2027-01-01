@@ -1450,7 +1450,11 @@ it("only accepts paths with a matching revision, visible nodes and directed edge
   const result = {schema:"dmb_native_graph_paths_v1",scope,claims:[claim],groups:[],related:[]};
   const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
     .mockResolvedValueOnce(response(envelope({graph})))
+    .mockRejectedValueOnce(new TypeError("interrupted"))
     .mockResolvedValueOnce(response(result))
+    .mockResolvedValueOnce(response(null,504))
+    .mockResolvedValueOnce(response(result))
+    .mockResolvedValueOnce(response(null,403))
     .mockResolvedValueOnce(response({...result,scope:{...scope,revision_id:"old"}}))
     .mockResolvedValueOnce(response({...result,groups:[["entity:lina","hidden"]]}))
     .mockResolvedValueOnce(response({...result,claims:[{...claim,id:"entity:lina",roles:[["claim","actor",0]]}]}));
@@ -1459,5 +1463,9 @@ it("only accepts paths with a matching revision, visible nodes and directed edge
   const read = () => api.readPaths!(current,new AbortController().signal);
   expect((await read()).claims).toEqual([claim]);
   expect(fetcher.mock.calls[1][0]).toBe("/api/live/native-graph-explorer/paths");
+  expect(fetcher.mock.calls[1][1]?.body).toEqual(fetcher.mock.calls[2][1]?.body);
+  expect((await read()).claims).toEqual([claim]);
+  await expect(read()).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(6);
   for(let i=0;i<3;i++) await expect(read()).rejects.toThrow(/Connections do not match/);
 });

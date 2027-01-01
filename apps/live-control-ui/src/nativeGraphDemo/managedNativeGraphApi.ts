@@ -832,10 +832,25 @@ export function createManagedNativeGraphApi(
     async readPaths(graph, signal) {
       const pin = assertCurrentSnapshot(graph);
       const { managed_world_id, native_world_id, binding_version, revision_id } = pin;
-      const { response, body } = await send(BASE + "/paths", {
+      const started = generation;
+      const request = () => send(BASE + "/paths", {
         method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({ managed_world_id, native_world_id, binding_version, revision_id }), signal,
-      }, generation);
+      }, started, true);
+      const retry = () => {
+        if (signal.aborted || graph !== lastSnapshot || generation !== started) throw abortError();
+        assertCurrentSnapshot(graph);
+        return request();
+      };
+      // Retry only an interrupted read or transient gateway failure. Never retry
+      // an authority rejection, stale pin or malformed catalogue.
+      const { response, body } = await request().then(
+        result => [502,504].includes(result.response.status) ? retry() : result,
+        (error:unknown) => {
+          if (error instanceof TypeError) return retry();
+          throw error;
+        },
+      );
       if (signal.aborted || graph !== lastSnapshot) throw abortError();
       assertCurrentSnapshot(graph);
       if (!response.ok) await throwManagedResponseError(response, body);
