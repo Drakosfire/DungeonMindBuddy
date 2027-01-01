@@ -87,11 +87,14 @@ class _Retry:
 
 
 def _background_publisher(root, authorize, retry_seconds):
-    """Retry unchanged work less often. Any change to its durable identity is eligible now."""
+    """Space out retries of previously indexed work after a binding change."""
     deferred: OrderedDict[int, _Retry] = OrderedDict()
 
     def publish(work):
         generation = work.generation
+        if not work.binding_recheck:
+            deferred.pop(generation, None)
+            return _publish(root, None, authorize, work)
         previous = deferred.get(generation)
         if previous is not None and previous.work != work:
             deferred.pop(generation)

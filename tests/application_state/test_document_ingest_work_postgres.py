@@ -42,6 +42,42 @@ def _save(world, page, markdown):
     )
 
 
+def test_search_retry_classifies_only_a_previously_indexed_binding(application_state_dsn):
+    from application_state.ingest.document_search_work import (
+        complete_document_search_work, pending_document_search_work,
+    )
+    from application_state.unit_of_work import unit_of_work
+
+    world, page = _page()
+    with unit_of_work() as conn:
+        conn.execute("""UPDATE workspace.world_native_binding SET status = 'active',
+                     validated_at = '2026-12-11T00:00:00Z', validated_head_revision_id = 'fixture',
+                     initialization_revision_id = 'fixture' WHERE world_id = %s""", (world,))
+    _save(world, page, "The ferry passed Tideglass.")
+    fresh, = pending_document_search_work(world_id=world)
+    assert not fresh.binding_recheck
+    assert complete_document_search_work(fresh)
+    assert not pending_document_search_work(world_id=world)
+
+    with unit_of_work() as conn:
+        conn.execute(
+            "UPDATE workspace.world_native_binding SET binding_version = binding_version + 1 WHERE world_id = %s",
+            (world,),
+        )
+    recheck, = pending_document_search_work(world_id=world)
+    assert recheck.binding_recheck
+    assert recheck.generation == fresh.generation
+    assert recheck.binding_version != fresh.binding_version
+
+    saved = pages.get_page(str(page.page.work_object_id), world_id=world)
+    _save(world, saved, "The second ferry passed Tideglass.")
+    current, = pending_document_search_work(world_id=world)
+    assert not current.binding_recheck
+    assert current.generation > recheck.generation
+    assert not complete_document_search_work(recheck)
+    assert complete_document_search_work(current)
+
+
 def test_automatic_publication_journal_preserves_prepared_and_committed_records(application_state_dsn):
     world, page = _page()
     _save(world, page, "Tideglass lighthouse.\n")
