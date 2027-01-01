@@ -223,23 +223,49 @@ it("backs off in a hidden tab and resumes on focus",async()=>{
   expect(fetch).toHaveBeenCalledTimes(4);
 });
 
-it("shows saved outcomes while an independent current Graph read is pending",async()=>{
+it("polls saved outcomes until settlement, then checks current Graph support once",async()=>{
   let finish!: (response:Response)=>void;
+  const saved = {...current,support:"unknown",graph_check_pending:true};
   const fetch=start()
-    .mockResolvedValueOnce(Response.json({...data,current:{...current,support:"unknown",graph_check_pending:true}}))
+    .mockResolvedValueOnce(Response.json({...data,current:{...saved,refresh_pending:true}}))
+    .mockResolvedValueOnce(Response.json({...data,current:{...saved,refresh_pending:false}}))
     .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
   render(<ProcessingReceipt {...props}/>);
-  await tick(1);
+  await tick(1499);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await tick(2);
   expect(screen.getByRole("status")).toHaveTextContent("1 new");
   expect(screen.queryByText(/Confirmed in the current Graph/)).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(new Headers(fetch.mock.calls[0][1]?.headers).get("X-Build-Receipt")).toBe("outcome");
-  expect(new Headers(fetch.mock.calls[1][1]?.headers).has("X-Build-Receipt")).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [,init] of fetch.mock.calls.slice(0,2)) {
+    expect(new Headers(init?.headers).get("X-Build-Receipt")).toBe("outcome");
+  }
+  expect(new Headers(fetch.mock.calls[2][1]?.headers).has("X-Build-Receipt")).toBe(false);
   finish(Response.json(data));
   await tick(60000);
   expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it("retries current Graph support after a failed check on the normal backoff",async()=>{
+  const settled = {...data,current:{...current,support:"unknown",graph_check_pending:true}};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json(settled))
+    .mockResolvedValueOnce(new Response("unavailable",{status:503}))
+    .mockResolvedValueOnce(Response.json(settled))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<ProcessingReceipt {...props}/>);
+  await tick(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Last confirmed result");
+  await tick(1498);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await tick(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
 
 it("keeps processing details available from the compact page-changed control", () => {
   const mismatch = { key: "fixture", data: { ...data, revision: 1, current: null } } as Parameters<typeof ReceiptMenu>[0]["result"];

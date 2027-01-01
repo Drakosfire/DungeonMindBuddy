@@ -12,24 +12,21 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     let timer: number | undefined;
     let delay = 1500;
     let activeReads = 0;
-    let opening = true;
     // A gateway can return before the reservation transaction commits.
     // Re-read on a bounded backoff. Only the user can submit a command.
     let reservationChecks = 0;
-    const refresh = async () => {
+    const refresh = async (includeGraph = false) => {
       window.clearTimeout(timer);
       pending?.abort();
       const request = pending = new AbortController();
       const timeout = window.setTimeout(() => request.abort(), 15000);
       try {
-        const data = await readDocumentReceipts(worldId, documentId, request.signal, opening);
+        const data = await readDocumentReceipts(worldId, documentId, request.signal, !includeGraph);
         if (request !== pending) return;
         setResult({key, data});
-        const checkSupport = opening && data.current?.graph_check_pending === true;
-        opening = false;
-        if (checkSupport) {
-          // Reuse the same cancellation and owner checks for the full read.
-          timer = window.setTimeout(refresh, 0);
+        const active = data.current?.refresh_pending || ["queued", "processing", "reconciling", "interrupted"].includes(data.state);
+        if (!includeGraph && !active && data.current?.graph_check_pending === true) {
+          timer = window.setTimeout(() => void refresh(true), 0);
           return;
         }
         if (data.current) reservationChecks = 0;
@@ -41,7 +38,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
           delay = ++activeReads <= 40 ? 1500 : 5000;
         }
         if (reservationChecks > 0) reservationChecks--;
-        else if (!data.current?.refresh_pending && !["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
+        else if (!active) return;
       } catch (error) {
         if (request !== pending) return;
         const status = (error as {status?: number})?.status;
