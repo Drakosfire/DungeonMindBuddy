@@ -93,9 +93,12 @@ def read_paths(request, principal):
     # never permission to read an older version.
     pin, assertions, record_head = _catalogue(bound, principal, request, stale)
     graph, relations = _roles(bound)
-    view = paths(graph, assertions, world=bound["managed_world_id"], relations=relations)
+    subjects = {}
+    view = paths(graph, assertions, world=bound["managed_world_id"],
+                 relations=relations, subjects=subjects)
     if record_head is not None:
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
+        _facets(view, subjects, bound, principal, record_head, stale)
         latest = admission.record_name_scope(bound, principal)
         if latest is None or latest.head != record_head:
             raise stale
@@ -164,3 +167,17 @@ def _passages(refs, bound, principal, head, stale):
         for key, span in zip(refs, batch.passages, strict=True)
         if key in docs and span is not None and span.source_authority_epoch <= head.source_epoch
     }
+
+
+def _facets(view, subjects, bound, principal, head, stale):
+    keys = sorted({key for candidate in subjects.values() for key in candidate.refs})
+    size = MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
+    passages = {}
+    for i in range(0, min(len(keys), 4 * size), size):
+        passages.update(_passages(tuple(keys[i:i + size]), bound, principal, head, stale))
+    if len(passages) < len(keys):
+        view["partial_facets"] = True
+    for claim in view["claims"]:
+        candidate = subjects.get(claim["id"])
+        if candidate and candidate.supported(passages):
+            claim["subject_facet"] = (candidate.role, candidate.facet)

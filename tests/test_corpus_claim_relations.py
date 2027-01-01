@@ -87,3 +87,35 @@ def test_beneficiary_is_preserved_without_inventing_delivery():
     assert not interpret(
         "event", record | dict(predicate="makes for Ada but not"), roles
     )["edges"]
+
+
+def test_reference_subject_requires_local_proof_and_preserves_review():
+    from types import SimpleNamespace as NS
+    from graph_memory.extraction.corpus_reader.subject_facets import subject
+    from graph_memory.extraction.corpus_reader.continuity import Passage
+
+    o = NS(key=NS(document="d"), surface="North Forge")
+    endpoint = NS(occurrence=o, evidence=("a", "b"))
+    decision = NS(disposition="unresolved")
+    graph = NS(roles={"f": NS(endpoint=endpoint, assignment=decision)}, components={})
+    roles = [("f", "about", 0)]
+    record = dict(category="location", proposition="The North Forge stands here.",
+                  entities=["North Forge"])
+    candidate = subject(record, roles, graph)
+    assert candidate.facet == "location" and candidate.role == "f"
+    proofs = {"a": Passage("d", "North Forge"), "b": Passage("other", "North Forge")}
+    assert candidate.supported(proofs)
+    assert not candidate.supported({"a": proofs["a"]})
+    assert not candidate.supported({**proofs, "a": Passage("d", "North Forgery")})
+    assert not subject(record, [("f", "about", 1)], graph)
+    for text in ("North Forge is not a town.", "North Forge is a random option.",
+                 "North Forge East is here.", "A visitor left North Forge."):
+        assert not subject(dict(record, proposition=text), roles, graph)
+    assert not subject(dict(record, category="loot option"), roles, graph)
+    assert not subject(dict(record, entities=["North Forge"] * 2), roles, graph)
+    for state in ("withdrawn", "conflict"):
+        decision.disposition = state
+        assert not subject(record, roles, graph)
+    decision.disposition = "assigned"
+    graph.components["f"] = ("part",)
+    assert not subject(record, roles, graph)

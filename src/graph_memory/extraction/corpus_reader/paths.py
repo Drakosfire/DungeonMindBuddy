@@ -9,6 +9,7 @@ from collections.abc import Mapping
 
 from .claim_relations import Argument, interpret
 from .role_graph import RoleGraph
+from .subject_facets import subject
 
 _CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
 
@@ -110,7 +111,7 @@ def reviewed_labels(graph, claim, record, roles, reviews):
     return sorted(found)
 
 
-def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relations=None):
+def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relations=None, subjects=None):
     """Use a single binding and revision. Caller checks access before and after.
 
     Group only reviewed whole roles in the same scope. Keep evidence matches
@@ -188,6 +189,10 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relation
                 semantic = dict(rule="review_boundary", edges=[], facets=[])
             else:
                 semantic = interpret(kind, record, arguments)
+            if subjects is not None and kind == "reference":
+                candidate = subject(record, roles, graph)
+                if candidate:
+                    subjects[claim] = candidate
             claims.append(
                 dict(
                     id=claim,
