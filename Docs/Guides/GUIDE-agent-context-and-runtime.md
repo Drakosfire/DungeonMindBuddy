@@ -138,7 +138,10 @@ Build uses GET and POST on `/api/live/worlds/{world_id}/creative-direction`
 and GET on its `/history` child. These require the local GM or signed-in
 World owner. An empty World returns null. Save with expected_revision zero
 for creation, then the last document object_revision. On conflict keep the
-local text for recovery. A restore names a revision of this same document.
+local text for recovery. History restores the text of a revision of this
+same document and preserves the current switch. In the open editor, Undo
+returns both text and switch to their state before the last save of an
+existing document. It uses the current object revision for conflict checks.
 
 ### Creative reply binding
 
