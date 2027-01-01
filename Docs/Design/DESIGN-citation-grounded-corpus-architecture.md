@@ -233,3 +233,25 @@ The capture-layer benchmark gold rewrite, render-layer gate split, and Stage A /
 - `src/store.py:FactStore` — current fact store schema; `evidence_units`, `entities`, `facts`, `event_records`, `claims`
 - `src/ingestion/fact_extractor.py` — Phase C pass-2 fact extraction; would gain anchor emission
 - `Backlog.md` — `[READY]` items for sequenced implementation
+
+### Claim-local graph readings
+
+The owner connection reader derives an optional reading from an admitted
+summary and its current, independently admitted name and role edges.
+Each reading names its rule or abstention, directed edges and local facets.
+Only role object IDs on the same claim can be endpoints. Keep the parent
+statement, qualifications, source access and revision with every reading.
+This is a view over saved roles. It creates no identity, inventory fact,
+new evidence, transfer, or current state. Recompute on each authorized read.
+
+An explicit opening clause can distinguish operating from owning a business.
+A completed, observed or reported making event can label its singular artifact
+target as an item. The label belongs to that occurrence alone. Historical
+fragments, incomplete references, conflicting or shared identity assignments
+and reviewed component bindings must not produce these shortcuts. Ordinary
+event roles remain available on abstention. Never normalize a multiword verb
+phrase down to a presumed transitive verb.
+
+Regression coverage lives in tests/test_corpus_claim_relations.py and
+tests/test_corpus_topology.py. The latter exercises commit, reversed read
+order, missing support, and a reviewed identity shared across roles.

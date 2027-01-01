@@ -11,8 +11,35 @@ export interface Claim {
   category: string | null;
   session: number | null;
   roles: Role[];
+  semantic?: {
+    rule: string;
+    edges: [string, string, string][];
+    facets: [string, "item"][];
+  };
 }
 export interface Paths { claims: Claim[]; groups: string[][]; related: [string, string][] }
+
+function validReading(c: Claim) {
+  if (c.semantic === undefined) return true;
+  const reading = c.semantic;
+  if (!reading || typeof reading.rule !== "string"
+      || !Array.isArray(reading.edges) || !Array.isArray(reading.facets)) return false;
+  const {rule, edges, facets} = reading;
+  const roles = new Map(c.roles.map(([id,field]) => [id,field]));
+  if (!edges.length) return !facets.length;
+  if (c.kind === "reference" && rule === "explicit_opening_clause") {
+    return !facets.length && edges.every(edge => Array.isArray(edge) && edge.length === 3
+      && roles.get(edge[0]) === "about" && roles.get(edge[2]) === "about" && edge[0] !== edge[2]
+      && ["owns","operates","located in","leads"].includes(edge[1]));
+  }
+  const [edge] = edges, [facet] = facets;
+  return c.kind === "event" && rule === "completed_making" && c.modality === "completed"
+    && (c.standing === "observed" || c.standing === "reported") && c.uncertainty === "?"
+    && edges.length === 1 && Array.isArray(edge) && edge.length === 3
+    && roles.get(edge[0]) === "actor" && edge[1] === c.predicate && roles.get(edge[2]) === "target"
+    && facets.length === 1 && Array.isArray(facet) && facet.length === 2
+    && facet[0] === edge[2] && facet[1] === "item";
+}
 
 export function validatePaths(value: Record<string, unknown>, graph: NativeGraph): Paths | null {
   const { claims, groups, related } = value;
@@ -39,6 +66,7 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
         || !(c.kind === "reference" ? kind === "about" : ["actor", "target", "reporter", "audience"].includes(kind))) return null;
       participants.add(id);
     }
+    if (!validReading(c)) return null;
   }
   for (const group of groups) {
     if (!Array.isArray(group) || group.length < 2) return null;
