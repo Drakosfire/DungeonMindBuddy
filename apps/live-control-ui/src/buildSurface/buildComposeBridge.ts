@@ -400,7 +400,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
         // resolves the section on the original bytes, including formatting
         // that the editor cannot serialize losslessly.
         if (saved === undefined || now.dirty || now.pagePresentation
-            || !now.editor.state.doc.eq(now.editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))) {
+            || !sameEditorProjection(document, now.editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc).toJSON(), true)) {
           throw new Error('Save the page before inserting into a section.');
         }
         draftMarkdown = saved;
@@ -771,10 +771,14 @@ function canonicalProjection(editor:Editor,markdown:string,ignorePageBlockIds=fa
     const json=editor.getJSON(),parsed=markdownToTiptapDoc(markdown);
     if(semanticMarkdownSerializationDiagnostics(json).length || parsed.diagnostics.some(issue=>issue.level==='warning'))return false;
     const reopened=editor.schema.nodeFromJSON(parsed.doc).toJSON();
-    const stable=(value:unknown):unknown=>Array.isArray(value)?value.map(stable)
-      :value&&typeof value==='object'?Object.fromEntries(Object.entries(value)
-        .filter(([key])=>!ignorePageBlockIds || key!=='pageBlockId')
-        .sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,stable(item)])):value;
-    return JSON.stringify(stable(json))===JSON.stringify(stable(reopened)) && (!requireCanonicalBytes || tiptapJsonToSemanticMarkdown(reopened)===markdown);
+    return sameEditorProjection(json, reopened, ignorePageBlockIds) && (!requireCanonicalBytes || tiptapJsonToSemanticMarkdown(reopened)===markdown);
   }catch{return false;}
+}
+
+function sameEditorProjection(before: JSONContent, after: JSONContent, ignorePageBlockIds: boolean): boolean {
+  const stable=(value:unknown):unknown=>Array.isArray(value)?value.map(stable)
+    :value&&typeof value==='object'?Object.fromEntries(Object.entries(value)
+      .filter(([key])=>!ignorePageBlockIds || key!=='pageBlockId')
+      .sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,stable(item)])):value;
+  return JSON.stringify(stable(before)) === JSON.stringify(stable(after));
 }
