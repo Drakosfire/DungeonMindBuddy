@@ -135,18 +135,21 @@ def _record_catalog(repo, world_id, bound, revision_id):
     space = bound["native_world_id"]
     version = bound["binding_version"]
 
-    def authorize_head(_conn, selected, revision):
-        _require_binding(world_id, space, version)
-        return selected == space and revision is None
-
-    def current_head():
-        return read_record_head_if_active(
-            database, space_id=space, expected_revision_id=None, authorize=authorize_head,
+    def current_state():
+        current, support = native.binding_with_support(world_id)
+        _check_binding(current, space, version)
+        head = read_record_head_if_active(
+            database, space_id=space, expected_revision_id=None,
+            authorize=lambda _conn, selected, revision: selected == space and revision is None,
         )
+        return head, support
 
     for _ in range(2):
-        head = current_head()
-        if head is None or (revision_id is not None and revision_id != head.revision_id):
+        head, support = current_state()
+        if (
+            head is None or support is None
+            or (revision_id is not None and revision_id != head.revision_id)
+        ):
             return None
         projection = record_projection(head)
         # The bounded exception scan covers multiple bindings on the one
@@ -167,11 +170,12 @@ def _record_catalog(repo, world_id, bound, revision_id):
             )
         except KnowledgeStaleParentRevisionError:
             continue
-        latest = current_head()
+        latest, latest_support = current_state()
         if (
             selected.head.revision_id != head.revision_id
             or latest is None
             or latest.source_epoch != selected.head.source_epoch
+            or latest_support != support
         ):
             continue
         return _creature_catalog(
@@ -257,7 +261,10 @@ def _creature_catalog(world_id, bound, revision, head_revision, assertions, comp
 
 
 def _require_binding(world_id, native_world_id, binding_version):
-    current = native.binding(world_id)
+    _check_binding(native.binding(world_id), native_world_id, binding_version)
+
+
+def _check_binding(current, native_world_id, binding_version):
     if (current["native_world_id"], current["binding_version"]) != (native_world_id, binding_version):
         raise ApplicationStateConflictError("World mapping changed; load creatures and confirm again")
 

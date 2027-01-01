@@ -407,6 +407,11 @@ def record_selected(native_core_dsn, tmp_path, monkeypatch, request):
     extend_actor_scope(case, None, "World name")
     if getattr(request, "param", None) == "unrelated-multi-scope-name":
         select_unrelated_multiscope_name(case)
+    case.support_generation = object()
+    monkeypatch.setattr(
+        creatures.native, "binding_with_support",
+        lambda world: (creatures.native.binding(world), case.support_generation),
+    )
     space = case.bound["native_world_id"]
     convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
     advance_record_head(case, "record-native")
@@ -526,3 +531,29 @@ def test_record_catalog_admits_at_a_new_epoch_after_the_initial_pin(record_selec
     monkeypatch.setattr(creatures, "read_visible_record_facts", withdraw_before_snapshot)
     assert creatures.catalog("managed").targets == ()
     assert len(epochs) == 1
+
+
+
+def test_record_catalog_retries_if_saved_document_support_changes(record_selected, monkeypatch):
+    case = record_selected
+    read_facts = creatures.read_visible_record_facts
+    initial_support = case.support_generation
+    observed = []
+
+    def change_saved_support(*args, **kwargs):
+        selected = read_facts(*args, **kwargs)
+        observed.append(case.support_generation)
+        if case.support_generation is initial_support:
+            assert selected.assertions
+            case.support_generation = object()
+            monkeypatch.setattr(
+                creatures.native, "project_current_document_sources",
+                lambda _space, items: tuple(
+                    item[0].model_copy(update={"status": "retracted"}) for item in items
+                ),
+            )
+        return selected
+
+    monkeypatch.setattr(creatures, "read_visible_record_facts", change_saved_support)
+    assert creatures.catalog("managed").targets == ()
+    assert observed == [initial_support, case.support_generation]
