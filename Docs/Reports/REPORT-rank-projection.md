@@ -1925,3 +1925,22 @@ compared 789 observations including 56 unresolved for missing facts.
 The 21 restricted definitions now carry evidence in the single catalog.
 A successful recipient check does not create an active bond.
 No item or spell changed execution status.
+
+### Current character on save
+
+At the save boundary, request all admitted classifications for the
+exact ID selected or returned by character creation. The only accepted
+set is the singleton player-character type. Filtering by desired type
+would conceal conflicts. Recheck the World binding, head, source epoch
+and support generation, then keep the existing owner and binding check
+before appending. Never trust the picker, previous receipt or display
+cache. Keep the full check for hosts without a supported pinned reader.
+
+The fixture in test_combat_inventory.py compares both application
+paths on the same 1,005 assertions. Exactly one scoped read per save
+returned 2, 2, 0, 1 and 0 classification facts for duplicate, conflicting,
+name-only, item and missing IDs. For a local timing check, repeat each
+path on the duplicate case after one warmup. With no model, network
+or database and 100 samples, median and p95 were 1.503 and 1.560 ms
+for full presentation versus 0.010 and 0.011 ms for the scoped check.
+This is a projection comparison only. Measure live save separately.
