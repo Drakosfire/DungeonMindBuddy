@@ -1,8 +1,14 @@
 # Agent intelligence
 
-## Next delivery · Multi-turn intent
+## Next delivery · World Creative Direction
 
-[Persistent Pi context, option B](GOAL-persistent-pi-context.md) is the next experiment. Restore native messages and authorized tool observations across Sends. Measure repeated reads, quality, latency and cost against production before promotion.
+[Delivery goal and Elderwyld acceptance](GOAL-world-creative-direction.md) · Planned. First freeze a useful general collaborator with direction off. Then let the GM steer creative output by editing one World document in Build. Measure collaboration and fidelity to the chosen voice independently in Creative Partnership (B01). Keep general intelligence improvements usable in a World with no direction.
+
+Start by replaying the existing Elderwyld contrasts for an invitation to invent, a thought parked for later and a handoff after rehearsal. Inspect what the writer actually received from Domain → Action. The first decision is which general behaviors hold up without a style document. Personal taste belongs to the GM.
+
+## Multi-turn intent
+
+[Persistent Pi context, option B](GOAL-persistent-pi-context.md) remains a separate workstream. Restore native messages and authorized tool observations across Sends. Measure repeated reads, quality, latency and cost against production before promotion.
 
 **Shipped · Make chat versus saved work.** #10238 reached production via #10355 at 30f1bce1. On the matched creative panel the GM kept 23/28 versus 15/28, but neither full arc passed. The nine-family 371ec080 scorecard remains a historical baseline. Its original B05 Undo verification failed. Preserve that distinction.
 
