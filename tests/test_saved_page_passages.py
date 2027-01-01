@@ -433,6 +433,7 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     import asyncio
     from contextlib import nullcontext
     from types import SimpleNamespace
+    from uuid import UUID
 
     from application_state import unit_of_work as transactions
     from application_state.ingest.document_search_work import wake_search_after_page_save
@@ -440,10 +441,12 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
 
     conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
     monkeypatch.setattr(transactions, "connect", lambda _: conn)
+    source_id = UUID(int=1)
 
     async def run():
         waiting = asyncio.Event()
         stop = asyncio.Event()
+        publications = []
         sweeps = []
         wait = search._wait_for_next_sweep
 
@@ -452,37 +455,109 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
             await wait(*args)
 
         def sweep(*args):
-            sweeps.append(len(sweeps) + 1)
+            sweeps.append(1)
+
+        def pending(*, world_id, source_id, limit):
+            assert (world_id, source_id, limit) == ("guest-house", UUID(int=1), 1)
+            return [SimpleNamespace(generation=1, document_class=None, recap_session=None)]
+
+        def publish(root, work, *, authorize_world):
+            authorize_world("guest-house")
+            publications.append(work.generation)
+            return True
 
         monkeypatch.setattr(search, "_wait_for_next_sweep", observe_wait)
         monkeypatch.setattr(search, "_sweep", sweep)
+        monkeypatch.setattr(search, "pending_document_search_work", pending)
+        monkeypatch.setattr(search, "publish_pending_page", publish)
         worker = asyncio.create_task(search.reconcile_page_search_until_stopped(tmp_path, stop))
         try:
             await waiting.wait()
             waiting.clear()
             with pytest.raises(RuntimeError, match="rollback"):
                 with transactions.unit_of_work() as active:
-                    wake_search_after_page_save(active, world_id="guest-house")
+                    wake_search_after_page_save(active, world_id="guest-house", source_id=source_id)
                     raise RuntimeError("rollback")
             with transactions.unit_of_work() as active:
-                wake_search_after_page_save(active, world_id="guest-" + "a" * 32)
+                wake_search_after_page_save(active, world_id="guest-" + "a" * 32, source_id=source_id)
             for _ in range(3):
                 await asyncio.sleep(0)
-            assert sweeps == [1]
+            assert not publications
 
             with transactions.unit_of_work() as active:
-                wake_search_after_page_save(active, world_id="guest-house")
-                wake_search_after_page_save(active, world_id="guest-house")
+                wake_search_after_page_save(active, world_id="guest-house", source_id=source_id)
+                wake_search_after_page_save(active, world_id="guest-house", source_id=source_id)
                 for _ in range(3):
                     await asyncio.sleep(0)
-                assert sweeps == [1]
+                assert not publications
             await waiting.wait()
-            assert sweeps == [1, 2]
+            assert sweeps == [1]
+            assert publications == [1]
         finally:
             stop.set()
             await worker
 
     asyncio.run(asyncio.wait_for(run(), timeout=5))
+
+
+def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from application_state import unit_of_work as transactions
+    from application_state.ingest.document_search_work import wake_search_after_page_save
+    from apps.live_control_server.services import page_search_backfill as search
+
+    conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
+    monkeypatch.setattr(transactions, "connect", lambda _: conn)
+    older = [SimpleNamespace(generation=n, document_class=None, recap_session=None) for n in (1, 2)]
+    saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104)]
+    source_id = UUID(int=3)
+    started, release = threading.Event(), threading.Event()
+    seen = []
+
+    def pending(*, world_id, source_id=None, newest_first=False, after_generation=0, **kwargs):
+        if source_id is not None:
+            assert (world_id, source_id) == ("recent", UUID(int=3))
+            return saved
+        assert world_id is None and after_generation == 0
+        return older[-1:] if newest_first else older
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
+
+        def publish(root, work, *, authorize_world):
+            seen.append(work.generation)
+            if work.generation == 1:
+                started.set()
+                assert release.wait(5)
+                raise TimeoutError("Older recovery work failed")
+            if work.generation == 2:
+                loop.call_soon_threadsafe(stop.set)
+            return True
+
+        monkeypatch.setattr(search, "pending_document_search_work", pending)
+        monkeypatch.setattr(search, "publish_pending_page", publish)
+        monkeypatch.setattr(search, "publish_pending_recap", publish)
+        worker = asyncio.create_task(search.reconcile_page_search_until_stopped(tmp_path, stop))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            with transactions.unit_of_work() as active:
+                wake_search_after_page_save(active, world_id="recent", source_id=source_id)
+                assert seen == [1]
+            release.set()
+            await asyncio.wait_for(worker, 5)
+        finally:
+            release.set()
+            stop.set()
+            await worker
+
+    asyncio.run(run())
+    assert seen == [1, 3, 2]
 
 
 def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
@@ -645,7 +720,8 @@ def test_page_catalog_waits_for_publication(tmp_path, monkeypatch, application_s
     from tests.page_fixtures import save_page
     notifications = []
 
-    def wake():
+    def wake(saved):
+        assert saved.world_id == world.world_id
         notifications.append(tuple(pending_document_search_work(world_id=world.world_id)))
 
     with watch_document_search_work(wake):

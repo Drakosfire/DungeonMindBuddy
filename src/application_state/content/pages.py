@@ -479,7 +479,7 @@ def commit_page_in_transaction(
         if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
             _mark_authored_markdown(conn, world_id, state.page.work_object_id, revision.work_revision_id)
         presentation.insert(conn, revision, proposed)
-        wake_search_after_page_save(conn, world_id=world_id)
+        wake_search_after_page_save(conn, world_id=world_id, source_id=state.page.work_object_id)
     copy = repo.get_working_copy(conn, state.page.work_object_id)
     if copy is not None and copy.content_sha256 != revision.content_sha256:
         # Saving the already committed text explicitly discards a divergent
@@ -583,7 +583,7 @@ def update_page(
             ),
         )
         if persisted.status == "active" and persisted.current_revision_id is not None:
-            wake_search_after_page_save(conn, world_id=world_id)
+            wake_search_after_page_save(conn, world_id=world_id, source_id=state.page.work_object_id)
         return _state(conn, document_id, world_id)
 
 

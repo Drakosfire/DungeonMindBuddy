@@ -5,9 +5,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
-from application_state.ingest.document_search_work import pending_document_search_work, watch_document_search_work
+from application_state.ingest.document_search_work import (
+    SavedDocument, pending_document_search_work, watch_document_search_work,
+)
 from .. import config
 from .document_search_publication import publish_pending_page
 from .memory_watch import observe_memory
@@ -52,8 +54,31 @@ def reconcile_page_search(
     return SearchProgress(acknowledged, deferred, bool(pending_document_search_work(world_id=world_id, limit=1)))
 
 
-def _sweep(root, world_id, authorize, stopped):
-    """Finish a finite generation range even when concurrent saves keep arriving."""
+def _publish(root, world_id, authorize, work):
+    is_recap = work.recap_session is not None or work.document_class == "recap"
+    publish = publish_pending_recap if is_recap else publish_pending_page
+    operation = "recap_search_publication" if is_recap else "page_search_publication"
+    try:
+        with observe_memory(operation, fields=lambda: {"generation": work.generation}):
+            published = publish(root, work, authorize_world=authorize)
+        if world_id is not None:
+            authorize(world_id)
+        return published
+    except PermissionError:
+        if world_id is not None:
+            raise
+    except Exception as exc:
+        if world_id is not None:
+            authorize(world_id)
+        _LOG.warning("Page search generation %s deferred (%s)", work.generation, type(exc).__name__)
+    return False
+
+
+def _sweep(root, world_id, authorize, stopped, before_work=None):
+    """Finish a finite recovery range, allowing committed saves between old jobs."""
+    attempted = {}
+    if before_work is not None:
+        before_work(attempted)
     tail = pending_document_search_work(world_id=world_id, newest_first=True, limit=1)
     through = tail[0].generation if tail else 0
     cursor = acknowledged = deferred = 0
@@ -64,28 +89,18 @@ def _sweep(root, world_id, authorize, stopped):
         if not batch:
             break
         for work in batch:
+            if before_work is not None:
+                before_work(attempted)
             if stopped():
                 return acknowledged, deferred
             cursor = work.generation
-            is_recap = work.recap_session is not None or work.document_class == "recap"
-            publish = publish_pending_recap if is_recap else publish_pending_page
-            operation = "recap_search_publication" if is_recap else "page_search_publication"
-            try:
-                with observe_memory(operation, fields=lambda generation=work.generation: {"generation": generation}):
-                    published = publish(root, work, authorize_world=authorize)
-                if world_id is not None:
-                    authorize(world_id)
-                if published:
-                    acknowledged += 1
-                    continue
-            except PermissionError:
-                if world_id is not None:
-                    raise
-            except Exception as exc:
-                if world_id is not None:
-                    authorize(world_id)
-                _LOG.warning("Page search generation %s deferred (%s)", cursor, type(exc).__name__)
-            deferred += 1
+            if attempted.get(cursor) == work:
+                continue
+            attempted[cursor] = work
+            if _publish(root, world_id, authorize, work):
+                acknowledged += 1
+            else:
+                deferred += 1
     return acknowledged, deferred
 
 
@@ -104,20 +119,48 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
     loop = asyncio.get_running_loop()
     ready = asyncio.Event()
 
-    def wake():
+    hints: dict[SavedDocument, None] = {}
+    hint_lock = Lock()
+
+    def wake(saved: SavedDocument):
+        with hint_lock:
+            if saved not in hints and len(hints) == 256:
+                # The periodic recovery pass still owns every persisted save.
+                hints.pop(next(iter(hints)))
+            hints[saved] = None
         try:
             loop.call_soon_threadsafe(ready.set)
         except RuntimeError:
             # Shutdown can race a save hint. Startup will sweep persisted work.
             pass
 
+    def publish_hints(attempted):
+        with hint_lock:
+            saved_documents = tuple(hints)
+            hints.clear()
+        for saved in saved_documents:
+            if stopped():
+                return
+            pending = pending_document_search_work(world_id=saved.world_id, source_id=saved.source_id, limit=1)
+            if pending:
+                work = pending[0]
+                if attempted.get(work.generation) != work:
+                    attempted[work.generation] = work
+                    _publish(root, None, check, work)
+
+    next_recovery = 0.0
     with watch_document_search_work(wake):
         while not stop.is_set():
-            # Clear before the sweep so a save during it triggers another round.
             ready.clear()
             try:
                 check(None)
-                await asyncio.to_thread(_sweep, root, None, check, stopped)
+                if loop.time() >= next_recovery:
+                    try:
+                        await asyncio.to_thread(_sweep, root, None, check, stopped, publish_hints)
+                    finally:
+                        next_recovery = loop.time() + retry_seconds
+                else:
+                    await asyncio.to_thread(publish_hints, {})
             except asyncio.CancelledError:
                 cancelled.set()
                 raise
@@ -126,7 +169,8 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
                 return
             except Exception as exc:
                 _LOG.warning("Page search queue unavailable (%s)", type(exc).__name__)
-            await _wait_for_next_sweep(stop, ready, retry_seconds)
+                next_recovery = loop.time() + retry_seconds
+            await _wait_for_next_sweep(stop, ready, max(0, next_recovery - loop.time()))
 
 
 async def _wait_for_next_sweep(stop: asyncio.Event, ready: asyncio.Event, timeout: float) -> None:
