@@ -31,11 +31,12 @@ def test_document():
         assert not off.enabled and off.revision == first.revision
         with pytest.raises(ApplicationStateConflictError):
             put(conn, world, first.document.object_revision, "stale")
-        second = put(conn, world, off.document.object_revision, "Lyrical")
+        second = put(conn, world, off.document.object_revision, "Lyrical", False)
         original = first.revision.work_revision_id
         with pytest.raises(ApplicationStateNotFoundError):
             put(conn, other, 0, "", restore=original)
         restored = put(conn, world, second.document.object_revision, "", restore=original)
+        assert not restored.enabled
         assert restored.document.work_object_id == first.document.work_object_id
         assert restored.revision.markdown == first.revision.markdown
         assert restored.revision.work_revision_id != original

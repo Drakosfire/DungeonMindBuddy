@@ -71,6 +71,7 @@ def save(conn, world_id: str, *, expected_revision: int, markdown: str, enabled:
                 or previous.work_object_id != state.document.work_object_id):
             raise ApplicationStateNotFoundError("Unknown Creative Direction revision")
         markdown = previous.markdown
+        enabled = state.enabled
     if state is None:
         now = repo.now_utc()
         document = repo.insert_work_object(conn, DirectionDocument(
