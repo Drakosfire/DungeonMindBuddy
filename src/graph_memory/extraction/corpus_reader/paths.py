@@ -1,0 +1,165 @@
+"""Project a caller-authorized catalogue into qualified claim and participant paths.
+
+The journal is internal. This projection only returns native IDs independently
+present in the catalogue. No generated IDs, persisted decisions or graph edits.
+"""
+
+from collections import defaultdict
+from collections.abc import Mapping
+
+from .role_graph import RoleGraph
+
+_CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
+
+
+def _pin(meta):
+    if len(meta.scope) > 1 or not meta.evidence_ref_ids:
+        return None
+    scope = None
+    if meta.scope:
+        axis = meta.scope[0]
+        if axis.axis != "dungeonbuddy.scope:campaign" or not axis.value:
+            return None
+        scope = axis.value
+    return (
+        scope,
+        tuple(sorted(meta.evidence_ref_ids)),
+        meta.claim_mode,
+        meta.epistemic_basis,
+    )
+
+
+def _entries(assertions):
+    summaries = defaultdict(list)
+    names = set()
+    edges = set()
+    for a in assertions:
+        m = a.metadata
+        pin = _pin(m)
+        if pin is None:
+            continue
+        for extension in m.domain_metadata:
+            p = extension.payload
+            if extension.schema_term != _CONTEXT or not isinstance(p, Mapping):
+                continue
+            subject = a.subject_entity_id
+            if p.get("schema") == "dmb_corpus_claim_v1":
+                if a.predicate == "dnd5e:summary" and a.value.kind == "literal":
+                    summaries[subject].append((pin, p))
+                continue
+            if p.get("schema") != "dmb_corpus_topology_v1":
+                continue
+            role, index = p.get("role"), p.get("index")
+            if not isinstance(role, str) or type(index) is not int:
+                continue
+            if (
+                p.get("kind") == "occurrence"
+                and a.predicate == "dnd5e:name"
+                and a.value.kind == "literal"
+                and isinstance(a.value.value, str)
+                and p.get("surface") == a.value.value
+            ):
+                names.add((subject, pin, role, index, a.value.value))
+            if (
+                p.get("kind") == "role"
+                and a.predicate == "dnd5e:associated_with"
+                and a.value.kind == "entity_ref"
+            ):
+                edges.add((subject, a.value.entity_id, pin, role, index))
+    return summaries, names, edges
+
+
+def paths(graph: RoleGraph, assertions, *, world: str, continuity=None):
+    """Use a single binding and revision. Caller checks access before and after.
+
+    Group only reviewed whole roles in the same scope. Keep evidence matches
+    as separate navigation links, never as assignments. Preserve compound
+    arguments intact and never distribute the predicate across participants.
+    """
+    summaries, names, edges = _entries(assertions)
+    claims = []
+    groups = defaultdict(list)
+    visible = {}
+    for claim, links in sorted(graph.claims.items()):
+        if len(summaries.get(claim, ())) != 1:
+            continue
+        pin, p = summaries[claim][0]
+        record = p.get("record")
+        kind = p.get("kind")
+        if not isinstance(record, Mapping) or kind not in (
+            "reference",
+            "event",
+            "link",
+        ):
+            continue
+        if kind != "reference" and (record.get("kind") != kind or not pin[0]):
+            continue
+        roles = []
+        for link in links:
+            e = link.endpoint
+            o = e.occurrence
+            role, index = o.key.role, o.key.index
+            rid = e.role_object
+            if (
+                o.world != world
+                or o.key.document != p.get("document")
+                or o.key.local_id != p.get("local_id")
+                or (o.campaign, tuple(sorted(e.evidence))) != pin[:2]
+                or (rid, pin, role, index, o.surface) not in names
+                or (claim, rid, pin, role, index) not in edges
+            ):
+                continue
+            if role == "about":
+                entities = record.get("entities")
+                if (
+                    kind != "reference"
+                    or not isinstance(entities, (list, tuple))
+                    or not 0 <= index < len(entities)
+                    or entities[index] != o.surface
+                ):
+                    continue
+            elif (
+                kind == "reference"
+                or role not in ("actor", "target", "audience", "reporter")
+                or index != 0
+                or record.get(role) != o.surface
+            ):
+                continue
+            roles.append((rid, role, index))
+            visible[rid] = link
+            if link.assignment.identity:
+                groups[link.assignment.identity].append(rid)
+        if roles:
+            claims.append(
+                dict(
+                    id=claim,
+                    kind=kind,
+                    session=p.get("session"),
+                    mode=pin[2],
+                    basis=pin[3],
+                    standing=record.get("standing"),
+                    modality=record.get("modality"),
+                    uncertainty=record.get("uncertainty"),
+                    predicate=record.get("predicate"),
+                    category=record.get("category"),
+                    roles=sorted(roles),
+                )
+            )
+    related = set()
+    for rid, match in (continuity or {}).items():
+        if rid not in visible or visible[rid].assignment.disposition != "unresolved":
+            continue
+        for support in match.support:
+            prior = visible.get(support.reviewed_role)
+            if (
+                prior
+                and prior.assignment.identity == match.identity
+                and support.evidence in prior.endpoint.evidence
+                and support.evidence in visible[rid].endpoint.evidence
+            ):
+                related.add((rid, support.reviewed_role))
+    return dict(
+        claims=claims,
+        groups=sorted(sorted(v) for v in groups.values() if len(v) > 1),
+        related=sorted(related),
+    )

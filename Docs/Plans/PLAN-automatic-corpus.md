@@ -812,3 +812,19 @@ reads, change assignments, resolve ambiguous names conclusively, transfer
 properties between statements or establish the truth of a comparison.
 Only supply passages after checking revision and visibility. The projection
 is not connected to a client or the write journal. See tests/test_corpus_continuity.py.
+
+### Qualified paths for Graph
+
+Use corpus_reader.paths.paths with an already admitted catalogue and role
+snapshot for the same authorized World, binding and revision. Pass the
+managed World ID as world. The caller still fences the read and must enforce
+access. This function has no database or model calls.
+
+A participant needs an admitted summary, occurrence name and directed edge
+with the same scope, evidence, mode and basis. The original argument surface
+and role index must agree. Group only visible reviewed role IDs. Never send
+the journal's internal anchor or a suppressed role ID. A shared passage
+remains a separate pair of role IDs. Keep predicate, standing, modality and
+uncertainty with each claim, including historical links. An event target can
+be an argument of a longer phrase. Rendering the entire predicate matters.
+A reference category describes a statement and cannot type all its subjects.
