@@ -76,3 +76,9 @@
 .pc .pc-inventory .inv-rest .inv-tools input[type=number]{width:100%}
 .pc .pc-inventory .inv-rest .inv-tools{gap:4px 12px}
 .pc .pc-inventory .inv-rest small{display:block;line-height:1.35}
+.pc-inventory .inv-benefits{margin:0;padding:2px 0 4px;border:0;min-inline-size:0}
+.pc .pc-inventory .inv-benefits button[aria-pressed=true]{background:#f4dca4;box-shadow:inset 0 0 0 1px #80481e;font-weight:600}
+.pc .pc-inventory .inv-benefits .inv-tools{gap:4px}
+.pc .pc-inventory .inv-benefits .inv-tools button{font-size:13px;padding:2px 5px}
+.pc .pc-inventory .inv-benefits .inv-tools small{flex:1 1 7rem}
+.pc .pc-inventory .inv-benefits .inv-tools span{font-size:14px}
