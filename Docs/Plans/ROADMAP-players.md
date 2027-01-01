@@ -2,29 +2,26 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
-**[Payment options](https://github.com/Drakosfire/RulesIngestion/pull/548)** ·
-Install the [worker](https://github.com/Drakosfire/RulesEngine/pull/145)
-and check each offered account against the printed sheet and class split.
-Check equal tiers separately. Keep the live restriction until selection,
-charge, retry and Undo carry the account through Combat.
+**[Selecting a slot account](../Reports/REPORT-rank-projection.md#selecting-a-slot-account)** ·
+All 30 eligible installed actions bind both sources in the mixed sheet
+tests. Verify the separate balances on the serving release. Require a
+verified choice and one debit per cast. Keep unresolved schedules held.
 
-**Editor roster** · The signed-in Elderwyld sheet opened but the full
-catalog request on Edit sheet failed twice. Read only admitted character
-names and competing classifications at a pinned World revision. Keep
-write checks intact. Verify the unsaved two-class editor before resuming
-the queued character releases.
+**[Editor roster](../Reports/REPORT-rank-projection.md#signed-in-editor-check)** ·
+Verified in the signed-in editor after narrowing the World read.
+Removing one feature affected only its own spell list. Nothing saved.
 
 **[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
 Keep independent uses and their rest clocks at the source class level
 when another class is present. Verify both sheet surfaces and Undo.
 [Alternative payments](https://github.com/Drakosfire/RulesIngestion/pull/547)
-still need a choice that includes the account and the level.
+carry the account and level together.
 
 **[Mixed class spells](../Reports/REPORT-rank-projection.md#mixed-class-spells)** ·
 Use the printed source and its own class level to check preparation.
 Use total level for proficiency and the combined schedule for ordinary
 shared slots. Check again at submit, including the accepted revision.
-Keep overlapping accounts held until the player can select one.
+Keep overlapping accounts distinct when the player selects one.
 Verify in an unsaved sheet after the serving host stabilizes.
 
 **[Independent payment](../Reports/REPORT-rank-projection.md#independent-account-ownership)** ·
