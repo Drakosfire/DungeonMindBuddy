@@ -215,3 +215,56 @@ it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing w
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
 });
+
+it.each(['switch','finish','previous','incomplete'])('links choices to installed attacks · %s',async path=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  const first=card.actions[0];
+  const second={...first,key:'lash',title:'Whip',bonus:5,distances:{melee:[10]},
+    damage:{kind:'Cold',fixed:3}};
+  const combination={key:'pair',title:'Flurry',cost:first.cost,page:301,count:2,options:[first.key,second.key]};
+  const value={...menu,actors:[{...card,actions:path==='incomplete'?[first]:[first,second],combinations:[combination]}],
+    ...(path==='previous'?{release:'b'.repeat(64),previous:{[pin.release]:[first.key,second.key]}}:{})};
+  const send=vi.fn()
+    .mockResolvedValueOnce({status:'ask',request:'a',decision:{kind:'attack',pools:[{dice:1,sides:20}]}})
+    .mockResolvedValueOnce({status:'ask',request:'b',decision:{kind:'next',remaining:1,
+      results:[{target:victim.id,hit:false,hp:null}]}})
+    .mockResolvedValueOnce({status:'saved'});
+  const casting={send,key:'test',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  render(<CombatRosterWorkspace draft={draft} rules={{...rules,value}} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>);
+  fireEvent.click(screen.getByText('Open'));
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  if(path==='previous'||path==='incomplete'){
+    expect(screen.queryByText(/Flurry/)).toBeNull();
+    return;
+  }
+  fireEvent.click(screen.getByLabelText('Flurry · Sling'));
+  const modal=within(screen.getByRole('dialog',{name:'Flurry'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.click(modal.getByLabelText(/Long range/));
+  fireEvent.change(modal.getByLabelText('Cold defense'),{target:{value:'resistance'}});
+  fireEvent.click(modal.getByText(/Enter roll/));
+  fireEvent.change(await modal.findByLabelText(/d20/),{target:{value:2}});
+  fireEvent.click(modal.getByText(/Resolve/));
+  await modal.findByText(/Attack 2 of 2/);
+  modal.getByText(/1 · Sling · Scout · Miss/);
+  fireEvent.click(modal.getByText('Whip'));
+  modal.getByText(/\+5 to hit · 3 Cold/);
+  modal.getByText(/Reach 10 ft/);
+  expect(modal.queryByLabelText(/Long range/)).toBeNull();
+  expect((modal.getByLabelText('Cold defense') as HTMLSelectElement).disabled).toBe(true);
+  if(path==='finish'){
+    fireEvent.click(modal.getByText('Finish after 1'));
+    expect(send.mock.calls[2][0]).toEqual({...send.mock.calls[1][0],finish:true});
+  }else{
+    fireEvent.click(modal.getByText(/Enter roll/));
+    const defense={Force:'normal',Cold:'resistance'};
+    expect(send.mock.calls[2][0]).toMatchObject({strike:'pair',child:'lash',mode:'melee',target:victim.id,
+      defense,long_range:false,prior:[{child:'watch',mode:'ranged',defense,long_range:true,answers:[{request:'a',value:[2]}]}]});
+  }
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+});

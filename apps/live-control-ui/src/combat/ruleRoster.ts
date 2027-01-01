@@ -14,12 +14,14 @@ export type Attack = {
   repeat?:{count:number;title:string};
   damage:Damage | {components: Damage[]};
 };
+export type Combination = Pick<Attack,'key'|'title'|'page'|'cost'> & {count:number;options:string[]};
 export type Creature = {
+  combinations?:Combination[];
   definition:string;title:string;page:number;ac:number;hp:number;actions:Attack[];
 };
 export type Roster = {status:'roster';release:string;actors:Creature[];previous?:Record<string,string[]>};
 export type Use = {
-  target:string;mode:Delivery;
+  child?:string;target:string;mode:Delivery;
   defense:string|Record<string,string>;roll:string;long_range:boolean;
   answers:{request:string;value:number[]|'average'}[];
 };
