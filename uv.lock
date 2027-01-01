@@ -386,7 +386,7 @@ wheels = [
 [[package]]
 name = "dungeonmind"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=d14572844babf9c20d8483e2b2862ea2e90eb3a6#d14572844babf9c20d8483e2b2862ea2e90eb3a6" }
+source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=21b6ca7e70c1b5d0477a714d3efdc8fa2be7a0eb#21b6ca7e70c1b5d0477a714d3efdc8fa2be7a0eb" }
 dependencies = [
     { name = "cryptography" },
     { name = "pydantic" },
@@ -447,7 +447,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "blake3", specifier = ">=0.3.3" },
     { name = "certifi" },
-    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=d14572844babf9c20d8483e2b2862ea2e90eb3a6" },
+    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=21b6ca7e70c1b5d0477a714d3efdc8fa2be7a0eb" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=b067d1f6895d36912202f2b18e9784f556538836" },
     { name = "httpx", specifier = ">=0.27.0" },

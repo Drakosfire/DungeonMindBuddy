@@ -813,6 +813,80 @@ def _revalidate_compact_graph(bound, principal, conditional) -> str | None:
     return phase
 
 
+def recent_connections(request: NativeGraphExplorerWorldRequest, principal: NativeGraphPrincipal):
+    """Build a short startup sample from current admitted relationships."""
+    from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres.record_facts import (
+        RecentRecordRelationshipQuery,
+        read_visible_recent_record_relationships,
+    )
+
+    from . import native_graph_record_admission as admission
+
+    _require_gm(principal)
+    if principal.auth_method == "hosted_guest":
+        raise NativeGraphExplorerError("recent_connections_forbidden", "World owner access is required.", 403)
+    bound, support = _authorized_binding(request.managed_world_id, principal, include_graph_support=True)
+    if support is None:
+        return None
+    context = admission.record_name_scope(bound, principal)
+    if context is None:
+        return None
+    query = RecentRecordRelationshipQuery(8, frozenset({"dnd5e:name"}))
+
+    def authorize(_conn, selected, projection):
+        _assert_binding(bound, principal, authorize_after_read=True)
+        return selected == query and projection == context.projection
+
+    try:
+        result = read_visible_recent_record_relationships(
+            context.database,
+            query=query,
+            request=context.projection,
+            domain_contract=context.domain,
+            semantic_profile=context.profile,
+            domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=authorize,
+        )
+    except KnowledgeStaleParentRevisionError as exc:
+        raise NativeGraphExplorerError(
+            "stale_revision", "The Graph changed while opening. Try again.", 409,
+        ) from exc
+    if result is None or not result.relationships:
+        return None
+    head = context.head
+    if (
+        result.head != head
+        or admission._active_head(context.database, bound, principal) != head
+        or _assert_binding(bound, principal, authorize_after_read=True, include_graph_support=True) != support
+    ):
+        raise NativeGraphExplorerError("stale_revision", "The Graph changed while opening. Try again.", 409)
+
+    names = defaultdict(set)
+    for claim in result.details:
+        if claim.value.kind == "literal" and isinstance(claim.value.value, str):
+            names[claim.subject_entity_id].add(claim.value.value)
+
+    def endpoint(key):
+        return {"id": key, "label": _display_name(key, names[key])}
+
+    return {
+        "scope": InspectionPin(
+            managed_world_id=request.managed_world_id, native_world_id=head.space_id,
+            binding_version=bound["binding_version"], revision_id=head.revision_id,
+        ).model_dump(mode="json"),
+        "connections": [
+            {
+                "id": claim.assertion_id, "predicate": _edge_label(claim.predicate),
+                "source": endpoint(claim.subject_entity_id), "target": endpoint(claim.value.entity_id),
+            }
+            for claim in result.relationships
+        ],
+    }
+
+
 def find_objects(
     request: NativeGraphExplorerFindRequest, principal: NativeGraphPrincipal,
 ) -> dict[str, Any]:
