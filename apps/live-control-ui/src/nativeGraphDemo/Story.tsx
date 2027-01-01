@@ -39,10 +39,13 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
   const matches=(s:Chapter,id:string)=>{
     const c=claims.get(id)!;
     const label=s.positions[id].scene.toLowerCase();
-    return related(id) && label.includes(location) && (!needle ||
+    return related(id) && (!needle ||
       [names.get(id),label,c.predicate,...c.roles.map(([rid])=>names.get(rid))].join(" ").toLowerCase().includes(needle));
   };
-  const filtered=sessions.filter(s=>Object.keys(s.positions).some(id=>matches(s,id)));
+  const inPlace=(s:Chapter,g:Segment)=>!location||g.members.some(id=>s.positions[id].scene.toLowerCase().includes(location));
+  const visible=(s:Chapter,g:Segment)=>inPlace(s,g)&&g.members.some(id=>matches(s,id));
+  const filtered=sessions.filter(s=>s.segments.some(g=>visible(s,g))||
+    s.links.some(l=>matches(s,l.id)&&(!location||s.positions[l.id].scene.toLowerCase().includes(location))));
   const current=filtered.find(s=>chapterKey(s)===choice)??filtered[0];
   const campaigns=unique(filtered.map(s=>s.campaign));
   function clear(){
@@ -77,6 +80,19 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
       <details key={ids[0]} open={ids.includes(target)||undefined}><summary>Attacks and attempts · {ids.length}</summary><ol>{ids.map(claim)}</ol></details>
       : <ol key={ids[0]}>{ids.map(claim)}</ol>);
   }
+  function adjacent(s:Chapter,g:Section){
+    if(g.activity!=="combat")return null;
+    return sessions.filter(t=>t.campaign===s.campaign&&Math.abs(t.session-s.session)===1).map(t=>{
+      const [a,b]=t.session<s.session?[t,s]:[s,t];
+      const last=a.segments.filter(x=>x.activity==="combat").at(-1);
+      const first=b.segments.slice(0,3).find(x=>x.activity==="combat");
+      if(!last||!first||(s===a?last:first).id!==g.id)return null;
+      const link=b.links.find(l=>l.now.some(id=>first.members.includes(id))&&l.earlier.some(id=>last.members.includes(id)));
+      if(!link)return null;
+      const dest=(t===a?link.earlier:link.now).find(id=>(t===a?last:first).members.includes(id))!;
+      return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · shared evidence</button>;
+    });
+  }
   function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
     const actors=participants([...g.actions,...g.members]);
@@ -88,19 +104,20 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {preview && <span className="story-preview">{claims.get(preview)?.standing} · {names.get(preview)}</span>}
+        {preview && <span className="story-preview">{names.get(preview)}</span>}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
         next={active||sourceOrder?undefined:sections[sections.indexOf(g)+1]} names={names} save={edits.save}/>}
+      {adjacent(s,g)}
       {sequence(g)}
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
     </details>;
   }
   const edits=useSceneEdits(current,scope);
-  const sections=edits.sections.filter(g=>g.members.some(id=>matches(current,id)))??[];
+  const sections=edits.sections.filter(g=>visible(current,g))??[];
   if(sourceOrder && current) sections.sort((a,b)=>(current.positions[a.members[0]].line??Infinity)-(current.positions[b.members[0]].line??Infinity));
-  const links=current?.links.filter(l=>matches(current,l.id)||l.now.some(id=>matches(current,id)))??[];
+  const links=current?.links.filter(l=>(matches(current,l.id)&&(!location||current.positions[l.id].scene.toLowerCase().includes(location)))||l.now.some(id=>sections.some(g=>g.members.includes(id))))??[];
   const active=Boolean(person||location||needle);
   const index=filtered.indexOf(current);
   return <>
@@ -131,8 +148,10 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
           <summary>Earlier evidence · {links.length} links</summary>
           <p>Shared passages show context. They do not establish causality or identity.</p>
           {links.map(l=><div key={l.id}><ol>{claim(l.id)}</ol>
-            <div className="story-tools">{unique(l.earlier.map(id=>String(where.get(id)!.session))).map(n=>
-              <button key={n} onClick={()=>go(l.earlier.find(id=>String(where.get(id)!.session)===n)!)}>Session {n} ↗</button>)}</div>
+            <div className="story-tools">{unique(l.earlier).map(id=>{
+              const witness=where.get(id)!;
+              return <button key={id} onClick={()=>go(id)}>{campaignName(witness.campaign)} · Session {witness.session} · {names.get(id)} ↗</button>;
+            })}</div>
           </div>)}
         </details>}
       </>}
