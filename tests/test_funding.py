@@ -449,6 +449,7 @@ def test_activation_dependencies_and_unknown_balances():
         ("Unknown 1", "Forest Gnome", set()),
         ("Fighter 4", "Human", {"fighter_second_wind_uses"}),
         ("Rogue 1", "Orc", {"orc_adrenaline_rush"}),
+        ("Warlock 5", "Human", {"pact_magic:3"}),
     ],
 )
 def test_unrecognized_track_preserves_both_sheet_surfaces(
@@ -556,7 +557,12 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
     ]
     grants = f.sources(stats, pair)
     key = "pact_magic:1"
-    state = (grants, "a" * 64, {key: (9, 0), "background_acolyte": (3, 1)})
+    state = (
+        grants,
+        "a" * 64,
+        {key: (9, 0), "background_acolyte": (3, 1)},
+        f._account(stats),
+    )
     (route,) = [r for r in f.project(*state)["routes"] if r["pool"] == key]
     assert not route["ready"]
     after = apply(saved, stats, state, occurrence="finish_short_rest")
@@ -568,3 +574,74 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
     )
     state[2][key] = (10, 1)
     assert any(r["ready"] and r["pool"] == key for r in f.project(*state)["routes"])
+
+
+@pytest.mark.parametrize("event", ["finish_short_rest", "finish_long_rest"])
+def test_independent_recovery_over_all_local_levels(monkeypatch, event):
+    from types import SimpleNamespace
+
+    conn = SimpleNamespace(execute=lambda *_: None)
+    for level in range(1, 21):
+        saved, stats, base = ranked(f"Warlock {level}", level)
+        independent = f._account(stats)
+        key = independent.key
+        assert f.physical(key) == "pact"
+        state = (*base, independent)
+        state[2][key] = (19, None)
+        view = f.project(*state)
+        assert not view["routes"] and view["accounts"][key]["left"] is None
+        assert view["accounts"][key]["tier"] == independent.terms.tier
+        after = apply(saved, stats, state, occurrence=event)
+        (receipt,) = after.draft.pools
+        assert (
+            receipt.pool,
+            receipt.sequence,
+            receipt.remaining,
+            receipt.operation,
+        ) == ("pact", 20, independent.terms.capacity, "rest")
+        assert after.draft.funding_history[-1].sources == ["warlock"]
+        monkeypatch.setattr(
+            f.paid_slots, "latest_balance", lambda *_: (20, receipt.remaining)
+        )
+        restored = after.draft.model_copy(deep=True)
+        f.undo(conn, after, after.draft.last_cast.cast, restored)
+        assert restored.pools[0].unrecorded and restored.pools[0].sequence == 21
+        state[2][key] = (20, receipt.remaining)
+        with pytest.raises(Conflict):
+            apply(saved, stats, state, occurrence=event, token=view["token"])
+
+
+def test_independent_account_only_accepts_witnessed_actions():
+    saved, stats, base = ranked("Warlock 3", 3)
+    independent = f._account(stats)
+    key = independent.key
+    state = (*base, independent)
+    state[2][key] = (7, 0)
+    assert (
+        apply(saved, stats, state, correct=key, remaining=1).draft.pools[0].pool
+        == "pact"
+    )
+    for args in [
+        dict(occurrence="unrelated"),
+        dict(occurrence="finish_short_rest", face=3),
+        dict(correct=key, remaining=3),
+        dict(correct="slot:2", remaining=1),
+        dict(choice="a" * 64),
+    ]:
+        with pytest.raises(Conflict):
+            apply(saved, stats, state, **args)
+    assert not f._account(dict(classes="Warlock 3 / Bard 2", level=5))
+    assert not f._account(dict(classes="Warlock 3", level=4))
+
+
+def test_one_rest_updates_only_matching_grants():
+    saved, stats, base = ranked("Warlock 5", 5, "Orc", left=0)
+    independent = f._account(stats)
+    state = (*base, independent)
+    state[2][independent.key] = (9, 1)
+    for event in ["finish_short_rest", "finish_long_rest"]:
+        after = apply(saved, stats, state, occurrence=event)
+        balances = {r.pool: r.remaining for r in after.draft.pools}
+        assert balances["pact"] == 2
+        terms = f.project(*state)["accounts"]["orc_adrenaline_rush"]
+        assert ("orc_adrenaline_rush" in balances) == (event in terms["recover"])

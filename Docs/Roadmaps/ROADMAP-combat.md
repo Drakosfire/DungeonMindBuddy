@@ -4,8 +4,8 @@
 
 **[Independent payment](../Reports/REPORT-rank-projection.md#independent-account-ownership)** ·
 Bind paid spells and earlier selection grants to the same account.
-Keep historical tier balances separate. Show the current balance and
-support recovery at later ranks next. Signed-in checks await stable
+Keep historical tier balances separate. The shared sheet now shows the balance and
+supports recovery through rank 20 in local tests. Signed-in checks await stable
 roster access.
 
 **[Ordinary class spells](../Reports/REPORT-rank-projection.md#ordinary-class-occurrences)** ·

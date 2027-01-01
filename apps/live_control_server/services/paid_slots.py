@@ -58,6 +58,7 @@ def balances(conn, pin, caps, account=None):
         )
         rows.append(
             {
+                **({"label": rank_account.label(account)} if account else {}),
                 "level": tier,
                 "capacity": capacity,
                 "pool": pool,
@@ -121,6 +122,10 @@ def apply(saved, pin, attempt, rows, grant):
         return updated
     if attempt.slot is not None and attempt.sequences is None:
         raise Conflict("Choose a current slot.")
+    # A correction above uses the actual previous receipt. Inspection and
+    # casting see only balances valid for this revision, as on the sheet.
+    for row in rows:
+        row["remaining"] = rank_account.observed(row["remaining"], row["capacity"])
     grant["occurrence"] = digest([grant["occurrence"], rows])
     grant["remaining"] = {
         str(r["level"]): r["remaining"]

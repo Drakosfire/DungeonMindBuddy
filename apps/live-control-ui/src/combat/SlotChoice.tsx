@@ -1,6 +1,6 @@
 import {useState} from 'react';
 
-export type Pool = {level:number;capacity:number;remaining:number|null;sequence:number};
+export type Pool = {label?:string;level:number;capacity:number;remaining:number|null;sequence:number};
 type Props = {
   pools: Pool[];
   options: number[];
@@ -17,7 +17,9 @@ export function SlotChoice({pools,options,reason,choose,save}:Props){
   const available=options.filter(n=>pools.some(p=>p.level===n&&p.remaining));
   const dirty=pools.some(p=>counts[p.level]!==p.remaining);
   const valid=pools.every(p=>counts[p.level]!==null&&counts[p.level]!<=p.capacity);
+  const label=pools[0]?.label;
   return <>
+    {label&&<div><small>{label}</small></div>}
     {reason&&reason!=='slots'&&<p role="status">{reason==='turn limit'?'Already spent a slot this turn.':reason.endsWith(".")?reason:`Check ${reason}.`}</p>}
     {available.length>0&&<div className="cast-levels">
       {pools.filter(p=>available.includes(p.level)).map(p=>
@@ -38,7 +40,8 @@ export function SlotChoice({pools,options,reason,choose,save}:Props){
       </div>)}
       <small>Shared across encounters. Check through the last available slot.</small>
       <button type="button" disabled={!dirty||!valid} onClick={()=>save(counts as Record<string,number>)}>Save counts</button>
-      <button type="button" onClick={()=>setCounts(Object.fromEntries(pools.map(p=>[p.level,p.capacity])))}>Long rest · fill</button>
+      {label?<small>Record a rest under Uses &amp; recovery.</small>:
+        <button type="button" onClick={()=>setCounts(Object.fromEntries(pools.map(p=>[p.level,p.capacity])))}>Long rest · fill</button>}
     </details>
   </>;
 }
