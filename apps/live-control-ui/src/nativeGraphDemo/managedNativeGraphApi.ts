@@ -415,7 +415,8 @@ export function createManagedNativeGraphApi(
   }
 
   async function readRetainedGraph(
-    init: RequestInit, startedGeneration: number, stillCurrent: () => boolean,
+    init: Omit<RequestInit, "headers"> & { headers: Record<string, string> },
+    startedGeneration: number, stillCurrent: () => boolean,
   ) {
     const controller = new AbortController();
     const signal = AbortSignal.any([
@@ -423,11 +424,10 @@ export function createManagedNativeGraphApi(
       AbortSignal.timeout(RETAINED_RECOVERY_TIMEOUT_MS),
       ...(init.signal ? [init.signal] : []),
     ]);
-    const headers = new Headers(init.headers);
-    // If the lost response was a newer revision, the server may already hold
-    // its bytes. Ask for the current retained projection rather than the old proof.
-    headers.set("X-Buddy-Graph-Projection", "1");
-    headers.delete(REVALIDATION_HEADER);
+    // If the lost response was a newer revision, ask for its retained bytes
+    // rather than the old proof. Preserve Content-Type casing for the transport.
+    const headers: Record<string, string> = { ...init.headers, "X-Buddy-Graph-Projection": "1" };
+    delete headers[REVALIDATION_HEADER];
     const probe = {
       ...init,
       headers,
@@ -738,7 +738,7 @@ export function createManagedNativeGraphApi(
       const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
       const accessGeneration = currentRequested && options.recoverInterruptedOverview
         ? getNativeGraphAccessGeneration() : null;
-      const init: RequestInit = {
+      const init: Omit<RequestInit, "headers"> & { headers: Record<string, string> } = {
         method: "POST",
         headers: {
           Accept: "application/json",

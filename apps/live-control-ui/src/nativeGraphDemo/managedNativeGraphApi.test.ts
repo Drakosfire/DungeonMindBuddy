@@ -89,6 +89,33 @@ describe("managed native graph API", () => {
     }
   });
 
+  it("sends a single JSON content type through hosted transport when recovering Graph", async () => {
+    const { authenticatedApiFetch } = await import("../api/liveTransport");
+    vi.stubGlobal("window", { location: new URL("https://buddy.example/"), document: window.document });
+    vi.useFakeTimers();
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(response(envelope()));
+    try {
+      const { api } = createManagedNativeGraphApi("managed-a", {
+        fetcher: async (path, init) => (await authenticatedApiFetch(String(path), init)).response,
+        recoverInterruptedOverview: true,
+      });
+
+      const checked = expect(api.readGraph()).resolves.toMatchObject(nativeGraph);
+      await vi.advanceTimersByTimeAsync(300);
+      await checked;
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const recovery = fetch.mock.calls[1]?.[1];
+      expect(new Headers(recovery?.headers).get("content-type")).toBe("application/json");
+      expect(JSON.parse(String(recovery?.body))).toMatchObject({ retained_only: true });
+    } finally {
+      fetch.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("recovers the newest retained display after losing an update to an older canvas", async () => {
     vi.useFakeTimers();
     try {
