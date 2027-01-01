@@ -86,6 +86,10 @@ def previous_actions(data):
         )
         if index:
             prior["previous"] = data["previous"][:index]
+        # Earlier releases predate target evidence. Newer ones pin the
+        # matching subset of subjects alongside their action grants.
+        if digest(prior) != entry["release"]:
+            prior["subjects"] = {k: data["subjects"][k] for k in actors}
         if digest(prior) != entry["release"] or entry["release"] in history:
             raise ValueError("Creature release changed")
         history[entry["release"]] = actions
@@ -277,7 +281,7 @@ def observation(saved, src, dst, x, options, equipment):
         target=x.target,
         observed=dict(
             mode=x.mode,
-            feet=posture.bind(saved, dst, x, profile, b, bounds),
+            feet=posture.bind(saved, dst, x, options, b, bounds),
             eligible=True,
             advantage=x.roll == "advantage",
             disadvantage=x.roll == "disadvantage",
@@ -365,7 +369,10 @@ def resolve(saved, x, equipment):
     )
     if count > 1:
         facts.update(uses=uses, finish=x.finish)
+        posture.bind_followups(release, facts, options, [*x.prior, x], data)
     else:
+        if x.close is not None and "posture" not in states[x.target]:
+            raise Conflict("Check the current reach and posture.")
         facts.update(uses[0])
     result = attack_worker.ask(dict(owned_attack=dict(release=release, query=facts)))
     if result.get("status") == "ask":
@@ -393,6 +400,11 @@ def resolve(saved, x, equipment):
                         target=s["target"],
                         hit=bool(s.get("impact")),
                         hp=s.get("after", {}).get("state", {}).get("hp"),
+                        **(
+                            {"posture": s["after"]["posture"]}
+                            if s.get("after", {}).get("posture")
+                            else {}
+                        ),
                     )
                     for s in strikes
                 ],
@@ -423,10 +435,12 @@ def resolve(saved, x, equipment):
         receipt=digest([result, outcomes if count > 1 else outcomes[0]]),
         ended=[],
     )
+    grants = {}
     for strike in strikes:
         target = strike["target"]
         life = strike.get("impact", {}).get("life", {})
         if life.get("dead") or life.get("prone"):
+            grants.pop(target, None)
             # The life transition owns its own row markers.
             receipt["ended"].extend(
                 e.id
@@ -434,9 +448,14 @@ def resolve(saved, x, equipment):
                 if target in e.target_ids and e.standard and e.standard.origin_action
             )
         elif "grant" in strike:
-            if count != 1 or "standard" in receipt:
-                raise Conflict("Resolve this combination at the table.")
-            receipt["standard"] = posture.consequence(data, x.strike, strike)
+            origin = strike.get("child") or offer.get("sequence", {}).get(
+                "child", x.strike
+            )
+            if target in grants:
+                raise Conflict("Check the repeated posture effect.")
+            grants[target] = posture.consequence(data, origin, strike)
+    if grants:
+        receipt["attack_effects"] = list(grants.values())
     updated = cast_commit.change(saved, x, receipt)
     turn.commit(updated, "ordinary")
     return updated

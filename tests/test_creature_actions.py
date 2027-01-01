@@ -240,7 +240,8 @@ def test_previous_creature_keeps_its_grants_without_gaining_actions():
     card = next(a for a in menu["actors"] if a["title"] == "Priest Acolyte")
     saved = encounter(card)
     row = saved.draft.entities[0]
-    prior, second, third, fourth = menu["previous"]
+    prior, second, third, fourth, fifth = menu["previous"]
+    assert len(menu["previous"][fifth]) == 345
     assert len(menu["previous"][fourth]) == 327
     assert len(menu["previous"][third]) == 313
     assert len(menu["previous"][second]) == 265
@@ -326,6 +327,8 @@ def test_every_repeated_action_one_debit_and_whole_undo():
             saved = encounter(card)
             count = action["repeat"]["count"]
             x = attempt(action, next(iter(action["distances"])))
+            if "on_hit" in action:
+                x = x.model_copy(update=dict(property_value="Medium", immune=False))
             for i in range(count):
                 x = answer(x, c.resolve(saved, x, None), [1])
                 result = c.resolve(saved, x, None)
@@ -338,7 +341,7 @@ def test_every_repeated_action_one_debit_and_whole_undo():
             after = saved.model_copy(update=dict(revision=2, draft=result))
             assert c.cast_commit.undo(after, x.cast).expenditures[0].voided
             total += 1
-    assert total == 48
+    assert total == 50
 
 
 @worker
@@ -437,17 +440,26 @@ def test_each_order_replays_chosen_profiles_and_undo():
                 x = attempt(order[0], next(iter(order[0]["distances"]))).model_copy(
                     update=dict(strike=parent["key"], defense=defenses)
                 )
+                if any("on_hit" in child for child in children):
+                    x = x.model_copy(update=dict(property_value="Medium", immune=False))
+                down = False
                 for i, action in enumerate(order):
                     if i:
                         x = following(x)
                     x = x.model_copy(
                         update=dict(
-                            child=action["key"], mode=next(iter(action["distances"]))
+                            child=action["key"],
+                            mode=next(iter(action["distances"])),
+                            close=True
+                            if down and next(iter(action["distances"].values()))[0] > 5
+                            else None,
                         )
                     )
                     ask = c.resolve(saved, x, None)
                     assert ask["decision"]["modifier"] == action["bonus"]
-                    x = answer(x, ask, [18])
+                    assert ask["decision"]["pools"][0]["dice"] == (2 if down else 1)
+                    x = answer(x, ask, [18, 18] if down else [18])
+                    down = down or "on_hit" in action
                     result = c.resolve(saved, x, None)
                     damage = action["damage"]
                     for part in damage.get("components", [damage]):
@@ -471,7 +483,7 @@ def test_each_order_replays_chosen_profiles_and_undo():
                     c.cast_commit.undo(after, x.cast).entities == saved.draft.entities
                 )
                 total += 1
-    assert total == 72
+    assert total == 88
 
 
 @worker
