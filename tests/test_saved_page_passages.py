@@ -465,6 +465,77 @@ def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(
     assert calls[-1] == (300, changed)
 
 
+
+def test_admit_load_rejects_stale_retained_binding_before_opening_source(monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from graph_memory.ingestion.native_recap_source import KEY, Record
+    from apps.live_control_server.services import native_recap_source_admission as service
+
+    created = datetime(2026, 10, 30, tzinfo=UTC)
+    record = Record(
+        managed_world_id="recap-world", native_world_id="recap-native",
+        binding_version=1, campaign_id="recap-campaign", session_id="session-8",
+        app_source_artifact_id="artifact:recap:v2:" + "a" * 64,
+        app_source_revision_id="00000000-0000-0000-0000-000000000001",
+        app_body_sha256="b" * 64, created_by="test",
+        created_authority_basis="committed_page", created_at=created,
+    )
+    run = SimpleNamespace(
+        run_id=record.run_id, profile_id=service.PROFILE, components=[],
+        source_artifact_id=record.app_source_artifact_id, campaign_id=record.campaign_id,
+        session_id=record.session_id, lineage={KEY: record.model_dump(mode="json")},
+    )
+    opened = []
+
+    def selected_source(selection, _context, _session):
+        opened.append(selection)
+        return SimpleNamespace(created_at=created)
+
+    monkeypatch.setattr(service.ingest, "get_extraction_run", lambda _: run)
+    monkeypatch.setattr(service, "_selected_source", selected_source)
+    args = (run.run_id, record.managed_world_id, record.campaign_id, 8)
+    with pytest.raises(service.RetainedRecapBindingMismatch) as error:
+        service._load(*args, expected_binding_version=2)
+    assert error.value.code == "native_recap_source_input_changed"
+    assert not opened
+
+    _, current, _ = service._load(*args, expected_binding_version=1)
+    assert current == record
+    assert len(opened) == 1
+
+def test_background_search_slow_retries_for_proven_stale_recap_only(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import page_search_backfill as search
+
+    now = 0
+    old = SimpleNamespace(generation=1, version=1, recap_session=8, binding_recheck=True)
+    changed = SimpleNamespace(generation=1, version=2, recap_session=8, binding_recheck=True)
+    fresh = SimpleNamespace(generation=2, version=2, recap_session=8, binding_recheck=False)
+    calls = []
+
+    def publish(_root, work, *, authorize_world):
+        calls.append((now, work))
+        if work == old or (work == fresh and now == 0):
+            raise search.RetainedRecapBindingMismatch()
+        return True
+
+    monkeypatch.setattr(search, "publish_pending_recap", publish)
+    monkeypatch.setattr(search, "monotonic", lambda: now)
+    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    assert not attempt(old)
+    assert not attempt(fresh)
+    now = 15
+    assert attempt(fresh)
+    now = 599
+    assert not attempt(old)
+    assert [t for t, work in calls if work == old] == [0]
+    now = 600
+    assert not attempt(old)
+    assert [t for t, work in calls if work == old] == [0, 600]
+    assert attempt(changed)
+
+
 def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     import asyncio
     from contextlib import nullcontext
