@@ -197,7 +197,7 @@ export function SpellChoices({world,catalog,sheet,set,mark,priorRecord}:{
           previous.milestones?.[key]?.level===original?.rank?previous.selection?.[key]:undefined;
         const before=original&&oldSource&&witness(priorRecord?.sheet.feature_choices,oldSource,original);
         const after=prior&&source&&witness(sheet.feature_choices,source,prior);
-        const retained=before&&after&&JSON.stringify(before)===JSON.stringify(after)?{before,after}:undefined;
+        const retained=before&&after&&JSON.stringify(before.picks)===JSON.stringify(after.picks)?{before,after}:undefined;
         const ordinary=!source?.benefits?.length&&(!priorRecord?.sheet.feature_choices||
           (oldSource&&!oldSource.benefits?.length&&original?.cantrips.length===oldSource.cantrips));
         return <div key={key} className="pc-row">

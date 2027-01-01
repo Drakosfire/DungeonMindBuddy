@@ -2410,7 +2410,9 @@ it("checks only a verified retained grant and sends only the local choices",asyn
   const source={ceiling:1,prepared:1,cantrips:2,options:[],benefits:[{
     group:"path",option:"reader",label:"Reader",amount:1,
     check:{axis:"wit",modifier:"bonus",minimum:1,skills:["Lore"],bonus:2}}]};
-  const saved={...records[0],sheet:{...sheet,level:1,classes:"Pilot 1",spell_rosters:{pilot:before}},
+  const previous="2".repeat(64);
+  const saved={...records[0],sheet:{...sheet,level:1,classes:"Pilot 1",spell_rosters:{pilot:before},
+    feature_choices:{...features,program:previous}},
     progression:{total:1,bonus:2,selection:{pilot:source},milestones:{pilot:{level:1,pending:false,entries:[]}}}};
   const read=vi.spyOn(client,"api").mockClear()
     .mockResolvedValueOnce(Response.json({program,sources:{pilot:{...source,rank:2,cantrips:3,book:false}}}))
@@ -2435,5 +2437,5 @@ it("checks only a verified retained grant and sends only the local choices",asyn
   fireEvent.click(screen.getByText(label));
   expect(await screen.findByText("Cantrips · 1 replaced, 1 allowed · 1 new")).toBeVisible();
   const local={program,picks:{path:["reader"]}};
-  expect(JSON.parse(String(read.mock.calls[1][2]?.body)).retained).toEqual({before:local,after:local});
+  expect(JSON.parse(String(read.mock.calls[1][2]?.body)).retained).toEqual({before:{...local,program:previous},after:local});
 });
