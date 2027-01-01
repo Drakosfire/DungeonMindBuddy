@@ -387,6 +387,52 @@ def decode_sheet(raw: bytes, binary: bool):
     return body, base64.b64decode(body.pdf, validate=True)
 
 
+def current_character(scope, version, principal, pc_id):
+    """Read the selected character's admitted classifications afresh for a save.
+
+    The picker and inventory display caches are never authority. Hosts
+    without a pinned record reader still require the full graph check.
+    """
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        HostedOwnerGraphPrincipal,
+    )
+    from apps.live_control_server.services.player_inventory import display
+
+    if isinstance(principal, HostedOwnerGraphPrincipal):
+        try:
+            graph._require_gm(principal)
+            base = display._base(scope, version, principal)
+            if base is not None:
+                classification = "dnd5e:classification"
+                query = display.RecordFactQuery(
+                    predicates=frozenset(),
+                    term_predicate=classification,
+                    terms=frozenset(),
+                    details=frozenset({classification}),
+                    subjects=frozenset({pc_id}),
+                    scope_axis=display.inventory_query().scope_axis,
+                )
+                _, rows, _ = display._read_facts(
+                    base, query, stale="World changed. Reopen Players."
+                )
+                if display._base(scope, version, principal) != base:
+                    raise HTTPException(409, "World changed. Reopen Players.")
+                return {
+                    row.value.term
+                    for row in rows
+                    if row.subject_entity_id == pc_id
+                    and row.predicate == classification
+                    and row.value.kind == "term_ref"
+                } == {"dnd5e:player_character"}
+        except (HTTPException, graph.NativeGraphExplorerError):
+            raise
+        except Exception:
+            raise HTTPException(503, "Unable to verify this World character.") from None
+    return any(
+        pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]
+    )
+
+
 def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
@@ -421,9 +467,7 @@ def save(request, world_id, raw, binary=False):
             raise HTTPException(422, "Remove null characters from the sheet.")
         with store.reserve(scope, body.operation_id, sha256(canonical.encode()).hexdigest()):
             pc_id = body.pc_id or create(scope, principal, body)
-            if not any(
-                pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]
-            ):
+            if not current_character(scope, version, principal, pc_id):
                 raise HTTPException(409, "Select a current player character in this World.")
             check(request, scope, version)
             return store.append(
