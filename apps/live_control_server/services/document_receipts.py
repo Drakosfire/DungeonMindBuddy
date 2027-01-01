@@ -1,11 +1,14 @@
 """Project exact document work and Build launches. No scheduling, recovery writes or Graph mutation."""
+from threading import Lock
 from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi import HTTPException
-from dungeonmind.application.vnext import EntityReadService
+from dungeonmind.application.vnext import EvidenceReadService
+from dungeonmind.infrastructure.postgres.record_assertion import open_record_assertions_if_active
 
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+from apps.live_control_server.integrations.dungeonmind.native_document_support import project_current_document_sources
 
 from application_state.errors import ApplicationStateValidationError
 from application_state.ingest import document_receipts as store
@@ -21,6 +24,9 @@ from apps.live_control_server.services.document_readiness import _validate_world
 from apps.live_control_server.services.managed_world_graph_projection import (
     WorldGraphProjectionServiceError, resolve_managed_world_binding,
 )
+
+
+_legacy_support_read = Lock()
 
 
 def publication(rows, finished):
@@ -116,12 +122,63 @@ def _work_receipt(job, run, rows, page):
     )
 
 
-def _current_support(binding, receipt, rows):
-    """Compare exact committed assertions with the current GM read, never the extraction preview."""
-    ids = {
+def _receipt_assertion_ids(rows):
+    return tuple(sorted({
         item["durable_assertion_id"] for row in rows if row["state"] == "published" and row["result"]
         for item in row["result"].get("assertion_results", [])
-    }
+    }))
+
+
+def _visible_assertions(ids, results):
+    visible = set()
+    for key, result in zip(ids, results, strict=True):
+        if (result.requested_assertion_id != key or result.completeness.status != "complete"
+                or (result.assertion is not None and result.assertion.assertion_id != key)
+                or result.available != (result.assertion is not None)):
+            raise ValueError("Receipt support result was incomplete")
+        if result.available:
+            visible.add(key)
+    return visible
+
+
+def _record_support(repo, binding, pin, ids):
+    from .native_graph_record_assertion import _project
+
+    with open_record_assertions_if_active(
+        repo.record_database, space_id=pin.native_world_id, revision_id=pin.revision_id,
+        assertion_ids=ids,
+        authorize=lambda _, space, revision, selected: (
+            (space, revision, selected) == (pin.native_world_id, pin.revision_id, ids)
+            and _binding(binding.managed_world_id) == binding
+        ),
+        project=lambda revision: _project(pin, SimpleNamespace(role="gm"), revision),
+        source_projection=project_current_document_sources,
+    ) as batch:
+        if batch is None:
+            return None
+        access = batch.support
+        if (access.space_id, access.revision_id) != (pin.native_world_id, pin.revision_id):
+            raise ValueError("Receipt support pin changed")
+        return _visible_assertions(ids, batch.results), access.source_view.epoch
+
+
+def _snapshot_support(repo, pin, ids):
+    # A retained snapshot still needs a full payload read. Bound overlap when
+    # multiple tabs poll or a browser retries an abandoned request.
+    if not _legacy_support_read.acquire(blocking=False):
+        raise RuntimeError("Snapshot support read already active")
+    try:
+        read, access, _, _ = native.read_context(
+            repo, pin.native_world_id, pin.revision_id, pin.campaign_id, scope_mode=pin.scope_mode,
+        )
+        results = EvidenceReadService().get_assertions_evidence(read, ids)
+        return _visible_assertions(ids, results), access.source_view.epoch
+    finally:
+        _legacy_support_read.release()
+
+
+def _current_support(binding, receipt, ids):
+    """Compare the receipt's exact committed assertions with the current GM read."""
     if not ids:
         return "source_eligible"
     campaign = receipt["campaign_id"]
@@ -131,18 +188,18 @@ def _current_support(binding, receipt, rows):
     try:
         repo = native.read_repository()
         head = repo.get_head(space)
-        read, access, _, _ = native.read_context(
-            repo, space, head.head_revision_id, campaign, scope_mode="campaign" if campaign else "world",
-        )
-        listing = EntityReadService().list_entities_with_support(read).listing
-        if (listing.completeness.status != "complete" or repo.get_head(space) != head
-                or repo.open_native_source_view(space).epoch != access.source_view.epoch):
+        pin = SimpleNamespace(native_world_id=space, revision_id=head.head_revision_id,
+                              campaign_id=campaign, scope_mode="campaign" if campaign else "world")
+        selected = _record_support(repo, binding, pin, ids) if type(repo) is native.GraphReadRepository else None
+        if selected is None:
+            selected = _snapshot_support(repo, pin, ids)
+        visible, epoch = selected
+        if repo.get_head(space) != head or repo.open_native_source_view(space).epoch != epoch:
             return "unknown"
     except Exception:
         # No current readback is preferable to discarding verified historical results.
         return "unknown"
-    visible = ids.intersection(listing.admitted_assertion_ids)
-    return "supported" if ids == visible else "partial" if visible else "not_visible"
+    return "supported" if len(visible) == len(ids) else "partial" if visible else "not_visible"
 
 
 def _attempts(job, binding):
@@ -261,11 +318,12 @@ def read_receipts(world, document_id, subject, reference=None, *, defer_support=
                 history.append(receipt)
 
     if current and current["support"] == "source_eligible" and "campaign" not in blockers:
-        if defer_support and current["source"] == "requested" and current["attempt_state"] == "finished":
+        ids = _receipt_assertion_ids(current_rows)
+        if defer_support and ids:
             current["support"] = "unknown"
             current["graph_check_pending"] = True
         else:
-            current["support"] = _current_support(binding, current, current_rows)
+            current["support"] = _current_support(binding, current, ids)
     # Recheck scope after reading every source. Removed targets disclose no receipts.
     denied = {key for key in checked if not _campaign_ok(binding, key)}
     if current and current["session"] and current["campaign_id"] in denied:
