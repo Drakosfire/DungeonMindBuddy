@@ -1299,6 +1299,7 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
     from application_state.content import pages
     from uuid import UUID
     from application_state.ingest.document_search_work import pending_document_search_work
+    from application_state.world_catalog import service as world_catalog
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
     from tests.application_state.test_document_journal import prepare
@@ -1322,8 +1323,20 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
         pending, = pending_document_search_work()
         assert str(pending.source_id) == page.document_id
         wid = world.world_id
-        progress = reconcile_page_search(tmp_path, world_id=wid, authorize_world=lambda _: None)
+        reads = []
+        read_binding = world_catalog._read_world_binding
+
+        def observe_binding(conn, *args, **kwargs):
+            reads.append(conn)
+            return read_binding(conn, *args, **kwargs)
+
+        with monkeypatch.context() as check_reads:
+            check_reads.setattr(world_catalog, "_read_world_binding", observe_binding)
+            progress = reconcile_page_search(tmp_path, world_id=wid, authorize_world=lambda _: None)
         assert progress.acknowledged == 1 and not progress.pending
+        assert len(reads) > 1
+        assert all(conn is reads[0] for conn in reads)
+        assert reads[0].closed
         assert not pending_document_search_work()
         context = prepare_native_source_context(managed_world_id=world.world_id, principal=principal)
 
