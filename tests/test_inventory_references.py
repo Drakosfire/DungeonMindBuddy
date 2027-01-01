@@ -487,3 +487,74 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
     with pytest.raises(HTTPException) as exc:
         read()
     assert exc.value.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "decision,active",
+    [
+        ("copy_limit", []),
+        ("total_limit", []),
+        ("available", ["b", "c"]),
+    ],
+)
+def test_capacity_refuses_an_impossible_worker_reply(monkeypatch, decision, active):
+    from apps.live_control_server.services import attack_worker
+
+    check = service.active_items
+    saved = Row(
+        **(
+            vars(sheet)
+            | dict(operation_id=uuid4(), sheet=Row(level=1, subclasses=None))
+        )
+    )
+    items = [
+        dict(
+            reference=dict(
+                instance=k * 64,
+                source=source,
+                evidence="e" * 64,
+                requirement="required",
+            ),
+            basis=k,
+            reviews=[dict(version=1)],
+        )
+        for k, source in zip("abc", ("boat", "sloop", "sloop"))
+    ]
+    args = dict(
+        scope=scope,
+        version=3,
+        principal=None,
+        saved=saved,
+        items=items,
+        campaign="a",
+        session=4,
+        position=["sheet", "r"],
+    )
+    view = check.compare(**args)["active_view"]
+    obs = check.Observation(
+        view=view, instance="a" * 64, active=[k * 64 for k in active], complete=True
+    )
+    monkeypatch.setattr(check.recipient, "_printed", lambda *_: {"navigator": 1})
+
+    def ask(payload):
+        q = payload["instance_limits"]
+        return dict(
+            instance=q["instance"],
+            recipient=dict(actor=q["actor"], source=q["source"], evidence="e" * 64),
+            capacity=dict(
+                decision=decision,
+                total=5,
+                per_definition=1,
+                rule="example",
+                domain="fleet",
+                via=None,
+                occupied=len(active),
+                copies=0,
+                complete=True,
+            ),
+        )
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    with pytest.raises(HTTPException) as exc:
+        check.compare(**args, observation=obs)
+    assert exc.value.status_code == 503
