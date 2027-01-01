@@ -43,6 +43,8 @@ def build_schema():
                 optional.update(('history','anchors','retcon'))
             if key == 'OngoingEffect':
                 optional.update({'end_queued_for', 'round_queued'})
+            if key == 'StandardTerm':
+                optional.add('origin_action')
             node['required'] = [name for name in node['properties'] if name not in optional]
     resource = ExactRevisionResourceV1.model_json_schema(by_alias=True)
     assert not set(schema['$defs']) & set(resource['$defs'])
