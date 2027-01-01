@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from .. import attack_worker
-from . import recipient, references
+from . import intervals, recipient, references
 
 Token = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -25,6 +25,7 @@ class Observation(BaseModel):
     instance: Token
     active: list[Token]
     complete: StrictBool
+    check: intervals.Check | None = None
 
 
 class _Capacity(BaseModel):
@@ -125,7 +126,11 @@ def compare(
         branches=sorted((saved.sheet.subclasses or {}).items()),
         facts=[dict(role="membership", values=sorted(ranks), complete=False)],
     )
-    result = attack_worker.ask(dict(instance_limits=request))
+    extra = {}
+    if observation.check is None:
+        result = attack_worker.ask(dict(instance_limits=request))
+    else:
+        result, extra["check"] = intervals.evaluate(observation.check, request, view)
     error = HTTPException(503, "Couldn’t check item capacity. Try again.")
     if not isinstance(result, dict) or result.get("instance") != key:
         raise error
@@ -168,4 +173,5 @@ def compare(
         occupied=cap.occupied,
         total=cap.total,
         complete=cap.complete,
+        **extra,
     )

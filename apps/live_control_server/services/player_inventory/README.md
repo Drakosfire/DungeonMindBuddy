@@ -415,7 +415,7 @@ Install the unchanged recipient_requirements.json from the
 [recipient comparison](https://github.com/Drakosfire/RulesIngestion/tree/941ce59/evals/semantic_lifting/srd_effects/composition/foundations/rank_qualification_worker).
 Check it against the recipient_requirements digest in item_references.json.
 Use RulesEngine 9505d80. This release adds only the optional recipient
-program. The capacity and interval programs remain offline. Exercise
+program. The following sections describe the later advisory checks. Exercise
 tests/test_inventory_references.py with BUDDY_ATTACK_WORKER pointing
 to the built controls binary.
 
@@ -424,7 +424,7 @@ to the built controls binary.
 With RulesEngine 12b844c, install the verified instance_limits.json
 from the [capacity replay](https://github.com/Drakosfire/RulesIngestion/pull/560).
 The existing progression and recipient artifacts match byte for byte.
-Do not install the interval program. A capacity response is advisory.
+A capacity response is advisory.
 
 A dated Players inventory or placed Combat view can include active_view.
 The owner submits this token, the instance in question, an array of
@@ -433,7 +433,7 @@ use POST inventory/capacity with the same query as the dated read.
 In Combat repeat the placed inventory POST with item_check. Neither
 request saves anything. The owner read must resolve the same actor,
 saved revision, World binding, inventory history, and time. Clients
-cannot submit source IDs, class facts, limits, overrides or intervals.
+cannot submit source IDs, class facts, limits, overrides or interval IDs.
 A stale selection requires a fresh read. An unplaced sheet or latest
 undated view supplies no time for this comparison.
 
@@ -459,3 +459,24 @@ the full and selected reads. A fresh authorized query is required on
 submission. Never reuse the inventory display cache as write authority.
 When record reads are unsupported the original listing still applies.
 A failed projection or changed binding must stop the operation.
+
+### Focused attunement checks
+
+The optional check on the same two reads uses the pinned
+[interval program](https://github.com/Drakosfire/RulesIngestion/pull/562)
+and the existing instance limits. Use a single instance_lifecycle call.
+Its embedded capacity follows the same validation as a slot check.
+The server supplies the reviewed actor, focused copy, rule clock and
+correlation digest. The digest does not order events or identify a
+persisted rest. Inventory preload still runs neither check.
+
+Submit begin for an inactive copy or observe or release for an active
+one. A rest refers exclusively to that copy. Use observed start HP,
+minutes, activity and interruptions. Report contact and identification
+when beginning. A voluntary release requires a known block status.
+Report only continuous separation, never an estimate from endpoints.
+Missing facts remain unknown. Only a confirmed absence of replacement
+can be declared. The UI cannot establish a second actor's identity.
+Death and sustained separation can still end an observed bond.
+No check writes history, spends a rest, grants benefits or changes
+the attuned list. Use manual tracking for actual changes.
