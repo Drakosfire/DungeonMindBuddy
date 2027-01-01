@@ -11,6 +11,7 @@ export type Capacity={decision:"unverified"}|{
 };
 type Props={
   view:string; instance:string; items:Entry[]; session:number;
+  recorded?:string[]; save?:(request:Selection)=>void;
   compare:(request:Selection)=>Promise<Capacity>;
 };
 
@@ -29,8 +30,8 @@ function report(reply:Capacity){
   }
 }
 
-function SelectionList({view,instance,items,compare,session}:Props){
-  const [active,set]=useState<string[]>([]);
+function SelectionList({view,instance,items,compare,session,recorded,save}:Props){
+  const [active,set]=useState<string[]>(recorded??[]);
   const [answer,show]=useState("");
   const [follow,onResult]=useState<{selection:Selection;attuned:boolean}|null>(null);
   const [busy,wait]=useState(false);
@@ -73,7 +74,7 @@ function SelectionList({view,instance,items,compare,session}:Props){
       <button type="button" disabled={busy} onClick={()=>void check(false)}>List incomplete</button>
     </div>
     <small role="status">{busy?"Checking slots…":answer}</small>
-    {follow&&<ItemInterval {...follow} compare={compare}/>}
+    {follow&&<ItemInterval {...follow} compare={compare} save={follow.selection.complete?save:undefined}/>}
   </>;
 }
 

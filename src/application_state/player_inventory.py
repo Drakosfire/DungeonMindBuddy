@@ -27,15 +27,19 @@ def history(scope, binding, pc, campaign, *, conn=None):
         ]
 
 
+def lock_players(conn, scope):
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        ("players:" + scope.world_id,),
+    )
+
+
 def append(
     scope, binding, pc, campaign, *, revision, graph, expected, operation, payload, conn=None
 ):
     args = (*scope.params(), binding, pc, campaign)
     with (checked_unit_of_work() if conn is None else nullcontext(conn)) as conn:
-        conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            ("players:" + scope.world_id,),
-        )
+        lock_players(conn, scope)
         if (
             conn.execute(
                 """SELECT FROM workspace.world_native_binding
