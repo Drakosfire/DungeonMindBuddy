@@ -800,3 +800,27 @@ def test_rules_identity_requires_authorized_selection_and_cannot_replace_a_manua
         assert api.get(path).json()["revision"] == revision
         if revision == 1:
             assert api.put(path, json=dict(expected_revision=1, draft=draft)).status_code == 200
+
+
+def test_saved_rules_creature_survives_edits_but_cannot_be_rebound(client):
+    from application_state.combat_encounters.types import CombatEncounterRecord, CombatEntity
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import cast_commit
+
+    api, _ = client
+    saved = CombatEncounterRecord.model_validate(_create(api))
+    path = f"/api/live/combat/encounters/{saved.encounter_id}?world_id=elderwyld"
+    pin = dict(release="a" * 64, definition="pilot_1")
+    draft = saved.draft.model_copy(deep=True)
+    draft.entities.append(CombatEntity(id="pilot", name="Pilot", order=1, hp=10, max_hp=10, rule_actor=pin))
+    with checked_unit_of_work() as conn:
+        cast_commit.save(conn, saved, draft, lambda: None)
+    body = api.get(path).json()["draft"]
+    body["entities"][0]["hp"] = 8
+    edited = api.put(path, json=dict(expected_revision=2, draft=body))
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["draft"]["entities"][0]["rule_actor"] == pin
+    for replacement in (None, dict(pin, definition="pilot_2"), dict(pin, release="c" * 64)):
+        body["entities"][0]["rule_actor"] = replacement
+        assert api.put(path, json=dict(expected_revision=3, draft=body)).status_code == 422
+        assert api.get(path).json() == edited.json()
