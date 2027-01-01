@@ -73,7 +73,8 @@ def test_proposal_is_directed_and_local_even_for_forward_references():
         compile_doc(a, session=None)
 
 
-def test_native_snapshot_preserves_directed_roles_after_commit():
+@pytest.mark.parametrize("craft", [False, True])
+def test_native_snapshot_preserves_directed_roles_after_commit(craft):
     from apps.live_control_server.integrations.worldkeeper import (
         registry_standing_consumer,
     )
@@ -88,7 +89,20 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
         operation_id="change:roles",
     )
     ev = case.root.bindings[0].evidence_ref_id
-    record = _recap(actor="Elm", target="Holly", reporter="Sol", audience="Iris")
+    extra = (
+        dict(
+            predicate="crafts",
+            modality="completed",
+            standing="reported",
+            uncertainty="?",
+        )
+        if craft
+        else {}
+    )
+    target = "brass amulet" if craft else "Holly"
+    record = _recap(
+        actor="Elm", target=target, reporter="Sol", audience="Iris", **extra
+    )
     intent = document_intent(
         case.space,
         "reader",
@@ -150,6 +164,10 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
     assert claim["standing"] == record.record["standing"]
     assert claim["modality"] == record.record["modality"]
     assert {r for _, r, _ in claim["roles"]} == roles.keys()
+    if craft:
+        ids = {role: rid for rid, role, _ in claim["roles"]}
+        assert claim["semantic"]["edges"] == [(ids["actor"], "crafts", ids["target"])]
+        assert claim["semantic"]["facets"] == [(ids["target"], "item")]
     assert claim["mode"] == summary.metadata.claim_mode
     assert claim["basis"] == summary.metadata.epistemic_basis
     assert result == paths(role_graph, reversed(graph.assertions), world=case.space)
@@ -169,6 +187,7 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
         sorted(rid for rid, role, _ in claim["roles"] if role in {"actor", "target"})
     ]
     assert "private-label" not in repr(joined)
+    assert joined["claims"][0]["semantic"]["rule"] == "review_boundary"
     actor = next(rid for rid, role, _ in claim["roles"] if role == "actor")
     assert not paths(
         reviewed_graph,
@@ -186,10 +205,13 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
             and withheld.subject_entity_id != summary.subject_entity_id
         ):
             assert len(shown[0]["roles"]) == 3
+            if not {"actor", "target"} <= {role for _, role, _ in shown[0]["roles"]}:
+                assert not shown[0]["semantic"]["edges"]
+                assert not shown[0]["semantic"]["facets"]
 
     assert roles == {
         "actor": "Elm",
-        "target": "Holly",
+        "target": target,
         "reporter": "Sol",
         "audience": "Iris",
     }
