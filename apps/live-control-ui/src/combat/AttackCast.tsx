@@ -1,4 +1,4 @@
-import {ArmorValue} from './DerivedArmor';
+import {EquipmentHint,ArmorValue} from './DerivedArmor';
 import {AreaConsequence,type ObjectEffect} from './AreaConsequence';
 import {TrackerTargets} from './TrackerTargets';
 import {useContext} from 'react';
@@ -25,7 +25,7 @@ export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:strin
   {status:'review';labels:string[];token:string}|{status:'choice';abilities:string[];origin:string}|{status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
 export type Offer={held?:{link:string;slot:number|null;trigger:string};state?:'facts'|'hold'|'review'|'empty'|'choice';reason?:string;occurrence:string;name:string;paid:boolean};
-export type Casting={key:string;standard?:(actor:string)=>Promise<import('../players/StandardActions').Menu>;directions?:(actor:string,recipient?:string)=>Promise<import("../players/Immediate").Projection>;allowances?:(actor:string)=>Promise<import("../players/AllowanceBar").Allowances>;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:import("../players/Funded").Fund|import("../players/StandardActions").Use|import("../players/AllowanceBar").Ruling|Attempt|import('../players/ItemAction').ItemAttempt|import("../players/Immediate").Decline|import("../players/Immediate").Activate|{undo:string})=>Promise<Reply>};
+export type Casting={key:string;standard?:(actor:string)=>Promise<import('../players/StandardActions').Menu>;directions?:(actor:string,recipient?:string)=>Promise<import("../players/Immediate").Projection>;allowances?:(actor:string)=>Promise<import("../players/AllowanceBar").Allowances>;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:import('../players/CombatEquipment').EquipmentRequest|import("../players/Funded").Fund|import("../players/StandardActions").Use|import("../players/AllowanceBar").Ruling|Attempt|import('../players/ItemAction').ItemAttempt|import("../players/Immediate").Decline|import("../players/Immediate").Activate|{undo:string})=>Promise<Reply>};
 type Props={held?:Offer['held'];state?:Offer['state'];inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
@@ -222,6 +222,7 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
             {row.name}{!q.timed&&<> · {row.hp}/{row.max_hp} HP</>} {n?'✓':''}
           </button>
           {q.roll_grant&&q.ability&&r&&<>
+            <EquipmentHint actor={row.id}/>
             {q.roll_grant.creature_type&&<label><input type="checkbox" checked={!!r.type_answer?.matches} onChange={e=>rule(id,{type_answer:{tag:q.roll_grant!.creature_type!,matches:e.target.checked}})}/>Confirm {q.roll_grant.creature_type}</label>}
             {q.roll_grant.on_failure&&<label><input type="checkbox" checked={!!r.condition_immune} onChange={e=>rule(id,{condition_immune:e.target.checked})}/>Immune to {q.roll_grant.on_failure.name}</label>}
             <label>{q.ability} save bonus <input type="number" aria-label={row.name+' save bonus'} min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>
@@ -249,6 +250,7 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
             </div>}
             {q.area&&(!q.type_save||r.type_answer)&&!forced(id)&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
             {!q.on_failure&&focus&&(!sameSave||forced(id))&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {((q.area&&(!q.type_save||r.type_answer)&&!forced(id))||(!q.on_failure&&focus&&(!sameSave||forced(id))))&&<EquipmentHint actor={row.id}/>}
             {needsSight(id)&&
               <div role="group" aria-label={row.name+" sees attacker"}>Can see attacker {["Yes","No"].map(v=><label key={v}><input type="radio" name={"see-"+id} checked={r.sees_attacker===(v==="Yes")} onChange={()=>rule(id,{sees_attacker:v==="Yes"})}/>{v}</label>)}</div>}
             {needsRange(id)&&<label>Distance to target (ft) <input required type="number" min="0" value={r.distance_ft??''} onChange={e=>rule(id,{distance_ft:e.target.value===''?undefined:+e.target.value})}/></label>}

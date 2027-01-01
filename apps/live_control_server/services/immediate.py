@@ -591,7 +591,9 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
             authorize()
             return dict(status="standard", **view)
         try:
-            draft = standard_actions.settle(saved, x, stats, rows, keys)
+            from .combat_equipment import Contributions
+            equipment = Contributions(scope, version, principal, saved)
+            draft = standard_actions.settle(saved, x, stats, rows, keys, equipment=equipment)
             if isinstance(draft,dict):
                 authorize()
                 return draft
@@ -603,6 +605,8 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
         with checked_unit_of_work() as conn:
             ensure(_standard(conn, scope.world_id, encounter_id) == saved)
             confirm_pins(conn, scope, saved, x)
+            if isinstance(x, standard_actions.Use):
+                equipment.before_save(conn)
             return cast_commit.save(conn, saved, draft, authorize)
     offer = prepare(scope, version, saved, x)
     recipient = member(saved.draft, x.actor)

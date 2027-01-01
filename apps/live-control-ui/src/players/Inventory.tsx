@@ -1,3 +1,5 @@
+import {useRefreshEquipment} from "../combat/DerivedArmor";
+import {CombatEquipment} from "./CombatEquipment";
 import {ActiveItems,type Selection,type Capacity} from "./ActiveItems";
 import {ItemReference,type CopyReference} from "./ItemReference";
 import {Funded,type Funding} from "./Funded";
@@ -364,10 +366,12 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     filterButton.current?.focus();
   }
   // The filters disappear during a read. Keep keyboard focus on the results.
+  const refreshEquipment=useRefreshEquipment();
   function readScope(campaign?:string,time=""){
     showFilter(false);
     jumpTo(panel.current);
     prepared?.inventory.clear();
+    if(saved)refreshEquipment?.();
     void load(campaign,time);
   }
   const retry=!view&&!!error;
@@ -414,6 +418,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       </form>
       )}
     </>,toolbar)}
+    {saved&&!combat?.run&&<CombatEquipment revision={saved.revision}/>}
     <details id={id} ref={panel} className="pc-inventory" onToggle={e=>{
       if(e.target!==e.currentTarget)return;
       setOpen(e.currentTarget.open);

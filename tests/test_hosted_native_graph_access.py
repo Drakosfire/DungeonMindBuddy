@@ -678,6 +678,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/combat/encounters/placements"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/encounters/{encounter_id}/placement"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/encounters/{encounter_id}/inventory"): access.resolve_hosted_combat_cast,
+            ("POST", "/api/live/combat/encounters/{encounter_id}/equipment"): access.resolve_hosted_combat_cast,
             ("POST", "/api/live/combat/encounters/saved-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/accepted-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/world-mechanics/preview"): access.resolve_hosted_combat_encounter,
@@ -9908,7 +9909,8 @@ def test_hosted_cast_requires_both_world_scopes(hosted, monkeypatch):
     monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "native", "binding_version": 1})
     calls = []
 
-    def handle(scope, owner, key, attempt, recheck):
+    def handle(scope, owner, key, attempt, recheck, *, binding_version, principal):
+        assert binding_version == 1 and owner == principal.subject
         recheck()
         calls.append((scope.world_id, owner, key))
         return {"status": "verified"}
@@ -9952,3 +9954,35 @@ def test_hosted_trace_export(hosted, monkeypatch):
     monkeypatch.setattr(trace_export, "export_attempt", transfer)
     denied = hosted.client.request("GET", path)
     assert denied.status_code == 403 and "private-body" not in denied.text
+
+
+def test_hosted_equipment_requires_both_world_scopes(hosted, monkeypatch):
+    from uuid import uuid4
+    from apps.live_control_server.main import HOSTED_WORLD_SCOPE_RESOLVERS
+    from apps.live_control_server.routes import combat_encounters, players
+    from apps.live_control_server.services import combat_equipment, hosted_native_graph_access as access
+
+    route = "/api/live/combat/encounters/{encounter_id}/equipment"
+    assert HOSTED_WORLD_SCOPE_RESOLVERS["POST", route] is access.resolve_hosted_combat_cast
+    encounter = uuid4()
+    path = route.format(encounter_id=encounter) + "?world_id=managed"
+    monkeypatch.setattr(combat_encounters, "_verified_world", lambda world: world)
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "native", "binding_version": 1})
+    calls = []
+
+    def handle(scope, version, principal, key, change, recheck):
+        recheck()
+        calls.append((scope.world_id, version, principal.subject, key))
+        return {"status": "verified"}
+
+    monkeypatch.setattr(combat_equipment, "handle", handle)
+    post = hosted.client.request
+    body = dict(revision=1, actor="a", equipment="clear", operation=str(uuid4()))
+    assert post("POST", path, json=body, session=None).status_code == 401
+    assert post("POST", path, json=body, session="other-session").status_code == 403
+    assert post("POST", path, json=body, origin="https://other.invalid").status_code == 403
+    assert post("POST", path + "&world_id=foreign", json=body).status_code == 403
+    assert calls == []
+    result = post("POST", path, json=body)
+    assert result.status_code == 200, result.text
+    assert calls == [("managed", 1, f"hosted_dms:{OWNER}", encounter)]

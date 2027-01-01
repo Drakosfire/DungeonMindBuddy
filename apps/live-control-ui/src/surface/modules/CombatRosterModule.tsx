@@ -644,7 +644,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         setBusy('resource');
         try{
           const answer=await castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,
-            'undo' in body?body:{...body,commit:true});
+            'undo' in body||'equipment' in body?body:{...body,commit:true});
           if(generation!==worldRequestGeneration.current||recordRef.current!==visibleRecord||draftRef.current!==visibleDraft)
             throw Error('Encounter changed. Reopen to check the result.');
           if(answer.status==='saved'){
@@ -1095,6 +1095,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   return (
     <EncounterInventory.Provider value={{saved:showSample?null:preparedRecord,run:scope?.runScope}}>
+    <ArmorProvider world={casting?worldId:null} id={visibleRecord?.encounter_id??""} revision={visibleRecord?.revision??0} draft={showSample?null:visibleDraft} dirty={dirty}>
     <div ref={panelRef} className="module-panel combat-roster" data-module-id="combat_roster">
       {light.modal}
       <CombatTourObservation record={visibleRecord} runScope={scope?.runScope??null} acknowledged={tourAcknowledged} blocked={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current||adoptionBlocked} error={error}/>
@@ -1156,7 +1157,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
-                <ArmorProvider world={casting?worldId:null} id={visibleRecord.encounter_id} revision={visibleRecord.revision} draft={visibleDraft} dirty={dirty}>
                 <CombatRosterWorkspace turnPending={turnPending} casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
@@ -1210,7 +1210,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
-                </ArmorProvider>
               {error?.includes("changed since it was opened") ? (
                 <button type="button" disabled={operationsBlocked} onClick={() => void reloadEncounter()}>Reload latest revision</button>
               ) : null}
@@ -1219,6 +1218,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         </>
       ) : null}
     </div>
+    </ArmorProvider>
     </EncounterInventory.Provider>
   );
 }

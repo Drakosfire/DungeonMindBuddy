@@ -632,16 +632,17 @@ def _blocked_recovery(state):
     return blocked
 
 
-def evaluate(saved, attempt, binding):
+def evaluate(saved, attempt, binding, *, equipment=None):
     spec, source, grant = binding
     actor = attempt.actor
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
     from . import roll_cast
+    from .combat_equipment import roll_modifier
 
     if spec.get("roll_grant"):
-        return roll_cast.resolve(saved, attempt, spec, grant, rows)
+        return roll_cast.resolve(saved, attempt, spec, grant, rows, equipment=equipment)
     if len(attempt.targets) > 9 or len(attempt.rulings) > 7:
         raise Conflict("Check target count.")
     if spec.get("timed"):
@@ -742,7 +743,11 @@ def evaluate(saved, attempt, binding):
             if hit_condition:
                 flags[k]["condition_immune"] = rule.condition_immune
             if rule.save is not None:
-                saves[k] = {"constitution": rule.save}
+                saves[k] = {
+                    "constitution": roll_modifier(
+                        equipment, k, "saving_throw", rule.save
+                    )
+                }
             if mixed:
                 item["adjustments"] = [
                     {
@@ -912,6 +917,7 @@ def evaluate(saved, attempt, binding):
                 and base["base"]["actors"][k]["maximum"]
             ],
             evading=evading,
+            equipment=equipment,
         )
     reviewed = {
         "snapshot": digest(base),
@@ -932,7 +938,9 @@ def evaluate(saved, attempt, binding):
     snap["review"]["snapshot"] = digest(x)
     for actor_id, ac in snap["ac"].items():
         if ac is not None:
-            snap["ac"][actor_id] = max([ac]+[e.capability.value for e in state.active if e.capability and e.capability.kind=="armor" and actor_id in e.target_ids and e.rounds_left] if state else [ac]) + roll_cast.activation_bonus(state, actor_id)
+            snap["ac"][actor_id], _ = roll_cast.armor_input(
+                state, actor_id, ac, equipment if actor_id in targets else None
+            )
     armor = roll_cast.armor_sources(state)
     if armor and "save" not in spec:
         snap["review"]["armor_grants"] = armor
@@ -1123,16 +1131,18 @@ def saved_light(scope, version, principal, encounter_id, request, authorize):
     return result
 
 
-def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None):
+def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None, *, principal=None):
     world = scope.world_id
     with checked_unit_of_work() as conn:
         saved = _standard(conn, world, encounter_id)
         from . import cast_commit
+        from .combat_equipment import Contributions
+        equipment = Contributions(scope, binding_version, principal, saved, conn)
         if isinstance(attempt, Armor):
-            from .roll_cast import project_armor
+            from .combat_equipment import display
             if attempt.revision != saved.revision:
                 raise Conflict("Refresh before checking AC.")
-            reply = project_armor(saved)
+            reply = display(saved, equipment)
             authorize()
             return reply
         if isinstance(attempt, Sight):
@@ -1144,7 +1154,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
         if isinstance(attempt, Settlement):
             from .delayed_damage import settle
 
-            reply = settle(saved, attempt)
+            reply = settle(saved, attempt, equipment=equipment)
             authorize()
             return reply
         from .action_economy import Decision, Inspect
@@ -1260,7 +1270,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
                 decision["pools"] = rows
             return decision
         try:
-            result = evaluate(saved, attempt, binding)
+            result = evaluate(saved, attempt, binding, equipment=equipment)
             if attempt.ready is not None:
                 draft=prepared_magic.prepare(saved,pin,attempt,spec,account,rows,result)
                 return cast_commit.save(conn,saved,draft,authorize)

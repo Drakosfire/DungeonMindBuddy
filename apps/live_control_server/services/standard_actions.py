@@ -216,7 +216,9 @@ def inspect(turn, row, stats, keys):
     )
 
 
-def check_facts(draft, x, stats, dest, a, ended):
+def check_facts(draft, x, stats, dest, a, ended, *, equipment=None):
+    from .combat_equipment import roll_modifier
+
     require(
         not (x.form in ("object", "ruling") and not x.facts.test and x.facts.roll),
         "Remove the unused roll or choose a check.",
@@ -264,6 +266,9 @@ def check_facts(draft, x, stats, dest, a, ended):
         if known is not None:
             a["roll"]["modifier"] = known
         require("modifier" in a["roll"], "Enter the check modifier.")
+        a["roll"]["modifier"] = roll_modifier(
+            equipment, x.actor, "ability_check", a["roll"]["modifier"]
+        )
         benefits = [e for e in draft.effects.active if e.capability and e.capability.kind=="skill"
                     and x.actor in e.target_ids and skill.casefold()==e.capability.detail.casefold() and e.rounds_left] if draft.effects else []
         if benefits:
@@ -406,7 +411,7 @@ def timed(x, r, form):
     return dict(name=name, notes=notes, standard=term, targets=[target])
 
 
-def settle(saved, x, stats, rows, verified=()):
+def settle(saved, x, stats, rows, verified=(), *, equipment=None):
     from . import immediate, combat_items, roll_cast
 
     draft = saved.draft
@@ -513,14 +518,19 @@ def settle(saved, x, stats, rows, verified=()):
             a["roll"]["advantage"] |= adv
             a["roll"]["disadvantage"] |= dis
             a.update(
-                ac=roll_cast.project_armor(saved)["projections"]
-                .get(dest.id, {})
-                .get("effective", dest.ac),
+                ac=roll_cast.target_armor(saved, dest, equipment),
                 defender=combat_items.actor(dest),
             )
-        elif a.get("ability") == "dexterity" and dodging(draft, dest):
-            a["roll"]["advantage"] = True
-    check_facts(draft, x, stats, dest, a, ended)
+        else:
+            from .combat_equipment import roll_modifier
+
+            if "modifier" in a["roll"]:
+                a["roll"]["modifier"] = roll_modifier(
+                    equipment, dest.id, "saving_throw", a["roll"]["modifier"]
+                )
+            if a.get("ability") == "dexterity" and dodging(draft, dest):
+                a["roll"]["advantage"] = True
+    check_facts(draft, x, stats, dest, a, ended, equipment=equipment)
     r, cost = rules.project(key, a, grant=x.grant, verified=verified, held=held)
     if x.opportunity:
         cost = opportunity(draft, actor, dest, "unarmed_strike", x.facts.cause)

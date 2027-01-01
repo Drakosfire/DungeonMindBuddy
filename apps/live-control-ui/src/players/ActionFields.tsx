@@ -1,3 +1,4 @@
+import {EquipmentHint} from "../combat/DerivedArmor";
 import {useState} from "react";
 import type {Menu,Props} from "./StandardActions";
 
@@ -103,6 +104,7 @@ export function ActionFields({form:k,menu,actor,draft,opportunity,skills,submit,
         <NumberField name="d20" label="2nd if needed" min={1} max={20} optional/>
         {k!=="strike"&&(known!=null?<small>{finding?"Perception":skill} {known>=0?"+":""}{known}</small>:<NumberField name="modifier" label="Modifier" min={-100} max={100}/>)}
       </div>
+      {k!=="strike"&&<EquipmentHint actor={attack?target:actor.id} check={!attack}/>}
       {bonus&&k!=="strike"&&<label>{bonus.name} · d{bonus.capability?.value}<input type="number" name="contribution" min={1} max={bonus.capability?.value??0} required/></label>}
       <details><summary>Other roll modifiers</summary>
         <Choice name="mode" initial="normal" options={[["normal","None"],["advantage","Advantage"],["disadvantage","Disadvantage"]]}/>

@@ -1845,6 +1845,33 @@ def test_delayed_transaction(monkeypatch, attack, face):
     assert run(request) == result
     assert latest(None, None, None, None, f"slot:{level}") == (2, 0)
 
+    # Concentration starts after the cast. Use the current equipment at settlement.
+    from apps.live_control_server.services.combat_equipment import Contributions
+    from tests.test_live_attack import active
+
+    draft.effects.active.append(
+        wizard([active("focus", "b", ["b"])])[0].draft.effects.active[0]
+    )
+    for rolled, bonus, ends in [(9, 0, True), (9, 1, False), (8, 1, True)]:
+
+        def observed(self, actor, prop):
+            assert (actor, prop) == ("b", "saving_throw")
+            return {"base": 0, "value": bonus}
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Contributions, "__call__", observed)
+            later = request.model_copy(update={"save": 0, "answers": []})
+            if face == 20:
+                later.answers.append(dict(request=run(later)["request"], value=True))
+            later.answers.append(dict(request=run(later)["request"], value=[2] * count))
+            q = run(later)
+            assert q["decision"]["kind"] == "concentration"
+            later.answers.append(
+                dict(request=q["request"], value=dict(d20=[rolled], dice={}))
+            )
+            assert run(later)["ended"] == (["focus"] if ends else [])
+            assert later.save == 0
+
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 def test_paid_touch(monkeypatch):
