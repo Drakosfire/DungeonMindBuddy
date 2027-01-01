@@ -14,6 +14,7 @@ type Finding={classes:string[];missing:string[]};
 
 function Requirement({world,sheetQuery,choice}:Pinned){
   const [result,show]=useState<Finding|null>();
+  const [attempt,retry]=useState(0);
   useEffect(()=>{
     let current=true;
     const q=new URLSearchParams(sheetQuery);
@@ -23,12 +24,13 @@ function Requirement({world,sheetQuery,choice}:Pinned){
       if(current)show(body);
     }).catch(()=>{if(current)show(null);});
     return ()=>{current=false;};
-  },[world,sheetQuery,choice.source,choice.evidence]);
+  },[world,sheetQuery,choice.source,choice.evidence,attempt]);
   const found=result?.classes.map(name=>name.charAt(0).toUpperCase()+name.slice(1)).join(", ");
   const missing=result?.missing??[];
   return <small role="status">
     {result===undefined?"Checking attunement requirements…":
-      !result?"Couldn’t check this sheet. Reopen the item to retry.":
+      !result?<>Couldn’t check this sheet. <button type="button" title="Retry prerequisite check"
+        aria-label="Retry prerequisite check" onClick={()=>{show(undefined);retry(n=>n+1);}}>↻</button></>:
       found?"Meets the class requirement · "+found:
       missing.includes("spell_source")?"Check for spellcasting from a feature or trait.":
       missing.includes("species")?"Check species or an existing attunement.":

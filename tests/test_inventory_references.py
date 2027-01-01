@@ -253,6 +253,9 @@ def test_recipient_accepted_rank_only(monkeypatch):
     field.text = "Wizard 1"
     assert ranks() == {}
     field.text = stats.classes
+    r.interpretation.unresolved = [Row(reason="Conflicting evidence", refs=[field.id])]
+    assert ranks() == {}
+    r.interpretation.unresolved = []
     r.interpretation.review = "draft"
     assert ranks() == {}
     monkeypatch.setattr(recipient.character_storage, "load", lambda pin: None)
