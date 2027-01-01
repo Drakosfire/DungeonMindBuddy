@@ -13,3 +13,7 @@ export function markGraphStartup(point: GraphStartupPoint): void {
     console.info("Graph startup timing", point, Math.round(performance.now()));
   }
 }
+
+export function logGraphCanvasWork(phase: string, durationMs: number): void {
+  console.info("Graph canvas timing", phase, durationMs.toFixed(1));
+}

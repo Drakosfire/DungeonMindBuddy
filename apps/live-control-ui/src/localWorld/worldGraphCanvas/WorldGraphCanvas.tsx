@@ -142,6 +142,20 @@ const GraphEdge = memo(function GraphEdge({
       </g>;
 });
 
+type CanvasWorkTiming = (phase: "graph index" | "fallback layout" | "visible projection", durationMs: number) => void;
+
+function measureCanvasWork<T>(
+  report: CanvasWorkTiming | undefined,
+  phase: Parameters<CanvasWorkTiming>[0],
+  run: () => T,
+): T {
+  if (!report) return run();
+  const start = performance.now();
+  const result = run();
+  report(phase, performance.now() - start);
+  return result;
+}
+
 export interface WorldGraphCanvasProps {
   readonly canvasId?: string;
   readonly record: LocalWorldRecord;
@@ -149,6 +163,7 @@ export interface WorldGraphCanvasProps {
   readonly onEditorDraftChange?: (draft: WorldGraphEditorDraft | null, version: number, expectedVersion?: number) => void;
   readonly onEditorDraftCommit?: (field: WorldGraphEditorDraftField, submittedToken: number) => void;
   readonly projectionOptions?: GraphProjectionOptions;
+  readonly onCanvasWorkTiming?: CanvasWorkTiming;
   readonly alternatePositions?: ReadonlyMap<string, { x: number; y: number }>;
   readonly layoutMarkers?: ReactNode;
   readonly layoutMarkerBounds?: { left: number; top: number; right: number; bottom: number };
@@ -438,6 +453,7 @@ export function WorldGraphCanvas({
   onEditorDraftChange,
   onEditorDraftCommit,
   projectionOptions,
+  onCanvasWorkTiming,
   alternatePositions,
   layoutMarkers,
   layoutMarkerBounds,
@@ -471,7 +487,8 @@ export function WorldGraphCanvas({
   const [inspectedEdgeId, setInspectedEdgeId] = useState<string | null>(null);
   const [openControl, setOpenControl] = useState<"tools" | "view" | "types" | null>(null);
   const committedIndex = useRef<LocalWorldGraphIndex>(undefined);
-  const index = useMemo(() => indexLocalWorldGraph(record.snapshot, committedIndex.current), [record.snapshot]);
+  const index = useMemo(() => measureCanvasWork(onCanvasWorkTiming, "graph index",
+    () => indexLocalWorldGraph(record.snapshot, committedIndex.current)), [record.snapshot, onCanvasWorkTiming]);
   useLayoutEffect(() => { committedIndex.current = index; }, [index]);
   const fullCorpus = projectionOptions?.fullCorpus === true;
   const initialDraft = editorDraftState?.draft ?? emptyEditorDraft(editorDraftState?.version ?? 0);
@@ -502,11 +519,11 @@ export function WorldGraphCanvas({
     };
     const previous = fallbackRef.current;
     if (previous && samePackingInputs(previous.inputs, inputs)) return previous;
-    const positions = createGraphFallbackPositions(index, {
+    const positions = measureCanvasWork(onCanvasWorkTiming, "fallback layout", () => createGraphFallbackPositions(index, {
       savedPositions: inputs.pins, reuseConnected: { previous: previous?.positions },
-    });
+    }));
     return { inputs, positions };
-  }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions]);
+  }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions, onCanvasWorkTiming]);
   useLayoutEffect(() => { if (fallback) fallbackRef.current = fallback; }, [fallback]);
   const fallbackPositions = fallback?.positions;
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
@@ -518,11 +535,12 @@ export function WorldGraphCanvas({
     && (showUnconnected || Boolean(index.relationshipCounts.get(selection.id)));
   const retainedSelectionId = selectionAlreadyVisible ? undefined : selectionId;
   const previewObjectId = cameraFocusRequest?.selectNode === false ? cameraFocusRequest.nodeId ?? undefined : undefined;
-  const projection = useMemo(() => projectLocalWorldGraph(record, {
-    ...projectionOptions, fallbackPositions, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
-  }, index),
+  const projection = useMemo(() => measureCanvasWork(onCanvasWorkTiming, "visible projection",
+    () => projectLocalWorldGraph(record, {
+      ...projectionOptions, fallbackPositions, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
+    }, index)),
     [record.snapshot, record.layout, index, fullCorpus, fallbackPositions, projectionOptions?.compactOverview, projectionOptions?.maxNodes, projectionOptions?.maxEdges,
-      projectionOptions?.focusObjectId, projectionOptions?.neighborhoodDepth, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId]);
+      projectionOptions?.focusObjectId, projectionOptions?.neighborhoodDepth, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId, onCanvasWorkTiming]);
   const legend = useMemo(() => [...new Set(record.snapshot.objects.map((object) => object.kind))].sort(), [record.snapshot]);
   const filterKinds = layoutControls ? [...new Set([...legend, "event", "pc", "npc"])].sort() : legend;
   const importantNodeIds = useMemo(() => {

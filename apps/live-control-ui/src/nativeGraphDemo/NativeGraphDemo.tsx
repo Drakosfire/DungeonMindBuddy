@@ -2,7 +2,7 @@ import { createGraphObjectSearch } from "../worldGraph/graphObjectSearch";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
+import { graphStartupTimingEnabled, logGraphCanvasWork, markGraphStartup } from "./graphStartupTiming";
 import { advanceGuestDisplay } from "./graphDisplay";
 import type {
   LocalObjectId,
@@ -2504,6 +2504,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                     <SurfaceContextAction disabled={!canCreateObject || Boolean(pendingOperation)} onClick={() => handleEmbeddedPanelChange(activePanel === "create" ? null : "create")}>Add object</SurfaceContextAction>
                     <SurfaceContextAction disabled={!canConnectGraph(graph) || Boolean(pendingOperation)} onClick={() => handleEmbeddedPanelChange(activePanel === "connect" ? null : "connect")}>Connect</SurfaceContextAction>
                   </> : undefined,
+                  onCanvasWorkTiming: graphStartupTimingEnabled ? logGraphCanvasWork : undefined,
                   projectionOptions: { fullCorpus: true, compactOverview: !chronologyLayout && compactOverview, maxNodes: 512, maxEdges: 1024, focusObjectId: chronologyLayout ? null : viewFocusId, revealObjectIds: chronologyLayout?.eventIds as LocalObjectId[] | undefined, neighborhoodDepth, ...(mode === "guest" || mode === "managed" && graph.nodes.length <= 50 ? { showUnconnected: true } : {}) },
                   creationKinds,
                   onCanvasCreateRequest: canCreateObject ? handleCanvasCreateRequest : undefined,
