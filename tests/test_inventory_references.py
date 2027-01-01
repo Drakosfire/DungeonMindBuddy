@@ -297,3 +297,264 @@ def test_recipient_all_restricted_sources_with_worker():
     assert not compare(staff, "Cleric 1", 2)["classes"]
     assert not compare(staff, "Cleric 1 / Scout 1", 2)["classes"]
     assert compare("magic_pearl_power", "Cleric 1")["missing"] == ["spell_source"]
+
+
+def test_capacity_rechecks_actor_and_time_without_writes(monkeypatch):
+    import os
+    from apps.live_control_server.services import attack_worker
+
+    saved = Row(
+        **(
+            vars(sheet)
+            | dict(
+                operation_id=uuid4(),
+                sheet=Row(
+                    inventory="",
+                    extraction="manual",
+                    subclasses=None,
+                    classes="Cleric 1",
+                    level=1,
+                ),
+            )
+        )
+    )
+    rows = world()
+    item = projection.project(rows, "pc", "a", 6, saved, [])[0]
+    c = correction("magic_amulet_health")
+    reviews = [
+        dict(
+            key=key,
+            version=1,
+            name=item["name"],
+            basis=item["basis"],
+            sheet_revision=2,
+            observation=c.observation.model_dump(mode="json"),
+            **references.record(c, item, saved),
+        )
+    ]
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, scope, 3)))
+    monkeypatch.setattr(service, "admitted", lambda *_: ("revision", rows, ["a"]))
+    monkeypatch.setattr(service.db, "campaigns", lambda *_: set())
+    monkeypatch.setattr(service.db, "history", lambda *_: reviews)
+    monkeypatch.setattr(
+        service.db, "append", lambda *_a, **_kw: pytest.fail("unexpected write")
+    )
+    monkeypatch.setattr(service.sheets, "history", lambda *_: [saved])
+    app = FastAPI()
+    app.include_router(players.router)
+    http = TestClient(app)
+    url = "/api/live/worlds/w/players/inventory"
+    params = dict(
+        pc_id="pc",
+        revision=2,
+        binding_version=3,
+        native_world_id="native",
+        campaign="a",
+        through=7,
+    )
+
+    def query(body, **changes):
+        return http.post(url + "/capacity", params=params | changes, json=body)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            attack_worker,
+            "ask",
+            lambda *_: pytest.fail("worker on preload or stale input"),
+        )
+        result = http.get(url, params=params)
+        assert result.status_code == 200, result.text
+        inv = result.json()
+        token = inv["items"][0]["reference"]["instance"]
+        ask = dict(view=inv["active_view"], instance=token, active=[], complete=True)
+        assert query(ask, through=8).status_code == 409
+        assert query(ask, through=5).status_code == 409
+        assert query(ask, binding_version=4).status_code == 409
+        assert query(ask | dict(active=[token, token])).status_code == 409
+        assert query(ask | dict(active=["0" * 64])).status_code == 409
+        assert query(ask | dict(source="fake")).status_code == 422
+        assert query(ask | dict(complete=1)).status_code == 422
+        assert (
+            query({k: v for k, v in ask.items() if k != "complete"}).status_code == 422
+        )
+    with monkeypatch.context() as patch:
+        patch.setattr(service.active_items.recipient, "_printed", lambda *_: {})
+        assert query(ask).json() == dict(decision="unverified")
+        patch.setattr(
+            service.active_items.recipient, "_printed", lambda *_: {"cleric": 1}
+        )
+        patch.setattr(attack_worker, "ask", lambda *_: {"instance": "wrong"})
+        assert query(ask).status_code == 503
+    if os.environ.get("BUDDY_ATTACK_WORKER"):
+        for obs, decision in [
+            (ask, "available"),
+            (ask | dict(complete=False), "unknown"),
+            (ask | dict(active=[token]), "already_active"),
+        ]:
+            answer = query(obs)
+            assert answer.status_code == 200, answer.text
+            assert answer.headers["cache-control"] == "no-store"
+            assert answer.json() == dict(
+                decision=decision,
+                total=3,
+                occupied=len(obs["active"]),
+                complete=obs["complete"],
+            )
+    rows.append(assertion("pass", "next", "holds", "i", 7, "a"))
+    assert query(ask).status_code == 409
+
+
+def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypatch):
+    from apps.live_control_server.services import attack_worker
+
+    rows = world()
+    saved = Row(
+        **(
+            vars(sheet)
+            | dict(
+                operation_id=uuid4(), sheet=Row(inventory="", level=1, subclasses=None)
+            )
+        )
+    )
+    prior = projection.project(rows, "pc", "a", 6, saved, [])[0]
+    c = correction("magic_amulet_health")
+    record = dict(
+        key=key,
+        version=1,
+        name=prior["name"],
+        basis=prior["basis"],
+        sheet_revision=2,
+        observation=c.observation.model_dump(mode="json"),
+        **references.record(c, prior, saved),
+    )
+    pin = Row(
+        native_world_id="native",
+        pc_id="pc",
+        revision=2,
+        operation_id=saved.operation_id,
+    )
+    request = combat_inventory.Request(
+        expected_revision=3, pc_id="pc", revision=2, operation_id=pin.operation_id
+    )
+    encounter = Row(
+        encounter_id=uuid4(),
+        world_id="w",
+        revision=3,
+        placement=Row(campaign="a", session=7, relation="end", prior=None),
+        draft=Row(entities=[Row(player_sheet=pin)], round=1),
+    )
+    monkeypatch.setattr(combat_inventory, "sheet_facts", lambda *_: ("r", rows, ["a"]))
+    monkeypatch.setattr(combat_inventory, "verify", lambda *_: None)
+    monkeypatch.setattr(service.sheets, "history", lambda *_: [saved])
+    monkeypatch.setattr(service.db, "history", lambda *_: [record])
+    monkeypatch.setattr(
+        service.active_items.recipient, "_printed", lambda *_: {"wizard": 1}
+    )
+
+    def ask(data):
+        q = data["instance_limits"]
+        return dict(
+            instance=q["instance"],
+            recipient=dict(
+                actor=q["actor"], source=q["source"], evidence=c.reference.evidence
+            ),
+            capacity=dict(
+                decision="available",
+                total=5,
+                per_definition=2,
+                rule="example",
+                domain="fleet",
+                via=None,
+                occupied=0,
+                copies=0,
+                complete=True,
+            ),
+        )
+
+    def read():
+        return combat_inventory.read(scope, 3, None, encounter, request)
+
+    initial = read()
+    ref = initial["items"][0]["reference"]
+    check = service.active_items.Observation(
+        view=initial["active_view"], instance=ref["instance"], active=[], complete=True
+    )
+    request = request.model_copy(update={"item_check": check})
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    assert read() == dict(decision="available", total=5, occupied=0, complete=True)
+    encounter.revision = 4
+    request = request.model_copy(update={"expected_revision": 4})
+    with pytest.raises(HTTPException) as exc:
+        read()
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "decision,active",
+    [
+        ("copy_limit", []),
+        ("total_limit", []),
+        ("available", ["b", "c"]),
+    ],
+)
+def test_capacity_refuses_an_impossible_worker_reply(monkeypatch, decision, active):
+    from apps.live_control_server.services import attack_worker
+
+    check = service.active_items
+    saved = Row(
+        **(
+            vars(sheet)
+            | dict(operation_id=uuid4(), sheet=Row(level=1, subclasses=None))
+        )
+    )
+    items = [
+        dict(
+            reference=dict(
+                instance=k * 64,
+                source=source,
+                evidence="e" * 64,
+                requirement="required",
+            ),
+            basis=k,
+            reviews=[dict(version=1)],
+        )
+        for k, source in zip("abc", ("boat", "sloop", "sloop"))
+    ]
+    args = dict(
+        scope=scope,
+        version=3,
+        principal=None,
+        saved=saved,
+        items=items,
+        campaign="a",
+        session=4,
+        position=["sheet", "r"],
+    )
+    view = check.compare(**args)["active_view"]
+    obs = check.Observation(
+        view=view, instance="a" * 64, active=[k * 64 for k in active], complete=True
+    )
+    monkeypatch.setattr(check.recipient, "_printed", lambda *_: {"navigator": 1})
+
+    def ask(payload):
+        q = payload["instance_limits"]
+        return dict(
+            instance=q["instance"],
+            recipient=dict(actor=q["actor"], source=q["source"], evidence="e" * 64),
+            capacity=dict(
+                decision=decision,
+                total=5,
+                per_definition=1,
+                rule="example",
+                domain="fleet",
+                via=None,
+                occupied=len(active),
+                copies=0,
+                complete=True,
+            ),
+        )
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    with pytest.raises(HTTPException) as exc:
+        check.compare(**args, observation=obs)
+    assert exc.value.status_code == 503

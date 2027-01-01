@@ -104,7 +104,7 @@ function Ruling({review,current=false}:{review:Entry["reviews"][number];current?
   </div>;
 }
 
-export function ItemCard({item,scope,revision,children,sheetQuery}:{sheetQuery:string;item:Entry;scope:InspectionPin;revision:number;children?:ReactNode}){
+export function ItemCard({item,scope,revision,children,sheetQuery,slots}:{slots?:ReactNode;sheetQuery:string;item:Entry;scope:InspectionPin;revision:number;children?:ReactNode}){
   const [open,toggle]=useState(false);
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion);
   const weapon=open?compareWeapon(item.source,item.weapon??item.name):undefined;
@@ -135,6 +135,7 @@ export function ItemCard({item,scope,revision,children,sheetQuery}:{sheetQuery:s
         {item.reference.requirement!=="no_header_requirement"&&<span> · Requires attunement{item.reference.requirement==="restricted"?" with prerequisites":""}</span>}
         <Recipient world={scope.managed_world_id} sheetQuery={sheetQuery} choice={item.reference}/>
         <small><Page page={item.reference.pdf_page}/></small>
+        {slots}
       </div>}
       {item.reference_changed&&<small>Item reference needs review in Players.</small>}
       {item.hold&&<small>{item.hold}</small>}

@@ -753,6 +753,19 @@ def inventory_view(request: Request, response: Response, world_id: str, pc_id: N
                               binding_version, revision, campaign, through)
 
 
+@router.post("/inventory/capacity")
+def item_capacity(request: Request, response: Response, world_id: str,
+                  body: inventory.active_items.Observation, pc_id: NativeWorldId,
+                  native_world_id: NativeWorldId, binding_version: int,
+                  revision: int, campaign: str, through: int):
+    response.headers["Cache-Control"] = "no-store"
+    if through < 1:
+        raise HTTPException(422, "Select a positive session number.")
+    with authorized(request, world_id) as (principal, scope, version):
+        return inventory.read(scope, version, principal, pc_id, native_world_id,
+                              binding_version, revision, campaign, through, observation=body)
+
+
 @router.post("/inventory")
 def record_inventory(request: Request, response: Response, world_id: str, body: inventory.Correction):
     response.headers["Cache-Control"] = "no-store"
