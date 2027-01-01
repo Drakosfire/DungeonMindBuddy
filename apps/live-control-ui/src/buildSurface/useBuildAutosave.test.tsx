@@ -150,6 +150,40 @@ describe("useBuildAutosave", () => {
     expect(dirtySession.saveMarkdown).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["isolated enrolled", true, false, false, 350],
+    ["typing enrolled", true, true, false, 800],
+    ["legacy", false, false, false, 800],
+    ["in composition", true, false, true, 800],
+  ] as const)("uses the matching quiet period for an %s edit", async (_, enrolled, typing, composing, delay) => {
+    vi.useFakeTimers();
+    let update = () => {};
+    const editor = {
+      isDestroyed: false,
+      view: { composing },
+      on: (_event: string, listener: () => void) => { update = listener; },
+      off: () => { update = () => {}; },
+    } as unknown as MarkdownCanvasSessionValue["editor"];
+    const clean = makeSession({ editor });
+    clean.record!.require_processing_intent = enrolled;
+    const dirty = { ...clean, phase: "ready_dirty" as const, dirty: true, saveDisabled: false };
+    const { result, rerender } = renderHook(useBuildAutosave, { initialProps: clean });
+
+    act(() => update());
+    rerender(dirty);
+    expect(result.current).toBe("unsaved");
+    if (typing) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      act(() => update());
+    }
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
+    expect(dirty.saveMarkdown).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(dirty.saveMarkdown).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe("unsaved");
+  });
+
   it("restarts the quiet period on every mounted editor transaction", async () => {
     vi.useFakeTimers();
     let onUpdate: (() => void) | null = null;
