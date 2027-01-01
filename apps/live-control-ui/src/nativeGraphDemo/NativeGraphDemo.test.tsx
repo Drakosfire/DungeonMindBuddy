@@ -106,7 +106,7 @@ it("opens an exact indexed object while the canvas is still loading and ignores 
     const find = screen.getByRole("button", { name: "Find an object" });
     expect(find).toBeEnabled();
     fireEvent.click(find);
-    const input = screen.getByLabelText("Search indexed objects");
+    const input = screen.getByLabelText("Search by exact name");
     fireEvent.change(input, { target: { value: "Tomas" } });
     await waitFor(() => expect(findObjects).toHaveBeenCalledWith("Tomas", expect.any(AbortSignal)));
     fireEvent.change(input, { target: { value: "Mara" } });
