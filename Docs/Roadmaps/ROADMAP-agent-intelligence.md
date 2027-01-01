@@ -406,6 +406,17 @@ This is the original acceptance plan. See the [delivery verdict](../Reports/REPO
 
 ## Shared document targeting
 
+**Anchored edits · input efficiency.** Keep the original Markdown and every
+word and punctuation anchor. Compact only JSON separators when sending this
+map to the writer. In the B05 comparison registered under OverMind #870,
+the first writer input fell from 19,093 to 14,701 tokens with the same
+parsed request. Seven positions passed versus three on the reference.
+Four outcomes depended on one append that has varied on identical inputs.
+The first edit took 2.901s versus 2.896s. The complete panel cost more
+because the successful path reached the replacement writer. Treat this as
+input savings only. Check the actual SDK request, saved revision and Undo
+before release and verify the same workflow after activation.
+
 **Numbered drafts.** Serving #9364 passed the twelve isolated Elderwyld
 checks with one replayed Domain decision (#437). #435 stopped before the
 control writer. Signed-in Build selected Change but chose a new draft
