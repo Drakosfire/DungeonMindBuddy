@@ -1,17 +1,22 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} from "../api/liveTransport";
 import {readDocumentReceipts, type DocumentReceipts} from "../api/documentReceipts";
 
-type Result = {key: string; data?: DocumentReceipts; stale?: boolean; denied?: boolean};
+const MAX_RECEIPT_CONFLICTS = 3;
 
-export function useDocumentReceipts(worldId: string, documentId: string, revision: number, digest: string) {
+type Result = {key: string; data?: DocumentReceipts; stale?: boolean; denied?: boolean; conflict?: boolean};
+type ReceiptRead = Result & {retry?: () => void};
+
+export function useDocumentReceipts(worldId: string, documentId: string, revision: number, digest: string): ReceiptRead {
   const key = JSON.stringify([worldId, documentId, revision, digest]);
   const [result, setResult] = useState<Result>({key});
+  const retry = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     let pending: AbortController | undefined;
     let timer: number | undefined;
     let delay = 1500;
     let activeReads = 0;
+    let conflicts = 0;
     // A gateway can return before the reservation transaction commits.
     // Re-read on a bounded backoff. Only the user can submit a command.
     let reservationChecks = 0;
@@ -23,12 +28,15 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       try {
         const data = await readDocumentReceipts(worldId, documentId, request.signal, !includeGraph);
         if (request !== pending) return;
-        setResult({key, data});
         const active = data.current?.refresh_pending || ["queued", "processing", "reconciling", "interrupted"].includes(data.state);
         if (!includeGraph && !active && data.current?.graph_check_pending === true) {
+          // A partial outcome cannot settle a conflict in the full receipt.
+          if (!conflicts) setResult({key, data});
           timer = window.setTimeout(() => void refresh(true), 0);
           return;
         }
+        conflicts = 0;
+        setResult({key, data});
         if (data.current) reservationChecks = 0;
         // A successful active snapshot is not a failed connection. Keep the
         // first minute responsive, then limit read pressure on long jobs.
@@ -44,7 +52,9 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
         const status = (error as {status?: number})?.status;
         if (status === 409) {
           // The page or binding changed during inspection. Drop old evidence before retrying.
-          setResult({key, stale: true});
+          const conflict = ++conflicts >= MAX_RECEIPT_CONFLICTS;
+          setResult({key, stale: true, conflict});
+          if (conflict) return;
         } else if (status && status >= 400 && status < 500 && status !== 429 && status !== 408) {
           setResult({key, denied: true});
           return;
@@ -57,7 +67,15 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       timer = window.setTimeout(refresh, delay);
       delay = Math.min(30000, delay * 2);
     };
-    const wake = () => { delay = 1500; void refresh(); };
+    const wake = () => {
+      delay = 1500;
+      conflicts = 0;
+      void refresh();
+    };
+    retry.current = () => {
+      setResult({key, stale: true});
+      wake();
+    };
     const changed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.documentId === documentId && detail.worldId === worldId) {
@@ -73,6 +91,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     window.addEventListener("dmb:build-processing-changed", changed);
     wake();
     return () => {
+      retry.current = undefined;
       window.clearTimeout(timer);
       pending?.abort();
       pending = undefined;
@@ -82,5 +101,6 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       window.removeEventListener("dmb:build-processing-changed", changed);
     };
   }, [key, worldId, documentId, revision]);
-  return result.key === key ? result : {key};
+  if (result.key !== key) return {key};
+  return result.conflict ? {...result, retry: () => retry.current?.()} : result;
 }

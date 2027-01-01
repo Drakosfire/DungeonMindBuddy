@@ -72,7 +72,11 @@ export type ReceiptResult = ReturnType<typeof useDocumentReceipts>;
 export function ReceiptDetails({result,worldId,revision,digest,dirty,phase}: {
   phase?:string; result:ReceiptResult; worldId:string; revision:number; digest:string; dirty:boolean;
 }) {
-  const {data,stale,denied} = result;
+  const {data,stale,denied,conflict,retry} = result;
+  if (conflict) return <div className="build-processing-receipt">
+    <span role="status">Processing status could not be confirmed.</span>
+    {retry && <button type="button" className="surface-context-action" onClick={retry}>Check again</button>}
+  </div>;
   if (!data) return <div className="build-processing-receipt" role="status">
     {denied ? "Processing details unavailable. Check access." : stale ? "Waiting to confirm processing…" : "Checking processing…"}
   </div>;
@@ -114,6 +118,7 @@ export function BuildProcessingReceipt({worldId, documentId, target}: {
 
 export function receiptSummary(result:ReceiptResult) {
   if (result.denied) return "Check access";
+  if (result.conflict) return "Check status";
   if (result.stale) return "Reconnecting…";
   const data = result.data;
   if (!data) return "Checking…";
