@@ -12,9 +12,10 @@ replacement. Keep unresolved schedules held.
 and [lifecycle](../Reports/REPORT-rank-projection.md#observed-instance-lifecycle) ·
 Offline checks cover 140 requirements, 581 ending cases and 882 unknowns.
 [Inventory comparison](../Reports/REPORT-rank-projection.md#individual-copy-comparison)
-verified historical custody in synthetic scenarios. No installed
-binding identified a required copy. Next support reviewed individual
-references across both surfaces before focused intervals and benefits.
+verified historical custody in synthetic scenarios. The
+[reviewed source picker](../../apps/live_control_server/services/player_inventory/README.md#individual-item-references)
+covers 258 definitions. Verify the signed-in release. Focused intervals,
+active bonds and benefits remain separate.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached

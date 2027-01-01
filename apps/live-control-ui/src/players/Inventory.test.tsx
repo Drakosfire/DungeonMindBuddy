@@ -1028,3 +1028,32 @@ it("keeps the recorded lock notice when the fallback balance check fails",async(
   expect(screen.getByText("Unlock this turn to make changes.")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Action ready"})).toBeNull();
 });
+it("selects a single cited copy on demand and keeps it separate from action bindings",async()=>{
+  const target={...item,source:"graph"};
+  const choice={title:"Borrowed Lamp",pdf_page:8,requirement:"required",evidence:"a".repeat(64)};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[target]}))
+    .mockResolvedValueOnce(json({lamp:choice})).mockResolvedValueOnce(json({}))
+    .mockResolvedValueOnce(json({...view,items:[{...target,quantity:1,reference:{...choice,source:"lamp"}}]}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Identify a single item"));
+  fireEvent.change(await screen.findByLabelText("Search item references"),{target:{value:"lamp"}});
+  fireEvent.click(screen.getByRole("button",{name:/Borrowed Lamp/}));
+  expect(screen.getByLabelText("Count")).toHaveValue(1);
+  fireEvent.change(screen.getByLabelText("Evidence or GM ruling"),{target:{value:"Identified"}});
+  fireEvent.change(screen.getByLabelText("Count"),{target:{value:"2"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText(/A reference identifies one/);
+  expect(get).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByLabelText("Count"),{target:{value:"1"}});
+  fireEvent.click(screen.getByText("Save observation"));
+  await screen.findByText("1 ×");
+  const saved=JSON.parse(String(get.mock.calls[2][2]?.body));
+  expect(saved.reference).toEqual({source:"lamp",evidence:choice.evidence});
+  expect(saved.observation.binding).toBeUndefined();
+  if(!screen.queryByText("Borrowed Lamp"))fireEvent.click(screen.getByText("Gem"));
+  expect(screen.getByText("Borrowed Lamp")).toBeVisible();
+  expect(screen.getByText(/Requires attunement/)).toBeVisible();
+});

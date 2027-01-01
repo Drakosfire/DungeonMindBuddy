@@ -367,3 +367,28 @@ draft digest and accepted decision chain. Keep that ID stable for any
 replacement with readings. The transfer refuses to copy such history
 to a different native ID, even if the PC IDs match. The regression stages
 and publishes a reading and reopens it after a same-ID binding change.
+
+## Individual item references
+
+The optional **Identify a single item** disclosure in a World item's
+Players editor loads the [generated source release](https://github.com/Drakosfire/RulesIngestion/pull/557).
+Both hosts show the selected title and page on the same item card. The
+picker never runs in Combat or while preloading sheets. The existing
+action binding remains independent. The reference cannot attest to an
+active bond, current capacity, recipient qualification or benefits.
+
+The existing private observation stores the source key, evidence and
+sheet digest as a separate optional field in its JSON payload. Earlier
+readers ignore the field. Existing rows need no migration. An explicit
+choice identifies one individual with a count of one, dated consistent
+custody and a reviewed held state. Removing the reference records a new
+observation without it. A future transfer, split, correction, unordered
+boundary or changed sheet can prevent reuse. Resolve the evidence and
+review the item again in Players. Historical observations remain intact.
+
+The instance token depends on the native World binding and graph
+entity. The token alone never proves continuity. Recheck both parties'
+observations before any future transfer of mechanical authority.
+Verify the generated SHA against RulesIngestion's published summary.
+Regenerate the file from its replay. Never maintain a list of labels
+here.

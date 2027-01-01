@@ -129,6 +129,12 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
         <b>{[item.recognition.attack,item.recognition.mastery].filter(Boolean).join(" · ")}</b>
         {item.recognition.ammo&&<small>Uses {item.recognition.ammo.toLowerCase()}s</small>}
       </div>}
+      {item.reference&&<div className="inv-proof">
+        <b>{item.reference.title}</b>
+        {item.reference.requirement!=="no_header_requirement"&&<span> · Requires attunement{item.reference.requirement==="restricted"?" with prerequisites":""}</span>}
+        <small><Page page={item.reference.pdf_page}/></small>
+      </div>}
+      {item.reference_changed&&<small>Item reference needs review in Players.</small>}
       {item.hold&&<small>{item.hold}</small>}
       {weapon&&<WeaponRules weapon={weapon}/>}
       {item.source==="sheet"&&<small className="inv-origin">Character sheet · v{revision}</small>}
