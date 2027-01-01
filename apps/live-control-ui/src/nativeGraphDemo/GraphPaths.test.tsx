@@ -116,3 +116,20 @@ it("scopes chronology to current claims and opens an ordered action group",async
   fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"elsewhere"}});
   expect(screen.getByText(/No matching recap/)).toBeVisible();
 });
+
+it("replays scoped scene operations without adding members and holds stale operations",async()=>{
+  const {replay}=await import("./storyEdits");
+  const input={id:"a",members:["a","b","c"],actions:["b"],highlights:["a"],activity:"combat",activities:[],reason:"automatic"};
+  const split={kind:"split",id:"a",before:"b"} as const;
+  const [left,right]=replay([input],[split]).sections;
+  expect(left.members).toEqual(["a"]);
+  expect(right.actions).toEqual(["b"]);
+  expect(right.highlights).toEqual([]);
+  const edit={kind:"label",id:right.id,title:"Skirmish",activity:"confrontation"} as const;
+  const changed=replay([input],[split,edit]);
+  expect(changed.sections[1].title).toBe("Skirmish");
+  const merged=replay([input],[split,edit,{kind:"join",id:left.id,next:right.id}]);
+  expect(merged.sections[0].members).toEqual(input.members);
+  const replaced={...input,id:"new",members:["b","c"]};
+  expect(replay([replaced],[split,edit])).toEqual({held:2,sections:[replaced]});
+});
