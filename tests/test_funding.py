@@ -525,3 +525,46 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
     assert combat["menu"]["status"] == "standard" and combat["funding"] is None
     with pytest.raises(Conflict, match="unavailable"):
         f.bind(None, scope, sheet, principal.subject)
+
+
+def test_selected_spell_and_ranked_slots_share_independent_receipts():
+    from types import SimpleNamespace as NS
+    from contracts.character_interpretation import Widget
+    from tests.test_paid_attack import wizard
+
+    saved, stats, _ = fixture("Warlock", "Human")
+    stats.update(abilities={"cha": 16}, proficiency=2)
+    pair = wizard()[2]
+    label = "Magic Initiate (Cleric)"
+    fields = dict(
+        BACKGROUND="Acolyte",
+        ProfBonus="+2",
+        CHA="16",
+        spellSlotHeader1="1 Pact O",
+        spellCastingClass0=label,
+        spellCastingAbility0="CHA",
+        spellSource1=label,
+        spellName1="Guidance",
+        spellSource2=label,
+        spellName2="Light",
+        spellSource3=label,
+        spellName3="Guiding Bolt",
+    )
+    pair[1].evidence.spans[:] = [
+        NS(id=k, text=v, page=5, locator=Widget(field=k, occurrence=1))
+        for k, v in fields.items()
+    ]
+    grants = f.sources(stats, pair)
+    key = "pact_magic:1"
+    state = (grants, "a" * 64, {key: (9, 0), "background_acolyte": (3, 1)})
+    (route,) = [r for r in f.project(*state)["routes"] if r["pool"] == key]
+    assert not route["ready"]
+    after = apply(saved, stats, state, occurrence="finish_short_rest")
+    (receipt,) = after.draft.pools
+    assert (receipt.pool, receipt.sequence, receipt.remaining) == (
+        "pact",
+        10,
+        1,
+    )
+    state[2][key] = (10, 1)
+    assert any(r["ready"] and r["pool"] == key for r in f.project(*state)["routes"])
