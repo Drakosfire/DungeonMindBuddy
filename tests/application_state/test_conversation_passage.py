@@ -172,6 +172,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     client_work_state="none", conversation_baseline=baseline, graph_selection=None,
                     graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
+                if surface == "build" and hasattr(scenario, "build_origin"):
+                    scenario.payload["origin_work"] = scenario.build_origin
                 if surface == "play" and hasattr(scenario, "play_origin"):
                     scenario.payload["origin_work"] = scenario.play_origin
                 if surface == "plan" and hasattr(scenario, "plan_origin"):
@@ -187,7 +189,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         def undo(turn):
             return asyncio.run(send("POST", f"{URL}/{turn['conversation_id']}/turns/{turn['turn_id']}/undo"))
 
-        def discuss(previous, message="Give me a strange detail for the river."):
+        def discuss(previous, message="Give me a strange detail for the river.", *, surface="play"):
             from tests.test_plan_jev_harness import Finish, WriterWire
 
             class Discussion(Finish):
@@ -196,7 +198,16 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     scenario.discussion_calls.append(tuple(questions))
                     if getattr(scenario, "vote", None) == "editable_chat_drafts" or hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
-                    return await super().handle_async_request(request)
+                    response = await super().handle_async_request(request)
+                    if "requested_work" in questions and hasattr(scenario, "work_split"):
+                        body = response.json()
+                        work = body["answers"]["requested_work"]
+                        split = scenario.work_split
+                        assert set(split) <= work["probabilities"].keys()
+                        work.update(choice=max(split, key=split.get), confidence=max(split.values()),
+                                    probabilities={key: split.get(key, 0.) for key in work["probabilities"]})
+                        return httpx2.Response(200, request=request, json=body)
+                    return response
 
             class Runtime(WorldPiRuntime):
                 def execute(self, adapter, **kwargs):
@@ -222,7 +233,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             app.state.agent_turn_runtime = Runtime(decision_transport=Discussion(), writer_transport=writer,
                 decision_api_key="synthetic", writer_api_key="synthetic")
             try:
-                result = post("play", message, previous=previous)
+                result = post(surface, message, previous=previous)
                 assert answer in result["assistant_text"]
                 return result
             finally:
@@ -3401,3 +3412,41 @@ def test_edit_front_matter_guard():
     assert _unsafe_edit(original, original.replace("---", "----"))
     assert _unsafe_edit(original, prefix + "Mist.\n\n---\n")
     assert _unsafe_edit(original, prefix + "<b>Mist.</b>")
+
+def test_make_from_open_page(chat, monkeypatch):
+    from apps.live_control_server.services.provider_transcript import read_transcript
+
+    _, _, resolver = chat.stream
+    monkeypatch.setattr(agent, "_work_resolver", resolver)
+    current = chat.read()
+    chat.build_origin = dict(work=dict(kind="build", object_id=chat.doc,
+        expected_revision=current.object_revision, expected_content_sha256=current.content_sha256))
+    chat.domain = "make"
+    before = len(pages.list_pages(world_id=WORLD))
+    first = chat.discuss(None, "Give me a strange detail for the river.", surface="build")
+    chat.work_split = {"write_document": .49, "discuss": .45, "editable_chat_drafts": .06}
+    card = chat.discuss(first, "Put that into a short card here.", surface="build")
+    assert "saved_document" not in card and chat.exported_document(card) is None
+    assert chat.post(repeat=True)["turn_id"] == card["turn_id"]
+    assert len(pages.list_pages(world_id=WORLD)) == before
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None,
+                         background_campaigns=[], campaign=None, markdown=card["assistant_text"])
+    saved = chat.post("build", "Save the card as a new page called River.", previous=card)
+    link = saved["saved_document"]
+    assert chat.exported_document(saved) == chat.post(repeat=True)["saved_document"] == link
+    assert chat.read(link["document_id"]).markdown == card["assistant_text"]
+    assert len(pages.list_pages(world_id=WORLD)) == before + 1
+    assert chat.read() == current
+    for turn in (card, saved):
+        trace, = AgentConversationService().list_context_trace_attempts(
+            world_id=WORLD, turn_id=UUID(turn["turn_id"]))
+        domain, action, *_ = read_transcript(trace)["calls"]
+        assert json.loads(domain["response"])["answers"]["domain"]["choice"] == "make"
+        request = json.loads(action["request"])
+        assert list(request["questions"]) == ["requested_work", "source_scope"]
+        assert "write_document" in request["questions"]["requested_work"]["criteria"]
+        assert request["state"]["completed_exchanges"][0]["earlier_reply"] == first["assistant_text"]
+        vote = json.loads(action["response"])["answers"]["requested_work"]
+        assert vote["choice"] == "write_document"
+        assert vote["probabilities"]["write_document"] == (.49 if turn is card else 1.)
