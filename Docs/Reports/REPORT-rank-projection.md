@@ -2450,3 +2450,26 @@ to 15 and added one to saves. Clear restored 14 and Undo restored 15 at
 355 and 960 px without horizontal overflow. A pale hint on paper needed
 the surrounding text color. Keep the use questions on separate lines from
 the printed basis at narrow widths. See [the full transfer replay](https://github.com/Drakosfire/RulesIngestion/pull/568).
+
+#### Release and recovery
+
+The serving branch needed the change ledger reader before it could save
+a new contribution. [Compatibility release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53140143868)
+86d98a1c is the rollback target. Preserve the guest-play-media-documents-serving
+mode and document digest from that run. [Equipment release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53140700329)
+a5113dbd matched its staged digest, returned 200 on readiness and 401 on
+anonymous identity. The reviewed serving head passed 177 UI, 212 service,
+nine database and two access checks.
+
+On a signed-in disposable encounter the old World reference withheld
+equipment. Reconfirming its existing campaign and session without adding
+a location restored inventory. All twelve actors survived reload. The
+Fighter had five sheet items, zero World items and no bonus offer.
+An unplaced encounter asked for placement. Neither check exercised a
+positive World bonus. Do not treat refreshing a test encounter as authority
+to reassign a campaign encounter.
+
+During review, checking only the saved revision missed a changed World
+reference. Invalidate the displayed total on refresh even when the revision
+is unchanged. Check again for delayed rolls. In isolation a printed total
+of 8 plus one failed the DC 10 concentration check and 9 plus one passed.
