@@ -70,7 +70,47 @@ def _entries(assertions):
     return summaries, names, edges
 
 
-def paths(graph: RoleGraph, assertions, *, world: str, continuity=None):
+def reviewed_labels(graph, claim, record, roles, reviews):
+    """Show local reviewed links only where both labels are independently visible.
+
+    A journal anchor, explanation, or external support never substitutes for
+    admitted text. Text mentions remain mentions, not event participants.
+    """
+    if not reviews:
+        return []
+    labels = defaultdict(set)
+    for rid, _, _ in roles:
+        for link in (graph.roles[rid], *graph.components.get(rid, ())):
+            decision = link.assignment
+            if decision.identity:
+                labels[decision.identity].add(decision.occurrence.surface)
+    text = record.get("text") or record.get("proposition")
+    for mention in graph.mentions.get(claim, ()):
+        decision = mention.assignment
+        o = decision.occurrence
+        if (
+            decision.identity
+            and o.key.role == "mention:text"
+            and isinstance(text, str)
+            and text[o.key.start : o.key.end] == o.surface
+        ):
+            labels[decision.identity].add(o.surface)
+    found = set()
+    for review in reviews:
+        if (
+            review.witness.claim != claim
+            or review.external
+            or review.relation not in {"later_title", "member_of"}
+        ):
+            continue
+        left = labels[review.world, review.campaign, review.source]
+        right = labels[review.world, review.campaign, review.target]
+        if len(left) == len(right) == 1 and left != right:
+            found.add((next(iter(left)), review.relation, next(iter(right))))
+    return sorted(found)
+
+
+def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relations=None):
     """Use a single binding and revision. Caller checks access before and after.
 
     Group only reviewed whole roles in the same scope. Keep evidence matches
@@ -162,6 +202,13 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None):
                     category=record.get("category"),
                     roles=sorted(roles),
                     semantic=semantic,
+                    reviewed=reviewed_labels(
+                        graph,
+                        claim,
+                        record,
+                        roles,
+                        relations.by_claim.get(claim, ()) if relations else (),
+                    ),
                 )
             )
     related = set()

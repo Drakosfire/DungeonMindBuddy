@@ -255,3 +255,14 @@ phrase down to a presumed transitive verb.
 Regression coverage lives in tests/test_corpus_claim_relations.py and
 tests/test_corpus_topology.py. The latter exercises commit, reversed read
 order, missing support, and a reviewed identity shared across roles.
+
+### Reviewed names and titles
+
+The owner path reader loads role decisions and relation reviews in the same
+binding transaction. A current local title or membership review can annotate
+an admitted statement when both names are unambiguous in its visible role
+labels, reviewed components or exact text spans. Never send review IDs,
+anchor IDs, review notes or labels taken only from another statement.
+Withdrawing the review removes the annotation. Preserve the original
+account's speaker and uncertainty. A title review does not decide the
+identity of a similar figure in another account.
