@@ -184,7 +184,7 @@ it("wraps only contiguous unchanged passages and exposes the individual scenes o
   const members=claims.map(c=>c.id);
   const chapter={campaign:"east-c1",session:1,source:"s",links:[],
     segments:members.map(id=>({id,members:[id],actions:[],activity:"scene",activities:[],highlights:[],reason:"shared passage"})),
-    positions:Object.fromEntries(members.map((id,index)=>[id,{line:index+1,scene:"Hall",order:"",index}]))};
+    positions:Object.fromEntries(members.map((id,index)=>[id,{line:index+1,scene:"Hall",order:"",index,development:index===1?"unresolved" as const:undefined}]))};
   const data=(children:string[])=>({sessions:[{...chapter,series:[{id:"series",children,label:"Hall"}]}],unplaced:0});
   expect(validNarrative(data(["0","2","1"]),claims)).toBe(false);
   expect(validNarrative(data(["0","1","1"]),claims)).toBe(false);
@@ -192,6 +192,9 @@ it("wraps only contiguous unchanged passages and exposes the individual scenes o
   expect(validNarrative(narrative,claims)).toBe(true);
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={vi.fn()}/>);
   expect(screen.getByText(/1 group · 3 events/)).toBeVisible();
+  fireEvent.click(screen.getByText("Developments · 1 cue"));
+  fireEvent.click(screen.getByText("Marked unresolved · 1"));
+  expect(screen.getByText("Open scene · Hall")).toBeVisible();
   fireEvent.click(screen.getByText("Related passages"));
   expect(screen.getByText(/Consecutive entries/)).toBeVisible();
   fireEvent.change(screen.getByLabelText("Find events and participants"),{target:{value:"counteroffer"}});

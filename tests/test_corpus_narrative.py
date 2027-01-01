@@ -122,6 +122,7 @@ def test_only_shared_proofs_in_campaign_appear_in_chronology():
         record = dict(
             row(i, "meets").record,
             kind=kind,
+            change="unresolved" if c == "A" else "new",
             now=[f"{n}.3"],
             past=["1.3"] if prior else [],
         )
@@ -149,6 +150,9 @@ def test_only_shared_proofs_in_campaign_appear_in_chronology():
     add("d", "A", 2, 1, "new", "old")
     add("e", "A", 3, 0, "old")
     data = project_narrative(claims, (entries,))
+    assert data["sessions"][1]["positions"]["c"]["development"] == "unresolved"
+    assert "development" not in data["sessions"][1]["positions"]["d"]
+    assert "development" not in data["sessions"][-1]["positions"]["b"]
     assert data["sessions"][1]["links"] == [dict(id="d", now=["c"], earlier=["a"])]
     assert data == project_narrative(reversed(claims), (entries,))
     assert "old" not in str(data)

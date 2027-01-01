@@ -111,7 +111,7 @@ export interface Segment {
 export interface Chapter {
   series?:{id:string;label:string;children:string[]}[];
   campaign:string; session:number; source:string; segments:Segment[];
-  positions: Record<string,{index:number;line:number|null;scene:string;order:string}>;
+  positions: Record<string,{index:number;line:number|null;scene:string;order:string;development?:"unresolved"|"resolves"|"revises"|"modality"|"wording"}>;
   links:{id:string;now:string[];earlier:string[]}[];
 }
 export interface Narrative {sessions:Chapter[]; unplaced:number}
@@ -130,6 +130,7 @@ export function validNarrative(raw:unknown,claims:Claim[]):raw is Narrative {
       const p=Object.hasOwn(s.positions,id) && s.positions[id];
       const c=byId.get(id);
       if (!p || !c || c.kind!==kind || c.session!==s.session || owners.has(id)
+        || (p.development!==undefined && (kind!=="event" || !["unresolved","resolves","revises","modality","wording"].includes(p.development)))
         || !Number.isSafeInteger(p.index) || typeof p.scene!=="string" || typeof p.order!=="string"
         || !(p.line===null || Number.isSafeInteger(p.line))) return false;
       owners.set(id,s);

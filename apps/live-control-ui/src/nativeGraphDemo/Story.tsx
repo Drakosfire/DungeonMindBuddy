@@ -62,6 +62,7 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
     return <li key={id} className={target===id?"story-target":""}>
       <small>{unique([p.line===null?"":"Passage "+p.line,c.standing??"",c.modality??"",c.uncertainty??""]).join(" · ")}</small>
       <p>{names.get(id)}</p>
+      {c.predicate && c.predicate!=="?" && <small>Predicate · {c.predicate}</small>}
       <div className="story-tools">
         {c.roles.map(([rid,role])=><button key={rid} onClick={()=>{clear();focus(rid);}}>{role} · {names.get(rid)}</button>)}
         <button onClick={()=>inspect(id)}>Inspect claim ↗</button>
@@ -161,6 +162,10 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
     return result;
   }
   const displayed=current?outline(current):[];
+  const developments=sections.flatMap(g=>g.members.filter(id=>
+    current.positions[id].development || g.highlights.includes(id)).map(id=>({
+      id, cue:current.positions[id].development??"highlight"
+    })));
   const index=filtered.indexOf(current);
   return <>
     <div className="story-tools story-filters">
@@ -185,6 +190,23 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
         <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(displayed.length,"group")} · {count(sections.reduce((sum,g)=>sum+g.members.length,0),"event")} · {count(links.length,"historical link")}</p>
         {edits.status}
         {target && <ul className="story-destination">{claim(target)}</ul>}
+        {developments.length>0 && <details className="story-history" key={JSON.stringify([chapterKey(current),query,location,person])}>
+          <summary>Developments · {count(developments.length,"cue")}</summary>
+          <p>Reading cues include plans, reports and keyword matches. Check the evidence before treating them as outcomes.</p>
+          {(["unresolved","resolves","revises","modality","wording","highlight"] as const).map(cue=>{
+            const rows=developments.filter(d=>d.cue===cue);
+            if(!rows.length)return null;
+            const label={unresolved:"Marked unresolved",resolves:"Marked as resolving",revises:"Marked as revising",
+              modality:"Intent, discovery or other modality",wording:"Possible outcomes by wording",highlight:"Other highlights"}[cue];
+            return <details key={cue}>
+              <summary>{label} · {rows.length}</summary>
+              {rows.map(({id})=><div key={id}>
+                <button onClick={()=>go(id)}>Open scene · {current.positions[id].scene}</button>
+                <ol>{claim(id)}</ol>
+              </div>)}
+            </details>;
+          })}
+        </details>}
         {displayed}
         {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
           <summary>Earlier evidence · {links.length} links</summary>
