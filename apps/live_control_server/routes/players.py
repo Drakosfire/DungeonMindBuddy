@@ -716,6 +716,13 @@ def reading_inventory(request: Request, response: Response, world_id: str,
         return readings.inventory(scope, principal.subject)
 
 
+@router.get("/inventory/references")
+def inventory_references(request: Request, response: Response, world_id: str):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id):
+        return inventory.references.choices()
+
+
 @router.get("/inventory")
 def inventory_view(request: Request, response: Response, world_id: str, pc_id: NativeWorldId,
                    native_world_id: NativeWorldId, binding_version: int, revision: int,

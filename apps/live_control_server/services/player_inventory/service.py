@@ -7,6 +7,7 @@ from application_state import player_inventory as db, player_sheets as sheets
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
 from apps.live_control_server.services import native_graph_inspection as inspection
 from .capabilities import options
+from . import references
 from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project_facts
 
 
@@ -22,6 +23,7 @@ class Correction(sheets.Record):
     key: str | None = Field(default=None, min_length=1)
     name: sheets.Name | None = None
     observation: Observation
+    reference: references.Reference | None = None
 
 
 def admitted(scope, version, principal):
@@ -141,10 +143,12 @@ def read(
                 key=key,
                 name=item["name"],
                 basis=item["basis"],
+                **references.record(correction, item, sheet),
                 observation=correction.observation.model_dump(mode="json"),
             ),
         )
         return {"version": expected + 1}
+    references.project(items, scope, version, sheet)
     from .. import activations, funding
     return dict(
         funding=funding.view(scope,sheet,principal) if isinstance(sheet, sheets.Snapshot) else None,

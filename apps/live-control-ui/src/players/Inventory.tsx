@@ -1,3 +1,4 @@
+import {ItemReference,type CopyReference} from "./ItemReference";
 import {Funded,type Funding} from "./Funded";
 import {PreparedActor} from "../combat/preparedTurn";
 import {StandardActions} from "./StandardActions";
@@ -25,6 +26,7 @@ interface Finding {
   light:null|{feet:number;additional_dim?:number;band:string;exposure:string;magical:boolean|null};
 }
 export interface Entry {
+  reference?:CopyReference;reference_changed?:boolean;
   weapon?:string;hold?:string;
   recognition?:{mastery?:string;followup?:boolean;can_count_ammo?:boolean;binding?:Binding;attack?:string;ammo?:string;for_weapons?:string[]};
   stock_session?:number;uncertain?:boolean;continued_from?:string;
@@ -48,7 +50,7 @@ function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
   if(weapons.size===1)return {definition:"ammo/"+[...weapons][0],ready:true};
 }
 
-function Editor({definitions,row,items,save,cancel,busy}:{items:Entry[];definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
+function Editor({world,definitions,row,items,save,cancel,busy}:{world:string;items:Entry[];definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
   const suggestion=suggestedBinding(row,items);
   const previous=row?.reviews.at(-1)?.observation;
   const old=row?.stale?undefined:previous;
@@ -70,6 +72,7 @@ function Editor({definitions,row,items,save,cancel,busy}:{items:Entry[];definiti
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={row?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
+    {row?.source==="graph"&&<ItemReference world={world} initial={row.reference}/>}
     <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding?{...old.binding,ready:!!row?.quantity&&old.binding.ready}:suggestion&&{...suggestion,ready:row?.quantity!==0}} definitions={definitions} apply={(d,lowered)=>{
       const source=d.light!;
       const band=lowered?"dim":"bright";
@@ -290,8 +293,12 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     if(count && (["transferred","consumed"].includes(state)?Number(count)>0:["possessed","stored","carried"].includes(state)&&Number(count)===0)){
       warn("Count the units still held. Use zero or leave blank if none remain.");return;
     }
+    if(value("reference")&&(Number(count)!==1||!["possessed","carried"].includes(state))){
+      warn("A reference identifies one held item. Use count 1 and Carried or Possessed, or remove the reference.");return;
+    }
     void load(view.campaign,"",{campaign:view.campaign,graph_revision:view.graph_revision,expected:view.expected,
       operation_id:crypto.randomUUID(),...(editing==="new"?{name:value("name")}:{key:editing.key}),
+      ...(value("reference")?{reference:{source:value("reference"),evidence:value("referenceEvidence")}}:{}),
       observation:{...binding(value),session:Number(value("session")),state,place:value("place"),quantity:count?Number(count):null,note:value("note"),
         light:value("feet")?{feet:Number(value("feet")),band:value("band"),...(value("additional_dim")?{additional_dim:Number(value("additional_dim"))}:{}),exposure:value("exposure"),magical:magic==="unknown"?null:magic==="magical"}:null}});
   }
@@ -314,7 +321,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {title:"World items",items:rows.filter(item=>item.source!=="sheet"),reserved:reserveWorld},
     {title:"Sheet gear",items:gear,reserved:false},
   ];
-  const editor=<Editor items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
+  const editor=<Editor key={editing==="new"?"new":editing?.key} world={world} items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
     showFilter(false);
     filterButton.current?.focus();
