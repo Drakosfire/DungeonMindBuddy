@@ -238,3 +238,21 @@ def test_delayed_recipient_clock():
                    {"delayed":{**due,"count":0}},{"delayed":{**due,"when":"start"}}):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_rules_creature_pin_is_optional_exclusive_and_round_trips():
+    import pytest
+    from application_state.combat_encounters.types import CombatEntity
+
+    base = dict(id="pilot", order=1, name="Custom label")
+    assert "rule_actor" not in CombatEntity(**base).model_dump()
+    pin = dict(release="a" * 64, definition="pilot_1")
+    actor = CombatEntity(**base, rule_actor=pin)
+    assert CombatEntity.model_validate_json(actor.model_dump_json()) == actor
+    for change in (
+        dict(source="imported"), dict(statblock_path="custom"),
+        dict(rule_actor=dict(pin, release="a")), dict(rule_actor=dict(pin, title="alias")),
+        dict(rule_actor=dict(pin, definition=" ")),
+    ):
+        with pytest.raises(ValueError):
+            CombatEntity(**{**base, "rule_actor": pin, **change})
