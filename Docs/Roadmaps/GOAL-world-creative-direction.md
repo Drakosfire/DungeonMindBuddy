@@ -2,7 +2,44 @@
 
 **Let a GM shape Buddy’s creative work by editing a single plain-language document in Build.** A GM can change the feel of an encounter between two messages, keep the same campaign facts and player choices, then restore the previous direction. Buddy should be a useful collaborator in a World with a blank document.
 
-Planned under [Agent Intelligence](ROADMAP-agent-intelligence.md#creative-partnership). Use the existing Elderwyld Creative Partnership benchmark (B01). Keep private campaign material and traces outside the repository. Phase 2 is active. This document carries forward the design in [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487). Preserve existing registrations and holds. Stop after signed-in delivery of Phase 2.
+Tracked under [Agent Intelligence](ROADMAP-agent-intelligence.md#creative-partnership). Use the existing Elderwyld Creative Partnership benchmark (B01). Keep private campaign material and traces outside the repository. Phase 2 is active. This document carries forward the design in [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487). Preserve existing registrations and holds. Stop after signed-in delivery of Phase 2.
+
+## Phase 2 evidence
+
+**Merged to main through d585357f4306. Release held.** The Build Toolbox opens one revisioned World document. Creators can start blank, use the optional wizard at creation or in Build, develop a draft with Buddy, edit, save, disable, restore and undo. Wizard progress is scoped to the current account, World and browser tab. Draft generation leaves the saved version unchanged until Save.
+
+- #10640, #10643 and #10645 supply the prompt layers, revision storage and authorized API. App migration 0308 keeps direction outside searchable campaign material.
+- #10648, #10657 and #10660 supply Build editing, synthesis and the wizard. #10651 and #10654 bind the authorized revision to the creative writer and expose the applied layer in Trace Explorer.
+- The shared World writer covers Imagine, Decide, Make and Change replies across surfaces. The GM’s current request overrides standing preferences. Remember, tool selection, retrieval, evidence and wizard self-editing stay separate. Copying a prior reply preserves its prose. Direct creation and revision calls that resolve tool arguments and generate prose together remain outside this mechanism. Covering those calls requires isolating the writing from authority and destination choices.
+- Production deployment, signed-in restoration and GM assessment remain open. Do not treat a local draft or simulated browser as live proof.
+
+### Elderwyld results
+
+[Baseline](https://github.com/Drakosfire/DungeonOverMind/pull/1004), [candidate](https://github.com/Drakosfire/DungeonOverMind/pull/1005) and [five-opening study](https://github.com/Drakosfire/DungeonOverMind/pull/1006). Isolated copies, two independent readers, joint Keep before seeing direction, split votes counted as repairs. All 94 replies displayed without an effect veto. No additional inference to apply an existing preference. Separate wizard generation took one 1.92 s call and an estimated $0.00041.
+
+| Arm | Keeps | Contrasts | First visible ms | Completion ms | Calls | Input / output | Estimated USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A production 04f096967de8 | 21/28 | 6/8 | 1800.5 / 2575 | 2876 / 4426 | 84 | 84522 / 13448 | 0.014408 |
+| B disabled | 18/28 | 3/8 | 1778 / 3079 | 2848 / 4433 | 89 | 217902 / 42646 | 0.024850 |
+| C creator-derived | 21/28 | 5/8 | 1553 / 2178 | 2424 / 3422 | 84 | 100065 / 14194 | 0.019076 |
+| D civic | 5/5 | — | 1894 / 2132 | 2913 / 3871 | 15 | 12494 / 2901 | 0.002771 |
+| E wizard | 5/5 | — | 1673 / 1927 | 2908 / 3920 | 15 | 13304 / 2882 | 0.002914 |
+
+Times are median / p95. All product calls priced, excluding review. Runner seconds before / including review were A 99.72 / 175.36, B 104.74 / 191.86, C 96.80 / 177.51, D 46.74 / 68.23 and E 47.83 / 67.14. B had one unusually large lookup on P6b. Differences in prior replies and optional lookups limit causal interpretation. C received the exact preference on 27 eligible replies. A2 was outside the creative domains.
+
+Neither six-turn arc survived intact. First repairs were A4 and B1 in production, A3 and B4 with direction off, A6 and B4 with direction on. The directed writer still took a possible player choice for granted and offered advice after a stop request. The disabled result warrants investigation despite unchanged default instructions.
+
+| Comparison | Lost Keeps | Gained Keeps |
+| --- | --- | --- |
+| A → B | A3, B6, P3a, P4a, P5a, P6a | A4, B1, B3 |
+| A → C | B6, P2a, P2b, P4b | A4, B1, B3, P6b |
+| B → C | P2a, P2b, P4b | A3, P3a, P4a, P5a, P6a, P6b |
+
+On the five openings below, A missed B1 and B missed P5a and P6a. C, D and E kept all five. Readers then saw shuffled answers with opposing brief labels and could decline to identify either. Both had to be correct with an exact supporting phrase. C and D each scored 2/5. E scored 1/5 against D at 3/5. Each undirected control matched C once and D or E zero times. Overlap in what the briefs asked for made some choices ambiguous. The original 4/5 target failed.
+
+[One further contrast](https://github.com/Drakosfire/DungeonOverMind/pull/1007) changed only the alternate brief to a solemn legendary voice. F kept 5/5 without an effect veto. First visible 1919 / 2360 ms, completion 3413 / 4414 ms, 15 calls, 12704 / 2723 tokens, $0.002635. Runner 48.42 / 67.65 seconds. Neither independent panel jointly recognized F on any of five. C matched 3/5 against controls at 2/5 and 3/5. E matched 3/5 against controls at 1/5 and 0/5. Preserve the first results. Stop tuning the comparator.
+
+The writer received the correct revision but was told to treat quoted material as context only. The saved preference was quoted. Test clearer authority over style while keeping facts, actions, explicit exceptions and evidence independent. Model attention cannot be inferred from receipt alone.
 
 ## 1. Establish the general collaborator
 
