@@ -555,3 +555,202 @@ def test_editor_catalog_matches_graph_and_rechecks_read(hosted_inventory, monkey
     with pytest.raises(HTTPException) as stale:
         display.editor_catalog(s.scope, 3, s.owner)
     assert stale.value.status_code == 409
+
+
+@pytest.mark.parametrize("created", [False, True])
+def test_save_checks_only_current_pc_facts(hosted_inventory, monkeypatch, created):
+    from contextlib import nullcontext
+    from dataclasses import replace
+    import json
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import players
+    from apps.live_control_server.services.player_inventory import display
+
+    s = hosted_inventory
+    g = display.graph
+    s.head.space_id = s.scope.native_world_id
+    monkeypatch.setattr(
+        g.native,
+        "resolve_dungeonbuddy_descriptors",
+        lambda **kwargs: (
+            Row(admission_policy_id=display.DUNGEONBUDDY_POLICY_ID),
+            Row(),
+        ),
+    )
+    monkeypatch.setattr(g.native, "assertion_contract", lambda row: row)
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((s.owner, s.scope, 3))
+    )
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(players.store, "reserve", lambda *_: nullcontext())
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("full graph read"))
+    monkeypatch.setattr(
+        display, "editor_catalog", lambda *_: pytest.fail("used picker for write")
+    )
+    calls = []
+
+    def create(*a):
+        calls.append("created")
+        return "pilot"
+
+    monkeypatch.setattr(players, "create", create)
+    monkeypatch.setattr(players, "check", lambda *_: calls.append("recheck"))
+    monkeypatch.setattr(
+        players.store, "append", lambda _, **kw: calls.append(kw["pc_id"])
+    )
+    data = dict(
+        native_world_id=s.scope.native_world_id,
+        binding_version=3,
+        graph_revision="r1",
+        operation_id=str(uuid4()),
+        expected=0,
+        pc_id=None if created else "pilot",
+        sheet=dict(name="Pilot", extraction="manual", level=1),
+        pdf="JVBERg==",
+    )
+
+    def save():
+        players.save(None, s.scope.world_id, json.dumps(data).encode())
+
+    rows = [assertion("p", "pilot", "classification", "player_character")]
+
+    def select(db, *, query, request, authorize, **kwargs):
+        calls.append("selected")
+        assert not query.predicates and not query.terms
+        assert query.details == {"dnd5e:classification"} and query.subjects == {"pilot"}
+        assert (
+            request.space_id == s.scope.native_world_id and request.revision_id == "r1"
+        )
+        assert authorize(None, query, request)
+        assert not authorize(
+            None, replace(query, subjects=frozenset({"elsewhere"})), request
+        )
+        return Row(head=Row(**vars(s.head)), assertions=list(rows), scopes=())
+
+    monkeypatch.setattr(display, "read_visible_record_facts", select)
+    save()
+    assert calls == (["created"] if created else []) + ["selected", "recheck", "pilot"]
+    calls.clear()
+    rows.append(assertion("i", "pilot", "classification", "item"))
+    with pytest.raises(HTTPException) as conflict:
+        save()
+    assert conflict.value.status_code == 409
+    rows[:] = [assertion("o", "other", "classification", "player_character")]
+    with pytest.raises(HTTPException) as missing:
+        save()
+    assert missing.value.status_code == 409 and "pilot" not in calls
+    rows[:] = [assertion("p", "pilot", "classification", "player_character")]
+
+    def changed(*a, **kw):
+        result = select(*a, **kw)
+        s.head.source_epoch += 1
+        return result
+
+    monkeypatch.setattr(display, "read_visible_record_facts", changed)
+    with pytest.raises(HTTPException) as stale:
+        save()
+    assert stale.value.status_code == 409 and "pilot" not in calls
+
+    def unavailable(*a, **kw):
+        raise RuntimeError("private reader details")
+
+    monkeypatch.setattr(display, "read_visible_record_facts", unavailable)
+    with pytest.raises(HTTPException) as outage:
+        save()
+    assert outage.value.status_code == 503
+    assert "private" not in outage.value.detail and "pilot" not in calls
+
+    def revoked(*a, **kw):
+        result = select(*a, **kw)
+
+        def deny(*a, **kw):
+            raise g.NativeGraphExplorerError("graph_gm_required", "Revoked", 403)
+
+        monkeypatch.setattr(g, "_authorized_binding", deny)
+        return result
+
+    monkeypatch.setattr(display, "read_visible_record_facts", revoked)
+    with pytest.raises(g.NativeGraphExplorerError) as denied:
+        save()
+    assert denied.value.status == 403 and "pilot" not in calls
+
+
+def test_current_character_agrees_with_projected_catalog(hosted_inventory, monkeypatch):
+    from apps.live_control_server.services.player_inventory import display
+    from apps.live_control_server.routes import players
+
+    s = hosted_inventory
+    g = display.graph
+    s.head.space_id = s.scope.native_world_id
+    profile = Row(
+        predicates=[
+            Row(term="dnd5e:name", allowed_value_kinds=("literal",)),
+            Row(term="dnd5e:classification", allowed_value_kinds=("term_ref",)),
+        ],
+        classification_terms=["dnd5e:player_character"],
+    )
+    monkeypatch.setattr(
+        g.native,
+        "resolve_dungeonbuddy_descriptors",
+        lambda **kwargs: (
+            Row(admission_policy_id=display.DUNGEONBUDDY_POLICY_ID),
+            profile,
+        ),
+    )
+    monkeypatch.setattr(g.native, "assertion_contract", lambda row: row)
+    rows = [
+        assertion("pc1", "a", "classification", "player_character"),
+        assertion("pc2", "a", "classification", "player_character"),
+        assertion("pc3", "b", "classification", "player_character"),
+        assertion("item", "b", "classification", "item"),
+        assertion("name", "c", "name", "Pilot"),
+    ]
+    rows.extend(
+        assertion(str(i), str(i), "classification", "item") for i in range(1000)
+    )
+    by_id = {}
+    for row in rows:
+        by_id.setdefault(row.subject_entity_id, []).append(row)
+    listing = Row(
+        identity=Row(
+            space_id=s.scope.native_world_id,
+            revision_id="r1",
+            graph_payload_sha256="a" * 64,
+        ),
+        completeness=Row(status="complete"),
+        entities=[Row(entity_id=k) for k in by_id],
+    )
+
+    def full(*a, **kw):
+        return dict(
+            **s.binding,
+            graph=g._project_graph(
+                s.binding, Row(**s.binding, revision_id="r1"), listing, rows, profile
+            ),
+        )
+
+    monkeypatch.setattr(g, "graph", full)
+
+    def previous(k):
+        return any(
+            p["id"] == k for p in players.catalog(s.scope, 3, s.owner)["characters"]
+        )
+
+    counts = []
+
+    def select(db, *, query, **kw):
+        (key,) = query.subjects
+        selected = [r for r in by_id.get(key, []) if r.predicate in query.details]
+        counts.append(len(selected))
+        return Row(head=s.head, assertions=selected, scopes=())
+
+    monkeypatch.setattr(display, "read_visible_record_facts", select)
+
+    def narrowed(k):
+        return players.current_character(s.scope, 3, s.owner, k)
+
+    for k in ("a", "b", "c", "0", "absent"):
+        assert narrowed(k) == previous(k) == (k == "a")
+    assert counts == [2, 2, 0, 1, 0]
+    s.support = None
+    assert narrowed("a") and not narrowed("b") and len(counts) == 5
