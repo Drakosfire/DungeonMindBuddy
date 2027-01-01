@@ -2049,3 +2049,32 @@ inventory observation. Derive available references from the compiled
 relationships. Keep source identity separate from permission to use
 an item. An unreviewed or unresolved copy must remain readable.
 Retain the [interval and write requirements](#what-the-host-must-establish).
+
+### Signed-in item references
+
+[Main #10528](https://github.com/Drakosfire/DungeonMindBuddy/pull/10528)
+and [serving #10529](https://github.com/Drakosfire/DungeonMindBuddy/pull/10529)
+installed the [verified export](https://github.com/Drakosfire/RulesIngestion/pull/557).
+The [release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53111657768)
+staged and activated the same image on serving commit 04dab95e1f06.
+From Players, expand Inventory, open a held World item and choose
+Update item → Identify a single item. Signed-in verification found
+258 choices, Staff of Healing on PDF page 245 and Bag of Holding on
+page 212. Cancel returned to the existing entry. No party data was
+saved. The save and placement checks used isolated fixtures.
+
+[Reviewed copy replay](https://github.com/Drakosfire/RulesIngestion/pull/558)
+replaced the earlier simulated declaration with Buddy's review code.
+The two readers agreed on 258 synthetic handoffs. All 516 copies stayed
+distinct in pairs with the same label. The worker checked 3,096 pairs
+of source and printed class rank. Of the 252 restricted pairs, 40
+established membership and 212 lacked decisive evidence. All 140
+sources requiring attunement still had unknown capacity with an
+incomplete active set. No benefit or permission changed.
+
+Next use the installed heading and verified sheet evidence for a
+read-only prerequisite check in the shared inventory. Reuse the Rust
+recipient decision. A printed class can establish membership. It
+cannot prove a spell source, another active bond or absence of other
+qualifications. Keep the current card readable on unsupported sheets.
+Do not request a worker decision on every reference during preload.
