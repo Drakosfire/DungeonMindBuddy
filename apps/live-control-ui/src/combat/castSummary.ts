@@ -2,6 +2,13 @@ import {actorLabel} from './actorLabel';
 import catalog from './saveCatalog.json';
 import type {CombatEncounterDraft} from './combatTypes';
 
+// Only a shared slot address records the level spent. Independent pools
+// can change level with advancement. Never infer it from today's sheet.
+export function slotSpendSummary(pool: string) {
+  const shared = /^slot:([1-9][0-9]*)$/.exec(pool);
+  return shared ? `Spent 1 level ${shared[1]} slot` : 'Spent 1 slot';
+}
+
 // Compare the same revision as Undo. Old receipts survive catalog rotation.
 export function castSummary(draft:CombatEncounterDraft){
   const last=draft.last_cast!;
