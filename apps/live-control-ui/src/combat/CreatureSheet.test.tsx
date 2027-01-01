@@ -94,3 +94,30 @@ it('uses exact owner, selected mode, tabletop answers, retry and saved allowance
   expect(screen.queryByLabelText('Sling · ranged')).toBeNull();
   screen.getByText(/Track manually/);
 });
+
+it('drops the old retry when the GM changes the target or defense after a failed quote',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  draft.entities.push({...victim,id:'next',name:'Guard'});
+  const send=vi.fn().mockRejectedValue(Error('Offline'));
+  const casting={send,key:'test',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  render(<CombatRosterWorkspace draft={draft} rules={rules} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>);
+  fireEvent.click(screen.getByText('Open'));
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Sling · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Sling'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await modal.findByText('Retry');
+  fireEvent.click(modal.getByText('Guard'));
+  expect(modal.queryByText('Retry')).toBeNull();
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await modal.findByText('Retry');
+  expect(send.mock.calls[1][0].target).toBe('next');
+  fireEvent.change(modal.getByLabelText('Defense'),{target:{value:'immunity'}});
+  expect(modal.queryByText('Retry')).toBeNull();
+});

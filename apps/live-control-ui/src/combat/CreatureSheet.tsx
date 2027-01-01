@@ -118,7 +118,7 @@ function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{cas
       <button type="button" aria-label="Cancel attack" disabled={busy} onClick={close}>×</button>
     </header>
     {error&&<p role="alert">{error} {last&&<button type="button" disabled={busy} onClick={()=>void send(last)}>Retry</button>}</p>}
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy} onChange={()=>warn('')}>
       {ask?<form key={ask.request} onSubmit={e=>{
         e.preventDefault();answer(new FormData(e.currentTarget).getAll('face').map(Number));
       }}>
@@ -133,7 +133,7 @@ function Wizard({actor,attack,mode,draft,casting,origin,close}:Actor&Choice&{cas
         if(selected)void send({actor:actor.id,target,strike:attack.key,mode,cast:crypto.randomUUID(),
           long_range:data.has('far'),defense:String(data.get('defense')),roll:String(data.get('roll')),answers:[]});
       }}>
-        <Targets rows={rows} actor={actor} target={target} pick={pick} attack/>
+        <Targets rows={rows} actor={actor} target={target} pick={id=>{warn('');pick(id);}} attack/>
         {bounds.length===2&&<label><input type="checkbox" name="far"/>Long range (over {bounds[0]} ft)</label>}
         <details><summary>Roll and {attack.damage.kind} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
