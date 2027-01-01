@@ -12,7 +12,7 @@
 
 ## Creative partnership
 
-**Candidate · Clean brainstorming prose.** Eight of 813 retained direct replies across development variants and releases printed the proposal label. Keep the typed label available to Buddy and put only the suggestion in the visible text. Compare the affected writer requests and clean controls with the same earlier turns. Check the saved and reopened replies, creative usefulness, delivery, time and cost before promotion. Leave historical responses intact.
+**Candidate · Clean brainstorming prose.** Eight of 796 retained replies with the same direct instructions across development variants and releases printed the proposal label. Keep the typed label available to Buddy and put only the suggestion in the visible text. Compare the affected writer requests and clean controls with the same earlier turns. Check the saved and reopened replies, creative usefulness, delivery, time and cost before promotion. Leave historical responses intact.
 
 **Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
