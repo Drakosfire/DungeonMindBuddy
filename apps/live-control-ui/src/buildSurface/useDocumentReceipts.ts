@@ -12,16 +12,12 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     let timer: number | undefined;
     let delay = 1500;
     let activeReads = 0;
-    let readGraph = false;
-    let graphChecked = false;
     // A gateway can return before the reservation transaction commits.
     // Re-read on a bounded backoff. Only the user can submit a command.
     let reservationChecks = 0;
-    const refresh = async () => {
+    const refresh = async (includeGraph = false) => {
       window.clearTimeout(timer);
       pending?.abort();
-      const includeGraph = readGraph;
-      readGraph = false;
       const request = pending = new AbortController();
       const timeout = window.setTimeout(() => request.abort(), 15000);
       try {
@@ -29,10 +25,8 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
         if (request !== pending) return;
         setResult({key, data});
         const active = data.current?.refresh_pending || ["queued", "processing", "reconciling", "interrupted"].includes(data.state);
-        if (!graphChecked && !active && data.current?.graph_check_pending === true) {
-          graphChecked = true;
-          readGraph = true;
-          timer = window.setTimeout(refresh, 0);
+        if (!includeGraph && !active && data.current?.graph_check_pending === true) {
+          timer = window.setTimeout(() => void refresh(true), 0);
           return;
         }
         if (data.current) reservationChecks = 0;
@@ -63,12 +57,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       timer = window.setTimeout(refresh, delay);
       delay = Math.min(30000, delay * 2);
     };
-    const wake = () => {
-      delay = 1500;
-      readGraph = false;
-      graphChecked = false;
-      void refresh();
-    };
+    const wake = () => { delay = 1500; void refresh(); };
     const changed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.documentId === documentId && detail.worldId === worldId) {
