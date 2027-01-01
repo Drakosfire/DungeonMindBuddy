@@ -355,3 +355,26 @@ def test_missing_orientation_cannot_silently_create_new_unanchored_grades(run):
     with pytest.raises(ValueError, match="Missing page orientation"):
         run.execute()
     assert not run.calls
+
+
+def test_historical_replay_requires_original_unanchored_packets(run, tmp_path):
+    expected = run.execute()
+    for row in run.rows.values():
+        del row["page_context"]
+    with pytest.raises(ValueError, match="packet changed"):
+        run.execute(True)
+
+    # Build the former synthetic fixture, retaining the same reply and schema.
+    for path in tmp_path.glob("*/request.json"):
+        request = json.loads(path.read_bytes())
+        prompt = request["prompt"]
+        prompt["instruction"] = prompt["instruction"].removesuffix(review.PAGE_GUIDE)
+        packet = prompt["packet"]
+        for group in packet if isinstance(packet, list) else packet["groups"]:
+            for item in group:
+                assert item.pop("open_page") is None
+        path.write_text(json.dumps(request))
+        proof = path.with_name("receipt.json")
+        _, events = json.loads(proof.read_bytes())
+        proof.write_text(json.dumps([readers.binding(request), events]))
+    assert run.execute(True) == expected
