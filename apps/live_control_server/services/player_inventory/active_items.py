@@ -1,5 +1,6 @@
 """One unsaved comparison of observed active copies at a pinned inventory view."""
 
+from collections import Counter
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -139,19 +140,26 @@ def compare(
         cap = _Capacity.model_validate(result.get("capacity"))
     except ValidationError:
         raise error from None
+    counts = Counter(refs[i]["source"] for i in ids)
     if (
         cap.occupied != len(ids)
         or cap.complete != observation.complete
-        or cap.copies != sum(refs[i]["source"] == choice["source"] for i in ids)
+        or cap.copies != counts[choice["source"]]
         or (cap.decision == "already_active") != (key in ids)
         or cap.per_definition < 1
         or (cap.total is not None and cap.total < cap.per_definition)
+        or (cap.decision == "copy_limit" and cap.copies < cap.per_definition)
+        or (
+            cap.decision == "total_limit"
+            and (not ids or (cap.total is not None and cap.occupied < cap.total))
+        )
         or cap.decision == "available"
         and (
             not cap.complete
             or cap.total is None
             or cap.occupied >= cap.total
             or cap.copies >= cap.per_definition
+            or any(n > cap.per_definition for n in counts.values())
         )
     ):
         raise error
