@@ -2647,8 +2647,10 @@ it.each([false, true])("protects Creative Direction requests (hosted=%s)", async
   await apiFetch(path, {cache:"no-store"});
   await apiFetch(path + "/history", {cache:"no-store"});
   await apiFetch(path, {method: "POST",cache:"no-store",body:JSON.stringify({ expected_revision: 0, markdown: "Cozy", enabled: true })});
+  await apiFetch(path + "/draft", {method:"POST",cache:"no-store",
+    body:JSON.stringify({question:"More warmth?",markdown:"Cozy",answers:{},history:[]})});
   const calls = fetch.mock.calls.filter(([url]) => String(url).startsWith(path));
-  expect(calls).toHaveLength(3);
+  expect(calls).toHaveLength(4);
   for (const [, init] of calls) {
     expect(init).toMatchObject({credentials:"same-origin", cache:"no-store", redirect:"error"});
     const headers = new Headers(init?.headers);

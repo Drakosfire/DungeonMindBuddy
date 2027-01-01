@@ -32,3 +32,17 @@
   .direction-editor .direction-controls { gap: .4rem; }
   .direction-editor .surface-navbar-icon--save { margin-inline-start: auto; }
 }
+.direction-editor .direction-controls + .direction-controls { margin-top: .75rem; }
+.direction-guide {
+  min-inline-size: 0; margin: 1rem 0; padding: .9rem;
+  border-radius: .7rem; border: 1px solid var(--border,#52617a);
+}
+.direction-guide legend { padding-inline: .45rem; font-weight: 650; }
+.direction-guide h3 { margin: 1rem 0 .55rem; font-size: 1rem; }
+.direction-guide label { display: block; margin-top: .65rem; }
+.direction-guide :is(select,textarea) { display: block; width: 100%; min-height: 0; margin: .3rem 0; padding: .5rem; font: inherit; }
+.direction-guide .choices { display: flex; flex-wrap: wrap; gap: .45rem; }
+.direction-guide .choices button { border: 1px solid var(--border,#66718a); border-radius: 2rem; padding: .4rem .8rem; }
+.direction-guide .choices button[aria-pressed=true] { color: #261d12; background: #ebc57d; border-color: #ebc57d; }
+.direction-guide :focus-visible { outline: 2px solid #54adce; outline-offset: 2px; }
+.direction-guide pre { padding: .7rem; background: #f8ecd6; color: #30271c; border-radius: .4rem; }

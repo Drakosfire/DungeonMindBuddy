@@ -238,7 +238,7 @@ function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
 
 const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/source|\/extract)?$/;
 
-const directionPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/creative-direction(\/history)?$/;
+const directionPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/creative-direction(\/(?:history|draft))?$/;
 const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
 
 const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}(?:\/(ideas)(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?)?$/;
@@ -486,8 +486,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const direction = directionPath.exec(path);
   if (direction) {
-    if (method === "GET") return init?.body == null;
+    if (method === "GET") return direction[1] !== "/draft" && init?.body == null;
     const body = requestBodyRecord(init?.body);
+    if (direction[1] === "/draft") return method === "POST" && !!body
+      && Object.keys(body).every(key => ["question","markdown","answers","history","example"].includes(key))
+      && typeof body.question === "string" && typeof body.markdown === "string" && Array.isArray(body.history)
+      && !!body.answers && typeof body.answers === "object";
     return method === "POST" && !direction[1] && !!body
       && Object.keys(body).every(key => ["expected_revision","markdown","enabled","restore"].includes(key))
       && Number.isSafeInteger(body.expected_revision) && typeof body.markdown === "string"

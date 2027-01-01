@@ -453,3 +453,40 @@ it("offers Creative Direction in the managed World Toolbox", () => {
   fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
   expect(screen.getByRole("button", {name:"Creative Direction"})).toHaveAttribute("aria-haspopup","dialog");
 });
+
+it("resumes Creative Direction per World and puts a proposal in the editor only on request", async () => {
+  const { DirectionEditor } = await import("./DirectionEditor");
+  const transport = await import("../api/liveTransport");
+  const request = vi.spyOn(transport,"apiFetch").mockResolvedValue(null);
+  const editor = (world: string) => <DirectionEditor key={world} world={world} close={() => {}} start/>;
+  try {
+    const view = render(editor("harbor"));
+    fireEvent.click(await screen.findByRole("button",{name:"Campaign"}));
+    fireEvent.click(screen.getByText("Next →"));
+    fireEvent.click(screen.getByText("Wry"));
+    view.rerender(editor("lantern"));
+    expect(await screen.findByRole("button",{name:"Campaign"})).toHaveAttribute("aria-pressed","false");
+    view.rerender(editor("harbor"));
+    expect(await screen.findByRole("button",{name:"Wry"})).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(screen.getByText("Next →"));
+    fireEvent.click(screen.getByText("Next →"));
+    request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+      result:{reply:"A suggestion.",draft:"Let weather speak."}});
+    fireEvent.click(screen.getByText("Draft direction"));
+    const use = await screen.findByText("Use draft in editor");
+    request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+      result:{reply:"It gives the storm a voice.",draft:null}});
+    fireEvent.change(screen.getByPlaceholderText(/Keep the humor/),{target:{value:"Why?"}});
+    fireEvent.click(screen.getByRole("button",{name:"Ask Buddy"}));
+    await screen.findByText(/It gives the storm/);
+    expect(use).toBeEnabled();
+    expect(screen.getByRole("button",{name:"Save"})).toBeDisabled();
+    fireEvent.click(use);
+    expect(screen.getByRole("button",{name:"Save"})).toBeEnabled();
+    expect(request.mock.calls.filter(([,init]) => init?.method === "POST").map(([url])=>url))
+      .toEqual(Array(2).fill("/api/live/worlds/harbor/creative-direction/draft"));
+  } finally {
+    request.mockRestore();
+    sessionStorage.removeItem('buddy:direction:v1:["local_operator",null,"harbor"]');
+  }
+});

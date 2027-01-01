@@ -1,3 +1,4 @@
+import { DirectionWizard, type Sample } from "./DirectionWizard";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { apiFetch } from "../api/liveTransport";
@@ -15,7 +16,7 @@ type Direction = {
   enabled: boolean;
 };
 
-export function DirectionEditor({ world, close }: { world: string; close: () => void }) {
+export function DirectionEditor({ world, close, sample, start = false }: { world: string; sample?: Sample; start?: boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const path = "/api/live/worlds/" + encodeURIComponent(world) + "/creative-direction";
   const [saved, setSaved] = useState<Direction | null>();
@@ -30,8 +31,11 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
   const [discard, setDiscard] = useState(false);
   const original = saved?.revision.markdown ?? "";
   const dirty = invalid || text !== original || enabled !== (saved?.enabled ?? true);
-  const initial = useMemo(() => markdownToTiptapDoc(original), [original]);
-  const raw = initial.diagnostics.length > 0 || tiptapJsonToSemanticMarkdown(initial.doc).trim() !== original.trim();
+  const [application, applied] = useState(0);
+  const [preview, setPreview] = useState<string>();
+  const source = preview ?? original;
+  const initial = useMemo(() => markdownToTiptapDoc(source), [source]);
+  const raw = initial.diagnostics.length > 0 || tiptapJsonToSemanticMarkdown(initial.doc).trim() !== source.trim();
 
   useEffect(() => {
     const node = dialog.current!;
@@ -71,6 +75,7 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
       }) });
       if (result.document.world_id !== world) throw Error();
       if (result.revision.work_revision_id !== saved?.revision.work_revision_id) setUndo(saved?.revision);
+      setPreview(undefined);
       setSaved(result);
       setText(result.revision.markdown);
       setEnabled(result.enabled);
@@ -108,6 +113,8 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
         <SurfaceNavbarIconButton icon="save" label="Save" showLabel disabled={busy || invalid || !dirty}
           onClick={() => save()} />
       </div>
+      <DirectionWizard world={world} path={path} sample={sample} text={text} disabled={busy || invalid}
+        setBusy={setBusy} start={start} apply={value => { setText(value); setPreview(value); applied(n => n + 1); setDiscard(false); }} />
       {history && <section aria-label="Revision history">{history.map(item =>
         <details key={item.work_revision_id}><summary>Revision {item.revision_n}
           {item.work_revision_id === saved?.revision.work_revision_id && " · Current"}</summary>
@@ -116,8 +123,8 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
             <button type="button" disabled={dirty || busy} onClick={() => save(item)}>Restore revision {item.revision_n}</button>}
         </details>)}</section>}
       {raw ? <textarea aria-label="Direction text" disabled={busy} value={text} onChange={e => setText(e.target.value)} /> :
-        <MarkdownEditorCore documentKey={saved?.revision.work_revision_id ?? "new"} ariaLabel="Direction text"
-          content={original ? initial.doc : blankPage} editable={!busy} className="direction-paper"
+        <MarkdownEditorCore key={application} documentKey={saved?.revision.work_revision_id ?? "new"} ariaLabel="Direction text"
+          content={source ? initial.doc : blankPage} editable={!busy} className="direction-paper"
           onUpdate={(doc, _, meta) => {
             if (meta.programmatic) return;
             const issues = markdownDraftIssues(doc);
