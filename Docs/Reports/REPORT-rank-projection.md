@@ -1717,3 +1717,13 @@ The previous option release reached 4bc7786710b5 in deployment
 53084107369. Signed-in Players opened in Elderwyld but the roster
 request failed. Readiness subsequently timed out. Keep deployment
 and signed-in verification separate from the local payment checks.
+
+Independent review of 63c17ad6 found an existing balance in the staged
+Sleep path and an existing printed header outside the numeric fixtures.
+Keep its historical `pact` address across all tiers, including selected
+grants. No receipt conversion is needed. A later staged rest invalidates
+a stale spell refund. Accept `2 Pact OO` only on this independent source.
+A missing account artifact must hold payment. The first rest fixture
+accidentally retained server turn evidence. The staged writer rejected
+it correctly. After fixing the fixture, 608 checks passed with one
+private sheet skipped.

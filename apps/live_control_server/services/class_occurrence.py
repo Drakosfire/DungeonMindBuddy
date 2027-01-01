@@ -136,7 +136,10 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
                 capacity = {i: n for i, n in enumerate(pools.shared.counts, 1) if n}
             else:
                 raise Gap("Check payment source")
-            if paid_slots.capacities(fields, page, {"slots": range(1, 10)}) != capacity:
+            if (
+                paid_slots.capacities(fields, page, {"slots": range(1, 10), **payment})
+                != capacity
+            ):
                 raise Gap("Check slots against class progression")
         if spec.get("roll_grant") or "save" in spec:
             if (

@@ -540,7 +540,7 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
         BACKGROUND="Acolyte",
         ProfBonus="+2",
         CHA="16",
-        spellSlotHeader1="1",
+        spellSlotHeader1="1 Pact O",
         spellCastingClass0=label,
         spellCastingAbility0="CHA",
         spellSource1=label,
@@ -562,7 +562,7 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
     after = apply(saved, stats, state, occurrence="finish_short_rest")
     (receipt,) = after.draft.pools
     assert (receipt.pool, receipt.sequence, receipt.remaining) == (
-        "rank:warlock:pact_magic",
+        "pact",
         10,
         1,
     )

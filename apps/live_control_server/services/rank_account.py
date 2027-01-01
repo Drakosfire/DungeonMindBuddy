@@ -22,16 +22,30 @@ class Account(BaseModel, strict=True, extra="forbid", frozen=True):
 
 @lru_cache(maxsize=1)
 def _terms(bundle):
-    raw = (bundle / "ranked_accounts.json").read_bytes()
+    try:
+        raw = (bundle / "ranked_accounts.json").read_bytes()
+    except OSError as exc:
+        raise progression._Unsupported from exc
     if sha256(raw).hexdigest() != PIN:
         raise progression._Unsupported
     return json.loads(raw)["ports"]["ranked_accounts"]["independent"]
 
 
+# The persisted pool predates ranked accounts. Translate only its wire
+# address and the printed slot qualifier. The worker owns eligibility,
+# tier, capacity and refresh. Shared receipts must never be reclassified.
+_RECEIPTS = {("warlock", "pact_magic"): "pact"}
+_QUALIFIERS = {"pact": "Pact"}
+
+
+def qualifier(pool):
+    return _QUALIFIERS.get(pool)
+
+
 def address(owner, resource):
     # A tier is a property of the current rank. Advancing it cannot open
     # a new account or claim an older, ambiguous shared receipt.
-    return f"rank:{owner}:{resource}"
+    return _RECEIPTS.get((owner, resource), f"rank:{owner}:{resource}")
 
 
 def funding_address(key):

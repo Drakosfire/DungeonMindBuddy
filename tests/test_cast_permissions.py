@@ -1,6 +1,8 @@
 """Pinned sheet to read-only offers and back through the release worker."""
 
+import json
 import os
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -565,7 +567,7 @@ def ranked_druid():
     return saved, a, pair, sheet
 
 
-@pytest.mark.parametrize("resource", ["slot:2", "rank:warlock:pact_magic"])
+@pytest.mark.parametrize("resource", ["slot:2", "pact"])
 def test_ranked_repeating_save(monkeypatch, resource):
     saved, a, pair, sheet = (
         ranked_druid() if resource == "slot:2" else independent_caster()
@@ -609,6 +611,38 @@ def test_ranked_repeating_save(monkeypatch, resource):
         effect.roll_grant.retry.dc == 13
         and effect.roll_grant.retry.condition == "Paralyzed"
     )
+    if resource == "pact":
+        from apps.live_control_server.services import paid_slots, live_pool
+        from application_state.combat_encounters.types import PoolReceipt
+
+        # A subsequent rest on the older staged path advances the exact
+        # same sequence, even when recorded in a different encounter.
+        card = json.loads(
+            Path(live_pool.__file__).with_name("staged_save.json").read_bytes()
+        )
+        assert card["pool"]["id"] == resource
+        payment = record.draft.last_cast.payment
+        rest = PoolReceipt.model_validate(
+            dict(
+                payment.model_dump(),
+                spent_turn=None,
+                sequence=3,
+                starting=0,
+                remaining=2,
+                operation="rest",
+            )
+        )
+        live_pool.validate_change(
+            dict(card, sequence=2, remaining=0, version=payment.reading), rest
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                paid_slots,
+                "latest_balance",
+                lambda *args: (3, 2) if args[-1] == resource else latest(*args),
+            )
+            with pytest.raises(c.Conflict, match="Slots changed"):
+                run(c.Undo(undo=a.cast, revision=record.revision))
     assert run(c.Undo(undo=a.cast, revision=record.revision))["status"] == "saved"
     assert latest(None, None, None, None, resource) == (3, 1)
 
@@ -730,6 +764,7 @@ def independent_caster():
             "spellCastingClass0": "Warlock",
             "spellSource1": "Warlock",
             "spellCastingAbility0": "CHA",
+            "spellSlotHeader2": "2 Pact OO",
         }.get(s.id, s.text)
     return saved, a, pair, sheet
 
@@ -769,7 +804,7 @@ def test_legacy_tier_balance_does_not_pay_independent_spell(monkeypatch):
     )
     assert run()["pools"] == [
         dict(
-            pool="rank:warlock:pact_magic",
+            pool="pact",
             level=2,
             capacity=2,
             sequence=0,
@@ -796,3 +831,43 @@ def test_ranked_funding_and_paid_spell_use_one_account():
     for rank in range(1, 21):
         account = funding.rank_account.lookup("warlock", rank)
         assert funding.rank_account.address("warlock", account.resource) == address
+
+
+def test_real_independent_print_at_third_tier():
+    _, a, pair, sheet = independent_caster()
+    sheet.update(classes="Warlock 5", level=5, proficiency=3)
+    for s in pair[1].evidence.spans:
+        if s.id == "spellSlotHeader2":
+            s.locator = Widget(field="spellSlotHeader3", occurrence=1)
+        s.text = {
+            "ProfBonus": "+3",
+            "spellSaveDC0": "14",
+            "spellSaveHit1": "WIS 14",
+        }.get(s.id, s.text)
+    spec = c.bind(pair, sheet, a)[0]
+    assert spec["caps"] == {3: 2} and spec["payment_account"] == "pact"
+    _, a, pair, sheet = ranked_druid()
+    next(
+        s for s in pair[1].evidence.spans if s.id == "spellSlotHeader2"
+    ).text = "2 Pact OO"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_missing_rank_account_artifact_holds_without_fallback(monkeypatch):
+    from apps.live_control_server.services import rank_account as r
+
+    _, a, pair, sheet = independent_caster()
+    original = Path.read_bytes
+
+    def unreadable(path):
+        if path.name == "ranked_accounts.json":
+            raise FileNotFoundError
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+    r.lookup.cache_clear()
+    r._terms.cache_clear()
+    with pytest.raises(c.Conflict) as exc:
+        c.bind(pair, sheet, a)
+    assert "installed progression" in str(exc.value.__cause__)

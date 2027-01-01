@@ -101,7 +101,7 @@ def test_accepted_class_projection():
                         and spec["action"] == option
                     ), (owner, rank, option)
                     if owner in pools.independent and "slots" in r:
-                        assert spec["payment_account"] == "rank:warlock:pact_magic"
+                        assert spec["payment_account"] == "pact"
                         assert spec["caps"] == slots
                         counts["independent"] += 1
                     else:

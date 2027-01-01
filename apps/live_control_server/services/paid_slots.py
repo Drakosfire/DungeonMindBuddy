@@ -8,6 +8,16 @@ from scripts.combat_actor_snapshot import digest
 
 from .character_binding import Gap
 from .live_pool import latest_balance
+from . import rank_account
+
+
+def printed_capacity(text, account=None):
+    qualifier = rank_account.qualifier(account)
+    label = "Slots?" + ("|" + re.escape(qualifier) if qualifier else "")
+    match = re.fullmatch(rf"([1-9])(?: (?:{label}))?(?: ([O○]+))?", text.strip(), re.IGNORECASE)
+    if not match or (match[2] and len(match[2]) != int(match[1])):
+        raise Gap("Check printed slot capacity")
+    return int(match[1])
 
 
 def capacities(fields, page, spec):
@@ -20,10 +30,7 @@ def capacities(fields, page, spec):
         ):
             continue
         text = fields.field(key, page).text.strip()
-        match = re.fullmatch(r"([1-9])(?: Slots?)?(?: ([O○]+))?", text, re.IGNORECASE)
-        if not match or (match[2] and len(match[2]) != int(match[1])):
-            raise Gap("Check printed slot capacity")
-        pools[tier] = int(match[1])
+        pools[tier] = printed_capacity(text, spec.get("payment_account"))
     if not pools:
         raise Gap("No supported slots on this page")
     return pools
