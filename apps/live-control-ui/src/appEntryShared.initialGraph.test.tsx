@@ -216,6 +216,35 @@ function warmClient() {
   return () => current;
 }
 
+it("keeps exact export out of the warm current-display slot", async () => {
+  readGraph.mockResolvedValueOnce("warm current").mockResolvedValueOnce("exact export");
+  const client = warmClient();
+  await expect(client().readInitialGraph!()).resolves.toBe("warm current");
+  await expect(client().readGraph(undefined, { exact: true })).resolves.toBe("exact export");
+  expect(readGraph).toHaveBeenLastCalledWith(expect.any(AbortSignal), { exact: true });
+  await expect(client().readInitialGraph!()).resolves.toBe("warm current");
+  expect(readGraph).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a queued export exact after an active change settles", async () => {
+  readGraph.mockResolvedValueOnce("before change")
+    .mockResolvedValueOnce("exact export").mockResolvedValueOnce("current after change");
+  let release!: () => void;
+  confirmChange.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: "verified_change" });
+  }));
+  const client = warmClient();
+  await expect(client().readInitialGraph!()).resolves.toBe("before change");
+  const change = client().confirmChange!(operation);
+  const exporting = client().readGraph(undefined, { exact: true });
+  expect(readGraph).toHaveBeenCalledTimes(1);
+  release();
+  await change;
+  await expect(exporting).resolves.toBe("exact export");
+  expect(readGraph).toHaveBeenLastCalledWith(expect.any(AbortSignal), { exact: true });
+  await expect(client().readInitialGraph!()).resolves.toBe("current after change");
+});
+
 it.each(["confirmChange", "readChange"] as const)("detaches the old canvas on %s without starting a full read", async method => {
   const send = method === "confirmChange" ? confirmChange : readChange;
   send.mockResolvedValueOnce({ status: "verified_change", operation_id: "one", change: null });
