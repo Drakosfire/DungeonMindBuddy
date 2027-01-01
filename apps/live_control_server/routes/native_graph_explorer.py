@@ -17,6 +17,7 @@ from application_state.world_catalog.service import reuse_world_read_connection
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import GraphProvenanceProof
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerFindRequest,
+    NativeGraphPathsRequest,
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
     NativeGraphExplorerLookupRequest,
@@ -249,6 +250,18 @@ def create_context(
     principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
 ):
     return _call(service.create_context, body, principal, service_guards_read=True)
+
+
+@router.post("/paths")
+def graph_paths(
+    body: NativeGraphPathsRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+    response: Response,
+):
+    from ..services.native_graph_paths import read_paths
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return _call(read_paths, body, principal, service_guards_read=True)
 
 
 @router.post("/graph")

@@ -640,6 +640,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/native-source-inspection/published-recap/objects"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/graph"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/find"): resolve_hosted_explorer_world,
+    ("POST", f"{EXPLORER_PREFIX}/paths"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/recent-connections"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/create-context"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/mentions/search"): resolve_hosted_explorer_world,
