@@ -108,3 +108,53 @@ def test_negative_and_speculative_reports_are_not_attack_markers():
     (g,) = construct(beats)
     assert g["activity"] != "combat"
     assert not g["actions"]
+
+
+def test_only_shared_proofs_in_campaign_appear_in_chronology():
+    from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
+
+    entries = {}
+    claims = []
+
+    def add(k, c, n, i, ref, prior=None):
+        kind = "link" if prior else "event"
+        claims.append(dict(id=k, kind=kind, session=n))
+        record = dict(
+            row(i, "meets").record,
+            kind=kind,
+            now=[f"{n}.3"],
+            past=["1.3"] if prior else [],
+        )
+        alias = {f"{n}.3": ref}
+        if prior:
+            alias["1.3"] = prior
+        entries[k] = [
+            (
+                (c, tuple(alias.values())),
+                dict(
+                    record=record,
+                    document=c + str(n),
+                    session=n,
+                    local_id=str(i),
+                    current=[ref],
+                    earlier=[prior] if prior else [],
+                    evidence_by_alias=alias,
+                ),
+            )
+        ]
+
+    add("a", "A", 1, 0, "old")
+    add("b", "B", 1, 0, "old")
+    add("c", "A", 2, 0, "new")
+    add("d", "A", 2, 1, "new", "old")
+    add("e", "A", 3, 0, "old")
+    data = project_narrative(claims, (entries,))
+    assert data["sessions"][1]["links"] == [dict(id="d", now=["c"], earlier=["a"])]
+    assert data == project_narrative(reversed(claims), (entries,))
+    assert "old" not in str(data)
+    entries["a"][0][1]["current"] = ["changed"]
+    stale = project_narrative(claims, (entries,))
+    assert stale["unplaced"] == 1
+    assert stale["sessions"][0]["links"][0]["earlier"] == []
+    add("conflict", "A", 2, 0, "new")
+    assert project_narrative(claims, (entries,))["unplaced"] == 4

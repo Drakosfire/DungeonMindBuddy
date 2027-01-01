@@ -495,3 +495,11 @@ are lexical approximations. Always show original statements, qualifications and
 evidence. Neither a shared scene nor an attack cue establishes identity,
 allegiance, injury, custody or a change to World state. Preserve the distinction
 between source passage order and the extracted sequence.
+
+The owner-only paths response adds a narrative projection from the same admitted
+index before the final epoch and authorization checks. Historical links point
+to events citing the same proof in this document or an earlier session of the
+same campaign. They identify passages to inspect, without assigning identities
+or inferring causality. Missing pins and duplicate positions leave records in
+the original claim list and increment the unplaced count. Source lines and
+extraction indices are independent. The response never includes passage bodies.
