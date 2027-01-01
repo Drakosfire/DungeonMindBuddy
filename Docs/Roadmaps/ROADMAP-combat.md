@@ -276,14 +276,45 @@ found 1,336 named actions and traits in 336 blocks. Six labels share two
 records. [429 printed attacks](https://github.com/Drakosfire/RulesIngestion/pull/570)
 occur on 333 owners. [Isolated replay](https://github.com/Drakosfire/RulesIngestion/pull/573)
 covers 169 attack lines on 152 owners and 181 delivery modes.
-[Source binding](https://github.com/Drakosfire/DungeonOverMind/pull/950)
-starts with the Skeleton. Add explicit SRD selection in the existing
-combatant picker. Preserve separate identities for duplicate actors
-and custom creatures. Verify installed programs, turn eligibility,
-tabletop rolls, mitigation, payment, reload and Undo before live
-credit. Keep unresolved traits and 260 attack lines held.
+[The SRD picker and attack sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10593)
+use explicit release and definition references. Search by name, choose
+the SRD result and use the document on the row. Copies share the
+definition and retain separate turns, balances and HP. An identically
+named custom row stays manual. Preserve unrecognized old references as
+readable. Do not issue a replacement from a label.
+
+[The service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10592)
+checked damage, payment, second-use refusal and Undo for 181 delivery
+modes. A miss spends the action. A changed target or ruling invalidates
+Retry. Keep unknown defenses with the GM. Related conditions and effects
+can hold an attack. This does not implement traits, Multiattack or
+the remaining 260 printed attacks. See the [roster evidence](https://github.com/Drakosfire/RulesIngestion/pull/576).
+
+[Live release](https://github.com/Drakosfire/DungeonMindBuddy/pull/10594)
+and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53150688137)
+passed a signed-in practice check with two Skeletons and a Guard.
+Use a fresh practice encounter with those three SRD rows in order.
+The first Skeleton hit the Guard with a shortbow for the printed 6.
+Reload retained 5 HP and a spent action. Undo restored 11 HP and the
+action. The second Skeleton missed with a natural 1 and spent its action.
+The Guard threw a spear at the second Skeleton. A natural 20 required
+two dice. Rolls of 3 and 4 plus 1 took only that copy from 13 to 5 HP.
+After Undo, a melee hit against the first copy with GM-observed resistance
+reduced the printed 4 to 2. Undo restored both copies to 13 HP and
+both spear choices. These four UI paths sample the service population.
+The deployment retry followed an SSH timeout and reused the same image.
+
+The next bounded population is 96 two-component attacks on 92 owners.
+Check the Acolyte’s melee and Assassin’s ranged profiles first. Freeze
+before the other 94. Earlier mixed saves and bonus damage already apply
+defenses by type before one HP and life transition. The ordinary attack
+reader and prompt currently bind one amount. Preserve a single attack,
+payment and critical result. Each component needs its own type, dice,
+flat amount and eligible average. Preserve the existing single-component
+programs and saved creature identities across additions.
+
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
-added table provenance. Neither audit adds live Combat actions. Require
+added table provenance. That audit measures source coverage only. Require
 grant, authorization, resolution and reload proof for each capability.
 
 **Standing goal** · Derive every legal level 1–20 SRD 5.2.1 character,
