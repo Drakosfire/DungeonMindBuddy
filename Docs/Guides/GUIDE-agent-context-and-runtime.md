@@ -122,6 +122,11 @@ This standing authority also covers rules-ingestion work through Buddy’s confi
 
 ### World Creative Direction storage
 
+Rehearse the 0307 → 0308 upgrade with a populated document. The candidate
+predicts the new disabled default only for 0307 work objects when comparing
+protected rows. On 0308 it hashes the actual switch along with every other
+field. An empty document table cannot test preservation of existing rows.
+
 App revision 0308 adds one optional Creative Direction document per World.
 Build starts empty. The first save allocates its permanent Content identity.
 Text uses ordinary work revisions. Restoring copies previous prose into the
