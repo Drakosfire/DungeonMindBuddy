@@ -61,7 +61,7 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
             <SurfaceContextProvider>
               <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
                 <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
-                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={warmGraph}>
+                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={warmGraph} recoverInterruptedOverview={auth.status === "authenticated"}>
                     {children}
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>

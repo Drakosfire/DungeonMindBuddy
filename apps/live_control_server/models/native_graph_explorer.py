@@ -37,6 +37,7 @@ class NativeGraphPathsRequest(NativeGraphExplorerWorldRequest):
 
 class NativeGraphExplorerGraphRequest(NativeGraphExplorerWorldRequest):
     compact: bool = False
+    retained_only: bool = False
 
 
 class NativeGraphExplorerMentionSearch(Closed):
