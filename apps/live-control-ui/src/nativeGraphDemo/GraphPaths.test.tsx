@@ -91,3 +91,28 @@ it("restricts a source category to its first reference role",async()=>{
   expect(read("b","character")).toBeNull();
   expect(read("a","location")).toBeNull();
 });
+
+it("scopes chronology to current claims and opens an ordered action group",async()=>{
+  const {validNarrative}=await import("./graphPaths");
+  const {Story}=await import("./Story");
+  const graph={nodes:["A door opens","Two charges","The guard retreats","Rider"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["0","1","2"].map(id=>({id,session:8,kind:"event",roles:[["3","actor",0]],
+    standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:null}));
+  const segment={id:"x",members:["0","1","2"],actions:["1","2"],activity:"combat",activities:[],highlights:[],reason:"combat cues"};
+  const session={campaign:"north-c1",session:8,source:"source",links:[],segments:[segment],
+    positions:Object.fromEntries(claims.map((c,index)=>[c.id,{line:9,scene:"Courtyard",order:"first",index}]))};
+  const narrative={sessions:[session],unplaced:0};
+  expect(validNarrative(narrative,claims)).toBe(true);
+  expect(validNarrative({...narrative,sessions:[session,session]},claims)).toBe(false);
+  expect(validNarrative({sessions:[{...session,segments:[{...segment,actions:["3"]}]}],unplaced:0},claims)).toBe(false);
+  const inspect=vi.fn();
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={inspect}/>);
+  fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"court"}});
+  fireEvent.click(screen.getByText("Courtyard"));
+  fireEvent.click(screen.getByText("Attacks and attempts · 2"));
+  expect(screen.getByText("Two charges")).toBeVisible();
+  fireEvent.click(screen.getAllByText("Inspect claim ↗")[1]);
+  expect(inspect).toHaveBeenCalledWith("1");
+  fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"elsewhere"}});
+  expect(screen.getByText(/No matching recap/)).toBeVisible();
+});

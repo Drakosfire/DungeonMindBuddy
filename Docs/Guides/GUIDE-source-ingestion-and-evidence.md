@@ -479,3 +479,35 @@ change related roles, establish World references or grant access. Use the
 existing reviewed decision path for confirmation. Never send these internal
 indexes directly to clients. For offline projection pass the same document
 to (campaign, session) mapping via `recaps`. Omission yields no suggestions.
+
+## Narrative reading groups
+
+[The recap constructor](../../src/graph_memory/extraction/corpus_reader/narrative.py)
+organizes an already authorized single-document collection of event records.
+The caller supplies stable claim IDs and numeric extraction positions. Reference
+statements and historical links retain their own evidence outside the action
+sequence. Recompute on every change to admitted membership. A group key covers
+its ordered claim IDs. Scope any persisted customization to its owner, world
+and source, and revalidate the underlying evidence separately.
+
+These are provisional reading aids. Activity tags, action cues and highlights
+are lexical approximations. Always show original statements, qualifications and
+evidence. Neither a shared scene nor an attack cue establishes identity,
+allegiance, injury, custody or a change to World state. Preserve the distinction
+between source passage order and the extracted sequence.
+
+The owner-only paths response adds a narrative projection from the same admitted
+index before the final epoch and authorization checks. Historical links point
+to events citing the same proof in this document or an earlier session of the
+same campaign. They identify passages to inspect, without assigning identities
+or inferring causality. Missing pins and duplicate positions leave records in
+the original claim list and increment the unplaced count. Source lines and
+extraction indices are independent. The response never includes passage bodies.
+
+On a managed World with an owner paths reader, Sessions and Chronology open
+the same companion view. Browse one session at a time. Use Source to compare
+the order of opening passages with extracted sequence. Name search matches
+text as well as roles. Following a role uses only the reviewed group or that
+one local occurrence. Earlier evidence opens a passage witness. Inspect claim
+returns to the existing World selection and evidence controls. The graph
+itself remains available behind the dialog.
