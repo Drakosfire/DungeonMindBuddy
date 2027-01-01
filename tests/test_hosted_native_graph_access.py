@@ -10054,6 +10054,9 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
     from unittest.mock import Mock
 
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    generation = ["start"]
+    monkeypatch.setattr(service, "_support", lambda _: generation[0])
     bound = hosted.lane.bound
     body = dict(managed_world_id="managed", native_world_id=bound["native_world_id"],
                 binding_version=3, revision_id="revision")
@@ -10070,12 +10073,27 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
         assert query.predicates == {"dnd5e:summary", "dnd5e:name", "dnd5e:associated_with"}
         return SimpleNamespace(head=context.head, assertions=())
 
-    monkeypatch.setattr(service, "read_visible_record_facts", read)
+    facts = Mock(side_effect=read)
+    monkeypatch.setattr(service, "read_visible_record_facts", facts)
     assert hosted.client.post("paths", json={**body, "revision_id":"old"}).status_code == 409
     roles.assert_not_called()
     response = hosted.client.post("paths", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["scope"]["scope_mode"] == "world"
+
+    assert hosted.client.post("paths", json=body).status_code == 200
+    assert facts.call_count == 1 and roles.call_count == 2
+    generation[0] = "changed"
+    assert hosted.client.post("paths", json=body).status_code == 200
+    assert facts.call_count == 2
+
+    def change_support(_):
+        generation[0] = "revoked"
+        return SimpleNamespace(claims={}), None, {}
+
+    roles.side_effect = change_support
+    assert hosted.client.post("paths", json=body).status_code == 409
+    assert facts.call_count == 2
 
     def change_source(_):
         context.head = SimpleNamespace(revision_id="revision", source_epoch=2)
@@ -10116,3 +10134,40 @@ def test_graph_paths_only_open_pinned_spans(monkeypatch):
     catalog.source_authority_epoch = 5
     with pytest.raises(ValueError):
         service._passages(keys, {}, None, head, ValueError())
+
+
+def test_graph_paths_index_rechecks_authority_and_expires(monkeypatch):
+    from apps.live_control_server.services import native_graph_paths as service
+    from unittest.mock import Mock
+    now = [1]
+    monkeypatch.setattr(service, "monotonic", lambda: now[0])
+    cache = service._LastIndex()
+    build = Mock(side_effect=lambda: object())
+    first = cache.read("owner", build)
+    assert cache.read("owner", build) is first
+    now[0] += 91
+    assert cache.read("owner", build) is not first
+    assert cache.read("other", build) is not cache.read("owner", build)
+    assert cache.read(None, build) is not cache.read(None, build)
+    with pytest.raises(ValueError):
+        cache.read("failed", Mock(side_effect=ValueError))
+    assert cache.read("failed", build) is not first
+
+
+def test_graph_paths_overlapping_owner_reads_share_work():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from apps.live_control_server.services.native_graph_paths import _LastIndex
+
+    cache = _LastIndex()
+    started, finish = Event(), Event()
+    def build():
+        started.set()
+        assert finish.wait(5)
+        return object()
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(cache.read, "scope", build)
+        assert started.wait(5)
+        second = workers.submit(cache.read, "scope", build)
+        finish.set()
+        assert first.result() is second.result()
