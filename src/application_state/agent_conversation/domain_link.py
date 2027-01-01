@@ -115,7 +115,7 @@ def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domai
         from .hybrid_action import eligible, body
         if not eligible(parent, link):
             raise ValueError("Changed Flash action")
-        if body(expected) != action_request:
+        if action_request not in (body(expected), body(expected, historical=False)):
             raise ValueError("Changed Flash action request")
         return
     validate_choice_wire(expected, action_request, descriptions=True, ordered_state=True)

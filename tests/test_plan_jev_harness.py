@@ -1407,10 +1407,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=()):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = lineup_pin is not None
-    domain = "remember" if lineup or draft_choice in ("find", "list") else "imagine"
+    domain = "remember" if memory or lineup or draft_choice in ("find", "list") else "imagine"
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
@@ -1736,7 +1736,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         probabilities={k: float(k == "read_current_draft")
                                        for k in body["questions"]["requested_work"]["criteria"]})
             if source:
-                assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2 and read_choice != "read_saved_work")
+                assert ("keyword_selection_guidance" in body["state"]) == (not memory and len(self.calls) == 2 and read_choice != "read_saved_work")
             if tied_scope and "source_scope" in answer["answers"]:
                 answer["answers"]["source_scope"].update(choice="include", probabilities={"include":.5, "exclude":.5})
             if first_read and "requested_work" in answer["answers"]:
@@ -1766,7 +1766,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     target = "Bounded Core source passage" if source else "Native Graph object"
                     if lexical:
                         assert "full document" not in candidate["label"].lower()
-                        target = "Source lexical navigation" if len(self.calls) == 2 else "Exact source section"
+                        target = "Source lexical navigation" if len(self.calls) == 2 - int(memory) else "Exact source section"
                     elif read_choice == "read_saved_work_and_source":
                         target = ("Bounded recap read", "Bounded saved page passage")
                     elif core_world:
@@ -3064,8 +3064,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         review_move in ("read_source", "skipped") or lexical or (evidence == "world_page_stale" and not first_read)
         or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"}
     )
-    assert len(decisions.calls) == int(research) + (4 if third_read else 1 + int(extra_decision))
-    if evidence in {"direct", "source", "draft_skipped"}:
+    assert len(decisions.calls) + int(memory) == int(research) + (4 if third_read else 1 + int(extra_decision))
+    if memory:
+        work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+        assert work["resolved_request"]["recap_memory"] == dict(
+            campaign_id="river-campaign", boundary="before", session=32)
+        assert all("public_rules_lookup" not in c.content.decode() for c in decisions.calls)
+    elif evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         expected_state = {"surface": "world", "user_utterance": request.message}
         if attached:
@@ -3362,8 +3367,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if evidence == "source":
         assert len(renewals) == 1
     instructions = json.loads(wire.calls[0].content)["instructions"]
-    opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
-    assert "possible complications" in opening["criteria"]["discuss"]
+    if not memory:
+        opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
+        assert "possible complications" in opening["criteria"]["discuss"]
     if evidence == "reservation":
         from application_state.agent_conversation.plan_authoring import validate_stored_authoring_result
         from application_state.plan_action_dialogue.repository import get_authoring_for_turn

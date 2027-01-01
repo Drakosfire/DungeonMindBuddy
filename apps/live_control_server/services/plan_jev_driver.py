@@ -228,7 +228,9 @@ class PlanJevDriver:
             return ()
         if getattr(self.adapter.request, "world_question", False) and self.adapter.fence is not None:
             from application_state.agent_conversation.native_play_source_settlement import world_page_only
-            if world_page_only(self.adapter.fence.turn.graph_context_execution):
+            from application_state.agent_conversation.hybrid_action import memory_lens
+            execution = self.adapter.fence.turn.graph_context_execution
+            if memory_lens(execution) or world_page_only(execution):
                 return self.native_sources.offered(view=source_view)
         if self._plan_saved_page_only():
             return self._related_saved_page_candidates()

@@ -57,6 +57,9 @@ def body_handle(read):
 
 
 def _writer_assertion_reads(execution, *, passages_only):
+    from .hybrid_action import memory_lens
+    if memory_lens(execution):
+        return ()
     records = assertions.selected_read_records(execution)
     if not records or not (passages_only or _discussion_passages(execution)):
         return records
@@ -254,10 +257,14 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or assertions.input_partial_records(query, execution))
     from .native_plan_work_view import selection_only
     from .retained_conversation import native_supports
-    include_prior = not selection_only(execution)
+    from .hybrid_action import memory_lens
+    lens = memory_lens(execution)
+    include_prior = not lens and not selection_only(execution)
     body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
         passages_only=passages_only or _discussion_passages(execution),
         retained=native_supports(execution) if include_prior else ())
+    if lens and any(not lens.admits_catalog(s.catalog) for s in body_supports):
+        raise ValueError("Historical recall received evidence outside its campaign window")
     from .native_play_source_settlement import is_comparison_page
     for row, support in zip(body_frame["excerpts"], body_supports):
         source = support.catalog.source
@@ -985,7 +992,8 @@ def _read_evidence_records(prefix, frame, supports, *, passages_only):
     from dataclasses import replace
 
     from .native_plan_work_view import selection_only
-    if not selection_only(prefix):
+    from .hybrid_action import memory_lens
+    if not memory_lens(prefix) and not selection_only(prefix):
         supports += bodies.prior_body_writer_supports(prefix)
         from .retained_conversation import native_supports
         supports += native_supports(prefix)

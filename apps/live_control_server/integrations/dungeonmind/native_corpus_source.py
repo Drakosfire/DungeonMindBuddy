@@ -575,7 +575,7 @@ def _capture_event_passages(prepared, sources, source_order=()):
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
                            source_scope_text=None, recap_session_cutoff=None, cutoff_balance_request=None,
-                           reserve_transfer=None, page_basis=None):
+                           reserve_transfer=None, page_basis=None, recap_memory=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -623,6 +623,15 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         published_recaps = ()
         published_recaps_incomplete = False
         unavailable = 0
+        if recap_memory is not None:
+            # Intersect before ranking. Event expansion can draw on the entire Graph.
+            event_offers_enabled = False
+            eligible, unplaced = recap_memory.source_pairs(
+                (m for m in prepared.admitted_source_metadata if is_recap_artifact(m.source_artifact)),
+                prepared.source_presentation,
+            )
+            unavailable += len(unplaced.intersection(pairs))
+            pairs = {pair: refs for pair, refs in pairs.items() if pair in eligible}
         if pairs and recap_session_cutoff is not None:
             # The existing capture metadata establishes a session only for an
             # exact App recap origin with the admitted revision and digest.
