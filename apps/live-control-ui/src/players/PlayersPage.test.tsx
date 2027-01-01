@@ -1963,7 +1963,7 @@ it.each(["refresh","advance"])("compares only an explicit %s against the saved c
     .mockResolvedValueOnce(Response.json({prepared:{within_limit:true,removed:0,allowance:1,growth:0},
       cantrips:{within_limit:false,removed:1,allowance:0,growth:0}}));
   const set=vi.fn();
-  const view=render(<SpellChoices world="test" sheet={sheet} set={set} mark={vi.fn()} catalog={data} baseline={{pilot:before}}/>);
+  const view=render(<SpellChoices world="test" sheet={sheet} set={set} mark={vi.fn()} catalog={data} priorRecord={{...records[0],sheet:{...sheet,spell_rosters:{pilot:before}}}}/>);
   fireEvent.click(screen.getByText(/Spell lists/));
   const button=await screen.findByText(event==="advance"?"Check Pilot level gain":"Check Long Rest");
   expect(read).toHaveBeenCalledTimes(1);
@@ -1985,7 +1985,7 @@ it.each(["refresh","advance"])("compares only an explicit %s against the saved c
   const signal=read.mock.calls[2][2]?.signal;
   expect(signal?.aborted).toBe(false);
   const revised={...sheet,spell_rosters:{pilot:before}};
-  view.rerender(<SpellChoices world="test" sheet={revised} set={set} mark={vi.fn()} catalog={data} baseline={{pilot:before}}/>);
+  view.rerender(<SpellChoices world="test" sheet={revised} set={set} mark={vi.fn()} catalog={data} priorRecord={{...records[0],sheet:{...sheet,spell_rosters:{pilot:before}}}}/>);
   expect(signal?.aborted).toBe(true);
   const {act}=await import("@testing-library/react");
   await act(async()=>{
@@ -2353,7 +2353,7 @@ it("checks equipment exchanges from a saved source without saving the sheet or a
 });
 
 it.each([false,true])("keeps overlapping checks separate on the selected sheet (combat=%s)",combat=>{
-  const choice=(label:string)=>({ceiling:1,cantrips:3,prepared:4,options:[],benefits:[{label,amount:1,
+  const choice=(label:string)=>({ceiling:1,cantrips:3,prepared:4,options:[],benefits:[{label,group:"path",option:"reader",amount:1,
     check:{axis:"intelligence",modifier:"wisdom",minimum:1,skills:["skill_arcana"],bonus:3}}]});
   const record={...records[1],sheet:{...records[1].sheet,level:2},
     progression:{total:2,bonus:2,selection:{pilot:choice("Reader"),scout:choice("Scholar")}}};
@@ -2392,8 +2392,50 @@ it("skips a base-only swap check after trimming a previously expanded list",asyn
   vi.spyOn(client,"api").mockClear().mockResolvedValueOnce(Response.json({program,
     sources:{pilot:{rank:2,cantrips:1,prepared:1,book:false,options:[],change:{event:"refresh",limit:"all"}}}}));
   render(<SpellChoices world="test" sheet={sheet} set={vi.fn()} mark={vi.fn()} catalog={data}
-    baseline={{pilot:prior}} priorGrants={["pilot"]}/>);
+    priorRecord={{...records[0],sheet:{...sheet,spell_rosters:{pilot:prior},
+      feature_choices:{program,picks:{path:["reader"]}}}}}/>);
   fireEvent.click(screen.getByText(/Spell lists/));
   await screen.findByText("Edit Pilot spells");
   expect(screen.queryByText("Check Long Rest")).toBeNull();
+});
+
+it("checks only a verified retained grant and sends only the local choices",async()=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const features={program,picks:{path:["reader"],other:["scout"]}};
+  const before={program,rank:1,cantrips:["a","b"],prepared:["c"]};
+  const after={...before,rank:2,cantrips:["a","d","e"]};
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,feature_choices:features,spell_rosters:{pilot:after}};
+  const source={ceiling:1,prepared:1,cantrips:2,options:[],benefits:[{
+    group:"path",option:"reader",label:"Reader",amount:1,
+    check:{axis:"wit",modifier:"bonus",minimum:1,skills:["Lore"],bonus:2}}]};
+  const previous="2".repeat(64);
+  const saved={...records[0],sheet:{...sheet,level:1,classes:"Pilot 1",spell_rosters:{pilot:before},
+    feature_choices:{...features,program:previous}},
+    progression:{total:1,bonus:2,selection:{pilot:source},milestones:{pilot:{level:1,pending:false,entries:[]}}}};
+  const read=vi.spyOn(client,"api").mockClear()
+    .mockResolvedValueOnce(Response.json({program,sources:{pilot:{...source,rank:2,cantrips:3,book:false}}}))
+    .mockResolvedValueOnce(Response.json({prepared:{within_limit:true,removed:0,allowance:0,growth:0},
+      cantrips:{within_limit:true,removed:1,allowance:1,growth:1}}));
+  const show=(priorRecord:Catalog["sheets"][number])=><SpellChoices world="test" sheet={sheet} set={vi.fn()}
+    mark={vi.fn()} catalog={data} priorRecord={priorRecord}/>;
+  const view=render(show(saved));
+  fireEvent.click(screen.getByText(/Spell lists/));
+  const label="Check Pilot level gain";
+  await screen.findByText(label);
+  for(const invalid of [
+    {...saved,progression:{...saved.progression,benefits_unverified:true}},
+    {...saved,progression:{...saved.progression,total:2}},
+    {...saved,sheet:{...saved.sheet,feature_choices:{program,picks:{path:["other"]}}}},
+    {...saved,sheet:{...saved.sheet,spell_rosters:{pilot:{...before,cantrips:["a"]}}}},
+  ]){
+    view.rerender(show(invalid));
+    expect(screen.queryByText(label)).toBeNull();
+  }
+  view.rerender(show(saved));
+  fireEvent.click(screen.getByText(label));
+  expect(await screen.findByText("Cantrips · 1 replaced, 1 allowed · 1 new")).toBeVisible();
+  const local={program,picks:{path:["reader"]}};
+  expect(JSON.parse(String(read.mock.calls[1][2]?.body)).retained).toEqual({before:{...local,program:previous},after:local});
 });

@@ -69,14 +69,21 @@ def branch_menus(ranks):
     )
 
 
-def resolve(ranks, total, branches, milestones, record=None):
-    """Require a complete and consistent answer before displaying any part of it."""
-    picks = record.picks if record is not None else {}
-    if record is not None and record.program != PROGRAM:
+def verify_program(record):
+    """Allow earlier observations only for the unchanged, sealed groups."""
+    picks = record.picks
+    if record.program != PROGRAM:
         if record.program != PREVIOUS or any(
             k not in _groups() or "replace" in _groups()[k] for k in picks
         ):
             raise Unverified
+
+
+def resolve(ranks, total, branches, milestones, record=None):
+    """Require a complete and consistent answer before displaying any part of it."""
+    picks = record.picks if record is not None else {}
+    if record is not None:
+        verify_program(record)
     expected = {
         key: rule
         for key, rule in _groups().items()

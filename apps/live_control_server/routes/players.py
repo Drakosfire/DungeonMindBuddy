@@ -163,7 +163,13 @@ class FeatureChangeRequest(ClassRanks):
     after: store.FeatureChoices
 
 
+class RetainedOptions(store.Record):
+    before: store.FeatureChoices
+    after: store.FeatureChoices
+
+
 class SpellChangeRequest(ClassRanks):
+    retained: RetainedOptions | None = None
     view: Literal["compare_spells"]
     owner: store.Name
     moment: Literal["advance", "refresh"]
