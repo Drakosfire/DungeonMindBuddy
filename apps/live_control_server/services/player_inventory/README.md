@@ -522,3 +522,25 @@ An unordered encounter in that session cannot use the new list.
 Earlier campaigns may contribute custody evidence only. Keep the
 attunement history local to the campaign. No additional worker call
 is needed on sheet preload.
+
+### Saving a dated check
+
+Owner-only POST /inventory/attunement accepts the saved sheet and
+World binding, campaign, session, graph revision, inventory version,
+operation ID and exactly one complete observation or Undo target.
+The comparison route remains read only. A successful check is never
+a save command. The writer rebuilds the dated inventory from an
+admitted read, checks the original view and asks the same worker.
+It accepts only a verified start or end. The request cannot supply
+an outcome or recipient facts. The previously active list is the
+GM's report for this check, including any corrections to earlier
+reports. Recording a list does not approve independent benefits.
+
+Store the report, worker witnesses and instance pins together under
+the existing Players lock. Check competing claims for all copies.
+An exact retry returns its prior version, even after Undo. Changing
+the body while reusing an operation fails. Graph publication and
+the App transaction are separate. A later custody or evidence change
+withholds the observation on reload. Undo appends a correction for
+the latest decision in the same session and sheet revision. It does
+not rewrite an earlier report, reverse a rest or refund resources.

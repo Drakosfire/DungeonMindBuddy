@@ -685,3 +685,122 @@ def test_bond_events_never_mask_competing_custody(application_state_dsn):
     with pytest.raises(ApplicationStateConflictError,match="competing"):
         with checked_unit_of_work() as conn:
             db.require_uncontested(conn,scope,3,"pc","graph:i",p)
+
+
+def test_dated_attunement_save_release_retry_and_undo(
+    application_state_dsn, monkeypatch
+):
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from apps.live_control_server.services.player_inventory import (
+        bond_recording,
+        display,
+        service,
+    )
+    from tests.test_inventory_references import _active, _begin, correction
+    from tests.test_player_inventory import world, assertion
+    import os, shutil
+
+    worker = os.environ.get("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("installed worker replay")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    _seed_worlds()
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+    sheets.append(
+        scope,
+        pc_id="pc",
+        expected=0,
+        operation_id=uuid4(),
+        sheet=sheets.Sheet(
+            name="Scout", level=1, classes="Druid 1", extraction="manual"
+        ),
+        pdf=b"%PDF-a",
+    )
+    rows = world()
+    args = (scope, 3, None, "pc", "native:harbor", 3, 1, "a", 7)
+    source = lambda *_: ("r", rows, ["a"])
+    monkeypatch.setattr(service, "admitted", source)
+    monkeypatch.setattr(display, "sheet_facts", source)
+    c = correction(
+        "magic_pearl_power",
+        native_world_id="native:harbor",
+        revision=1,
+        graph_revision="r",
+    )
+    service.read(*args[:-1], correction=c)
+
+    def load():
+        return service.read(*args)
+
+    def record(**changes):
+        return bond_recording.Record(
+            **(
+                dict(
+                    native_world_id="native:harbor",
+                    binding_version=3,
+                    pc_id="pc",
+                    revision=1,
+                    campaign="a",
+                    session=7,
+                    expected=load()["expected"],
+                    graph_revision="r",
+                    operation_id=uuid4(),
+                )
+                | changes
+            )
+        )
+
+    def save(body, cb=lambda: None):
+        return bond_recording.save(scope, 3, None, body, cb)
+
+    inv = load()
+    token = inv["items"][0]["reference"]["instance"]
+    start = dict(
+        view=inv["active_view"],
+        instance=token,
+        active=[],
+        complete=True,
+        check=_begin(),
+    )
+    with pytest.raises(ValidationError):
+        record(observation=start | dict(complete=False))
+    with pytest.raises(ValidationError):
+        record(observation=start, undo=1)
+    with pytest.raises(HTTPException):
+        save(record(observation=start | dict(check=_begin(minutes=59))))
+    denied = record(observation=start)
+
+    def revoked():
+        raise HTTPException(403, "Access changed")
+
+    with pytest.raises(HTTPException):
+        save(denied, revoked)
+    assert load()["expected"] == 1
+    assert save(denied) == save(denied) == dict(version=2)
+    assert load()["attunement"]["active"] == [token]
+    with pytest.raises(ApplicationStateConflictError):
+        save(record(undo=2, operation_id=denied.operation_id))
+    with pytest.raises(HTTPException):
+        save(record(observation=start))
+    end = start | dict(
+        view=load()["active_view"],
+        active=[token],
+        check=_active("release") | dict(blocked=False, rest=_begin()["rest"]),
+    )
+    assert save(record(observation=end)) == dict(version=3)
+    assert load()["attunement"]["active"] == []
+    for other in [dict(undo=2), dict(undo=3, session=8), dict(undo=3, expected=2)]:
+        with pytest.raises(ApplicationStateConflictError):
+            save(record(**other))
+    undo = record(undo=3)
+    assert save(undo) == save(undo) == dict(version=4)
+    assert load()["attunement"]["active"] == [token]
+    assert load()["items"] == inv["items"]
+    assert save(denied) == dict(version=2)
+    assert load()["expected"] == 4
+    rows.append(assertion("give", "next", "holds", "i", 7, "a"))
+    assert load()["attunement"] == dict(review=True)
+    with pytest.raises(HTTPException):
+        save(record(observation=end))
+    assert load()["expected"] == 4

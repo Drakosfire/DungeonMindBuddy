@@ -9194,6 +9194,12 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     for identity, status in [(None, 401), (session, expected)]:
         response = hosted.client.request("POST", limits, session=identity, origin=FRONTEND_ORIGIN, json=obs)
         assert response.status_code == status
+    payload = dict(native_world_id="test", binding_version=1, pc_id="test", revision=1, campaign="a", session=2,
+                   graph_revision="r", expected=1, operation_id="00000000-0000-0000-0000-000000000001", undo=1)
+    for identity, status in [(None, 401), (session, 409 if expected == 200 else expected)]:
+        response = hosted.client.request("POST", path+"/inventory/attunement", session=identity,
+                                         origin=FRONTEND_ORIGIN, json=payload)
+        assert response.status_code == status
     calls = []
     monkeypatch.setattr(players, "class_options", lambda classes, level: calls.append((classes, level)) or [])
     query = dict(classes="Pilot 3", level=3, native_world_id="test", binding_version=1)
