@@ -6,6 +6,8 @@ import type {
 import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRevisionEvents";
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
 
+export const AUTHORED_PAGE_SAVE_PATH = "/api/live/tiptap/markdown-write/page-save";
+
 const baseUrl = (import.meta.env.VITE_LIVE_API_BASE_URL as string | undefined) ?? "";
 let nativeGraphAccessToken: string | null = null;
 let nativeGraphCsrf: string | null = null;
@@ -253,6 +255,7 @@ const searchPublicationPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0
 
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
+  if (path === AUTHORED_PAGE_SAVE_PATH) return true;
   if (searchPublicationPath.test(pathname)) return true;
   if (directionPath.test(path) || playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
       || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
@@ -534,6 +537,13 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   if (path.startsWith("/api/live/graph-authoring/native-manual") || path.startsWith("/api/live/graph-authoring/native-profile-transition")) {
     return method === "POST" && isNativeManualTransport(path, requestBodyRecord(init?.body));
+  }
+  if (path === AUTHORED_PAGE_SAVE_PATH) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && typeof body?.document_id === "string" && Boolean(body.document_id)
+      && typeof body.world_id === "string" && Boolean(body.world_id) && typeof body.markdown === "string"
+      && Number.isSafeInteger(body.expected_revision)
+      && (body.expected_working_copy_revision === null || Number.isSafeInteger(body.expected_working_copy_revision));
   }
   if (path === "/api/live/tiptap/markdown-write/prepare" || path === "/api/live/tiptap/markdown-write/commit") {
     const body = requestBodyRecord(init?.body);
@@ -1472,7 +1482,7 @@ function apiRequestTarget(
     || !isNativeManualTransport(path, requestBodyRecord(init?.body)))) {
     throw new LiveApiError("Native manual requests require an exact relative path and matching original packet.", 0);
   }
-  const graphSurface = manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
+  const graphSurface = normalizedPath === AUTHORED_PAGE_SAVE_PATH || manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/draft-reply/.test(normalizedPath)
     || normalizedPath.startsWith("/api/live/extract-promote/native-recap-context")
     || normalizedPath.startsWith("/api/live/source-statements/extend-evidence")

@@ -7,6 +7,7 @@ import {
   commitTiptapMarkdownWrite,
   getWorkspaceDocumentSnapshot,
   prepareTiptapMarkdownWrite,
+  saveAuthoredPage,
 } from "../api/liveApi";
 import type { WorkspaceDocumentSnapshot } from "../api/types";
 import {
@@ -24,6 +25,7 @@ vi.mock("../api/liveApi", () => ({
   getWorkspaceDocumentSnapshot: vi.fn(),
   prepareTiptapMarkdownWrite: vi.fn(),
   commitTiptapMarkdownWrite: vi.fn(),
+  saveAuthoredPage: vi.fn(),
 }));
 
 const BUILD_DOC_ID = "11111111-1111-4111-8111-111111111111";
@@ -69,6 +71,7 @@ describe("useWorkspaceDocumentAuthoring", () => {
     vi.mocked(getWorkspaceDocumentSnapshot).mockReset();
     vi.mocked(prepareTiptapMarkdownWrite).mockReset();
     vi.mocked(commitTiptapMarkdownWrite).mockReset();
+    vi.mocked(saveAuthoredPage).mockReset();
     vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(buildSnapshot());
     vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({
       schema_version: "dmb_tiptap_markdown_write_prepare_v1",
@@ -1121,12 +1124,15 @@ describe("useWorkspaceDocumentAuthoring", () => {
     expect(result.current.editorContent).toEqual(editor.getJSON());
   });
 
-  it.each(["bundled", "separate"] as const)("preserves a late edit with %s verification", async (mode) => {
+  it.each(["bundled", "separate", "direct"] as const)("preserves a late edit with %s verification", async (mode) => {
     let releaseCommit: ((value: ReturnType<typeof commitReceiptForRevision>) => void) | undefined;
-    vi.mocked(commitTiptapMarkdownWrite).mockImplementationOnce(() => new Promise((resolve) => {
+    const write = mode === "direct" ? saveAuthoredPage : commitTiptapMarkdownWrite;
+    vi.mocked(write).mockImplementationOnce(() => new Promise((resolve) => {
       releaseCommit = resolve;
     }));
-    const base = buildSnapshot();
+    const base = buildSnapshot(mode === "direct" ? {
+      supports_direct_page_save: true, working_copy_revision: 7,
+    } : {});
     base.record.world_id = "world";
     base.record.require_processing_intent = true;
     const verification = verificationSnapshotForRevision(2, "sha-committed", "fp-committed");
@@ -1168,7 +1174,7 @@ describe("useWorkspaceDocumentAuthoring", () => {
 
     await act(async () => {
       const receipt = commitReceiptForRevision(2, "sha-committed", "fp-committed");
-      releaseCommit?.(mode === "bundled" ? { ...receipt, verified_page_snapshot: verification } : receipt);
+      releaseCommit?.(mode === "separate" ? receipt : { ...receipt, verified_page_snapshot: verification });
       await savePromise;
     });
 
@@ -1181,8 +1187,18 @@ describe("useWorkspaceDocumentAuthoring", () => {
     expect(stored.base_revision).toBe(2);
     expect(stored.exported_markdown).toContain("late commit edit");
     expect(stored.dirty).toBe(true);
-    expect(commitTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({ verifyPageSave: true }));
-    expect(getWorkspaceDocumentSnapshot).toHaveBeenCalledTimes(mode === "bundled" ? 1 : 2);
+    if (mode === "direct") {
+      expect(prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
+      expect(commitTiptapMarkdownWrite).not.toHaveBeenCalled();
+      expect(saveAuthoredPage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        document_id: BUILD_DOC_ID, world_id: "world", expected_revision: 1,
+        expected_working_copy_revision: 7,
+      }));
+      expect(vi.mocked(saveAuthoredPage).mock.calls[0][0].canRetryExactPageCommit?.()).toBe(false);
+    } else {
+      expect(commitTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({ verifyPageSave: true }));
+    }
+    expect(getWorkspaceDocumentSnapshot).toHaveBeenCalledTimes(mode === "separate" ? 2 : 1);
   });
 
   it("keeps a late commit-pending edit dirty when the commit fails", async () => {
