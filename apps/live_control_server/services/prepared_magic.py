@@ -68,7 +68,7 @@ def prepare(saved, pin, x, spec, turn, rows, quote):
     )
     payment = None
     if rows:
-        pool = next((row for row in rows if row["level"] == x.slot), None)
+        pool = paid_slots.chosen(rows, x)
         require(
             pool and pool["remaining"] and x.slot in spec["slots"],
             "Choose an available level.",

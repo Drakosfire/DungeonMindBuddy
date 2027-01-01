@@ -1815,3 +1815,61 @@ On Bard 3 / Warlock 3 a short rest advances the independent receipt while
 the tier-two shared receipt survives unchanged. Players and Combat also
 exercise a noncasting second class. This verifies recovery only. A mixed
 spell still needs its own payment selection and admission proof.
+
+## Selecting a slot account
+
+A spell's source sets eligibility, attack bonus and save DC. The slot
+source pays for it. Keeping only the level loses information when the
+same level exists twice. The [worker](https://github.com/Drakosfire/RulesEngine/pull/145)
+qualifies the directions. The [frozen replay](https://github.com/Drakosfire/RulesIngestion/pull/548)
+found 22,888 alternatives across 30 actions, including 12,708 at the
+same level. The 838 unresolved schedules remain holds.
+
+Buddy checks the printed schedule before offering a choice. In a mixed
+schedule each button carries both the level and the account. The first
+quote asks which levels have funds. Its maximum per level is only an
+availability check. Adding balances would invent capacity. On selection
+the server rebuilds the choices, checks all receipt versions, binds the
+selected account into the request and quotes its own balance. Changing
+accounts invalidates the previous answers. The receipt records the
+actual pool. Ready pays once and release consumes the held use.
+
+### Repeat the checks
+
+Run tests/test_class_occurrences.py, tests/test_cast_permissions.py,
+tests/test_standard_actions.py and tests/test_funding.py with the
+pinned attack worker. Run the AttackCast UI suite and typecheck.
+
+* The unchanged single-class sample has 7,200 observations. Of 6,840
+  mixed observations, 342 free and 1,094 shared cases still bind. The
+  60 independent cases held in the earlier comparison also bind now.
+  The same 320 missing books and 5,024 outside-menu rows stay held.
+* The separate account test uses class ranks 5 and 9 for tiers 3 and 5.
+  It visits each installed action on the qualifying lists, supplying a
+  verified book when required. All 30 eligible action identities expose
+  both account types in at least one split. This is a binding test.
+  No new complete spells are credited.
+* Bard 5 / Warlock 1 uses Healing Word. Warlock 3 / Bard 3 uses Hold
+  Person with DC 14. Each test pays from either pool, retries and
+  undoes without changing the other pool. Wizard 5 / Warlock 3 readies
+  Scorching Ray from Pact Magic. Release and Undo of release both
+  preserve the prepaid cost. The first exhausted-account fixture omitted
+  higher tiers, so the stale-version check fired first. Supply the
+  complete version map and assert the specific account refusal.
+* Inspect equal-tier choices, change source, correct counts and check
+  a singleton alongside an unknown balance. In the narrow local view
+  the first two buttons split a level number from its label. Giving
+  account choices a wider minimum keeps each on a separate line.
+  A live cast against a real party member is outside this check.
+
+### Signed-in editor check
+
+[Release 53093376135](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53093376135) published and activated 633661a4fb93.
+The live receipt matched the candidate, readiness returned 200 and the anonymous identity probe returned 401.
+Signed-in Players opened the saved PDF and editor for a disposable level-one Druid.
+With a second class added in the draft, Thaumaturge and Magician gave Cleric 4 and Druid 3 cantrips.
+Removing Thaumaturge yielded 3 and 3.
+Both preparation limits stayed at 4.
+Closed without saving and verified revision 1.
+The editor still took several seconds to open.
+This check establishes functionality only.

@@ -539,26 +539,59 @@ def test_check_sight_only_for_designated_visible_targets():
 
 
 @worker
-def test_held_spell_prepaid_at_ready_only(monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_held_spell_prepaid_at_ready_only(monkeypatch, mixed):
     from tests.test_paid_attack import wizard, transaction, c
 
     saved, a, pair, sheet = wizard()
+    if mixed:
+        from apps.live_control_server.services import spell_rosters
+        from contracts.character_interpretation import Widget
+        from types import SimpleNamespace
+        from tests.test_class_occurrences import _book
+
+        sheet.update(
+            name="Reader",
+            extraction="widgets",
+            level=8,
+            proficiency=3,
+            classes="Wizard 5 / Warlock 3",
+        )
+        for key, text in [
+            ("CLASS  LEVEL", sheet["classes"]),
+            ("spellSlotHeader1", "4"),
+        ]:
+            pair[1].evidence.spans.append(
+                SimpleNamespace(
+                    id=key, page=5, text=text, locator=Widget(field=key, occurrence=1)
+                )
+            )
+        _, menus = spell_rosters.sources(sheet["classes"], sheet["level"])
+        sheet["spell_rosters"] = {
+            "wizard": _book(menus["wizard"], 5, "spell_scorching_ray")
+        }
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
-    a.sequences = {"2": 0, "3": 0}
-    a.adjust = {"2": 1, "3": 0}
+    cost = "pact" if mixed else "slot:2"
+    a.adjust = {"slot:2": 1, "slot:3": 0, "pact": 1} if mixed else {"2": 1, "3": 0}
+    a.sequences = dict.fromkeys(a.adjust, 0)
     assert run()["status"] == "saved"
     a.adjust = None
     a.cast = uuid4()
     a.slot = 2
     a.revision = 2
-    a.sequences = {"2": 1, "3": 1}
+    a.sequences = dict.fromkeys(a.sequences, 1)
+    if mixed:
+        a.payer = cost
     assert run()["decision"]["can_ready"]
     a.ready = "Opens the door"
     assert run() == run()
     s = current[0]
     (held,) = s.draft.effects.active
-    assert held.concentration and latest(None, None, None, None, "slot:2") == (2, 0)
+    assert held.concentration and latest(None, None, None, None, cost) == (2, 0)
     s.draft.active_turn_entity_id = "b"
+    if mixed:
+        assert latest(None, None, None, None, "slot:2") == (1, 1)
+        a.payer = None
     a.triggered = held.id
     a.ready = None
     a.revision = s.revision
@@ -576,7 +609,7 @@ def test_held_spell_prepaid_at_ready_only(monkeypatch):
     assert "held" not in run(offers)["rows"][0]
     with pytest.raises(Conflict):
         run()
-    assert current[0] is s and latest(None, None, None, None, "slot:2") == (2, 0)
+    assert current[0] is s and latest(None, None, None, None, cost) == (2, 0)
     state.processed -= 1
     state.retcon = None
     assert run()["decision"]["count"] == 3
@@ -589,10 +622,10 @@ def test_held_spell_prepaid_at_ready_only(monkeypatch):
     assert run()["status"] == "saved"
     assert not current[0].draft.effects.active
     assert current[0].draft.expenditures[-1].pool == "response"
-    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    assert latest(None, None, None, None, cost) == (2, 0)
     assert run(c.Undo(revision=current[0].revision, undo=a.cast))["status"] == "saved"
     assert current[0].draft.effects.active == [held]
-    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    assert latest(None, None, None, None, cost) == (2, 0)
 
 
 @worker

@@ -14,7 +14,9 @@ from . import rank_account
 def printed_capacity(text, account=None):
     qualifier = rank_account.qualifier(account)
     label = "Slots?" + ("|" + re.escape(qualifier) if qualifier else "")
-    match = re.fullmatch(rf"([1-9])(?: (?:{label}))?(?: ([O○]+))?", text.strip(), re.IGNORECASE)
+    match = re.fullmatch(
+        rf"([1-9])(?: (?:{label}))?(?: ([O○]+))?", text.strip(), re.IGNORECASE
+    )
     if not match or (match[2] and len(match[2]) != int(match[1])):
         raise Gap("Check printed slot capacity")
     return int(match[1])
@@ -69,6 +71,32 @@ def balances(conn, pin, caps, account=None):
     return rows
 
 
+def for_spell(conn, pin, spec):
+    if "payment_options" not in spec:
+        return balances(conn, pin, spec["caps"], spec.get("payment_account"))
+    rows = []
+    for address, (tier, cap) in spec["payment_options"].items():
+        shared = address == f"slot:{tier}"
+        (row,) = balances(conn, pin, {tier: cap}, None if shared else address)
+        rows.append(dict(row, payer=address, label=row.get("label", "Shared")))
+    return sorted(rows, key=lambda r: (r["level"], r["payer"]))
+
+
+def _key(row):
+    return row.get("payer", str(row["level"]))
+
+
+def chosen(rows, attempt):
+    return next(
+        (
+            row
+            for row in rows
+            if row["level"] == attempt.slot and row.get("payer") == attempt.payer
+        ),
+        None,
+    )
+
+
 def replace(draft, receipt):
     draft.pools = [r for r in draft.pools if r.key() != receipt.key()] + [receipt]
     if len(draft.pools) > 256:
@@ -83,7 +111,7 @@ def apply(saved, pin, attempt, rows, grant):
         if r.native == pin.native_world_id and r.pc == pin.pc_id
     }
     if attempt.sequences is not None and attempt.sequences != {
-        str(r["level"]): r["sequence"] for r in rows
+        _key(r): r["sequence"] for r in rows
     }:
         raise Conflict("Slots changed. Cancel and reopen the spell.")
     if attempt.adjust is not None:
@@ -93,12 +121,12 @@ def apply(saved, pin, attempt, rows, grant):
             or attempt.targets
             or attempt.answers
             or attempt.slot
-            or set(attempt.adjust) != {str(r["level"]) for r in rows}
+            or set(attempt.adjust) != {_key(r) for r in rows}
         ):
             raise Conflict("Reopen slot management.")
         updated = draft.model_copy(deep=True)
         for row in rows:
-            count = attempt.adjust[str(row["level"])]
+            count = attempt.adjust[_key(row)]
             if not 0 <= count <= row["capacity"]:
                 raise Conflict("Check remaining slots.")
             old = prior.get(row["pool"])
@@ -126,19 +154,40 @@ def apply(saved, pin, attempt, rows, grant):
     # casting see only balances valid for this revision, as on the sheet.
     for row in rows:
         row["remaining"] = rank_account.observed(row["remaining"], row["capacity"])
-    grant["occurrence"] = digest([grant["occurrence"], rows])
-    grant["remaining"] = {
-        str(r["level"]): r["remaining"]
-        for r in rows
-        if r["remaining"] is not None and 0 <= r["remaining"] <= r["capacity"]
-    }
+    selected = chosen(rows, attempt)
+    if attempt.slot is not None and not selected:
+        raise Conflict("Choose a current spell account and level.")
+    if selected and attempt.payer and not selected["remaining"]:
+        raise Conflict("No confirmed slots left in this account. Check the balance.")
+    if attempt.slot is None and attempt.payer is not None:
+        raise Conflict("Choose a spell level.")
+    identity = [grant["occurrence"], rows]
+    if attempt.payer:
+        identity.append(attempt.payer)
+    grant["occurrence"] = digest(identity)
+    # A preliminary quote asks which tiers are available. Never sum two
+    # balances. Once chosen, only the payer can supply the selected tier.
+    remaining = {}
+    for row in rows:
+        if row["remaining"] is None:
+            continue
+        if selected and row["level"] == attempt.slot and row is not selected:
+            continue
+        level = str(row["level"])
+        remaining[level] = max(remaining.get(level, 0), row["remaining"])
+    grant["remaining"] = remaining
     return None
 
 
 def charge(saved, pin, attempt, rows, result):
-    row = next((r for r in rows if r["level"] == attempt.slot), None)
+    row = chosen(rows, attempt)
     from .action_economy import turns
-    tick = turns(saved, attempt.actor)["turn"] if turn(saved.draft, attempt.actor) else None
+
+    tick = (
+        turns(saved, attempt.actor)["turn"]
+        if turn(saved.draft, attempt.actor)
+        else None
+    )
     if (
         not tick
         or not row
