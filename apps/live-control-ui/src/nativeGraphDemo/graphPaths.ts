@@ -109,6 +109,7 @@ export interface Segment {
   actions:string[]; highlights:string[]; reason:string;
 }
 export interface Chapter {
+  series?:{id:string;label:string;children:string[]}[];
   campaign:string; session:number; source:string; segments:Segment[];
   positions: Record<string,{index:number;line:number|null;scene:string;order:string}>;
   links:{id:string;now:string[];earlier:string[]}[];
@@ -141,6 +142,18 @@ export function validNarrative(raw:unknown,claims:Claim[]):raw is Narrative {
       groups.add(g.id);
       const present=new Set(g.members);
       if (![...g.actions,...g.highlights].every(id=>present.has(id))) return false;
+    }
+    if(s.series!==undefined){
+      if(!Array.isArray(s.series))return false;
+      let next=0;
+      for(const parent of s.series){
+        if(!parent || typeof parent.label!=="string" || !parent.label.trim() ||
+          typeof parent.id!=="string" || !parent.id || groups.has(parent.id) ||
+          !strings(parent.children) || parent.children.length<3)return false;
+        groups.add(parent.id);
+        while(next<s.segments.length && s.segments[next].id!==parent.children[0])next++;
+        for(const child of parent.children)if(s.segments[next++]?.id!==child)return false;
+      }
     }
     for (const l of s.links) if (!l || !take(l.id,"link") || !strings(l.now) || !strings(l.earlier)) return false;
     if (Object.keys(s.positions).some(k=>owners.get(k)!==s)) return false;
