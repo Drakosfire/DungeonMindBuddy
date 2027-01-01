@@ -66,7 +66,7 @@ def _base(scope, version, principal):
     return display.current_base(principal, bound, head, support), head.graph_schema
 
 
-def _read_facts(base, query):
+def _read_facts(base, query, *, stale):
     pin, schema = base
     domain, profile = graph.native.resolve_dungeonbuddy_descriptors(
         domain_ref=pin.domain,
@@ -114,13 +114,15 @@ def _read_facts(base, query):
         pin.domain,
         pin.profile,
     ):
-        raise HTTPException(409, "World changed. Refresh inventory.")
+        raise HTTPException(409, stale)
     rows = tuple(graph.native.assertion_contract(a) for a in selected.assertions)
     return profile, rows, tuple(sorted(selected.scopes))
 
 
 def _select(base, subjects):
-    _, rows, scopes = _read_facts(base, inventory_query(subjects))
+    _, rows, scopes = _read_facts(
+        base, inventory_query(subjects), stale="World changed. Refresh inventory."
+    )
     return base[0].revision, rows, scopes
 
 
@@ -144,7 +146,9 @@ def editor_catalog(scope, version, principal):
             subjects=frozenset(),
             scope_axis=inventory_query().scope_axis,
         )
-        profile, rows, _ = _read_facts(base, query)
+        profile, rows, _ = _read_facts(
+            base, query, stale="World changed. Reopen Players."
+        )
         names, types = {}, {}
         for row in rows:
             key, value = row.subject_entity_id, row.value

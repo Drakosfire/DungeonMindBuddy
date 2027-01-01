@@ -544,6 +544,7 @@ def test_editor_catalog_matches_graph_and_rechecks_read(hosted_inventory, monkey
     with pytest.raises(HTTPException) as stale:
         display.editor_catalog(s.scope, 3, s.owner)
     assert stale.value.status_code == 409
+    assert stale.value.detail == "World changed. Reopen Players."
     head.source_epoch -= 1
 
     def changed(*args, **kwargs):
