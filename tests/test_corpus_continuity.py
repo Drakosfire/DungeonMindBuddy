@@ -3,6 +3,7 @@ import pytest
 from graph_memory.extraction.corpus_reader.continuity import (
     Passage,
     Support,
+    candidate_evidence,
     continuity,
 )
 from graph_memory.extraction.corpus_reader.identity import (
@@ -45,6 +46,13 @@ def build(
     )
     before = dict(graph.roles)
     result = continuity(graph, passages, recaps)
+    refs = candidate_evidence(graph, set(graph.roles))
+    selected = {r: passages[r] for r in refs if r in passages}
+    assert result == continuity(graph, selected, recaps)
+    if result and not changes:
+        assert refs == {"one", "two"}
+        for hidden in ("role-one", "role-two"):
+            assert not candidate_evidence(graph, set(graph.roles) - {hidden})
     assert dict(graph.roles) == before
     return result
 
