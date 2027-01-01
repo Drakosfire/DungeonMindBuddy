@@ -75,3 +75,15 @@ it("rejects derived pointers outside the claim and wrong role direction",async()
   expect(test(["b","makes","a"],"a")).toBeNull();
   expect(test(["a","owns","b"],"b")).toBeNull();
 });
+
+it("restricts a source category to its first reference role",async()=>{
+  const {validatePaths} = await import("./graphPaths");
+  const graph = {nodes:["c","a","b"].map(id=>({id})),
+    edges:["a","b"].map(target_id=>({source_id:"c",target_id}))} as unknown as NativeGraph;
+  const read = (subject:string,facet:string)=>validatePaths({groups:[],related:[],partial_facets:true,
+    claims:[{id:"c",kind:"reference",category:"person",session:null,standing:null,modality:null,
+      uncertainty:null,predicate:null,roles:[["a","about",0],["b","about",1]],subject_facet:[subject,facet]}]},graph);
+  expect(read("a","character")?.partial_facets).toBe(true);
+  expect(read("b","character")).toBeNull();
+  expect(read("a","location")).toBeNull();
+});
