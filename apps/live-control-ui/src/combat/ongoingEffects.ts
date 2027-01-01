@@ -318,7 +318,7 @@ export function strongestSpeed(active:OngoingEffect[],id:string) {
 
 export function rowEffects(active:OngoingEffect[],id:string) {
   const strongest=strongestSpeed(active,id);
-  return active.filter(a=>a.prevention||a.next_attack||a.delayed ? a.target_ids.includes(id) : a.speed ?
+  return active.filter(a=>a.prevention||a.next_attack||a.delayed||a.standard?.origin_action ? a.target_ids.includes(id) : a.speed ?
     strongest.get(a.speed.action)===a || (a.speed.expires==='elapsed'&&a.source_id===id) :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }
