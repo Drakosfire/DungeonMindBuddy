@@ -24,7 +24,7 @@ export interface SourceChoices {
   change?:{event:"advance"|"refresh";limit:"one"|"all"};
   cantrip_change?:SourceChoices["change"];
   ceiling:number; prepared:number; cantrips:number;
-  benefits?:{label:string;amount:number;check:{axis:string;modifier:string;minimum:number;skills:string[];bonus:number|null}}[];
+  benefits?:{group:string;option:string;label:string;amount:number;check:{axis:string;modifier:string;minimum:number;skills:string[];bonus:number|null}}[];
   options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
 }
 export type ClassGrowth={pools:Record<string,number>} & (

@@ -182,6 +182,11 @@ def compare_change(request):
     ):
         raise ValueError("Compare one class at the same level or one level higher.")
 
+    retained = request.retained
+    picks = option_benefits.retained_picks(owner, retained) if retained else None
+    if picks and not choices[owner]["cantrips"]:
+        raise option_benefits.Unavailable
+
     def prepared(pick):
         observed = {"selected": pick.prepared}
         if pick.collection is not None:
@@ -190,9 +195,12 @@ def compare_change(request):
 
     def compare(field, before, after):
         query = dict(source=owner, moment=request.moment, before=before, after=after)
-        answer = attack_worker.ask(
-            dict(rank_lookup={"ranks": keys, "total": request.level, field: query})
-        )
+        lookup = dict(ranks=keys, total=request.level)
+        if picks and field == "free_proposal":
+            lookup["contributions"] = dict(branches=[], scores={}, picks=picks, retained_change=query)
+        else:
+            lookup[field] = query
+        answer = attack_worker.ask(dict(rank_lookup=lookup))
         if answer == {"status": "invalid"}:
             raise ValueError("Check both spell lists and their class levels.")
         removed = len(set(before["selected"]) - set(after["selected"]))
