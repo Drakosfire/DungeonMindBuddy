@@ -30,6 +30,10 @@ it("retries the saved display without disturbing encounter input or fetching", a
   const user = userEvent.setup();
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Offline"));
   vi.spyOn(console, "error").mockImplementation(() => {});
+  // A previous render may already have cached the successful module.
+  // Exercise a fresh loader and keep that same instance through retry.
+  vi.resetModules();
+  const { CombatMechanicsInspection } = await import("./CombatMechanicsInspection");
   loader.fail = true;
   const snapshot = { resource: fixture } as unknown as CombatMechanicsSnapshot;
   render(<><label>Encounter notes<input /></label><CombatMechanicsInspection snapshot={snapshot} /></>);
