@@ -1734,6 +1734,31 @@ it("reads recap usage through the exact hosted revision route", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("replays only the original one-request Page save on hosted Buddy", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-only-fixture");
+  const fetch = vi.spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new TypeError("connection lost"))
+    .mockResolvedValueOnce(Response.json({ document_id: "page", writer_ok: true }));
+  const path = "/api/live/tiptap/markdown-write/page-save";
+  const body = { world_id: "managed", document_id: "page", markdown: "Exact text",
+    expected_revision: 2, expected_working_copy_revision: 4 };
+
+  await api.saveAuthoredPage({ ...body, canRetryExactPageCommit: () => true });
+
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[0]).toEqual(fetch.mock.calls[1]);
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({
+    method: "POST", body: JSON.stringify(body), credentials: "same-origin", redirect: "error",
+  }));
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path + "?world_id=foreign", {
+    method: "POST", body: JSON.stringify(body),
+  })).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 it("prepares and commits a hosted Build page containing saved artwork", async () => {
   const api = await setup();
   hostedOrigin();

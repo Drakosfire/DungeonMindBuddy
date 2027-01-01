@@ -43,6 +43,7 @@ import type {
   StatblockWorkbenchCommandRequest,
   StatblockWorkbenchCommandResponse,
   StatblockWorkbenchSampleResponse,
+  AuthoredPageSaveRequest,
   TiptapMarkdownWriteCommitRequest,
   TiptapMarkdownWriteCommitResponse,
   TiptapMarkdownWritePrepareRequest,
@@ -130,6 +131,7 @@ import type {
 import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming";
 import {
   apiFetch, authenticatedApiFetch, DEFAULT_PLANNING_MANIFEST_PATH, ensureProjectionRevisionInvalidation,
+  AUTHORED_PAGE_SAVE_PATH,
   getNativeGraphAccessGeneration, historyRequestHeader, LiveApiError, usesLoopbackLiveApi,
 } from "./liveTransport";
 
@@ -1374,11 +1376,26 @@ export async function commitTiptapMarkdownWrite(
     verifyPageSave?: boolean;
   },
 ): Promise<TiptapMarkdownWriteCommitResponse> {
+  return postPageWrite("/api/live/tiptap/markdown-write/commit", request, verifyPageSave, canRetryExactPageCommit);
+}
+
+export async function saveAuthoredPage(
+  { canRetryExactPageCommit, ...request }: AuthoredPageSaveRequest & { canRetryExactPageCommit?: () => boolean },
+): Promise<TiptapMarkdownWriteCommitResponse> {
+  return postPageWrite(AUTHORED_PAGE_SAVE_PATH, request, true, canRetryExactPageCommit);
+}
+
+async function postPageWrite(
+  path: string,
+  request: TiptapMarkdownWriteCommitRequest | AuthoredPageSaveRequest,
+  verifyPageSave?: boolean,
+  canRetryExactPageCommit?: () => boolean,
+): Promise<TiptapMarkdownWriteCommitResponse> {
   const body = JSON.stringify(request);
   const accessGeneration = getNativeGraphAccessGeneration();
   const commit = async () => {
     const result = await apiFetch<TiptapMarkdownWriteCommitResponse>(
-      "/api/live/tiptap/markdown-write/commit",
+      path,
       { method: "POST", body, ...(verifyPageSave ? { headers: { "X-Buddy-Verify-Page-Save": "1" } } : {}) },
     );
     if (verifyPageSave && accessGeneration !== getNativeGraphAccessGeneration()) {
@@ -1392,8 +1409,8 @@ export async function commitTiptapMarkdownWrite(
   try {
     return await commit();
   } catch (error) {
-    // The Page owner admits only the same token and predecessor revision on
-    // replay. Reuse the serialized request and never prepare a second save.
+    // A replay must keep the submitted content and its exact predecessor.
+    // Reuse the original bytes and never prepare a second save.
     if (!(error instanceof TypeError) || accessGeneration !== getNativeGraphAccessGeneration()
       || !canRetryExactPageCommit?.()) throw error;
     return commit();

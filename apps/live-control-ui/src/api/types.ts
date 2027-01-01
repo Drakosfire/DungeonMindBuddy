@@ -2893,6 +2893,7 @@ export interface UpdateWorkspaceDocumentMetadataRequest {
 }
 
 export interface WorkspaceDocumentSnapshot {
+  supports_direct_page_save?: boolean;
   working_copy_revision?: number | null;
   layout_writer_profile?: "dmb_page_layout_writer_v1";
   schema_version: "dmb_workspace_document_snapshot_v1";
@@ -3221,6 +3222,14 @@ export interface TiptapMarkdownWriteCommitRequest {
   schema_version?: "dmb_tiptap_markdown_write_commit_v2";
   scope_mode?: "world";
   world_id?: string;
+}
+
+export interface AuthoredPageSaveRequest extends Pick<
+  TiptapMarkdownWriteCommitRequest, "document_id" | "markdown" | "page_presentation" | "layout_writer_profile"
+> {
+  world_id: string;
+  expected_revision: number;
+  expected_working_copy_revision: number | null;
 }
 
 export interface TiptapMarkdownWriteCommitResponse {

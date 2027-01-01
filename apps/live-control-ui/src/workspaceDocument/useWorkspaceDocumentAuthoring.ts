@@ -1,6 +1,7 @@
 import { requiresManualSave, releaseManualSave } from "./draftSavePolicy";
 import "../tiptap/pageComposer/apiPresentation";
 import { hydratePresentation, flattenPresentation, hasPresentation, hasEmptyParagraphs, projectPresentation, preserveRootImageInsertion, presentationFingerprint, composerDisabledReason, type PagePresentation } from "../tiptap/pageComposer/presentation";
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
 import {WorkspaceDraftCoordinator, type DraftPersistenceStatus} from "./workspaceDraftCoordinator";
 import { conflictCopiesKey, preserveConflictCopies, type WorkspaceConflictRecovery, type WorkspaceConflictReview } from "./workspaceConflictRecovery";
@@ -10,7 +11,9 @@ import type { Editor, JSONContent } from "@tiptap/react";
 import {
   commitTiptapMarkdownWrite,
   getWorkspaceDocumentSnapshot,
+  LiveApiError,
   prepareTiptapMarkdownWrite,
+  saveAuthoredPage,
 } from "../api/liveApi";
 import type {
   TiptapMarkdownWriteCommitResponse,
@@ -785,38 +788,52 @@ export function useWorkspaceDocumentAuthoring(
     const mutationGenerationAtSaveStart = editorMutationGenerationRef.current;
     verificationGenerationRef.current += 1;
 
-    try {
-      dispatch({ type: "PREPARE_STARTED" });
-      const prepared = await prepareWrite({
-        document_id: args.documentId,
-        markdown,
-        ...presentationFields,
-        expected_revision: expectedRevision,
-      });
-      if (saveGeneration !== saveGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
-      if (!prepared.writer_ok || !prepared.writer_confirm_token) {
-        const reason = [...(prepared.warnings ?? []), ...(prepared.diagnostics ?? [])].filter(Boolean).join(' ');
-        dispatch({ type: "SAVE_FAILED", message: reason ? `Couldn’t save this page: ${reason}` : "The server could not prepare this save. Your draft is still here." });
-        return;
-      }
+    const verifyPageSave = buildPage && snapshot.record.require_processing_intent === true;
+    const directWorld = verifyPageSave && snapshot.supports_direct_page_save
+      && snapshot.record.document_id === args.documentId && expectedRevision === snapshot.loaded_revision
+      && !guestBuildActive()
+      ? snapshot.record.world_id
+      : null;
+    const workingCopyRevision = snapshot.working_copy_revision ?? null;
+    const write = {
+      document_id: args.documentId,
+      markdown,
+      ...presentationFields,
+      expected_revision: expectedRevision,
+    };
+    const stillSavingDocument = () => recoveryMounted.current
+      && requestedDocument.current === args.documentId && saveGeneration === saveGenerationRef.current;
+    const canRetryExactPageCommit = buildPage ? () => stillSavingDocument() && snapshotRef.current === snapshot
+      && mutationGenerationAtSaveStart === editorMutationGenerationRef.current && !editor.isDestroyed : undefined;
 
-      dispatch({ type: "COMMIT_STARTED" });
-      const verifyPageSave = buildPage && snapshot.record.require_processing_intent === true;
-      const committed = await commitWrite({
-        document_id: args.documentId,
-        markdown,
-        ...presentationFields,
-        writer_confirm_token: prepared.writer_confirm_token,
-        expected_revision: expectedRevision,
-        ...(verifyPageSave ? { verifyPageSave } : {}),
-        ...(args.surface === "build" && args.kind === "worldbuilding_source" ? {
-          canRetryExactPageCommit: () =>
-            recoveryMounted.current && requestedDocument.current === args.documentId
-            && saveGeneration === saveGenerationRef.current && snapshotRef.current === snapshot
-            && mutationGenerationAtSaveStart === editorMutationGenerationRef.current && !editor.isDestroyed,
-        } : {}),
-      });
-      if (saveGeneration !== saveGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
+    try {
+      let committed: TiptapMarkdownWriteCommitResponse;
+      if (directWorld) {
+        dispatch({ type: "COMMIT_STARTED" });
+        committed = await saveAuthoredPage({
+          ...write,
+          world_id: directWorld,
+          expected_working_copy_revision: workingCopyRevision,
+          canRetryExactPageCommit,
+        });
+      } else {
+        dispatch({ type: "PREPARE_STARTED" });
+        const prepared = await prepareWrite(write);
+        if (!stillSavingDocument()) return;
+        if (!prepared.writer_ok || !prepared.writer_confirm_token) {
+          const reason = [...(prepared.warnings ?? []), ...(prepared.diagnostics ?? [])].filter(Boolean).join(' ');
+          dispatch({ type: "SAVE_FAILED", message: reason ? `Couldn’t save this page: ${reason}` : "The server could not prepare this save. Your draft is still here." });
+          return;
+        }
+        dispatch({ type: "COMMIT_STARTED" });
+        committed = await commitWrite({
+          ...write,
+          writer_confirm_token: prepared.writer_confirm_token,
+          ...(verifyPageSave ? { verifyPageSave } : {}),
+          ...(canRetryExactPageCommit ? { canRetryExactPageCommit } : {}),
+        });
+      }
+      if (!stillSavingDocument()) return;
       setLastCommitReceipt(committed);
       if (profile !== committed.layout_writer_profile) {
         dispatch({type: "VERIFICATION_MISMATCH", reason: "The Save receipt did not confirm the layout writer profile. Your local draft was kept."});
@@ -859,6 +876,8 @@ export function useWorkspaceDocumentAuthoring(
         const nextSnapshot: WorkspaceDocumentSnapshot = {
           ...current,
           record: committed.committed_record,
+          // Only a verified snapshot can supply the next working-copy basis.
+          supports_direct_page_save: false,
           ...presentationFields,
           page_presentation_sha256: committed.page_presentation_sha256 ?? null,
           markdown,
@@ -931,7 +950,8 @@ export function useWorkspaceDocumentAuthoring(
           const fresh = await readSnapshot(args.documentId);
           if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
           if (fresh.record.world_id === snapshot.record.world_id && fresh.record.document_id === args.documentId &&
-              fresh.loaded_revision !== expectedRevision && fresh.record.require_processing_intent) {
+              fresh.record.require_processing_intent && (fresh.loaded_revision !== expectedRevision
+                || (directWorld && (fresh.working_copy_revision ?? null) !== workingCopyRevision))) {
             if (retainArchivedDraft(snapshot, fresh)) return;
             await draftWriter.drain();
             if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
@@ -942,9 +962,11 @@ export function useWorkspaceDocumentAuthoring(
       }
       dispatch({
         type: "SAVE_FAILED",
-        message: snapshot.record.require_processing_intent
-          ? "Couldn’t confirm the save. Check your connection or sign in again. Your edits are still here."
-          : saveError instanceof Error ? saveError.message : "Markdown save failed.",
+        message: directWorld && saveError instanceof LiveApiError && saveError.status === 422
+          ? `Couldn’t save this page: ${saveError.message} Your edits are still here.`
+          : snapshot.record.require_processing_intent
+            ? "Couldn’t confirm the save. Check your connection or sign in again. Your edits are still here."
+            : saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
   }, [archived, retainArchivedDraft, openFromSnapshot, sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
