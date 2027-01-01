@@ -1943,4 +1943,43 @@ name-only, item and missing IDs. For a local timing check, repeat each
 path on the duplicate case after one warmup. With no model, network
 or database and 100 samples, median and p95 were 1.503 and 1.560 ms
 for full presentation versus 0.010 and 0.011 ms for the scoped check.
-This is a projection comparison only. Measure live save separately.
+This is a projection comparison only.
+
+[Publication 53105286769](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53105286769)
+staged the image but returned 502 during activation. The host rolled
+back to e0bfdf725c05. After confirming the rollback and health,
+[image-only activation 53106008353](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53106008353)
+served 2440f78887e6 with the same published digest. Both receipts
+matched. Readiness returned 200 and the anonymous user probe 401.
+
+On a disposable linked Cleric, change both level fields from 3
+to 4 in Players. Keep the recorded extra cantrip choice. Remove
+one of four cantrips, add two and add one prepared spell. Check
+the gain against the saved revision. It showed one replacement
+of one allowed, one new cantrip and one new prepared spell. Save
+once. Response started at 4,480.9 ms with HTTP 200. Revision 2
+appeared in about 6.1 seconds and reopened at level 4 after reload.
+A read-only check found exactly one row at each revision. This was
+a revision of an existing sheet. The earlier 154.7 s save attached
+the initial source to an existing character. These samples do not
+estimate speedup or cover new character creation. The level-three
+PDF was not certified as a level-four reading.
+
+### Observed equipment capacity
+
+[Compiled terms](https://github.com/Drakosfire/RulesIngestion/pull/552)
+and [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/147)
+separate who qualifies from space for one more instance.
+[The replay](https://github.com/Drakosfire/RulesIngestion/pull/553)
+compared 258 headings. The 140 required definitions have capacity
+evidence. The 118 others do not acquire a requirement. At Rogue 12
+and Fighter 1 the ordinary total is three. The earned Thief feature
+at Rogue 13 raises the total to four and still blocks another copy.
+The comparison includes all 240 single ranks and 25,080 ordered
+two-track splits. All 616 increases also rejected a second copy.
+
+Keep these checks offline until Buddy can report one actor's active
+instances at an observed instant and resolve a focused rest, transfer,
+prerequisite loss and termination. A sheet entry alone cannot prove a
+current bond. A missing active list cannot prove a slot is available.
+No new executable item or live grant is claimed.
