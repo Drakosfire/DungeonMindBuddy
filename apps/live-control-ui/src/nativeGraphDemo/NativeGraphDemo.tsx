@@ -39,6 +39,7 @@ import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
 import type { AuthoredGraphReferenceV1 } from "../api/types";
 import { NativeGraphObjectPreview } from "../graphLens/NativeGraphObjectPreview";
 import { GraphEarlyFindResults } from "./GraphEarlyFindResults";
+import { OpeningLinkedObject, useOpeningLinkedObject } from "./OpeningLinkedObject";
 import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -591,6 +592,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setSavedReadState(saved);
   }, []);
   const [refreshing, setRefreshing] = useState(false);
+  const [linkedObjectRefresh, setLinkedObjectRefresh] = useState(0);
   const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
@@ -620,10 +622,24 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const selectedNodeIdRef = useRef<string | null>(null);
   const [inspectionHistory, setInspectionHistory] = useState<string[]>([]);
   const inspectorHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const openingLinkedObjectRef = useRef<HTMLDivElement>(null);
+  const linkedFocusHandoffRef = useRef<{ graph: NativeGraph; nodeId: string } | null>(null);
   const focusInspectorRef = useRef(false);
   useLayoutEffect(() => {
     if (focusInspectorRef.current) { inspectorHeadingRef.current?.focus(); focusInspectorRef.current = false; }
   }, [selectedNodeId]);
+  useLayoutEffect(() => {
+    const handoff = linkedFocusHandoffRef.current;
+    if (!handoff || handoff.graph !== graph || handoff.nodeId !== selectedNodeId) return;
+    // The canvas clears its old selection as the new Graph commits.
+    const frame = requestAnimationFrame(() => {
+      if (linkedFocusHandoffRef.current !== handoff || graphRef.current !== graph
+        || selectedNodeIdRef.current !== handoff.nodeId || pendingRef.current) return;
+      linkedFocusHandoffRef.current = null;
+      if (document.activeElement === document.body) inspectorHeadingRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [graph, selectedNodeId]);
   const [selectedNodeDetail, setSelectedNodeDetail] = useState<NativeGraphEntity | null>(null);
   const [selectedNodeDetailStatus, setSelectedNodeDetailStatus] = useState<"idle" | "loading" | "ready" | "unavailable" | "error">("idle");
   const [selectedNodeDetailError, setSelectedNodeDetailError] = useState<string | null>(null);
@@ -671,6 +687,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   useLayoutEffect(() => {
     if (componentScopeRef.current === componentScope) return;
     componentScopeRef.current = componentScope;
+    linkedFocusHandoffRef.current = null;
     mountedOwnerRef.current = null;
     generationRef.current += 1;
     graphRequestGenerationRef.current += 1;
@@ -778,6 +795,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   // Use the linked neighborhood for the first embedded projection. The effect
   // below still owns selection and camera focus once the canvas has committed.
   const canvasFocusId = viewFocusId ?? (embedded ? unopenedLinkedNode : null);
+  const openingLinkedObject = useOpeningLinkedObject(
+    `${recordLink}:${linkedObjectRefresh}`,
+    embedded && mode === "managed" && !graph && !pendingOperation && !notice?.accessDenied
+      && !savedRead && !coldCreateOpen && !linkedEdgeId ? linkedNodeId ?? null : null,
+    api,
+  );
   useEffect(() => {
     if (!unopenedLinkedNode || openedRecordLink.current === recordLink) return;
     openedRecordLink.current = recordLink;
@@ -906,6 +929,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   function installReadGraph(nextGraph: NativeGraph, requestGeneration: number, owner: number | null, preserveNotice = false): boolean {
     if (!ownsMount(owner) || requestGeneration !== graphRequestGenerationRef.current) return false;
+    const preview = openingLinkedObjectRef.current;
+    const previewNode = preview?.dataset.linkedNodeId;
+    linkedFocusHandoffRef.current = previewNode && preview?.contains(document.activeElement)
+      && nextGraph.nodes.some(node => node.id === previewNode) ? { graph: nextGraph, nodeId: previewNode } : null;
     graphRef.current = nextGraph;
     setGraph(nextGraph);
     setLoading(false);
@@ -1334,6 +1361,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     refreshControllerRef.current = controller;
     const graphRequest = ++graphRequestGenerationRef.current;
     setRefreshing(true);
+    if (!graphRef.current) setLinkedObjectRefresh(current => current + 1);
     try {
       const nextGraph = await api.readGraph(controller.signal);
       if (!ownsMount(owner) || pendingRef.current !== interrupted) return;
@@ -2132,7 +2160,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
       <h1 className={embedded ? "native-demo-sr-only" : undefined}>{embedded ? mode !== "playground" || worldTitle ? `${worldTitle?.trim() || "Shared World"} graph` : "Buddy graph playground" : ""}</h1>
-      <div className="native-demo-loading">
+      <div className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
         {loading && <p role="status">{savedRead ? "Saved. Loading the current graph…" : "Opening the DungeonMind graph…"}</p>}
         {statusNotice}
         {storageNote}
@@ -2145,6 +2173,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <span aria-hidden="true">+</span> Add object
             </button>
           </div> : null}
+        {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} previewRef={openingLinkedObjectRef} />}
       </div>
     </main>;
   }
@@ -2155,7 +2184,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
         {embeddedContext}
-        <section className="native-demo-error-card" aria-labelledby="native-demo-title">
+        <section className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
           <p className="native-demo-kicker">{embedded ? mode !== "playground" || worldTitle ? `BUDDY · ${worldTitle?.trim() || "SHARED WORLD"}` : "BUDDY · GRAPH PLAYGROUND" : "DUNGEONMIND · NATIVE GRAPH"}</p>
           <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : savedRead ? "Graph refresh failed" : "The graph is not available yet"}</h1>
           <p role="alert">{savedRead
@@ -2173,6 +2202,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <a className="native-demo-button native-demo-button--light" href={openBuildHref} onClick={interceptPrimaryNavigationClick}>Open Build</a>
             ) : null}
           </div>
+          {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} previewRef={openingLinkedObjectRef} />}
         </section>
       </main>
     );
