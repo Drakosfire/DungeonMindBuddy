@@ -230,7 +230,16 @@ class CompanionCard(BaseModel):
     lines: list[CompanionLine] = Field(min_length=1, max_length=24)
 
 
+class RuleActorPin(BaseModel):
+    """An explicitly selected definition in an immutable rules release."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    release: str = Field(pattern=r"^[0-9a-f]{64}$")
+    definition: str = Field(pattern=r"^[a-z0-9_]+$", max_length=128)
+
+
 class CombatEntity(BaseModel):
+    rule_actor: RuleActorPin | None = Field(default=None, exclude_if=lambda value: value is None)
     companion_card: CompanionCard | None = Field(default=None, exclude_if=lambda value: value is None)
     companion: CompanionLink | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -264,6 +273,13 @@ class CombatEntity(BaseModel):
 
     @model_validator(mode="after")
     def _mechanics_target(self):
+        if self.rule_actor is not None and (
+            self.source != "manual" or self.player_sheet or self.mechanics_snapshot
+            or self.world_identity or self.deleted_mechanics or self.companion_card
+            or self.provenance or self.statblock_artifact_id or self.statblock_title
+            or self.statblock_path or self.corpus_fingerprint
+        ):
+            raise ValueError("Rules creatures require a separate source")
         if self.companion_card and (self.player_sheet or self.mechanics_snapshot or self.source != "manual" or self.world_identity):
             raise ValueError("Companion references require a separate manual row")
         if self.deleted_mechanics is not None and self.mechanics_snapshot is not None:

@@ -785,3 +785,18 @@ def test_authored_combat_note_undo(application_state_dsn, manual):
                   {"after": first.after.model_copy(update={"content_sha256": "0" * 64})}):
         with pytest.raises(ValueError):
             CombatChange.model_validate({**first.model_dump(), **patch})
+
+
+def test_rules_identity_requires_authorized_selection_and_cannot_replace_a_manual_actor(client):
+    api, _ = client
+    saved = _create(api)
+    path = f'/api/live/combat/encounters/{saved["encounter_id"]}?world_id=elderwyld'
+    row = dict(id="pilot", name="Pilot", order=1)
+    draft = dict(saved["draft"], entities=[row])
+    forged = dict(row, rule_actor=dict(release="a" * 64, definition="pilot_1"))
+    for revision in (1, 2):
+        response = api.put(path, json=dict(expected_revision=revision, draft=dict(draft, entities=[forged])))
+        assert response.status_code == 422, response.text
+        assert api.get(path).json()["revision"] == revision
+        if revision == 1:
+            assert api.put(path, json=dict(expected_revision=1, draft=draft)).status_code == 200

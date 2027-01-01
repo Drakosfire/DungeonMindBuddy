@@ -197,6 +197,8 @@ def save_encounter(
         new_snapshots = []
         for entity in request.draft.entities:
             prior = existing.get(entity.id)
+            if not manual and entity.rule_actor != (prior.rule_actor if prior else None):
+                raise ApplicationStateValidationError("Saved rules creature source cannot be changed")
             if not manual and prior is not None and entity.player_sheet != prior.player_sheet:
                 raise ApplicationStateValidationError("Saved player revision cannot be changed")
             if not manual and prior is None and (pin := entity.player_sheet) is not None:
