@@ -293,6 +293,14 @@ remembers either explicit choice by managed scope when storage is available.
 Search still covers all loaded objects. The display limit does not limit
 what the server reads or what Buddy can retrieve.
 
+### Editing World Creative Direction
+
+Open **Build → Toolbox → Creative Direction** in a managed World. Use the paper
+editor to draft a voice, toggle its use, then save. Use Revisions to preview earlier
+text. Restore writes the selected text while retaining the current enabled
+setting. Undo returns to the preceding saved text. The underlying Build draft
+stays mounted. Narrow screens put the preference above the action row.
+
 ### Explore connections
 
 On a managed graph, Explore connections reads the current revision on demand.

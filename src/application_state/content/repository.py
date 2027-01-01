@@ -10,7 +10,7 @@ from psycopg.rows import dict_row, tuple_row
 
 from application_state.media_deletion import guard_links
 from application_state.content.types import (
-    AuthoredPageObject, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
+    AuthoredPageObject, DirectionDocument, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
 )
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError,
@@ -27,6 +27,8 @@ def _now() -> datetime:
 
 
 def _work_object_from_row(row: dict) -> _StoredContentObject:
+    if row["kind"] == "creative_direction":
+        return DirectionDocument.model_validate(row)
     model = AuthoredPageObject if row["kind"] == "worldbuilding_source" else WorkObject
     return model.model_validate(row)
 

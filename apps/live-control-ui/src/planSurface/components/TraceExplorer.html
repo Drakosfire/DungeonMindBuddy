@@ -585,6 +585,36 @@ function showEditReceipt(box){
  if(typeof bundle.benchmark_diff==='string')detail(box,'Saved changes',bundle.benchmark_diff,true)
  detail(box,'Benchmark save record',doc)
 }
+function instructionLayers(box,call,body){
+ const ref=call.events.find(e=>e.kind==='prompt_reference')
+ const layers=list(ref?.instruction_layers)
+ if(!layers.length)return
+ const text=body?.instructions
+ let cursor=0
+ for(const row of layers){
+  if(typeof text!=='string'||!obj(row)||!Number.isInteger(row.start)||!Number.isInteger(row.end)
+    ||row.start<cursor||row.end<row.start||row.end>text.length||text.slice(cursor,row.start).trim()){
+   element(box,'p','Instruction layer boundaries unavailable. Check the exact request.','note')
+   return
+  }
+  cursor=row.end
+ }
+ if(cursor!==text.length){element(box,'p','Incomplete instruction layers. Check the exact request.','note');return}
+ element(box,'h3','Instruction layers')
+ if(list(body.tools).some(tool=>tool?.name==='read_source')){
+  const included=layers.some(row=>row.name==='world_creative_direction')
+  element(box,'p',included
+   ?'This request included Creative Direction while the writer could still choose to read a source.'
+   :'The writer could choose to read a source. This request had no Creative Direction layer.','note')
+ }
+ for(const row of layers){
+  const direction=row.name==='world_creative_direction'
+  fold(box,label(row.name)+' · '+(direction?'World':'Buddy')+' · v'+row.version,node=>{
+   if(direction)element(node,'small','Document · '+(ref.direction_document_id||'unknown')+' · Revision · '+(ref.direction_revision_id||'unknown'))
+   element(node,'p',text.slice(row.start,row.end),'prose')
+  })
+ }
+}
 function inspectModel(box,s){
  const {call,body,output}=s
  const questions=body?.questions,answers=output?.answers
@@ -594,6 +624,7 @@ function inspectModel(box,s){
   if(!parse(call.response)?.answers&&answers)element(box,'p','Selections from the recorded interpretation.','note')
   otherVotes(box,questions,answers)
  }else{
+  instructionLayers(box,call,body)
   const frames=Array.isArray(body?.input)?body.input:list(body?.messages)
   if(!writerInput(box,body,frames)){
   if(body?.instructions)field(box,'instructions',body.instructions)
