@@ -3078,3 +3078,37 @@ def test_equipment_exchange_uses_one_context_and_each_local_limit(monkeypatch):
     monkeypatch.setattr(attack_worker, "ask", missing_owner)
     with pytest.raises(ValueError):
         progression.compare_equipment(body)
+
+
+def test_option_contributions_release():
+    artifact = (attack_worker.BUNDLE / "option_contributions.json").read_bytes()
+    assert sha256(artifact).hexdigest() == (
+        "f742f39c5687650431546f82ff5da01be95a08885b80649a47a4b698c22b500b"
+    )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="installed release")
+def test_qualified_grants_use_separate_owners():
+    ranks = [["cleric", 1], ["druid", 1]]
+    entries = [["cleric_divine_order", ["cleric_thaumaturge"]],
+               ["druid_primal_order", ["druid_magician"]]]
+
+    def ask(picks):
+        return attack_worker.ask(dict(rank_lookup=dict(
+            ranks=ranks, total=2, contributions=dict(
+                branches=[], picks=picks, scores={"wisdom": 16},
+            ),
+        )))
+
+    both = ask(entries)
+    assert both["limits"] == {"cleric": 4, "druid": 3}
+    for entry in entries:
+        key = entry[1][0]
+        effect = both["effects"][key]
+        assert effect["check"]["bonus"] == 3
+        assert ask([entry]) == dict(
+            limits={effect["track"]: both["limits"][effect["track"]]},
+            effects={key: effect},
+        )
+    assert ask(entries * 2) == {"status": "invalid"}
+    assert ask([]) == {"limits": {}, "effects": {}}
