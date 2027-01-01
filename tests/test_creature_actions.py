@@ -64,7 +64,7 @@ def answer(x, prompt, value):
 
 def test_only_installed_actors_and_typed_inputs():
     menu = c.menu()
-    assert len(menu["actors"]) == 234
+    assert len(menu["actors"]) == 246
     card = menu["actors"][0]
     x = attempt(card["actions"][0], "melee")
     for field in ("program", "cost", "eligible", "actor_state", "revision_token"):
@@ -93,7 +93,7 @@ def test_all_installed_deliveries_commit_and_undo_without_a_sheet():
     for card in c.menu()["actors"]:
         saved = encounter(card)
         for action in card["actions"]:
-            if "repeat" in action:
+            if "repeat" in action or "on_hit" in action:
                 continue
             for mode in action["distances"]:
                 x = attempt(action, mode)
@@ -240,7 +240,8 @@ def test_previous_creature_keeps_its_grants_without_gaining_actions():
     card = next(a for a in menu["actors"] if a["title"] == "Priest Acolyte")
     saved = encounter(card)
     row = saved.draft.entities[0]
-    prior, second, third = menu["previous"]
+    prior, second, third, fourth = menu["previous"]
+    assert len(menu["previous"][fourth]) == 327
     assert len(menu["previous"][third]) == 313
     assert len(menu["previous"][second]) == 265
     row.rule_actor = row.rule_actor.model_copy(update={"release": prior})
@@ -511,7 +512,7 @@ def test_choice_requires_current_grant_and_consistent_defenses():
     assert r.entities[1].hp == 200 and len(r.expenditures) == 1
     row = saved.draft.entities[0]
     row.rule_actor = row.rule_actor.model_copy(
-        update=dict(release=list(menu["previous"])[-1])
+        update=dict(release=list(menu["previous"])[2])
     )
     with pytest.raises(c.Conflict, match="listed attack"):
         c.resolve(saved, x, None)

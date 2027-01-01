@@ -484,6 +484,14 @@ def settle(saved, x, stats, rows, verified=(), *, equipment=None):
         a.update(
             **current, incapacitated=False, prone=bool(terms(draft, x.actor, "prone"))
         )
+        if key in ("travel", "posture") and any(
+            e.standard.origin_action for e in terms(draft, x.actor, "prone")
+        ):
+            from . import creature_actions, creature_posture
+            a["posture_source"] = dict(
+                posture=creature_posture.active(draft, x.actor),
+                release=creature_actions.installed()[0],
+            )
         require(not (key == "evade" and "test" in a), "Choose Dodge on the sheet.")
         if key == "posture":
             require(

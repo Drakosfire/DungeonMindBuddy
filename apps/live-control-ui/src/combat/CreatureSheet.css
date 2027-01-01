@@ -15,3 +15,13 @@
 .pc.creature-sheet .creature-profile small {display:block; font-size:13px}
 .pc.creature-sheet .creature-profile small:last-child {margin-top:6px}
 .pc.creature-sheet .item-verb:disabled {opacity:.58;text-decoration:none}
+.item-wizard .hit-facts, .creature-profile .posture-actions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:5px 0;
+}
+.item-wizard .hit-facts label {display:inline-flex; align-items:center; gap:3px; cursor:pointer}
+.item-wizard .hit-facts input[type=radio] {width:auto; margin:0; accent-color:var(--gold)}
+.creature-profile .posture-actions {color:#742c24; border-block:1px solid #c4a97e; padding:4px 0}
+.creature-profile .posture-actions details[open], .creature-profile .posture-actions small {flex-basis:100%}
+.creature-profile .posture-actions input {width:5em}
+.combat-roster-table .posture-actions {display:flex; align-items:center; gap:10px; padding:2px 8px}
+.combat-roster-table .posture-actions input {width:5em}

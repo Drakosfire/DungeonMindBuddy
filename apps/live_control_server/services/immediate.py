@@ -571,6 +571,12 @@ def handle(scope, version, encounter_id, x, authorize, principal=None):
         abilities = activations.inspect(scope, version, saved, x.actor)
         authorize()
         return dict(status="directions", grants=grants, abilities=abilities)
+    if isinstance(x, standard_actions.Use) and x.form in ("travel", "posture") and not member(saved.draft, x.actor).player_sheet:
+        from . import creature_posture
+        draft = creature_posture.movement(saved, x)
+        with checked_unit_of_work() as conn:
+            ensure(_standard(conn, scope.world_id, encounter_id) == saved)
+            return cast_commit.save(conn, saved, draft, authorize)
     if isinstance(x, (standard_actions.Inspect, standard_actions.Use)):
         ensure(saved.placement and saved.placement.binding_version == version,
                "Place the encounter in fictional time first.")
