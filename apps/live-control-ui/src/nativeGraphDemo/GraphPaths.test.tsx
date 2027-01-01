@@ -7,14 +7,16 @@ import type { Paths } from "./graphPaths";
 afterEach(cleanup);
 
 it("follows reviewed roles without merging an unrelated namesake and inspects the source claim",async()=>{
-  const graph = {nodes:["First","Second","Third","Ari","Ari","Ari","silver charm","The guard intervened.","Monster","Traveler"].map((name,i)=>({id:String(i),name,kind:"object"}))} as unknown as NativeGraph;
-  const paths: Paths = { groups:[["3","4"]],related:[["5","4"]],claims:["makes","offers","takes"].map((predicate,i)=>({
+  const graph = {nodes:["First","Second","Third","Ari","Ari","Ari","silver charm","The guard intervened.","Monster","Traveler","Rowan","Rowan"].map((name,i)=>({id:String(i),name,kind:"object"}))} as unknown as NativeGraph;
+  const paths: Paths = { groups:[["3","4"]],related:[["5","4"],["10","11"]],claims:["makes","offers","takes"].map((predicate,i)=>({
     id:String(i),predicate,standing:"reported",kind:"event",session:3-i,category:null,
     uncertainty:null,modality:i===1?"proposed":"completed",roles:[ [String(i+3),"actor",0],...(i===0?[["6","target",0] as const]:[])],
   }))};
   paths.claims.push({id:"7",kind:"link",predicate:"attacked before the guard killed",
     roles:[["8","actor",0],["9","target",0]],session:8,category:null,
     standing:"reported",modality:"rescue",uncertainty:null});
+  paths.claims[2].roles.push(["10","target",0]);
+  paths.claims[1].roles.push(["11","target",0]);
   paths.claims[0].uncertainty="?";
   paths.claims[0].semantic={rule:"completed_making",edges:[["3","makes","6"]],facets:[["6","item"]]};
   paths.claims[2].reviewed=[["Kit","later_title","the Warden"]];
@@ -34,7 +36,8 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     const filter = dialog.getByLabelText("Connection type");
     fireEvent.change(filter,{target:{value:"shared"}});
     expect(dialog.getByRole("article")).toHaveTextContent("Identity unconfirmed");
-    fireEvent.click(dialog.getByRole("button",{name:/View related claim · Ari · Session 2/}));
+    expect(dialog.getAllByRole("button",{name:/View related claim/})).toHaveLength(1);
+    fireEvent.click(dialog.getByRole("button",{name:/View related claim · Ari, Rowan · Session 2/}));
     expect(dialog.getByRole("article")).toHaveTextContent("offers");
     fireEvent.click(dialog.getByText(/Clear focus/));
     fireEvent.change(filter,{target:{value:"reviewed"}});
