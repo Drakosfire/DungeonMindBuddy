@@ -1433,3 +1433,26 @@ it("keeps incomplete evidence unresolved and discards the comparison on close",a
   fireEvent.click(panel);
   await waitFor(()=>expect(screen.queryByText("Check bonuses")).toBeNull());
 });
+it("can clear an AC basis without losing the wear observation",async()=>{
+  const {ActiveItems}=await import("./ActiveItems");
+  const cap={decision:"already_active",occupied:1,total:3,complete:true,
+    benefit_options:{copy:{observations:["worn"],properties:["armor_class"]}}};
+  const compare=vi.fn().mockResolvedValueOnce(cap).mockResolvedValueOnce({...cap,
+    benefits:{copies:{copy:{decision:"applies",missing:[]}},properties:{armor_class:{decision:"held",reason:"basis"}}}});
+  render(<ActiveItems view="six" session={6} instance="copy" recorded={["copy"]}
+    items={datedReport.items as unknown as import("./Inventory").Entry[]} compare={compare}/>);
+  fireEvent.click(screen.getByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Equipment bonuses"));
+  fireEvent.click(await screen.findByText("Yes"));
+  for(const text of ["All","None"]){
+    const button=screen.getByText(text);
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed","false");
+  }
+  fireEvent.click(screen.getByText("Check bonuses"));
+  await screen.findByText("Check the sheet’s AC");
+  expect(compare.mock.calls[1][0].benefits).toEqual({included:{},observed:{copy:{worn:true}}});
+});

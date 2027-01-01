@@ -51,6 +51,7 @@ function CheckBonuses({selection,compare,offer,name}:Props){
   const properties=[...new Set(ids.flatMap(id=>offer[id].properties))];
   const sources=(p:string)=>ids.filter(i=>offer[i].properties.includes(p));
   function all(value:boolean){
+    if(selected(value)){setBasis({});detail(false);show("");return;}
     setBasis(Object.fromEntries(ids.map(i=>[i,Object.fromEntries(offer[i].properties.map(p=>[p,value]))])));
     detail(false);show("");
   }
