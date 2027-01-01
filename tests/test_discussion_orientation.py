@@ -74,13 +74,14 @@ def test_saved_build_orientation_uses_visible_page_after_checking_original_bytes
     from apps.live_control_server.services.discussion_origin_read import _excerpt
 
     header = "---\r\ntitle: Draft\r\ntags:\r\n  - internal\r\n---\r\n"
-    for body, expected in [
-        ("# Gate\n\nRain\n\n## Voices\n\nSecret", "Gate\nRain\nVoices"),
-        ("# Gate\n\nSecret", "Gate"),
-        ("", "Title only"),
-        ("---\nSign\n---\n\nSecret", "Sign"),
+    for envelope, body, expected in [
+        (header, "# Gate\n\nRain\n\n## Voices\n\nSecret", "Gate\nRain\nVoices"),
+        (header, "# Gate\n\nSecret", "Gate"),
+        (header, "", "Title only"),
+        (header, "---\nSign\n---\n\nSecret", "Sign"),
+        ("---\nnote: |\n  ```\n---\n", "[Gate](/build?documentId=22222222-2222-4222-8222-222222222222)\n\nSecret", "Gate"),
     ]:
-        text = header + body
+        text = envelope + body
         digest = sha256(text.encode()).hexdigest()
         origin = DiscussionOriginWorkV1.model_validate(dict(work=dict(
             kind="build", object_id="page", expected_revision=3, expected_content_sha256=digest)))
@@ -90,7 +91,8 @@ def test_saved_build_orientation_uses_visible_page_after_checking_original_bytes
                   object_id="page", revision=3, changed_since_expected=False, build_source=page)
         partial = _excerpt("world", origin, work, orientation=True)
         assert partial.text == expected and partial.truncated
-        assert _excerpt("world", origin, work).text == text
+        if envelope == header:
+            assert _excerpt("world", origin, work).text == text
         page.markdown = body
         with pytest.raises(ValueError, match="Saved text changed"):
             _excerpt("world", origin, work, orientation=True)
