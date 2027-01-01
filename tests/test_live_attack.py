@@ -403,7 +403,8 @@ def test_legacy_resource_write_cannot_supply_turn():
     not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
 )
 @pytest.mark.parametrize("focus", [False, True])
-def test_area_cantrip(focus):
+@pytest.mark.parametrize("boosted", [False, True])
+def test_area_cantrip(focus, boosted):
     saved, a, pair, sheet = fixture(
         False, [active("focus", "b", ["b"])] if focus else []
     )
@@ -421,8 +422,15 @@ def test_area_cantrip(focus):
         span.text = fields.get(span.locator.field, span.text)
     sheet.update(classes="Wizard 6", abilities={"int": 18}, attacks="")
 
+    def bonus(actor, prop):
+        assert prop == "saving_throw"
+        if actor == ("b" if focus else "a"):
+            return {"base": 0, "value": 1}
+
     def run():
-        return c.evaluate(saved, a, c.bind(pair, sheet, a))
+        return c.evaluate(
+            saved, a, c.bind(pair, sheet, a), equipment=bonus if boosted else None
+        )
 
     assert run()["decision"]["area"]
     a.targets = ["b", "a"]
@@ -451,7 +459,11 @@ def test_area_cantrip(focus):
             {
                 "request": r["request"],
                 "value": {
-                    "d20": [20 if r["decision"]["target"] == "a" else 1],
+                    "d20": [
+                        14
+                        if boosted and not focus
+                        else (20 if r["decision"]["target"] == "a" else 1)
+                    ],
                     "dice": {},
                 },
             }
@@ -459,9 +471,16 @@ def test_area_cantrip(focus):
     r = run()
     if focus:
         assert r["decision"]["kind"] == "concentration"
-        a.answers.append({"request": r["request"], "value": {"d20": [1], "dice": {}}})
+        a.answers.append(
+            {
+                "request": r["request"],
+                "value": {"d20": [8 if boosted else 1], "dice": {}},
+            }
+        )
         r = run()
-        assert r["ended"] == ["focus"]
+        assert r["ended"] == ([] if boosted else ["focus"])
+        assert a.rulings["b"].save == 1
+    assert all(ruling.modifier == 0 for ruling in a.rulings.values())
     assert [e["life"]["hp"] for e in r["events"]] == [29, 40]
     from apps.live_control_server.services import cast_commit
 

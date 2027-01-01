@@ -43,7 +43,7 @@ def fixture(job="Druid", species="Forest Gnome", left=2):
     return saved, stats, state
 
 
-def apply(saved, stats, state, *, pool=False, **opts):
+def apply(saved, stats, state, *, pool=False, equipment=None, **opts):
     view = f.project(*state)
     if pool is not False:
         opts["choice"] = next(c["key"] for c in view["routes"] if c["pool"] == pool)
@@ -57,7 +57,9 @@ def apply(saved, stats, state, *, pool=False, **opts):
         **opts,
     )
     turn = f.action_economy.Turn(saved, "a", stats, [], x.cast)
-    draft = f.settle(saved, saved.draft.entities[0], x, turn, state)
+    draft = f.settle(
+        saved, saved.draft.entities[0], x, turn, state, equipment=equipment
+    )
     return saved.model_copy(update=dict(draft=draft, revision=saved.revision + 1))
 
 
@@ -266,6 +268,17 @@ def test_linked_costs_and_resume():
         check = dict(link=e.id, skill="Wisdom (Survival)", modifier=3, dice=[14, 5])
         observed = apply(after, stats, state, choice=route["key"], facts=check)
         assert "17" in observed.draft.last_cast.ability
+
+        def equipment(actor, prop):
+            assert (actor, prop) == ("a", "ability_check")
+            return {"base": 0, "value": 1}
+
+        boosted = apply(
+            after, stats, state, choice=route["key"], facts=check, equipment=equipment
+        )
+        assert "18" in boosted.draft.last_cast.ability
+        assert not boosted.draft.funding_history[-1].receipts
+        assert boosted.draft.pools == after.draft.pools
         assert not observed.draft.funding_history[-1].receipts
         from tests.test_item_actions import setup, c
 

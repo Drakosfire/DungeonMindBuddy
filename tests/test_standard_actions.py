@@ -157,6 +157,7 @@ def act(
     grant=None,
     triggered=None,
     opportunity=False,
+    equipment=None,
     **facts,
 ):
     x = actions.Use(
@@ -171,7 +172,9 @@ def act(
         triggered=triggered,
         opportunity=opportunity,
     )
-    draft = actions.settle(saved, x, stats, [], [grant] if grant else [])
+    draft = actions.settle(
+        saved, x, stats, [], [grant] if grant else [], equipment=equipment
+    )
     return type(saved).model_validate(
         saved.model_dump(mode="json", by_alias=True)
         | dict(
@@ -682,3 +685,42 @@ def test_damage_can_break_readied_spell_without_manual_modifier_review():
     result = c.evaluate(saved, attempt, binding)
     assert result["status"] == "proposal" and result["ended"] == ["focus"]
     assert not cast_commit.change(saved, attempt, result).effects.active
+
+
+@worker
+def test_equipment_follows_the_roller():
+    saved = setup()[0]
+    calls = []
+
+    def bonus(actor, prop):
+        calls.append((actor, prop))
+        return {"base": 2, "value": 3}
+
+    facts = dict(roll=die(12), cover="total", unseen=True)
+    hidden = act(saved, "conceal", equipment=bonus, **facts)
+    assert hidden.draft.effects.active[0].standard.value == 15
+    assert calls == [("a", "ability_check")]
+    assert facts["roll"]["modifier"] == 0
+    free = act(
+        saved,
+        "seize",
+        target="b",
+        free_hand=True,
+        ability="strength",
+        size_delta=0,
+        distance=5,
+        roll=die(12),
+        equipment=bonus,
+    )
+    assert not (free.draft.effects and free.draft.effects.active)
+    assert calls[1:] == [("b", "saving_throw")]
+
+
+def test_no_synthetic_modifier_or_double_credit():
+    from apps.live_control_server.services.combat_equipment import roll_modifier
+
+    def included(actor, prop):
+        return {"base": 4, "value": 4}
+
+    assert roll_modifier(included, "b", "saving_throw", None) is None
+    assert roll_modifier(included, "b", "saving_throw", -1) == -1
