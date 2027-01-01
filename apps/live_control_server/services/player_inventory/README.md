@@ -566,3 +566,23 @@ The comparison has no writes. A rest decision cannot include these
 observations. A missing property basis or unknown condition must stay
 unresolved. A dated list can preselect copies but does not establish wear.
 Recheck both the authorized inventory view and current sheet before use.
+
+### Placed equipment observations
+
+POST to the saved standard encounter's equipment endpoint with the actor,
+revision, operation UUID and equipment set to apply. Send the same complete
+observation used for comparison. A clear operation needs no observation.
+Use undo with the previous operation UUID and the current revision before
+any further change. Retrying an identical operation returns the saved record.
+A different request cannot reuse that operation. Players and Run encounters
+do not write here.
+
+The server stores the observation and proof in the existing mechanical
+history. No amount is accepted from the client or written into the row.
+A read must reconstruct the source set through the authorized placed
+inventory, check the current sheet, reject competing custody and match the
+proof again. A spent bolt can change the stock token without changing the
+observed equipment. A changed source, attunement record, position or printed
+basis requires review. A previous turn cannot borrow a later observation.
+Clear remains available to discard a stale set. This command alone has
+no action consumers.
