@@ -1,0 +1,17 @@
+.pc.creature-sheet .pc-sheet-nav strong { color: var(--gold); overflow-wrap:anywhere }
+.pc.creature-sheet .creature-profile {
+  background: #f7ebd6;
+  color: #472e22;
+  padding: 8px 12px 12px;
+  border-top: 2px solid #923d2c;
+  line-height: 1.4;
+}
+.pc.creature-sheet .creature-profile h3 {
+  margin: 6px 0 3px;
+  color: #742c24;
+  font: bold 17px Georgia, serif;
+  border-bottom: 1px solid #c4a97e;
+}
+.pc.creature-sheet .creature-profile small {display:block; font-size:13px}
+.pc.creature-sheet .creature-profile small:last-child {margin-top:6px}
+.pc.creature-sheet .item-verb:disabled {opacity:.58;text-decoration:none}

@@ -153,6 +153,7 @@ def save_encounter(
     verified_world_identities: dict[str, CombatWorldIdentity] | None = None,
     verified_mechanics_snapshots: dict | None = None,
     verified_player_world: str | None = None,
+    verified_rule_actors: dict | None = None,
     scope=None,
     authorize=None,
     verify_pool=None,
@@ -194,10 +195,16 @@ def save_encounter(
             for entity in request.draft.entities
             if entity.id not in existing and entity.mechanics_snapshot is not None
         ))
+        if verified_rule_actors and (scope is not None or conn.execute(
+            "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s", (canonical_encounter_id,)
+        ).fetchone()):
+            raise ApplicationStateValidationError("Choose rules creatures in standard Combat")
         new_snapshots = []
         for entity in request.draft.entities:
             prior = existing.get(entity.id)
-            if not manual and entity.rule_actor != (prior.rule_actor if prior else None):
+            if not manual and entity.rule_actor != (
+                prior.rule_actor if prior else (verified_rule_actors or {}).get(entity.id)
+            ):
                 raise ApplicationStateValidationError("Saved rules creature source cannot be changed")
             if not manual and prior is not None and entity.player_sheet != prior.player_sheet:
                 raise ApplicationStateValidationError("Saved player revision cannot be changed")

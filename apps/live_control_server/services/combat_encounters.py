@@ -75,7 +75,12 @@ def save_world_combat_encounter(
     if before.revision != request.expected_revision:
         raise ApplicationStateConflictError("Combat encounter changed since it was opened; reload before saving")
     prior_ids = {entity.id for entity in before.draft.entities}
+    verified_rule_actors = {}
     if isinstance(request, SaveCombatEncounterRequest):
+        from .creature_actions import verify_pin
+        for row in request.draft.entities:
+            if row.id not in prior_ids and row.rule_actor is not None:
+                verified_rule_actors[row.id] = verify_pin(before, row)
         for entity in request.draft.entities:
             if entity.id not in prior_ids and claims_registered_sheet(entity):
                 read_attached_sheet(world_id=world_id, entity=entity)
@@ -179,6 +184,7 @@ def save_world_combat_encounter(
             request=type(request)(expected_revision=request.expected_revision, draft=verified_draft),
             verified_world_identities=verified, verified_mechanics_snapshots=verified_snapshots, scope=scope,
             verified_player_world=player_world,
+            **({'verified_rule_actors': verified_rule_actors} if verified_rule_actors else {}),
             **({"verify_action": draft_activation} if not scope and isinstance(request, SaveCombatEncounterRequest) else {}),
             **({"verify_pool": verify_pool} if verify_pool else {}),
             **({"authorize": authorize} if authorize is not None else {}),

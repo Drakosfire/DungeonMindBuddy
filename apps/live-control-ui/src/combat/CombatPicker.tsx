@@ -15,9 +15,10 @@ type Choice = {
   name: string;
   detail: string;
   target?: CombatWorldIdentity;
+  rule?: {pin:CombatEntity['rule_actor'];ac:number;hp:number};
   load?: () => Promise<CombatMechanicsSnapshot>;
 };
-type Props = AssemblyProps & { entities: CombatEntity[]; companions?:boolean };
+type Props = AssemblyProps & { entities: CombatEntity[]; companions?:boolean; rules?:import('./ruleRoster').RuleSource };
 
 export function CombatPickerPanel({
   anchor,
@@ -93,9 +94,10 @@ export function creature(choice: Choice, sheet: CombatMechanicsSnapshot | null, 
     team: 'enemy',
     order: i + 1,
     init: null,
-    ac: armor ?? null,
-    hp: maximum ?? null,
-    max_hp: maximum ?? null,
+    ...(choice.rule ? {rule_actor:choice.rule.pin}:{}),
+    ac: choice.rule?.ac ?? armor ?? null,
+    hp: choice.rule?.hp ?? maximum ?? null,
+    max_hp: choice.rule?.hp ?? maximum ?? null,
     temp_hp: 0,
     defeated: false,
     conditions: [],
@@ -200,7 +202,7 @@ function CreatureOption({
       />
       <button
         type="button"
-        aria-label={(item.key === 'custom' ? 'Add custom ' : 'Add ') + item.name}
+        aria-label={(item.rule ? 'Add SRD ' : item.key === 'custom' ? 'Add custom ' : 'Add ') + item.name}
         disabled={disabled || !valid}
         onClick={() => act(item, n, false)}
       >
@@ -226,6 +228,7 @@ function sheetCache() {
 
 export function CombatPicker(props: Props) {
   const { worldId, remainingSlots, disabled, entities } = props;
+  const [browse,setBrowse]=useState(false);
   const [players, setPlayers] = useState<Catalog>();
   const [saved, setSaved] = useState<Choice[]>();
   const [world, setWorld] = useState<Choice[]>();
@@ -391,7 +394,15 @@ export function CombatPicker(props: Props) {
       (e) => e.player_sheet?.native_world_id === players?.native_world_id && e.player_sheet?.pc_id === id,
     );
   const missing = party.filter((p) => !present(p.pc_id));
-  const all = [...(saved ?? []), ...(world ?? [])].filter((c) => matches(c.name));
+  const rules=props.rules;
+  const menu=rules?.value;
+  const srd: Choice[] = menu?menu.actors.filter(c=>matches(c.title)).map(c=>({
+    key:'rules:'+menu.release+':'+c.definition, name:c.title,
+    detail:'SRD · AC '+c.ac+' · HP '+c.hp+' · '+c.actions.map(a=>a.title).join(', '),
+    rule:{pin:{release:menu.release,definition:c.definition},ac:c.ac,hp:c.hp},
+  })):[];
+  const other = [...(saved ?? []), ...(world ?? [])].filter((c) => matches(c.name));
+  const all = [...srd,...other];
   const favorites = term ? [] : recent.flatMap((key) => all.filter((c) => c.key === key));
   const custom = { key: 'custom', name: query.trim(), detail: props.companions?'Custom companion':'Custom enemy' };
   const option = (item: Choice) => (
@@ -422,7 +433,7 @@ export function CombatPicker(props: Props) {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing && term && !locked) {
             e.preventDefault();
-            if (!players || !saved || !world || partial) {
+            if (!players || !saved || !world || partial || (rules&&!menu)) {
               setError('Search is incomplete. Choose a result or use the custom + to add by name.');
               return;
             }
@@ -446,6 +457,9 @@ export function CombatPicker(props: Props) {
       )}
       <div className="combat-picker-results">
         {!props.companions && remainingSlots > 0 && <CombatEncounterAssembly {...props} disabled={disabled || busy} />}
+        {rules?.error?<button type="button" onClick={rules.retry}>Retry SRD creatures</button>
+          : rules&&!menu?<small>Loading SRD creatures…</small>:null}
+        {term && srd.map(option)}
         {term && option(custom)}
         {target && players && !players.sheets.some((s) => s.operation_id === target) && (
           <p>That sheet has changed. Choose the current version.</p>
@@ -498,10 +512,14 @@ export function CombatPicker(props: Props) {
             {favorites.map(option)}
           </>
         )}
-        {all.length > favorites.length && (
+        {!term&&srd.length>0&&<details onToggle={e=>setBrowse(e.currentTarget.open)}>
+          <summary>SRD creatures · {srd.length}</summary>
+          {browse&&srd.filter(item=>!favorites.includes(item)).map(option)}
+        </details>}
+        {other.some(item=>!favorites.includes(item)) && (
           <>
             <h4>Creatures</h4>
-            {all.filter((item) => !favorites.includes(item)).map(option)}
+            {other.filter((item) => !favorites.includes(item)).map(option)}
           </>
         )}
         {partial && <small>Some World creatures are unavailable.</small>}

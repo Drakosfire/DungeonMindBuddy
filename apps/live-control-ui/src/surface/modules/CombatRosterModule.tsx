@@ -45,6 +45,7 @@ import type { CombatEncounterDraft, CombatEncounterRecord, CombatEntity } from "
 import { CombatMechanicsAdoption } from '../../combat/CombatMechanicsAdoption';
 import {CompanionDialog,type CompanionControls} from '../../combat/CompanionDialog';
 import {groupCompanions,moveNeighbor,removeParticipant,linkSummons} from '../../combat/companions';
+import {useRuleSource} from '../../combat/ruleRoster';
 import {CombatPickerPanel} from '../../combat/CombatPicker';
 import {handoff} from '../../players/CombatPlayers';
 import {CombatRosterWorkspace, type CombatProjectionControl} from '../../combat/CombatRosterWorkspace';
@@ -264,7 +265,7 @@ function RosterRow({
         <button type="button" className="combat-icon" aria-label={owner?'Dismiss '+entity.name:`Remove ${entity.name} from encounter draft`}
           title={owner?'Dismiss companion':'Remove from encounter'} disabled={disabled} onClick={onRemove}>×</button>
         {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
-        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.companion_card ? `Open companion sheet for ${entity.name}` : entity.player_sheet ? `Open player sheet for ${entity.name}` : entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
+        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.rule_actor ? `Open creature sheet for ${entity.name}` : entity.companion_card ? `Open companion sheet for ${entity.name}` : entity.player_sheet ? `Open player sheet for ${entity.name}` : entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
           aria-pressed={projection.selected} aria-controls={projection.selected ? projection.regionId : undefined}
           onClick={event => projection.open(event.currentTarget)}>
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
@@ -726,7 +727,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     }
   }
 
-  // Entering a pinned player turn gates every sheet action. Keep the debounce
+  // Entering a pinned actor turn gates every sheet action. Keep the debounce
   // for roster edits and unpinned actors. Fetch the new player turn promptly.
   const turnChanged = !!visibleRecord && !!visibleDraft && (
     visibleRecord.draft.active_turn_entity_id !== visibleDraft.active_turn_entity_id ||
@@ -745,7 +746,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   ));
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter,
-    turnChanged && !!active?.player_sheet);
+    turnChanged && !!(active?.player_sheet||active?.rule_actor));
 
   const {openCombatSnapshot,invalidated:openingChange}=useCombatOpening(worldId,visibleRecord??manualRecord);
   // Adventure can load the template before this editor subscribes. Recheck
@@ -946,8 +947,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
     if(!updateDraft(()=>proposed))return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
   }
+  const rules=useRuleSource(casting?visibleRecord:undefined);
   const assembly = running && worldId && anchor && <CombatPickerPanel key={JSON.stringify([worldId,visibleRecord.encounter_id,variant])}
-      anchor={anchor} close={()=>setAnchor(null)} entities={visibleDraft.entities}
+      rules={rules} anchor={anchor} close={()=>setAnchor(null)} entities={visibleDraft.entities}
       worldId={worldId} variant={variant} disabled={replacingDraft} remainingSlots={100-visibleDraft.entities.length}
       onAdd={appendEntities}/>;
 
@@ -1055,7 +1057,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" title={damageBreakdown(visibleDraft)} aria-description={damageBreakdown(visibleDraft)}
                       disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>{visibleDraft.last_cast.ability?'Undo ability':visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&' · '+slotSpendSummary(visibleDraft.last_cast.payment.pool)}</button>}
+                      .catch(e=>setError(e.message))}>{visibleDraft.last_cast.ability?'Undo ability':visibleDraft.expenditures?.some(e=>e.event===visibleDraft.last_cast?.cast&&["order","replace"].includes(e.operation??""))?'Undo action':visibleDraft.last_cast.item_pc?'Undo item':visibleDraft.entities.some(a=>a.rule_actor&&a.rule_actor.release===visibleDraft.last_cast?.artifact)?'Undo attack':'Undo cast'} · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&' · '+slotSpendSummary(visibleDraft.last_cast.payment.pool)}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || !canBack} title={canBack?"Previous recorded turn":earlier?.pending.length?"Resolve due checks before going back":"No previous recording from this position"}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
@@ -1157,7 +1159,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
-                <CombatRosterWorkspace turnPending={turnPending} casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
+                <CombatRosterWorkspace rules={rules} turnPending={turnPending} casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
                     fold(new Set());
