@@ -20,10 +20,11 @@ Both readers agreed on all 258 synthetic handoffs. The
 kept a draft class unverified. [Observed active copies](../Reports/REPORT-rank-projection.md#observed-active-copies)
 are compared on demand at one dated position. A changed World binding
 requires [placement review](../Reports/REPORT-rank-projection.md#placement-review-after-a-binding-change).
-Next project the [focused interval decision](../Reports/REPORT-rank-projection.md#focused-intervals-from-reviewed-inventory)
-on both sheets. Printed membership supported 132 of 140 starts in
-fixtures. Preserve eight unresolved prerequisites. Actual activation
-and benefits remain separate.
+[Rest and bond checks](../Reports/REPORT-rank-projection.md#checking-an-observed-rest)
+use the same card and saved position. Each reader matched 1,820
+supported synthetic decisions. Eight prerequisites remain unresolved.
+Next distinguish earned spell grants from payment options and item
+magic. Persisting a bond and applying its benefits are separate gaps.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached

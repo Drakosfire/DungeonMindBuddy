@@ -2198,7 +2198,7 @@ with another item. All 140 still admitted mandatory endings for
 death, confirmed replacement and sustained separation. A missing
 positive qualification cannot establish its loss.
 
-Next project the worker's decision at the same position on the
+Project the worker's decision at the same position on the
 shared card. Separate a focused rest from routine resource recovery.
 Only an explicit observation can establish activity, interruptions,
 contact, competing focus and prior identification. A voluntary release
@@ -2206,3 +2206,59 @@ also needs evidence about any block. Do not assume continuous distance
 from endpoints. Preserve unknown outcomes, cancellation and exact
 identities. Do not infer a saved activation, grant a benefit, spend
 a resource or mark a completed item from an advisory decision.
+
+
+### Checking an observed rest
+
+[Server #10548](https://github.com/Drakosfire/DungeonMindBuddy/pull/10548)
+and [sheet #10549](https://github.com/Drakosfire/DungeonMindBuddy/pull/10549)
+use a single worker response for both capacity and the decision.
+A complete list with space opens the option to check a short rest.
+An observed active copy offers a check for continuation or release,
+even when the rest of the list is incomplete. Editing or closing
+clears the answer. The message describes the observation only.
+The same actor, time, source and instance must still match on submit.
+
+On the docked sheet a long option hid the identification clause.
+The revised card puts the explicit confirmation in wrapping text
+and pairs the two numeric fields. At desktop width the selector
+and labels remained legible. In the local rendered fixture, the
+actual worker accepted 60 minutes with sufficient starting HP,
+rejected 59 and blocked an interruption. With lost contact it
+asked about interruption first. Once the rest was confirmed
+otherwise uninterrupted, it rejected the attempt. Do not treat
+one adverse observation as an answer about another. Review also
+caught contradictory worker replies. Verify the returned witnesses
+and correlation without computing a second set of thresholds.
+
+#### Reproduce the serving comparison
+
+Use the [observed interval replay](https://github.com/Drakosfire/RulesIngestion/tree/b4787ef8b815dcc9f754c97c930487b89122876d/evals/semantic_lifting/srd_effects/composition/foundations/rank_observed_intervals)
+and its controls and transfer results. Use the serving Buddy tree
+at 16cc3df5 with RulesEngine 12b844c and the installed attack bundle.
+In the same synthetic exercise, preserve both dated readers and the
+printed actor. For each decision_cases entry, use the observed view,
+first instance, complete list and active IDs in active_items.Observation.
+Pass the intent, dead and confirmed no_replacement in check. Include
+blocked only for release, separation only for active copies. Remove
+id, actor, clock and focus from rest. The reader rebinds them.
+Compare the returned check outcome and reason against the original
+pair for the same source and case.
+
+Each reader matched 132 starts, 132 continuations, 412 ends,
+528 blocked and 616 unknown decisions across 140 headings.
+Exclude the wrong-focus case because the server fixes the focus.
+Exclude replacement because an independent actor is required.
+All 118 other headings omitted the control. Neither the UI nor
+the comparison grants a benefit. No catalog status changed.
+
+[Serving #10553](https://github.com/Drakosfire/DungeonMindBuddy/pull/10553)
+matched the reviewed executable changes and tests byte for byte.
+[Run 53123289705](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53123289705)
+staged and activated 780015e3545f with the same image ID. Readiness
+returned 200 and signed-out authentication returned 401. Signed-in
+Players showed the dated custom item, its light, consumption note
+and source without an unrelated slot prompt. Combat retained the
+placement warning, withheld World items and kept printed gear.
+No live inventory or encounter changed. A positive check on an
+eligible reviewed production item is still unverified.
