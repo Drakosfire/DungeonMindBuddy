@@ -126,6 +126,30 @@ def _select(base, subjects):
     return base[0].revision, rows, scopes
 
 
+def placement_facts(scope, version, principal, query):
+    """Resolve a fresh placement catalog for the dialog and again on submit."""
+    from ..hosted_native_graph_access import HostedOwnerGraphPrincipal
+
+    if not isinstance(principal, HostedOwnerGraphPrincipal):
+        return None
+    try:
+        graph._require_gm(principal)
+        base = _base(scope, version, principal)
+        if base is None:
+            return None
+        stale = "World changed. Reopen Event and fictional time."
+        _, rows, scopes = _read_facts(base, query, stale=stale)
+        if _base(scope, version, principal) != base:
+            raise HTTPException(409, stale)
+        return base[0].revision, rows, scopes
+    except (HTTPException, graph.NativeGraphExplorerError):
+        raise
+    except Exception:
+        raise HTTPException(
+            503, "World timelines unavailable. Reopen Event and fictional time."
+        ) from None
+
+
 def editor_catalog(scope, version, principal):
     """Project only the characters offered in Players. Never authorize a write."""
     from ..hosted_native_graph_access import HostedOwnerGraphPrincipal
