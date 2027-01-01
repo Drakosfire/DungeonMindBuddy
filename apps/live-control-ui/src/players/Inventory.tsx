@@ -50,7 +50,7 @@ function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
   if(weapons.size===1)return {definition:"ammo/"+[...weapons][0],ready:true};
 }
 
-function Editor({world,definitions,row,items,save,cancel,busy}:{world:string;items:Entry[];definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
+function Editor({world,sheetQuery,definitions,row,items,save,cancel,busy}:{world:string;sheetQuery:string;items:Entry[];definitions:Definitions;row?:Entry;save:(form:FormData)=>void;cancel:()=>void;busy:boolean}){
   const suggestion=suggestedBinding(row,items);
   const previous=row?.reviews.at(-1)?.observation;
   const old=row?.stale?undefined:previous;
@@ -72,7 +72,7 @@ function Editor({world,definitions,row,items,save,cancel,busy}:{world:string;ite
     <label>Count<input name="quantity" type="number" min="0" max={2147483647} defaultValue={row?.quantity??""} placeholder="Unknown"/></label>
     <label>Where or with whom<input name="place" maxLength={256} defaultValue={old?.place??row?.place}/></label>
     <label className="full">Evidence or GM ruling<textarea name="note" rows={2} required maxLength={1000}/></label>
-    {row?.source==="graph"&&<ItemReference world={world} initial={row.reference}/>}
+    {row?.source==="graph"&&<ItemReference world={world} sheetQuery={sheetQuery} initial={row.reference}/>}
     <ItemBinding clear={()=>{enable(false);setLight(null);setBand("unknown")}} initial={old?.binding?{...old.binding,ready:!!row?.quantity&&old.binding.ready}:suggestion&&{...suggestion,ready:row?.quantity!==0}} definitions={definitions} apply={(d,lowered)=>{
       const source=d.light!;
       const band=lowered?"dim":"bright";
@@ -321,7 +321,8 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {title:"World items",items:rows.filter(item=>item.source!=="sheet"),reserved:reserveWorld},
     {title:"Sheet gear",items:gear,reserved:false},
   ];
-  const editor=<Editor key={editing==="new"?"new":editing?.key} world={world} items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
+  const sheetQuery=new URLSearchParams(Object.entries({...identity,operation_id:record.operation_id}).map(([k,v])=>[k,String(v)])).toString();
+  const editor=<Editor sheetQuery={sheetQuery} key={editing==="new"?"new":editing?.key} world={world} items={rows} definitions={view?.definitions??{}} row={editing==="new"?undefined:editing} busy={busy} cancel={()=>{edit(undefined);warn("");}} save={save}/>;
   function closeFilters(){
     showFilter(false);
     filterButton.current?.focus();
@@ -402,7 +403,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     {groups.map(({title,items,reserved})=>(reserved||items.length>0)&&<details key={title} open={!reserved||readingGear===false} className="inv-group">
       <summary>{title} <small>· {reserved&&!view?
         <span role="status">{error?"Unavailable":retrying?"Reconnecting to World inventory…":"Checking inventory…"}</span>:items.length}</small></summary>
-      {items.map(item=><ItemCard key={item.key} item={item} revision={record.revision}
+      {items.map(item=><ItemCard sheetQuery={sheetQuery} key={item.key} item={item} revision={record.revision}
         scope={{managed_world_id:world,native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
           revision_id:view?.graph_revision??"",scope_mode:"world",campaign_id:null}}>
         {item.reviews.at(-1)?.observation.binding&&<small>{view?.definitions?.[item.reviews.at(-1)!.observation.binding!.definition]?.name}</small>}
