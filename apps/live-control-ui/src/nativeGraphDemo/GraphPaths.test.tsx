@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 it("follows reviewed roles without merging an unrelated namesake and inspects the source claim",async()=>{
   const graph = {nodes:["First","Second","Third","Ari","Ari","Ari","silver charm","The guard intervened.","Monster","Traveler"].map((name,i)=>({id:String(i),name,kind:"object"}))} as unknown as NativeGraph;
-  const paths: Paths = { groups:[["3","4"]],related:[],claims:["makes","offers","takes"].map((predicate,i)=>({
+  const paths: Paths = { groups:[["3","4"]],related:[["5","4"]],claims:["makes","offers","takes"].map((predicate,i)=>({
     id:String(i),predicate,standing:"reported",kind:"event",session:3-i,category:null,
     uncertainty:null,modality:i===1?"proposed":"completed",roles:[ [String(i+3),"actor",0],...(i===0?[["6","target",0] as const]:[])],
   }))};
@@ -32,6 +32,11 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     expect(card).not.toHaveTextContent(/killed\s*Traveler/);
     fireEvent.change(dialog.getByLabelText("Session number across campaigns"),{target:{value:""}});
     const filter = dialog.getByLabelText("Connection type");
+    fireEvent.change(filter,{target:{value:"shared"}});
+    expect(dialog.getByRole("article")).toHaveTextContent("Identity unconfirmed");
+    fireEvent.click(dialog.getByRole("button",{name:/View related claim · Ari · Session 2/}));
+    expect(dialog.getByRole("article")).toHaveTextContent("offers");
+    fireEvent.click(dialog.getByText(/Clear focus/));
     fireEvent.change(filter,{target:{value:"reviewed"}});
     fireEvent.change(dialog.getByRole("searchbox"),{target:{value:"Kit later known as the Warden"}});
     expect(dialog.getByRole("article")).toHaveTextContent("Reviewed in this account");

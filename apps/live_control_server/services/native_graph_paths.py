@@ -2,7 +2,18 @@
 
 from application_state.ingest.relation_reviews import current_snapshot
 from application_state.unit_of_work import checked_unit_of_work
-from graph_memory.extraction.corpus_reader.paths import paths
+from graph_memory.extraction.corpus_reader.paths import paths, related_pairs
+from graph_memory.extraction.corpus_reader.continuity import (
+    Passage, candidate_evidence, continuity,
+)
+from dungeonmind.application.vnext.native_source_access import (
+    MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
+    list_admitted_native_text_sources,
+    open_admitted_native_evidence_spans,
+)
+from dungeonmind.infrastructure.postgres.record_source_catalog import (
+    open_record_source_catalog_if_active,
+)
 from . import native_graph_explorer as explorer
 from . import native_graph_inspection as inspection
 from .hosted_native_graph_access import HostedGuestGraphPrincipal
@@ -84,6 +95,7 @@ def read_paths(request, principal):
     graph, relations = _roles(bound)
     view = paths(graph, assertions, world=bound["managed_world_id"], relations=relations)
     if record_head is not None:
+        view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         latest = admission.record_name_scope(bound, principal)
         if latest is None or latest.head != record_head:
             raise stale
@@ -96,4 +108,59 @@ def read_paths(request, principal):
         "schema": "dmb_native_graph_paths_v1",
         "scope": pin.model_dump(mode="json"),
         **view,
+    }
+
+
+def _related(graph, claims, bound, principal, head, stale):
+    visible = {}
+    sessions = {}
+    for claim in claims:
+        for rid, _, _ in claim["roles"]:
+            link = visible[rid] = graph.roles[rid]
+            o = link.endpoint.occurrence
+            if o.campaign is not None:
+                stamp = o.campaign, claim["session"]
+                if sessions.setdefault(o.key.document, stamp) != stamp:
+                    sessions[o.key.document] = (None, None)
+    refs = tuple(sorted(candidate_evidence(graph, set(visible))))
+    if not refs or len(refs) > MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS:
+        return []
+    passages = _passages(refs, bound, principal, head, stale)
+    return related_pairs(visible, continuity(graph, passages, sessions))
+
+
+def _passages(refs, bound, principal, head, stale):
+    """Only open proof IDs from admitted paths. Never return source text."""
+    native = explorer.native
+
+    def authorize(_conn, space, revision):
+        explorer._assert_binding(bound, principal, authorize_after_read=True)
+        return (space, revision) == (head.space_id, head.revision_id)
+
+    context = admission.record_name_scope(bound, principal)
+    if context is None or context.head != head:
+        raise stale
+    access = open_record_source_catalog_if_active(
+        native.read_repository(), space_id=head.space_id, revision_id=head.revision_id,
+        domain_contract=context.domain, authorize=authorize,
+        audience_labels=(native.GM_LABEL, native.PLAYER_LABEL), evidence_ref_ids=refs,
+    )
+    if access is None:
+        raise stale
+    catalog = list_admitted_native_text_sources(access, evidence_ref_ids=refs)
+    if catalog.source_authority_epoch != head.source_epoch:
+        raise stale
+    docs = {}
+    for source in catalog.sources:
+        if source.origin is None:
+            continue
+        for key in source.evidence_ref_ids:
+            if key in docs:
+                raise stale
+            docs[key] = source.origin.object_id
+    batch = open_admitted_native_evidence_spans(access, refs)
+    return {
+        key: Passage(docs[key], span.text)
+        for key, span in zip(refs, batch.passages, strict=True)
+        if key in docs and span is not None and span.source_authority_epoch <= head.source_epoch
     }
