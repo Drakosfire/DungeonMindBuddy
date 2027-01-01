@@ -127,6 +127,66 @@ it("keeps deferred work live and drops evidence during a 409 revision race befor
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it("stops polling a persistent receipt conflict and allows an explicit read-only retry", async () => {
+  const fetch = start().mockImplementation(async () => new Response("private conflict detail", {status: 409}))
+    .mockResolvedValueOnce(Response.json({...data, current: {...current, refresh_pending: true}}));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("link")).toBeInTheDocument();
+
+  await tick(1500);
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Waiting to confirm");
+  await tick(3000 + 6000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(screen.getByRole("status")).toHaveTextContent("Processing status could not be confirmed");
+  await tick(120000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+
+  fetch.mockResolvedValueOnce(Response.json(data));
+  fireEvent.click(screen.getByRole("button", {name: "Check again"}));
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(5);
+  expect(fetch.mock.calls[4][1]?.method ?? "GET").toBe("GET");
+  expect(screen.getByRole("link")).toBeInTheDocument();
+  expect(screen.queryByRole("button", {name: "Check again"})).toBeNull();
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("bounds conflicts across partial outcome and full Graph support reads", async () => {
+  const settled = {...data, current: {...current, support: "unknown", graph_check_pending: true}};
+  const fetch = start().mockImplementation(async (_url, init) => {
+    if (new Headers(init?.headers).get("X-Build-Receipt") === "outcome") return Response.json(settled);
+    return new Response("conflict", {status: 409});
+  });
+  render(<ProcessingReceipt {...props} />);
+  await tick(120000);
+
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(screen.getByRole("status")).toHaveTextContent("Processing status could not be confirmed");
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("keeps reservation checks after a user retries a receipt conflict", async () => {
+  const ready = {...data, state: "ready", current: null};
+  const fetch = start().mockImplementation(async () => new Response("conflict", {status: 409}))
+    .mockResolvedValueOnce(Response.json(ready));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  window.dispatchEvent(new CustomEvent("dmb:build-processing-changed", {detail: {
+    worldId: props.worldId, documentId: props.documentId, revision: props.revision,
+  }}));
+  await tick(4500);
+  expect(fetch).toHaveBeenCalledTimes(4);
+
+  fetch.mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(Response.json(data));
+  fireEvent.click(screen.getByRole("button", {name: "Check again"}));
+  await tick(1500);
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(screen.getByRole("link")).toBeInTheDocument();
+});
+
 it("keeps publication out of pending automatic extraction retries until a successful attempt", async () => {
   const retry = {...queued.current, source: "automatic", extraction: "failed", state: "reconciling",
     run_id: "failed-attempt", source_artifact_id: "source:first", refresh_pending: true};
