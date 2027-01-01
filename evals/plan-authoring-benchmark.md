@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Discuss the open Build page.** Check the writer’s page context against the visible introduction and headings. Exclude Build’s leading metadata and never include the only prose block. Keep the complete saved revision for identity checks and explicit reads.
+
 **Find and List under Remember.** Use the private Elderwyld character inventory trace for FIND-1 with its preceding exchanges intact. Require Find for identity, List for enumeration and read_source for questions about the contents. Compare the same Domain vote and authorized Action menu with and without the new choices. Report routing accuracy and time separately from delivered answers. Verify actual results against independently counted accessible records. Distinguish matching titles, saved mechanics and verified imports. A missing title in a partial catalog cannot establish absence across the World. Require no writes.
 
 For fresh Find and List, inspect the `search_corpus_catalog` request. Require the selected action, prior exchanges, current question and typed records and terms. Reject added catalog payloads. Verify local counts and names, unavailable scopes, missing Find terms and unchanged answers on replay. Confirm that no further answer writer ran. A question about the prepared roster requires reading its record.

@@ -100,6 +100,12 @@ def _excerpt(world, origin, work, *, orientation=False):
         raise ValueError("No usable saved text")
     (title + text).encode()
     if orientation:
+        if pin.kind == "build":
+            from application_state.content.page_presentation import leading_yaml
+
+            # Build hides the envelope. CommonMark would treat its closing
+            # delimiter as a Setext heading and skip the real introduction.
+            text = text.removeprefix(leading_yaml(text))
         text = orientation_text(text)
     return SavedDiscussionExcerpt(world_id=world, target=origin, title=title[:512],
                                   text=text[:8000], truncated=orientation or len(text)>8000 or len(title)>512)
