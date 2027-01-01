@@ -8,6 +8,7 @@ from application_state.graph_support import graph_support_generation
 from application_state.ingest.relation_reviews import current_snapshot
 from application_state.ingest.reviewed_facets import current_types
 from application_state.unit_of_work import checked_unit_of_work
+from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
 from graph_memory.extraction.corpus_reader.paths import admitted_index, indexed_paths, related_pairs
 from graph_memory.extraction.corpus_reader.continuity import (
     Passage, candidate_evidence, continuity,
@@ -159,6 +160,7 @@ def read_paths(request, principal):
     subjects = {}
     view = indexed_paths(graph, entries, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
+    view["narrative"] = project_narrative(view["claims"], entries)
     for claim in view["claims"]:
         facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
         if facets:
