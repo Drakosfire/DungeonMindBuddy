@@ -1,0 +1,52 @@
+import type { NativeGraph } from "./nativeGraphDemoApi";
+
+type Role = readonly [string, "actor" | "target" | "reporter" | "audience" | "about", number];
+export interface Claim {
+  id: string;
+  kind: "event" | "reference" | "link";
+  standing: string | null;
+  modality: string | null;
+  predicate: string | null;
+  uncertainty: string | null;
+  category: string | null;
+  session: number | null;
+  roles: Role[];
+}
+export interface Paths { claims: Claim[]; groups: string[][]; related: [string, string][] }
+
+export function validatePaths(value: Record<string, unknown>, graph: NativeGraph): Paths | null {
+  const { claims, groups, related } = value;
+  if (!Array.isArray(claims) || !Array.isArray(groups) || !Array.isArray(related)) return null;
+  const nodes = new Set(graph.nodes.map(n => n.id));
+  const pairs = new Map<string, Set<string>>();
+  for (const e of graph.edges) {
+    if (!pairs.has(e.source_id)) pairs.set(e.source_id, new Set());
+    pairs.get(e.source_id)!.add(e.target_id);
+  }
+  const seen = new Set<string>(), participants = new Set<string>(), grouped = new Set<string>();
+  for (const c of claims) {
+    if (!c || !nodes.has(c.id) || seen.has(c.id) || participants.has(c.id)
+      || !["event", "link", "reference"].includes(c.kind)
+      || ![c.predicate, c.category, c.standing, c.modality, c.uncertainty].every(x => x === null || typeof x === "string")
+      || !(c.session === null || Number.isSafeInteger(c.session))
+      || !Array.isArray(c.roles) || !c.roles.length) return null;
+    seen.add(c.id);
+    for (const role of c.roles) {
+      if (!Array.isArray(role) || role.length !== 3) return null;
+      const [id, kind, index] = role;
+      if (seen.has(id) || participants.has(id) || !nodes.has(id) || !pairs.get(c.id)?.has(id)
+        || !Number.isSafeInteger(index) || index < 0
+        || !(c.kind === "reference" ? kind === "about" : ["actor", "target", "reporter", "audience"].includes(kind))) return null;
+      participants.add(id);
+    }
+  }
+  for (const group of groups) {
+    if (!Array.isArray(group) || group.length < 2) return null;
+    for (const id of group) {
+      if (grouped.has(id) || !participants.has(id)) return null;
+      grouped.add(id);
+    }
+  }
+  if (!related.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => participants.has(id)))) return null;
+  return { claims, groups, related };
+}
