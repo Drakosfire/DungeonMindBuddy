@@ -1,0 +1,96 @@
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import {CombatRosterWorkspace} from './CombatRosterWorkspace';
+import {CombatPicker,creature} from './CombatPicker';
+import {useRuleSource, type Roster} from './ruleRoster';
+import * as combat from './combatApi';
+import type {CombatEncounterDraft,CombatEncounterRecord} from './combatTypes';
+import type {Casting} from './AttackCast';
+
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+const pin={release:'a'.repeat(64),definition:'probe'};
+const card={definition:pin.definition,title:'Lookout',hp:13,ac:14,page:300,actions:[
+  {key:'watch',title:'Sling',page:301,cost:{amount:1,pool:'action'},bonus:4,
+   damage:{average:6,kind:'Force',dice:1,sides:8,modifier:2},distances:{ranged:[40,100],melee:[5]}}]};
+const menu:Roster={status:'roster',release:pin.release,actors:[card]};
+const rules={value:menu,retry:vi.fn()};
+const add=(name:string)=>creature({key:'custom',name,detail:''},null,1)[0];
+function scene(){
+  const owner={...add('Watcher'),hp:13,max_hp:13,ac:14,rule_actor:pin};
+  const victim={...add('Scout'),team:'ally' as const,hp:8,max_hp:8,ac:12};
+  const draft:CombatEncounterDraft={schema:'dmb_combat_encounter_draft_v1',title:'Bridge',round:1,
+    active_turn_entity_id:owner.id,round_start_entity_id:owner.id,queue_model:'circular_barrel_v1',groups:[],provenance:[],
+    entities:[owner,victim]};
+  return {owner,victim,draft};
+}
+it('loads the roster once per encounter, never in generic Combat',async()=>{
+  const api=vi.spyOn(combat,'ruleRoster').mockResolvedValue(menu);
+  function Reader({id,rev,config}:{id:string;rev:number;config:string}){
+    const source=useRuleSource({world_id:'w',encounter_id:id,revision:rev,ruleset:{config_id:config}} as CombatEncounterRecord);
+    return <span>{source?.value?.actors[0]?.title}</span>;
+  }
+  const view=render(<Reader id="a" rev={1} config="generic.manual-tracking"/>);
+  expect(api).not.toHaveBeenCalled();
+  const board=(id:string,rev:number)=><Reader id={id} rev={rev} config="dnd5e.manual-tracking"/>;
+  view.rerender(board('a',1));
+  await screen.findByText('Lookout');
+  view.rerender(board('a',2));
+  expect(api).toHaveBeenCalledTimes(1);
+  view.rerender(board('b',1));
+  await waitFor(()=>expect(api).toHaveBeenCalledTimes(2));
+});
+it('keeps typed custom rows separate from explicitly selected SRD copies',async()=>{
+  vi.spyOn(globalThis,'fetch').mockRejectedValue(new Error('offline'));
+  const append=vi.fn();
+  render(<CombatPicker entities={[]} rules={rules} worldId="w" onAdd={append} disabled={false} remainingSlots={5}/>);
+  fireEvent.change(screen.getByLabelText('Search combatants'),{target:{value:'Lookout'}});
+  fireEvent.click(screen.getByLabelText('Add custom Lookout'));
+  await waitFor(()=>expect(append).toHaveBeenCalledTimes(1));
+  expect(append.mock.calls[0][0][0].rule_actor).toBeUndefined();
+  fireEvent.change(screen.getByLabelText('Search combatants'),{target:{value:'Lookout'}});
+  const button=screen.getByLabelText('Add SRD Lookout');
+  fireEvent.change(within(button.parentElement!).getByRole('spinbutton'),{target:{value:2}});
+  fireEvent.click(button);
+  await waitFor(()=>expect(append).toHaveBeenCalledTimes(2));
+  const [first,second]=append.mock.calls[1][0];
+  expect(first).toMatchObject({name:'Lookout 1',ac:14,hp:13,max_hp:13,rule_actor:pin});
+  expect(second.rule_actor).toEqual(pin);
+  expect(first.id).not.toBe(second.id);
+});
+it('uses exact owner, selected mode, tabletop answers, retry and saved allowance state',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  const ask=(kind:string,average?:number)=>({status:'ask',request:kind,decision:{
+    kind,pools:[{dice:1,sides:kind==='attack'?20:8}],average}});
+  const send=vi.fn().mockResolvedValueOnce(ask('attack')).mockResolvedValueOnce(ask('damage',6))
+    .mockRejectedValueOnce(Error('Connection lost')).mockResolvedValueOnce({status:'saved'});
+  const board=(rev:number,left:number,release=pin.release)=><CombatRosterWorkspace draft={draft}
+    rules={{...rules,value:{...menu,release}}} casting={{send,key:String(rev),allowances:async()=>({
+      active:true,balances:[{key:'action',left,label:'Action'}],rulings:[],
+    })} as unknown as Casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{p.available&&<button onClick={event=>p.open(event.currentTarget)}>{e.name}</button>}</td></tr>}/>;
+  const view=render(board(1,1));
+  fireEvent.click(screen.getByRole('button',{name:'Watcher'}));
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Sling · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Sling'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.click(modal.getByText(/Enter roll/));
+  const face=await modal.findByLabelText(/d20/);
+  fireEvent.change(face,{target:{value:17}});
+  fireEvent.click(modal.getByText(/Resolve/));
+  fireEvent.click(await modal.findByText('Use 6'));
+  fireEvent.click(await modal.findByText('Retry'));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  const request=send.mock.calls[2][0];
+  expect(request).toMatchObject({actor:owner.id,target:victim.id,strike:'watch',mode:'ranged',
+    answers:[{request:'attack',value:[17]},{request:'damage',value:'average'}]});
+  expect(send.mock.calls[3][0]).toEqual(request);
+  view.rerender(board(2,0));
+  await screen.findByText('spent');
+  expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(true);
+  view.rerender(board(2,0,'f'.repeat(64)));
+  expect(screen.queryByLabelText('Sling · ranged')).toBeNull();
+  screen.getByText(/Track manually/);
+});

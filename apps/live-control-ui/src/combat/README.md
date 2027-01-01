@@ -97,3 +97,22 @@ the pinned attacks binary. The transaction harness uses synthetic pinned
 readings, a real worker and isolated storage. The four Sorcerer examples
 exercise two cantrips and slots at levels 1 and 3, with repeat requests
 and Undo. This does not establish production sheet acceptance.
+
+### SRD creatures in standard Combat
+
+In a saved D&D 5e encounter, use **Add combatant** and search for the
+creature. Choose the SRD entry to use the printed AC, HP and supported
+attacks. Each copy has its own identity and action. The custom entry
+still adds a plain row, even if the name matches exactly.
+
+Open the document on the creature's row. On its turn choose the attack,
+then a target. Supply range band and defenses when relevant. Enter the
+tabletop die faces. The engine can offer printed average damage for
+an ordinary hit. Only settlement spends an action. Use **Undo attack**
+before the next change to restore both HP and payment.
+
+The encounter caches one roster across turn changes. Selection uses the
+exact release and definition. A turn change refreshes the allowance
+quote. The actor, encounter and revision scope the open roll form.
+Keep traits and complex actions at the table. See the
+[server contract](../../../live_control_server/services/attack_bundle/owned_attacks.md).

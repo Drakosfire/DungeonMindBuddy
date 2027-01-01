@@ -1,0 +1,37 @@
+import {useMemo, useState, useSyncExternalStore} from 'react';
+import {subscribeReadWave} from '../api/inFlightReads';
+import {cell, useSource} from './encounterSources';
+import {getNativeGraphAccessGeneration} from '../api/liveTransport';
+import {ruleRoster} from './combatApi';
+import type {CombatEncounterRecord} from './combatTypes';
+
+export type Delivery = 'melee'|'ranged';
+export type Attack = {
+  key:string;title:string;page:number;bonus:number;
+  cost:{pool:string;amount:number};
+  distances:Partial<Record<Delivery,number[]>>;
+  damage:{kind:string} & ({fixed:number}|{average:number;dice:number;sides:number;modifier:number});
+};
+export type Creature = {
+  definition:string;title:string;page:number;ac:number;hp:number;actions:Attack[];
+};
+export type Roster = {status:'roster';release:string;actors:Creature[]};
+export type Strike = {
+  cast:string;actor:string;target:string;strike:string;mode:Delivery;
+  defense:string;roll:string;long_range:boolean;
+  answers:{request:string;value:number[]|'average'}[];
+};
+
+export type RuleSource = ReturnType<typeof useRuleSource>;
+
+// The roster is immutable for an installation. Revision changes invalidate
+// turn balances and prompts, but should never reload the creature library.
+export function useRuleSource(record?:CombatEncounterRecord|null){
+  const world=record?.world_id;
+  const id=record?.ruleset?.config_id==='dnd5e.manual-tracking'?record.encounter_id:undefined;
+  const access=useSyncExternalStore(subscribeReadWave,getNativeGraphAccessGeneration);
+  const [retry,refresh]=useState(0);
+  const source=useMemo(()=>world&&id?cell(()=>ruleRoster(world,id)):undefined,[world,id,access,retry]);
+  const reading=useSource(source);
+  return source?{...reading,retry:()=>refresh(n=>n+1)}:undefined;
+}

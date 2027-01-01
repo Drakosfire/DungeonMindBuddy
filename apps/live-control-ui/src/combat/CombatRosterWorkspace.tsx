@@ -1,3 +1,4 @@
+import {CreatureSheet,useActiveCreature} from './CreatureSheet';
 import {timeSheet} from "./sheetTiming";
 import {isCombatantInAction} from "./combatTurn";
 import {PreparedActor,usePreparedTurn} from "./preparedTurn";
@@ -24,7 +25,8 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+export function CombatRosterWorkspace({rules,playerWorld, turnPending, casting, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+  rules?:import('./ruleRoster').RuleSource;
   playerWorld?: string;
   turnPending?: boolean;
   commit?: Commit;
@@ -68,8 +70,9 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
   const {value:markdown,error:corpusError}=useSource(source?.corpus);
   const pin = playerWorld && selected?.player_sheet;
   const card=selected?.companion_card;
+  const creatureTurn=useActiveCreature(draft,casting,turnPending);
   const summary = selected && !selection?.trigger && !card && !snapshot && !source?.corpus && !pin;
-  const hasSource = Boolean(card || snapshot || source?.corpus || pin || summary);
+  const hasSource = Boolean(selected?.rule_actor || card || snapshot || source?.corpus || pin || summary);
   useLayoutEffect(() => {
     if(aiming){
       dialog.current?.close();
@@ -136,12 +139,14 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
     {!pin && snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
       {controls}
     </CombatSheetNavigation>}
-    {!pin && <header>
+    {!pin && !selected.rule_actor && <header>
       <div><strong>{selected.name}</strong><p>{summary ? <>AC <ArmorValue entity={selected}/> · HP {selected.hp ?? '—'} · No sheet linked</> : <>{card ? card.kind+' · '+card.source : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</>}</p></div>
       {!snapshot && controls}
     </header>}
     {!turnPending && !pin && markdown!==undefined && <ImmediateActions actor={selected} draft={draft} casting={casting}/>}
     {pin && playerWorld ? <CombatPlayerSheet turnPending={turnPending} commands={controls} casting={casting} spend={spend} paper={source?.paper} key={source?.identity} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+      : selected.rule_actor ? <CreatureSheet key={JSON.stringify([actorId,casting?.key])}
+        commands={controls} actor={selected} rules={rules} casting={casting} draft={draft} turn={creatureTurn} pending={turnPending}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : summary ? null
@@ -172,7 +177,7 @@ export function CombatRosterWorkspace({playerWorld, turnPending, casting, spend,
       <CombatRosterTable visibilityKey={visibilityKey} undo={aiming?null:undo} footer={aiming?null:footer} draft={draft}
         renderRow={(entity, hidden) => targeting ? <TargetRow key={entity.id} entity={entity} mode={targeting} hidden={hidden}/> : renderRow(entity, {
           hidden,
-          available: Boolean(entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
+          available: Boolean(entity.rule_actor || entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
             setSelection({id: entity.id, trigger, turn});
