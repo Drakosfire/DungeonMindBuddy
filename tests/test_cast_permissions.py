@@ -1041,3 +1041,111 @@ def test_shared_preparation_is_local_to_one_list():
     sheet["spell_rosters"]["cleric"]["rank"] = 3
     with pytest.raises(c.Conflict):
         c.bind(pair, sheet, a)
+
+
+def mixed_routes(printing="2 Slots OO", changed=None):
+    from apps.live_control_server.services import progression, rank_payment
+
+    _, _, pair, _ = shared("Bard 1 / Warlock 1")
+    spans = pair[1].evidence.spans
+    spans[:] = [
+        s
+        for s in spans
+        if s.locator.field not in ("spellSlotHeader2", "spellSlotHeader3")
+    ]
+    next(s for s in spans if s.locator.field == "spellSlotHeader1").text = printing
+    ranks = (("bard", 1), ("warlock", 1))
+    request = dict(
+        source="bard",
+        option="spell_bane",
+        selected=True,
+        collected=False,
+        scores={"charisma": 14},
+    )
+    answer = c.attack_worker.ask(
+        dict(rank_lookup=dict(ranks=ranks, total=2, payment=request, tiers=[1]))
+    )
+    assert answer["status"] == "qualified"
+    payments = answer["payments"]
+    if changed is not None:
+        payments = changed(payments)
+    return rank_payment.options(
+        c._Fields(*pair),
+        5,
+        dict(ranks),
+        progression._capacity(ranks, 2),
+        1,
+        [1],
+        payments,
+    )
+
+
+@pytest.mark.parametrize("page", ["2 Slots OO", "1 Pact O"])
+def test_mixed_payment_schedules(page):
+    assert mixed_routes(page) == {"slot:1": (1, 2), "pact": (1, 1)}
+    assert mixed_routes(page, lambda rows: [r for r in rows if r["owner"] is None]) == {
+        "slot:1": (1, 2)
+    }
+
+
+@pytest.mark.parametrize("page", ["2 Pact OO", "1 Slot O", "1 Pact OO", "", "3"])
+def test_mixed_schedule_mismatch(page):
+    with pytest.raises(c.Gap):
+        mixed_routes(page)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda rows: None,
+        lambda rows: [],
+        lambda rows: rows + rows,
+        lambda rows: [dict(rows[0], tier=True)],
+        lambda rows: [dict(rows[0], tier=2)],
+        lambda rows: [dict(rows[0], capacity=4)],
+        lambda rows: [dict(rows[0], owner="bard")],
+        lambda rows: [dict(rows[0], remaining=0)],
+    ],
+)
+def test_mixed_payment_mismatch(change):
+    with pytest.raises(c.Gap):
+        mixed_routes(changed=change)
+
+
+def test_mixed_payment_distinct_headers():
+    from apps.live_control_server.services import progression, rank_payment
+
+    _, _, pair, _ = shared("Bard 1 / Warlock 3")
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if s.locator.field != "spellSlotHeader3"]
+    headers = {s.locator.field: s for s in spans}
+    ranks = (("bard", 1), ("warlock", 3))
+    request = dict(
+        source="bard",
+        option="spell_bane",
+        selected=True,
+        collected=False,
+        scores={"charisma": 14},
+    )
+    answer = c.attack_worker.ask(
+        dict(rank_lookup=dict(ranks=ranks, total=4, payment=request, tiers=[1, 2]))
+    )
+
+    def checked(first, second):
+        headers["spellSlotHeader1"].text = first
+        headers["spellSlotHeader2"].text = second
+        return rank_payment.options(
+            c._Fields(*pair),
+            5,
+            dict(ranks),
+            progression._capacity(ranks, 4),
+            1,
+            [1, 2],
+            answer["payments"],
+        )
+
+    assert checked("2 Slots OO", "2 Pact OO") == {"slot:1": (1, 2), "pact": (2, 2)}
+    with pytest.raises(c.Gap):
+        checked("3 Slots OOO", "2 Pact OO")
+    with pytest.raises(c.Gap):
+        checked("2 Pact OO", "2 Slots OO")

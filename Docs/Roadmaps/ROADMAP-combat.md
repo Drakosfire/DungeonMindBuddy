@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Payment options](https://github.com/Drakosfire/RulesIngestion/pull/548)** ·
+Install the [worker](https://github.com/Drakosfire/RulesEngine/pull/145)
+and check each offered account against the printed sheet and class split.
+Check equal tiers separately. Keep the live restriction until selection,
+charge, retry and Undo carry the account through Combat.
+
 **[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
 Keep independent uses and their rest clocks at the source class level
 when another class is present. Verify both sheet surfaces and Undo.
