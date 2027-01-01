@@ -60,6 +60,7 @@ def compare(
     session,
     position,
     observation=None,
+    evidence=None,
 ):
     """Use only references projected by the authorized reader, never client definitions."""
     refs = {}
@@ -174,6 +175,8 @@ def compare(
         )
     ):
         raise error
+    if evidence is not None:
+        evidence["recipient"] = match.get("decision")
     return dict(
         decision=cap.decision,
         occupied=cap.occupied,
