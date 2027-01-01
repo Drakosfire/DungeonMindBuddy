@@ -5,6 +5,7 @@ import type {InspectionPin} from "../api/nativeGraphInspection";
 import {readGraphEvidence} from "../graphLens/nativeObjectEvidence";
 import {SourceCitation} from "../planSurface/components/SourceCitation";
 import {attribution,compareWeapon,pdf,properties,type Weapon} from "./equipment";
+import {Recipient} from "./ItemReference";
 import type {Entry} from "./Inventory";
 import "../spells/spells.css";
 
@@ -103,7 +104,7 @@ function Ruling({review,current=false}:{review:Entry["reviews"][number];current?
   </div>;
 }
 
-export function ItemCard({item,scope,revision,children}:{item:Entry;scope:InspectionPin;revision:number;children?:ReactNode}){
+export function ItemCard({item,scope,revision,children,sheetQuery}:{sheetQuery:string;item:Entry;scope:InspectionPin;revision:number;children?:ReactNode}){
   const [open,toggle]=useState(false);
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion);
   const weapon=open?compareWeapon(item.source,item.weapon??item.name):undefined;
@@ -132,6 +133,7 @@ export function ItemCard({item,scope,revision,children}:{item:Entry;scope:Inspec
       {item.reference&&<div className="inv-proof">
         <b>{item.reference.title}</b>
         {item.reference.requirement!=="no_header_requirement"&&<span> · Requires attunement{item.reference.requirement==="restricted"?" with prerequisites":""}</span>}
+        <Recipient world={scope.managed_world_id} sheetQuery={sheetQuery} choice={item.reference}/>
         <small><Page page={item.reference.pdf_page}/></small>
       </div>}
       {item.reference_changed&&<small>Item reference needs review in Players.</small>}

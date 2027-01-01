@@ -1057,3 +1057,42 @@ it("selects a single cited copy on demand and keeps it separate from action bind
   expect(screen.getByText("Borrowed Lamp")).toBeVisible();
   expect(screen.getByText(/Requires attunement/)).toBeVisible();
 });
+
+it("checks the pinned class only when a restricted card opens and never reports a grant",async()=>{
+  const choice={title:"Borrowed Lamp",source:"lamp",pdf_page:8,requirement:"restricted",evidence:"a".repeat(64)};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,source:"graph",reference:choice}]}))
+    .mockResolvedValueOnce(json({classes:["cleric"],missing:[]}))
+    .mockResolvedValueOnce(json({classes:[],missing:["spell_source"]}))
+    .mockRejectedValueOnce(Error("Unavailable"));
+  render(<Inventory {...props} record={{...props.record,operation_id:"pinned"}}/>);open();
+  const toggle=await screen.findByText("Gem");
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/Meets the class requirement · Cleric/)).toBeVisible();
+  const path=get.mock.calls[1][1];
+  expect(path).toContain("/inventory/recipient?");
+  expect(Object.fromEntries(new URLSearchParams(path.split("?")[1]))).toEqual({
+    pc_id:"pc",revision:"3",native_world_id:"space",binding_version:"1",operation_id:"pinned",source:"lamp",evidence:choice.evidence
+  });
+  fireEvent.click(toggle);fireEvent.click(toggle);
+  expect(await screen.findByText(/Check for spellcasting/)).toBeVisible();
+  expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
+  fireEvent.click(toggle);fireEvent.click(toggle);
+  expect(await screen.findByText(/Reopen the item to retry/)).toBeVisible();
+  expect(screen.getByText("Borrowed Lamp")).toBeVisible();
+});
+
+it("checks the tentative choice without saving it",async()=>{
+  const c={title:"Borrowed Lamp",pdf_page:8,requirement:"restricted",evidence:"a".repeat(64)};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,source:"graph"}]}))
+    .mockResolvedValueOnce(json({lamp:c})).mockResolvedValueOnce(json({classes:["druid"],missing:[]}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(screen.getByText("Update item"));
+  fireEvent.click(screen.getByText("Identify a single item"));
+  fireEvent.click(await screen.findByRole("button",{name:/Borrowed Lamp/}));
+  expect(await screen.findByText(/Meets the class requirement · Druid/)).toBeVisible();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
+  expect(get).toHaveBeenCalledTimes(3);
+});

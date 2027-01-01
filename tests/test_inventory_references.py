@@ -133,3 +133,164 @@ def test_route_and_placement(monkeypatch):
     assert at(8, "start") == current
     decisions[-1]["reference"]["evidence"] = "0" * 64
     assert at(6)["reference_changed"]
+
+
+def test_recipient_matches_pinned_actor_and_edition(monkeypatch):
+    from apps.live_control_server.services.player_inventory import recipient
+
+    op = uuid4()
+    source = "magic_staff_healing"
+    evidence = references.choices()[source]["evidence"]
+    saved = Row(
+        pc_id="pc",
+        revision=2,
+        operation_id=op,
+        digest="pin",
+        sheet=Row(level=1, classes="Cleric 1", extraction="manual"),
+    )
+    monkeypatch.setattr(
+        players, "authorized", lambda *_: nullcontext((Row(subject="owner"), scope, 3))
+    )
+    monkeypatch.setattr(
+        players.store,
+        "history",
+        lambda *_: [Row(pc_id="pc", revision=3, operation_id=uuid4()), saved],
+    )
+    monkeypatch.setattr(recipient.progression, "_bonus", lambda *_: 2)
+    calls = []
+
+    def ask(data):
+        q = data["recipient_requirements"]
+        calls.append(q)
+        return dict(
+            actor=q["actor"],
+            source=q["source"],
+            evidence=evidence,
+            decision="applies",
+            matches=[dict(role="membership", value="cleric")],
+            missing=[],
+        )
+
+    monkeypatch.setattr(recipient.attack_worker, "ask", ask)
+    app = FastAPI()
+    app.include_router(players.router)
+    http = TestClient(app)
+    params = dict(
+        pc_id="pc",
+        revision=2,
+        operation_id=str(op),
+        source=source,
+        evidence=evidence,
+        native_world_id="native",
+        binding_version=3,
+    )
+
+    def read(**kw):
+        return http.get(
+            "/api/live/worlds/w/players/inventory/recipient", params=params | kw
+        )
+
+    r = read()
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == dict(classes=["cleric"], missing=[])
+    assert calls[0]["facts"] == [
+        dict(role="membership", values=["cleric"], complete=False)
+    ]
+    for change in [
+        dict(native_world_id="wrong"),
+        dict(pc_id="other"),
+        dict(binding_version=4),
+        dict(revision=3),
+        dict(operation_id=str(uuid4())),
+        dict(source="bad"),
+        dict(evidence="0" * 64),
+    ]:
+        assert read(**change).status_code == 409
+    assert len(calls) == 1
+    for bad in [
+        dict(source="bad"),
+        dict(actor="bad"),
+        dict(evidence="bad"),
+        dict(matches=[]),
+        dict(matches=[dict(role="membership", value="druid")]),
+        dict(decision="excluded"),
+    ]:
+        monkeypatch.setattr(
+            recipient.attack_worker, "ask", lambda data: ask(data) | bad
+        )
+        assert read().status_code == 503
+
+
+def test_recipient_accepted_rank_only(monkeypatch):
+    from contracts.character_interpretation import Widget
+    from apps.live_control_server.services.player_inventory import recipient
+
+    stats = Row(level=1, classes="Cleric 1", extraction="widgets")
+    saved = Row(pc_id="pc", revision=2, digest="pin", sheet=stats)
+    field = Row(
+        id="id",
+        text=stats.classes,
+        page=1,
+        locator=Widget(field="CLASS  LEVEL", occurrence=1),
+    )
+    r = Row(
+        interpretation=Row(entries=[], unresolved=[], review="accepted"),
+        evidence=Row(spans=[field]),
+    )
+    pair = (Row(original=Row(reading=r)), r)
+
+    def load(pin):
+        assert pin.params() == ("w", "native", "pc", 2, "owner")
+        return pair
+
+    monkeypatch.setattr(recipient.character_storage, "load", load)
+    monkeypatch.setattr(recipient.progression, "_bonus", lambda *_: 2)
+
+    def ranks():
+        return recipient._printed(scope, Row(subject="owner"), saved)
+
+    assert ranks() == {"cleric": 1}
+    field.text = "Wizard 1"
+    assert ranks() == {}
+    field.text = stats.classes
+    r.interpretation.review = "draft"
+    assert ranks() == {}
+    monkeypatch.setattr(recipient.character_storage, "load", lambda pin: None)
+    assert ranks() == {}
+
+
+def test_recipient_all_restricted_sources_with_worker():
+    import os
+    from apps.live_control_server.services.player_inventory import recipient
+
+    if not os.getenv("BUDDY_ATTACK_WORKER"):
+        pytest.skip("installed release")
+    profiles = "barbarian bard cleric druid fighter monk paladin ranger rogue sorcerer warlock wizard".split()
+
+    def compare(source, classes, level=1):
+        saved = Row(
+            pc_id="pc",
+            revision=2,
+            digest="pin",
+            sheet=Row(classes=classes, level=level, extraction="manual"),
+        )
+        return recipient.compare(
+            scope, None, saved, source, references.choices()[source]["evidence"]
+        )
+
+    sources = [
+        s for s, c in references.choices().items() if c["requirement"] == "restricted"
+    ]
+    assert len(sources) == 21
+    results = {
+        s: [k for k in profiles if compare(s, k.title() + " 1")["classes"] == [k]]
+        for s in sources
+    }
+    assert sum(map(len, results.values())) == 40
+    assert sum(bool(v) for v in results.values()) == 13
+    staff = "magic_staff_healing"
+    assert results[staff] == ["bard", "cleric", "druid"]
+    assert compare(staff, "Cleric 1 / Druid 1", 2)["classes"] == ["cleric", "druid"]
+    assert not compare(staff, "Cleric 1", 2)["classes"]
+    assert not compare(staff, "Cleric 1 / Scout 1", 2)["classes"]
+    assert compare("magic_pearl_power", "Cleric 1")["missing"] == ["spell_source"]
