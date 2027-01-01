@@ -415,7 +415,7 @@ export function createManagedNativeGraphApi(
   }
 
   async function readRetainedGraph(
-    init: RequestInit, startedGeneration: number, accessGeneration: number, readSequence: number,
+    init: RequestInit, startedGeneration: number, stillCurrent: () => boolean,
   ) {
     const controller = new AbortController();
     const signal = AbortSignal.any([
@@ -423,15 +423,22 @@ export function createManagedNativeGraphApi(
       AbortSignal.timeout(RETAINED_RECOVERY_TIMEOUT_MS),
       ...(init.signal ? [init.signal] : []),
     ]);
+    const headers = new Headers(init.headers);
+    // If the lost response was a newer revision, the server may already hold
+    // its bytes. Ask for the current retained projection rather than the old proof.
+    headers.set("X-Buddy-Graph-Projection", "1");
+    headers.delete(REVALIDATION_HEADER);
     const probe = {
       ...init,
+      headers,
       body: JSON.stringify({ managed_world_id: managedWorldId, compact: true, retained_only: true }),
       signal,
     };
+    const canRecover = () => !signal.aborted && stillCurrent();
     activeControllers.add(controller);
     try {
       for (const delay of RETAINED_RECOVERY_DELAYS_MS) {
-        if (signal.aborted) break;
+        if (!canRecover()) break;
         await new Promise<void>(resolve => {
           const finish = () => {
             clearTimeout(timer);
@@ -441,11 +448,10 @@ export function createManagedNativeGraphApi(
           const timer = setTimeout(finish, delay);
           signal.addEventListener("abort", finish, { once: true });
         });
-        if (signal.aborted || invalidated || generation !== startedGeneration
-          || readSequence !== graphReadSequence || accessGeneration !== getNativeGraphAccessGeneration()) break;
+        if (!canRecover()) break;
         try {
           const reply = await send(GRAPH_PATH, probe, startedGeneration, true);
-          if (reply.response.status === 422) break;
+          if (!canRecover() || reply.response.status === 422) break;
           if (reply.response.status !== 202) {
             if (reply.response.ok) markGraphStartup("retained projection received");
             return reply;
@@ -750,8 +756,11 @@ export function createManagedNativeGraphApi(
       try {
         reply = await send(GRAPH_PATH, init, startedGeneration, accessGeneration !== null);
       } catch (error) {
-        if (error instanceof TypeError && accessGeneration !== null && !signal?.aborted) {
-          reply = await readRetainedGraph(init, startedGeneration, accessGeneration, readSequence);
+        if (error instanceof TypeError && accessGeneration !== null) {
+          const stillCurrent = () => !signal?.aborted && !invalidated && generation === startedGeneration
+            && readSequence === graphReadSequence && accessGeneration === getNativeGraphAccessGeneration();
+          const recovered = await readRetainedGraph(init, startedGeneration, stillCurrent);
+          if (stillCurrent()) reply = recovered;
         }
         if (!reply) {
           throw new NativeGraphDemoApiError(
