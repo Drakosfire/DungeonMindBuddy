@@ -54,13 +54,15 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     for (const group of paths.groups) for (const id of group) root.set(id,group[0]);
     const owner = new Map<string, Paths["claims"][number]>();
     for (const c of paths.claims) for (const [id] of c.roles) owner.set(id,c);
-    const matches = new Map<string, Map<string, string>>();
+    const matches = new Map<string, Map<string, {names:Set<string>; detail:string}>>();
     for (const [id,prior] of paths.related) {
       const source = owner.get(id), witness = owner.get(prior);
       if (!source || !witness || source===witness || names.get(id)!==names.get(prior)) continue;
-      const links = matches.get(source.id) ?? new Map<string,string>();
+      const links = matches.get(source.id) ?? new Map<string, {names:Set<string>; detail:string}>();
       const label = witness.session ? "Session "+witness.session : "Worldbuilding";
-      links.set(witness.id, names.get(id)+" · "+label+" · "+names.get(witness.id));
+      const match = links.get(witness.id) ?? {names:new Set<string>(),detail:label+" · "+names.get(witness.id)};
+      match.names.add(names.get(id)!);
+      links.set(witness.id,match);
       matches.set(source.id,links);
     }
     const cards = paths.claims.map(c => ({
@@ -141,8 +143,8 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
           <p>{names.get(c.id)}</p>
           {matches.has(c.id) && <div className="buddy-paths-reading">
             <div className="buddy-paths-meta">Automatic match · Same name and passage. Identity unconfirmed.</div>
-            {Array.from(matches.get(c.id)!, ([id,label])=><div className="buddy-paths-flow" key={id}>
-              <button onClick={()=>follow(id)}>View related claim · {label}</button>
+            {Array.from(matches.get(c.id)!, ([id,match])=><div className="buddy-paths-flow" key={id}>
+              <button onClick={()=>follow(id)}>View related claim · {Array.from(match.names).sort().join(", ")} · {match.detail}</button>
             </div>)}
           </div>}
           {Boolean(c.reviewed?.length) && <div className="buddy-paths-reading">
