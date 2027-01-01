@@ -27,3 +27,8 @@
 .direction-editor .direction-paper .tiptap { min-height: min(32dvh, 16rem); }
 .direction-editor .direction-paper p { font: inherit; }
 .direction-editor footer { padding-top: .8rem; }
+@media (max-width: 520px) {
+  .direction-editor .direction-controls label { flex-basis: 100%; }
+  .direction-editor .direction-controls { gap: .4rem; }
+  .direction-editor .surface-navbar-icon--save { margin-inline-start: auto; }
+}

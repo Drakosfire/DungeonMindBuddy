@@ -60,6 +60,7 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
 
   async function save(restore?: Revision) {
     if (busy || saved === undefined || invalid || (restore && dirty)) return;
+    setDiscard(false);
     setBusy(true);
     setError("");
     setMessage("");
@@ -75,7 +76,8 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
       setEnabled(result.enabled);
       setHistory(undefined);
       setDiscard(false);
-      setMessage(restore ? "Restored as a new revision." : "Saved.");
+      setMessage(!restore ? "Saved." : result.revision.work_revision_id === saved?.revision.work_revision_id
+        ? "This text is already current." : "Restored as a new revision.");
     } catch {
       setError("Couldn’t save. Your draft is here. Copy it before reopening to check for changes.");
     } finally { setBusy(false); }
@@ -127,6 +129,6 @@ export function DirectionEditor({ world, close }: { world: string; close: () => 
     {error && <p role="alert">{error}</p>}
     {discard && <footer>Discard unsaved changes?
       <button type="button" onClick={() => setDiscard(false)}>Keep editing</button>
-      <button type="button" onClick={close}>Discard</button></footer>}
+      <button type="button" disabled={busy} onClick={close}>Discard</button></footer>}
   </dialog>, document.body);
 }
