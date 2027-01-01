@@ -179,20 +179,21 @@ def _owner_world_access(subject: str) -> tuple[frozenset[str], bool]:
 
 
 def _owned_world(subject: str, managed_world_id: str, *, filter_owner: bool = False):
-    hosted_auth.authorize_world_access(
-        subject, frozenset({managed_world_id}), access=hosted_auth.hosted_world_access()
-    )
-    try:
-        world = (
-            get_world_container(managed_world_id, required_owner_subject=subject)
-            if filter_owner else get_world_container(managed_world_id)
+    with catalog.reuse_world_read_connection():
+        hosted_auth.authorize_world_access(
+            subject, frozenset({managed_world_id}), access=hosted_auth.hosted_world_access()
         )
-    except WorldContainerRegistryError as exc:
-        if exc.status_code == 404 or (filter_owner and exc.status_code == 422):
-            raise _denied() from None
-        raise _unavailable() from None
-    except Exception:
-        raise _unavailable() from None
+        try:
+            world = (
+                get_world_container(managed_world_id, required_owner_subject=subject)
+                if filter_owner else get_world_container(managed_world_id)
+            )
+        except WorldContainerRegistryError as exc:
+            if exc.status_code == 404 or (filter_owner and exc.status_code == 422):
+                raise _denied() from None
+            raise _unavailable() from None
+        except Exception:
+            raise _unavailable() from None
     if world.world_id != managed_world_id or world.owner_subject != subject:
         raise _denied()
     return world
