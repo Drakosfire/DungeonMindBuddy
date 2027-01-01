@@ -6,7 +6,7 @@
 
 ### Delivery sequence
 
-[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). Start with the workspace census, then the existing Make work. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
+[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The workspace census and first Make comparison are recorded below. Continue with the first failed saved edit and the signed-in journey. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
 
 | Order | Deliverable | Evidence to advance |
 | --- | --- | --- |
@@ -23,6 +23,23 @@
 **Architecture.** Before adding a new abstraction, examine Pi and its extension ecosystem. Make ownership, scope, precedence and the actual model input inspectable. Separate human instructions, editable learned preferences, dialogue, verified evidence and permissions. Study Hermes Agent, OpenClaw and persistent Pi implementations before choosing storage, consolidation, correction and forgetting. Treat [persistent Pi context](GOAL-persistent-pi-context.md) as an existing option to assess against observed gaps. Reuse Core for World facts. Test a contradiction that should preserve the joke alongside a fresh invitation to invent.
 
 **Judgment.** Benchmark several models on the same work. Initial response targets are 1–3 seconds for lookup, 2–5 for conversation, 5–15 for substantial ideas and 15–45 for complex preparation. Show progress during longer operations. Record first useful output and total time separately. Test full trajectories before changing defaults. Preserve existing holds. A second Luna pass kept the same 12 of 16 replies at more than twice the estimated writer cost in [one diagnostic](https://github.com/Drakosfire/DungeonOverMind/pull/995). Stop broad second-pass tuning.
+
+### Current authoring checkpoint
+
+**Workspace.** Retired 32 verified checkouts, 1,676 local duplicate branches, 12 stale tracking references and eight generated dependency directories. Fast-forwarded local main through `97be1ac1d268`. Preserve dirty work, benchmark receipts, private evidence and other owners’ locks. Keep the per-path inventory private. Cross-owner cleanup remains open.
+
+**Keep production Make.** Retired [#10570](https://github.com/Drakosfire/DungeonMindBuddy/pull/10570) after [paired assessment](https://github.com/Drakosfire/DungeonOverMind/pull/1001) on isolated copies of the same populated World. [Serving reference](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53177125818) `1a6291e236f6` and its five-file child `c4522c74073e` each completed and replayed 29 routing questions and 18 application turns. One observation per arm. Completion is median / p95 seconds. USD estimates cover product calls.
+
+| Panel | Serving → child | Completion, serving → child | USD, serving → child |
+| --- | --- | --- | --- |
+| Creative Partnership | 3 → 5 of 6 unanimous Keeps | 3.33 / 4.43 → 3.08 / 3.92 | 0.00417 → 0.00441 |
+| Right Action | 28 → 28 of 29 | 0.49 / 1.43 → 0.50 / 1.03 | 0.00367 → 0.00307 |
+| Authoring and Revision | 3 → 3 of 7 | 2.90 / 6.34 → 3.34 / 5.34 | 0.01054 → 0.00446 |
+| GM Workflows | 0 → 1 of 5 quality, 2 → 2 grounded | 4.84 / 10.97 → 8.35 / 12.48 | 0.02503 → 0.03797 |
+
+Both creative gains came before Make. Neither full arc passed. Both cards stayed in chat, with the candidate’s 49% creation vote falling below the existing threshold. Both builds handled implicit creation, explicit save and chat-only correctly. Neither produced an unintended write. The GM Workflow panel never selected Make.
+
+**Next.** Both builds sent identical input on an exact append. The writer identified the correct document but returned unsupported. This broke replacement and both reversals. Reconcile the compact edit representation from #10481 with serving #10482, then verify the requested content and actual revisions. Preserve the open requirement to save a developed chat card once, reopen it, correct it, undo and reload through signed-in production.
 
 ### Prior delivery and open acceptance
 
