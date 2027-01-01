@@ -122,10 +122,18 @@ class Bound(BaseModel, strict=True, extra="forbid", frozen=True):
 
 
 def from_ranks(ranks, level):
-    if len(ranks) != 1 or type(level) is not int:
+    if not ranks or type(level) is not int or level != sum(ranks.values()):
         return None
-    ((owner, rank),) = ranks.items()
-    if level != rank or owner not in _terms(attack_worker.BUNDLE):
+    owners = ranks.keys() & _terms(attack_worker.BUNDLE).keys()
+    if not owners:
         return None
+    if len(owners) != 1:
+        raise progression._Unsupported
+    (owner,) = owners
+    rank = ranks[owner]
     terms = lookup(owner, rank)
+    if len(ranks) > 1:
+        schedules = progression._capacity(tuple(sorted(ranks.items())), level)
+        if schedules.independent != {owner: [terms.tier, terms.capacity]}:
+            raise progression._Unsupported
     return Bound(owner=owner, rank=rank, terms=terms)
