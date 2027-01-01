@@ -870,6 +870,7 @@
       "tests/test_application_state_database_fixture.py",
       "tests/test_atomic_passage.py",
       "tests/test_authored_page_database_cutover.py",
+      "tests/test_direction_document.py",
       "tests/test_buddy_benchmark_workflow.py",
       "tests/test_aw_action_assessment.py",
       "tests/test_automatic_markdown_publication.py",
