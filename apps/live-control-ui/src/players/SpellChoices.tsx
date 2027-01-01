@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
-import {api,type Catalog,type SourceChoices} from "./api";
+import {api,type Catalog,type Snapshot,type SourceChoices} from "./api";
 import {ReplacementRules} from "./Spells";
 import type {Sheet,SpellRoster} from "./importSheet";
 
@@ -77,7 +77,22 @@ function Picker({owner,menu,program,saved,apply,cancel}:{
 
 type Budget={within_limit:boolean;removed:number;allowance:number;growth:number};
 
-function CheckChange({world,catalog,sheet,owner,before,after}:{
+type Witness=NonNullable<Sheet["feature_choices"]>;
+type Retained={before:Witness;after:Witness};
+
+function witness(features:Sheet["feature_choices"],source:Source|SourceChoices,list:SpellRoster):Witness|undefined{
+  if(!features||!source.benefits?.length||list.cantrips.length!==source.cantrips)return;
+  const picks:Witness["picks"]={};
+  for(const {group,option} of source.benefits){
+    const selected=features.picks[group];
+    if(!selected?.includes(option))return;
+    picks[group]=selected;
+  }
+  return {program:features.program,picks};
+}
+
+function CheckChange({world,catalog,sheet,owner,before,after,retained}:{
+  retained?:Retained;
   world:string;catalog:Catalog;sheet:Sheet;owner:string;before:SpellRoster;after:SpellRoster;
 }){
   const [result,show]=useState<{prepared:Budget;cantrips?:Budget}>();
@@ -95,7 +110,7 @@ function CheckChange({world,catalog,sheet,owner,before,after}:{
     try{
       const response=await api(world,"/class-options",{method:"POST",signal,headers:{"Content-Type":"application/json"},
         body:JSON.stringify({native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
-          classes:sheet.classes,level:sheet.level,view:"compare_spells",owner,moment,before,after})});
+          classes:sheet.classes,level:sheet.level,view:"compare_spells",owner,moment,before,after,retained})});
       const data=await response.json();
       const valid=(row:Budget)=>row&&typeof row.within_limit==="boolean"&&
         [row.allowance,row.removed,row.growth].every(n=>Number.isInteger(n)&&n>=0);
@@ -123,9 +138,8 @@ function CheckChange({world,catalog,sheet,owner,before,after}:{
 }
 
 // One draft per class. Remount when class levels or the World binding change.
-export function SpellChoices({world,catalog,sheet,set,mark,baseline,priorGrants}:{
-  priorGrants?:string[];
-  baseline?:Sheet["spell_rosters"];
+export function SpellChoices({world,catalog,sheet,set,mark,priorRecord}:{
+  priorRecord?:Snapshot;
   world:string;catalog:Catalog;sheet:Sheet;set:(s:Sheet)=>void;mark:(v:boolean)=>void;
 }){
   const [attempt,load]=useState(0);
@@ -177,17 +191,25 @@ export function SpellChoices({world,catalog,sheet,set,mark,baseline,priorGrants}
     {owner&&menu?<Picker owner={owner} menu={menu.sources[owner]} program={menu.program}
       saved={saved?.[owner]} apply={list=>record(owner,list)} cancel={()=>choose("")}/>:
       owners.map(key=>{
-        const source=menu?.sources[key], prior=saved?.[key], original=baseline?.[key];
+        const source=menu?.sources[key], prior=saved?.[key], original=priorRecord?.sheet.spell_rosters?.[key];
+        const previous=priorRecord?.progression;
+        const oldSource=previous&&!previous.benefits_unverified&&previous.total===priorRecord?.sheet.level&&
+          previous.milestones?.[key]?.level===original?.rank?previous.selection?.[key]:undefined;
+        const before=original&&oldSource&&witness(priorRecord?.sheet.feature_choices,oldSource,original);
+        const after=prior&&source&&witness(sheet.feature_choices,source,prior);
+        const retained=before&&after&&JSON.stringify(before)===JSON.stringify(after)?{before,after}:undefined;
+        const ordinary=!source?.benefits?.length&&(!priorRecord?.sheet.feature_choices||
+          (oldSource&&!oldSource.benefits?.length&&original?.cantrips.length===oldSource.cantrips));
         return <div key={key} className="pc-row">
           {source?<button ref={key===returnKey.current?trigger:undefined} type="button" onClick={()=>choose(key)}>{prior?"Edit":"Choose"} {title(key)} spells</button>:title(key)}
           {prior&&menu&&(!source||prior.rank!==source.rank||prior.program!==menu.program?
             <small>Review changed list</small>:prior.cantrips.length!==source.cantrips&&
             <small>{source.benefits?.length&&prior.cantrips.length<source.cantrips?
               "Choose the extra "+title(key)+" cantrip.":"Review "+title(key)+" cantrips."}</small>)}
-          {original&&prior&&source&&!priorGrants?.includes(key)&&!source.benefits?.length&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
+          {original&&prior&&source&&prior.cantrips.length===source.cantrips&&(ordinary||retained)&&menu&&prior.rank===source.rank&&prior.program===menu.program&&
             original.program===menu.program&&[0,1].includes(prior.rank-original.rank)&&
             JSON.stringify(original)!==JSON.stringify(prior)&&
-            <CheckChange key={JSON.stringify([original,prior])} before={original} after={prior}
+            <CheckChange retained={retained} key={JSON.stringify([original,prior,retained])} before={original} after={prior}
               owner={key} world={world} catalog={catalog} sheet={sheet}/>}
           {prior&&<button type="button" onClick={()=>record(key)}>Clear {title(key)} list</button>}
         </div>;

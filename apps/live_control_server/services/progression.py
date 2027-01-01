@@ -1010,6 +1010,8 @@ def compare_progression(snapshots):
                         except option_benefits.Unavailable:
                             current["benefits_unverified"] = True
                 except feature_choices.Unverified:
+                    if sheet.feature_choices and "selection" in current:
+                        current["benefits_unverified"] = True
                     continue
             # Complete every schedule before a timeout can interrupt optional equipment.
             menus = []

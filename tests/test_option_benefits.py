@@ -125,3 +125,107 @@ def test_pre_grant_list_retains_only_verified_base_picks():
     pick.cantrips.pop()
     with pytest.raises(ValueError):
         spell_rosters.validate(sheet)
+
+
+def expanded(owner, rank, grant, offset=0):
+    sheet = snapshot(f"{owner.title()} {rank}", rank).sheet
+    sheet.feature_choices = grant
+    data = spell_rosters.menu(sheet.classes, rank, sheet)
+    source = data["sources"][owner]
+    free = [o["id"] for o in source["options"] if not o["tier"]]
+    paid = [o["id"] for o in source["options"] if o["tier"]]
+    return SpellRoster(
+        program=data["program"],
+        rank=rank,
+        cantrips=(free[offset:] + free[:offset])[: source["cantrips"]],
+        prepared=paid[: source["prepared"]],
+    )
+
+
+def proposal(owner, before, after, grant):
+    from apps.live_control_server.routes.players import SpellChangeRequest
+
+    return SpellChangeRequest(
+        native_world_id="test",
+        binding_version=1,
+        classes=f"{owner.title()} {after.rank}",
+        level=after.rank,
+        view="compare_spells",
+        owner=owner,
+        moment="advance" if after.rank > before.rank else "refresh",
+        before=before,
+        after=after,
+        retained={"before": grant, "after": grant.model_copy(deep=True)},
+    )
+
+
+@pytest.mark.parametrize(
+    "owner,group,key",
+    [
+        ("cleric", "cleric_divine_order", "cleric_thaumaturge"),
+        ("druid", "druid_primal_order", "druid_magician"),
+    ],
+)
+def test_retained_grant_at_every_boundary(owner, group, key):
+    grant = selected(**{group: key})
+    previous = None
+    for rank in range(1, 21):
+        current = expanded(owner, rank, grant)
+        changed = expanded(owner, rank, grant, 1)
+        for old in [current, previous]:
+            if old is None:
+                continue
+            check = proposal(owner, old, changed, grant)
+            saved = check.model_dump()
+            answer = spell_rosters.compare_change(check)
+            assert check.model_dump() == saved
+            advance = old.rank != rank
+            removed = len(set(old.cantrips) - set(changed.cantrips))
+            assert answer["cantrips"] == {
+                "removed": removed,
+                "allowance": int(advance),
+                "growth": len(changed.cantrips) - len(old.cantrips),
+                "within_limit": removed <= int(advance),
+            }
+            assert answer["prepared"]["within_limit"]
+        previous = current
+
+
+@pytest.mark.parametrize("fault", ["foreign", "stale", "changed", "base", "duplicate", "group", "rank"])
+def test_invalid_retained_grant_cannot_fall_back_to_base(fault):
+    grant = selected(cleric_divine_order="cleric_thaumaturge")
+    request = proposal("cleric", expanded("cleric", 3, grant), expanded("cleric", 4, grant, 1), grant)
+    if fault == "foreign":
+        request.retained.before = request.retained.after = selected(druid_primal_order="druid_magician")
+    elif fault == "stale":
+        request.retained.before.program = request.retained.after.program = "0" * 64
+    elif fault == "changed":
+        request.retained.after = selected(cleric_divine_order="cleric_protector")
+    elif fault == "base":
+        request.before.cantrips.pop()
+        request.after.cantrips.pop()
+    elif fault == "duplicate":
+        for record in (request.retained.before, request.retained.after):
+            record.picks["cleric_divine_order"].append("cleric_thaumaturge")
+    elif fault == "group":
+        request.retained.before = request.retained.after = selected(druid_primal_order="cleric_thaumaturge")
+    else:
+        request.before.rank = 2
+    with pytest.raises(ValueError):
+        spell_rosters.compare_change(request)
+
+
+def test_unchanged_previous_grant_uses_the_same_verified_selection(monkeypatch):
+    record = snapshot("Cleric 1", 1)
+    grant = selected(cleric_divine_order="cleric_thaumaturge")
+    grant.program = feature_choices.PREVIOUS
+    record.sheet.feature_choices = grant
+    request = proposal("cleric", expanded("cleric", 1, grant), expanded("cleric", 2, grant, 1), grant)
+    assert spell_rosters.compare_change(request)["cantrips"]["within_limit"]
+
+    def unavailable(*args):
+        raise feature_choices.Unverified
+
+    monkeypatch.setattr(feature_choices, "annotate", unavailable)
+    view = progression.compare_progression([record])[0]["progression"]
+    assert view["benefits_unverified"] is True
