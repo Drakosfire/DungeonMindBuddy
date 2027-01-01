@@ -11,16 +11,21 @@ export type Attack = {
   key:string;title:string;page:number;bonus:number;
   cost:{pool:string;amount:number};
   distances:Partial<Record<Delivery,number[]>>;
+  repeat?:{count:number;title:string};
   damage:Damage | {components: Damage[]};
 };
 export type Creature = {
   definition:string;title:string;page:number;ac:number;hp:number;actions:Attack[];
 };
 export type Roster = {status:'roster';release:string;actors:Creature[];previous?:Record<string,string[]>};
-export type Strike = {
-  cast:string;actor:string;target:string;strike:string;mode:Delivery;
+export type Use = {
+  target:string;mode:Delivery;
   defense:string|Record<string,string>;roll:string;long_range:boolean;
   answers:{request:string;value:number[]|'average'}[];
+};
+
+export type Strike = Use & {
+  cast:string;actor:string;strike:string;prior?:Use[];finish?:boolean;
 };
 
 export type RuleSource = ReturnType<typeof useRuleSource>;
