@@ -71,7 +71,8 @@ export function DirectionWizard({ world, path, sample, text, disabled, apply, st
       inspect(result.trace);
       if (!result.result?.reply) throw Error();
       remember([...history, {question: prompt, ...result.result}]);
-      propose(result.result.draft ?? undefined); setBasis(text); ask(""); setMode("chat");
+      if (result.result.draft) { propose(result.result.draft); setBasis(text); }
+      ask(""); setMode("chat");
     } catch { warn("Couldn’t draft this. Check your example and try again. No changes saved."); }
     finally { wait(false); setBusy(false); }
   }
@@ -122,7 +123,7 @@ export function DirectionWizard({ world, path, sample, text, disabled, apply, st
       {(mode === "chat" || step === 3) && <>
         {history.map((h,i) => <div key={i}>
           <p><strong>You</strong> · {h.question}</p><p><strong>Buddy</strong> · {h.reply}</p>
-          {h.draft && <details open={i===history.length-1}><summary>Proposed text</summary><pre>{h.draft}</pre></details>}
+          {h.draft && <details open={i===history.length-1 || h.draft === proposal}><summary>Proposed text</summary><pre>{h.draft}</pre></details>}
         </div>)}
         {proposal && <button type="button" disabled={text !== basis} onClick={() => {
           apply(proposal); propose(undefined); setMode(null);

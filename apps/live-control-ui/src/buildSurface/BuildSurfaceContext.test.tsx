@@ -474,11 +474,17 @@ it("resumes Creative Direction per World and puts a proposal in the editor only 
       result:{reply:"A suggestion.",draft:"Let weather speak."}});
     fireEvent.click(screen.getByText("Draft direction"));
     const use = await screen.findByText("Use draft in editor");
+    request.mockResolvedValueOnce({trace:{world_id:"harbor",schema:"buddy_operation_trace_v1",calls:[],gaps:[]},
+      result:{reply:"It gives the storm a voice.",draft:null}});
+    fireEvent.change(screen.getByPlaceholderText(/Keep the humor/),{target:{value:"Why?"}});
+    fireEvent.click(screen.getByRole("button",{name:"Ask Buddy"}));
+    await screen.findByText(/It gives the storm/);
+    expect(use).toBeEnabled();
     expect(screen.getByRole("button",{name:"Save"})).toBeDisabled();
     fireEvent.click(use);
     expect(screen.getByRole("button",{name:"Save"})).toBeEnabled();
     expect(request.mock.calls.filter(([,init]) => init?.method === "POST").map(([url])=>url))
-      .toEqual(["/api/live/worlds/harbor/creative-direction/draft"]);
+      .toEqual(Array(2).fill("/api/live/worlds/harbor/creative-direction/draft"));
   } finally {
     request.mockRestore();
     sessionStorage.removeItem('buddy:direction:v1:["local_operator",null,"harbor"]');

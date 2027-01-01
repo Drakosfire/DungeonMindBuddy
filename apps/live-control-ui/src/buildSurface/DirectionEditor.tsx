@@ -31,6 +31,7 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
   const [discard, setDiscard] = useState(false);
   const original = saved?.revision.markdown ?? "";
   const dirty = invalid || text !== original || enabled !== (saved?.enabled ?? true);
+  const [application, applied] = useState(0);
   const [preview, setPreview] = useState<string>();
   const source = preview ?? original;
   const initial = useMemo(() => markdownToTiptapDoc(source), [source]);
@@ -113,7 +114,7 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
           onClick={() => save()} />
       </div>
       <DirectionWizard world={world} path={path} sample={sample} text={text} disabled={busy || invalid}
-        setBusy={setBusy} start={start} apply={value => { setText(value); setPreview(value); setDiscard(false); }} />
+        setBusy={setBusy} start={start} apply={value => { setText(value); setPreview(value); applied(n => n + 1); setDiscard(false); }} />
       {history && <section aria-label="Revision history">{history.map(item =>
         <details key={item.work_revision_id}><summary>Revision {item.revision_n}
           {item.work_revision_id === saved?.revision.work_revision_id && " · Current"}</summary>
@@ -122,7 +123,7 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
             <button type="button" disabled={dirty || busy} onClick={() => save(item)}>Restore revision {item.revision_n}</button>}
         </details>)}</section>}
       {raw ? <textarea aria-label="Direction text" disabled={busy} value={text} onChange={e => setText(e.target.value)} /> :
-        <MarkdownEditorCore key={source} documentKey={saved?.revision.work_revision_id ?? "new"} ariaLabel="Direction text"
+        <MarkdownEditorCore key={application} documentKey={saved?.revision.work_revision_id ?? "new"} ariaLabel="Direction text"
           content={source ? initial.doc : blankPage} editable={!busy} className="direction-paper"
           onUpdate={(doc, _, meta) => {
             if (meta.programmatic) return;
