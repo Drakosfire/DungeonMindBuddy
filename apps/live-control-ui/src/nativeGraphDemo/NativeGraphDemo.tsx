@@ -39,7 +39,7 @@ import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
 import type { AuthoredGraphReferenceV1 } from "../api/types";
 import { NativeGraphObjectPreview } from "../graphLens/NativeGraphObjectPreview";
 import { GraphEarlyFindResults } from "./GraphEarlyFindResults";
-import { GraphRecentConnections } from "./GraphRecentConnections";
+import { GraphRecentConnections, useRecentGraphConnections } from "./GraphRecentConnections";
 import { OpeningLinkedObject, useOpeningLinkedObject } from "./OpeningLinkedObject";
 import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
@@ -2166,13 +2166,17 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const coldSavePending = !graph && coldCreateOpen && pendingOperation && !savedRead && !notice?.accessDenied;
   const canOpenColdCreate = embedded && mode === "managed" && !readOnly && stateScopeId
     && api.readCreateContext && !pendingOperation && !savedRead && !notice?.accessDenied;
-  const showRecentConnections = embedded && mode === "managed" && stateScopeId && loading && !graph
-    && !linkedNodeId && !linkedEdgeId && !pendingOperation && !coldCreateOpen && !savedRead && !notice?.accessDenied;
+  const canShowRecentConnections = Boolean(embedded && mode === "managed" && stateScopeId && !graph
+    && !linkedNodeId && !linkedEdgeId && !pendingOperation && !coldCreateOpen && !savedRead && !notice?.accessDenied);
+  const recentSample = useRecentGraphConnections(api, canShowRecentConnections, linkedObjectRefresh);
+  const recentPreview = recentSample
+    ? <GraphRecentConnections key="recent-connections" sample={recentSample} onFocusHandoff={handOffRecentFocus} />
+    : null;
   if (showingColdCreate || coldSavePending || loading && !graph) {
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
       <h1 className={embedded ? "native-demo-sr-only" : undefined}>{embedded ? mode !== "playground" || worldTitle ? `${worldTitle?.trim() || "Shared World"} graph` : "Buddy graph playground" : ""}</h1>
-      <div className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
+      <div key="graph-startup" className={openingLinkedObject ? "native-demo-loading native-demo-loading--linked" : "native-demo-loading"}>
         {loading && <p role="status">{savedRead ? "Saved. Loading the current graph…" : "Opening the DungeonMind graph…"}</p>}
         {statusNotice}
         {storageNote}
@@ -2185,7 +2189,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <span aria-hidden="true">+</span> Add object
             </button>
           </div> : null}
-        {showRecentConnections && <GraphRecentConnections api={api} onFocusHandoff={handOffRecentFocus} />}
+        {recentPreview}
         {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} previewRef={openingLinkedObjectRef} />}
       </div>
     </main>;
@@ -2197,7 +2201,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
         {embeddedContext}
-        <section className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
+        <div key="graph-startup" role="region" className={openingLinkedObject ? "native-demo-error-card native-demo-loading--linked" : "native-demo-error-card"} aria-labelledby="native-demo-title">
           <p className="native-demo-kicker">{embedded ? mode !== "playground" || worldTitle ? `BUDDY · ${worldTitle?.trim() || "SHARED WORLD"}` : "BUDDY · GRAPH PLAYGROUND" : "DUNGEONMIND · NATIVE GRAPH"}</p>
           <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : savedRead ? "Graph refresh failed" : "The graph is not available yet"}</h1>
           <p role="alert">{savedRead
@@ -2215,8 +2219,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <a className="native-demo-button native-demo-button--light" href={openBuildHref} onClick={interceptPrimaryNavigationClick}>Open Build</a>
             ) : null}
           </div>
+          {recentPreview}
           {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} previewRef={openingLinkedObjectRef} />}
-        </section>
+        </div>
       </main>
     );
   }

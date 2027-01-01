@@ -184,6 +184,29 @@ it("skips the startup sample on a fast full response", async () => {
   expect(readRecentConnections).not.toHaveBeenCalled();
 });
 
+it("keeps recent links focused after a retryable failure and opens a same-World object link", async () => {
+  const priorUrl = window.location.href;
+  window.history.replaceState(null, "", "/graph?world=pilot");
+  try {
+    const pending = deferred<NativeGraph>();
+    const readGraph = vi.fn(() => pending.promise);
+    const api = makeApi({ readGraph, readRecentConnections: async () => recentConnections });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:pilot" });
+    const link = await screen.findByRole("link", { name: "Mara" });
+    link.focus();
+    await act(async () => pending.reject(new Error("Failed to fetch")));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(link).toHaveFocus();
+
+    fireEvent.click(link);
+    expect(window.location.pathname).toBe("/graph");
+    expect(new URLSearchParams(window.location.search).get("node")).toBe("entity:mara");
+    expect(api.readGraph).toHaveBeenCalledTimes(1);
+  } finally {
+    window.history.replaceState(null, "", priorUrl);
+  }
+});
+
 it("removes recent connections if the full Graph denies access", async () => {
   const pending = deferred<NativeGraph>();
   const api = makeApi({ readGraph: () => pending.promise, readRecentConnections: async () => recentConnections });

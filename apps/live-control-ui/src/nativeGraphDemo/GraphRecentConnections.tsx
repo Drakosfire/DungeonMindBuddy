@@ -4,44 +4,45 @@ import { predicatePhrase } from "../localWorld/worldGraphCanvas/edgeCaption";
 import { markGraphStartup } from "./graphStartupTiming";
 import type { NativeGraphDemoApi, NativeGraphRecentConnections } from "./nativeGraphDemoApi";
 
-export function GraphRecentConnections({ api, onFocusHandoff }: {
-  readonly api: NativeGraphDemoApi;
-  readonly onFocusHandoff: () => void;
-}) {
+export function useRecentGraphConnections(api: NativeGraphDemoApi, enabled: boolean, refresh: number) {
   const [result, setResult] = useState<{
     api: NativeGraphDemoApi;
+    refresh: number;
     sample: NativeGraphRecentConnections;
   }>();
-  const regionRef = useRef<HTMLElement>(null);
-  const heading = useId();
-  const sample = result?.api === api ? result.sample : undefined;
-
   useEffect(() => {
     const read = api.readRecentConnections;
-    if (!read) return;
+    if (!enabled || !read) return;
     const controller = new AbortController();
     // Avoid a competing read when the retained full canvas is about to arrive.
     const timer = window.setTimeout(() => {
       void read(controller.signal).then(value => {
         if (!controller.signal.aborted && value?.connections.length) {
-          setResult({ api, sample: value });
+          setResult({ api, refresh, sample: value });
         }
       }).catch(() => { /* The full read owns errors and retry. */ });
     }, 275);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [api]);
+  }, [api, enabled, refresh]);
+  return enabled && result?.api === api && result.refresh === refresh ? result.sample : undefined;
+}
 
+export function GraphRecentConnections({ sample, onFocusHandoff }: {
+  readonly sample: NativeGraphRecentConnections;
+  readonly onFocusHandoff: () => void;
+}) {
+  const regionRef = useRef<HTMLElement>(null);
+  const heading = useId();
   useLayoutEffect(() => {
     const region = regionRef.current;
-    if (!sample || !region) return;
+    if (!region) return;
     return () => {
       if (region.contains(document.activeElement)) onFocusHandoff();
     };
-  }, [sample, onFocusHandoff]);
+  }, [onFocusHandoff]);
   useEffect(() => {
-    if (sample) markGraphStartup("recent connections ready");
+    markGraphStartup("recent connections ready");
   }, [sample]);
-  if (!sample) return null;
 
   const nodeHref = (node: string) => "/graph?" + new URLSearchParams({
     world: sample.scope.managed_world_id,

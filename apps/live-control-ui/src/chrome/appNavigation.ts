@@ -123,11 +123,16 @@ export function primaryAppNavigationTarget(href: string, options?: { allowBuildT
   const pathname = normalizeAppPathname(url.pathname);
   if (!isPrimaryAppPathname(pathname)) return null;
   if (normalizeAppPathname(window.location.pathname) === pathname) {
-    const currentWorld = new URLSearchParams(window.location.search).get("world");
+    const current = new URLSearchParams(window.location.search);
+    const currentWorld = current.get("world");
     const nextWorld = url.searchParams.get("world");
+    const changesGraphTarget = pathname === "/graph" && ["node", "edge"].some(key => {
+      const target = url.searchParams.get(key);
+      return target !== null && target !== current.get(key);
+    });
     const changesBuildTarget = pathname === "/build" && (options?.allowBuildTargetChange
       || (url.searchParams.has("draft") && url.searchParams.has("revision")));
-    if (currentWorld === nextWorld && pathname !== "/statblock" && pathname !== "/adventure" && !changesBuildTarget) return null;
+    if (currentWorld === nextWorld && pathname !== "/statblock" && pathname !== "/adventure" && !changesBuildTarget && !changesGraphTarget) return null;
   }
   const next = `${pathname}${url.search}${url.hash}`;
   return getAppLocationSnapshot() === next ? null : next;
