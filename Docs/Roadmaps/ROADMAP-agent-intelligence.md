@@ -6,7 +6,7 @@
 
 ### Delivery sequence
 
-[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The workspace census and first Make comparison are recorded below. Continue with the first failed saved edit and the signed-in journey. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
+[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The Phase 0 inventory and Phase 1 signed-in journey are recorded below. Stop here. World Creative Direction requires its own goal. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
 
 | Order | Deliverable | Evidence to advance |
 | --- | --- | --- |
@@ -26,7 +26,7 @@
 
 ### Current authoring checkpoint
 
-**Workspace.** Retired 32 verified checkouts, 1,676 local duplicate branches, 12 stale tracking references and eight generated dependency directories. Fast-forwarded local main through `97be1ac1d268`. Preserve dirty work, benchmark receipts, private evidence and other owners’ locks. Keep the per-path inventory private. Cross-owner cleanup remains open.
+**Workspace.** Retired 32 verified checkouts, 1,676 local duplicate branches, 12 stale tracking references and eight generated dependency directories. Fast-forwarded local main and reconciled the 26 original Buddy PRs. Nine closed as obsolete or unsuccessful, one shipped and 16 retained with recorded purposes. Preserve dirty work, benchmark receipts, private evidence and other owners’ locks. Keep the per-path inventory private. Keep other owners’ work until they release it.
 
 **Keep production Make.** Retired [#10570](https://github.com/Drakosfire/DungeonMindBuddy/pull/10570) after [paired assessment](https://github.com/Drakosfire/DungeonOverMind/pull/1001) on isolated copies of the same populated World. [Serving reference](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53177125818) `1a6291e236f6` and its five-file child `c4522c74073e` each completed and replayed 29 routing questions and 18 application turns. One observation per arm. Completion is median / p95 seconds. USD estimates cover product calls.
 
@@ -39,7 +39,9 @@
 
 Both creative gains came before Make. Neither full arc passed. Both cards stayed in chat, with the candidate’s 49% creation vote falling below the existing threshold. Both builds handled implicit creation, explicit save and chat-only correctly. Neither produced an unintended write. The GM Workflow panel never selected Make.
 
-**Next.** Both builds sent identical input on an exact append. The writer identified the correct document but returned unsupported. This broke replacement and both reversals. Reconcile the compact edit representation from #10481 with serving #10482, then verify the requested content and actual revisions. Preserve the open requirement to save a developed chat card once, reopen it, correct it, undo and reload through signed-in production.
+**Shipped edit representation.** Both Make builds sent identical input on an exact append. The writer identified the correct document but returned unsupported, blocking replacement and both reversals. [#10482](https://github.com/Drakosfire/DungeonMindBuddy/pull/10482) brought #10481 to [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53183599179) at `75e083c5a404`. Removing JSON separator whitespace preserves the Markdown and typed anchors. In a separate historical Elderwyld panel, first writer input fell from 19,093 to 14,701 tokens. The compact run reached replacement and both reversals, 7/7 versus 3/7. Median completion stayed 2.90s, p95 rose from 4.84 to 6.35s and panel cost rose from $0.00997 to $0.01191. Retain the failed observations. One successful append cannot establish reliability across long pages.
+
+**Signed-in verification.** A fresh test World went from brainstorming to correction, chat card, one saved page, Home, reopen, conversational append, reload, Undo and reload. The chat card mentioned the rejected dial in a denial. The saved version omitted it on request. Both owners of the shared node, Thrinn’s crawl, two ways to help and standing firm survived. The library went from zero pages to one. The rendered text matched the original plus the requested paragraph, then matched the original exactly after Undo. Five retained Trace Explorer exports parsed. The three discussion exports marked the writer interrupted despite saved replies. Creation and edit had no reported gaps. Keep the private trace index with the test World. Eleven focused release checks passed. Thirteen additional mounted checks on main passed after building Pi, including duplicate requests, stale targeting and Undo. This verifies one hosted journey. The original benchmark misses remain on record.
 
 ### Prior delivery and open acceptance
 
