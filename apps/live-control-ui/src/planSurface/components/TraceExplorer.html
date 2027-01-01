@@ -601,6 +601,12 @@ function instructionLayers(box,call,body){
  }
  if(cursor!==text.length){element(box,'p','Incomplete instruction layers. Check the exact request.','note');return}
  element(box,'h3','Instruction layers')
+ if(list(body.tools).some(tool=>tool?.name==='read_source')){
+  const included=layers.some(row=>row.name==='world_creative_direction')
+  element(box,'p',included
+   ?'This request included Creative Direction while the writer could still choose to read a source.'
+   :'The writer could choose to read a source. This request had no Creative Direction layer.','note')
+ }
  for(const row of layers){
   const direction=row.name==='world_creative_direction'
   fold(box,label(row.name)+' · '+(direction?'World':'Buddy')+' · v'+row.version,node=>{
