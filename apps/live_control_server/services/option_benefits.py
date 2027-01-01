@@ -49,6 +49,31 @@ def _effects(bundle):
     return json.loads(raw)["ports"]["option_contributions"]["effects"]
 
 
+def retained_picks(owner, witnesses):
+    """Only the observed local grant groups belong in a retained proposal."""
+    from . import feature_choices
+
+    before, after = witnesses.before, witnesses.after
+    if before != after:
+        raise Unavailable
+    try:
+        feature_choices.verify_program(before)
+    except feature_choices.Unverified as exc:
+        raise Unavailable from exc
+    terms = _effects(attack_worker.BUNDLE)
+    for group, options in before.picks.items():
+        for key in options:
+            term = terms.get(key)
+            if (
+                not term
+                or term["group"] != group
+                or term["track"] != owner
+                or not term.get("allowance")
+            ):
+                raise Unavailable
+    return sorted(before.picks.items())
+
+
 def apply(ranks, total, branches, record, scores, decisions, menus):
     """Augment only this view. Return the same context for worker roster validation."""
     if not record:
@@ -92,6 +117,8 @@ def apply(ranks, total, branches, record, scores, decisions, menus):
             raise Unavailable
         additions.setdefault(effect.track, []).append(
             dict(
+                group=effect.group,
+                option=key,
                 label=decision.options[key],
                 amount=effect.amount,
                 check=check.model_dump(),
