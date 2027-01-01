@@ -30,6 +30,7 @@
       "tests/test_inventory_references.py",
       "tests/test_earned_recipients.py",
       "tests/test_dated_attunement.py",
+      "tests/test_item_benefits.py",
       "tests/test_inventory_binding.py",
       "tests/test_item_actions.py",
       "tests/test_action_economy.py",
