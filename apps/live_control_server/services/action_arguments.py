@@ -26,7 +26,11 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
         model = writer.model
     elif document_writer is not None:
         raise ValueError("World writer outside its registered action")
-    messages = [dict(role="user", content=json.dumps(state, ensure_ascii=False))]
+    # Large anchor maps can add thousands of spaces around JSON separators.
+    # Preserve whitespace inside the Markdown and every anchor value.
+    anchored_edit = name == "edit_document" and "anchors" in state.get("document", {})
+    content = json.dumps(state, ensure_ascii=False, separators=(",", ":") if anchored_edit else None)
+    messages = [dict(role="user", content=content)]
     if (evidence is None) != (turn is None):
         raise ValueError("Native evidence dispatch requires a registered turn")
     admitted = None
