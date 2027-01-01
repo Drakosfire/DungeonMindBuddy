@@ -4,8 +4,14 @@
 
 **[Selecting a slot account](../Reports/REPORT-rank-projection.md#selecting-a-slot-account)** ·
 All 30 eligible installed actions bind both sources in the mixed sheet
-tests. Verify the separate balances on the serving release. Require a
-verified choice and one debit per cast. Keep unresolved schedules held.
+tests. [Live Healing Word and Cleric advancement](../Reports/REPORT-rank-projection.md#signed-in-slot-and-level-checks)
+verified independent spending, reload and Undo, plus growth versus
+replacement. Keep unresolved schedules held.
+
+**[Equipment prerequisites](../Reports/REPORT-rank-projection.md#equipment-prerequisites)** ·
+The offline selector proof covers 258 headings. Verify actual ownership
+and bonds before activating benefits. [Sheet saves](../Reports/REPORT-rank-projection.md#slow-sheet-saves)
+still time out during full World reads.
 
 **[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
 Keep independent uses and their rest clocks at the source class level
@@ -202,7 +208,7 @@ qualify each owner's cantrip count and skill contributions. The
 [worker replay](https://github.com/Drakosfire/RulesIngestion/pull/538)
 covered 190 mixed rank splits. [Retained choices](../Reports/REPORT-rank-projection.md#retained-choices)
 now qualify both lists in a correction. New picks and replacements
-have separate counts. Live verification is pending.
+have separate counts. The live Cleric comparison passed.
 Verify changes across advancement and
 recovery separately. Keep overlapping checks separate until resolved.
 
