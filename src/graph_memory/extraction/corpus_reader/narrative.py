@@ -87,6 +87,16 @@ def combat_cue(b):
 
 
 def consequence(b):
+    # These are cues for reading the original claim, never a state transition.
+    if b.record["modality"] in {"alternatives", "decision", "warning", "plan"}:
+        return True
+    if b.record["modality"] == "completed" and words(
+        r"^(?:crafts?|forges?|brews?|carves?|makes?|creates?)", b.verb
+    ) and not words(
+        r"attacks?|checks?|saves?|saving throws?|attempts?|rolls?|moves?|way|sense",
+        b.verb + " " + b.record["target"],
+    ):
+        return True
     return words(
         r"fall|falls|cuts free|ends|abandons?|kill(?:ed|s)?|died|dies|dead|destroys?|severs?|defeats?|unconscious|"
         r"rescues?|saves?|frees?|revives?|injures?|wounds?|discovers?|reveals?|finds?|"
