@@ -493,7 +493,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
 
     # Preserve a long answer from another page beyond the opening excerpt.
     chat.unique = True
-    chat.replacement = "The courier walked all night. " * 60 + "Dawn."
+    chat.replacement = "The courier walked  all night. " * 60 + "Café |5|, then: Dawn."
     prior = chat.post("build")
     assert len(prior["assistant_text"]) > 1200
     chat.vote = "write_document"
@@ -592,7 +592,11 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert "Only user_utterance" not in wires[1]["instructions"]
     fields = wires[1]["text"]["format"]["schema"]["properties"]
     assert "decline" not in fields["operation"]["enum"] and "decline" not in fields["target"]["enum"]
-    document = json.loads(wires[1]["input"][0]["content"])["document"]
+    content = wires[1]["input"][0]["content"]
+    state = json.loads(content)
+    assert content == json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    assert len(content) < len(json.dumps(state, ensure_ascii=False))
+    document = state["document"]
     assert document["title"] == "River" and document["markdown"] == page.markdown
     assert "original" not in fields and {"first_id", "last_id"} <= fields.keys()
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
@@ -600,6 +604,9 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     chat.vote = "undo_document"
     undone = chat.post("play", "Undo that.", previous=changed)
     assert len(wires) == 3 and wires[-1]["text"]["format"]["name"] == "undo_document"
+    for other in (wires[0], wires[-1]):
+        original = other["input"][0]["content"]
+        assert original == json.dumps(json.loads(original), ensure_ascii=False)
     assert wires[-1]["instructions"].startswith("The selected action is undo_document.")
     assert wires[-1]["text"]["format"]["schema"]["properties"]["target"]["enum"] == [
         "previous", "named", "unresolved"]

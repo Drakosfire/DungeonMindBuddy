@@ -65,3 +65,42 @@ def test_no_editor_rejection_on_edit_call(monkeypatch):
     message, effect = asyncio.run(caret.command(Row(submitted_intent=None), None, args, {}, None, action=action))
     assert effect is None and "open editor" in message
     assert steps == [("original", "Build edit rejected", "No matching editor snapshot returned")]
+
+
+@pytest.mark.parametrize("anchored", [True, False])
+def test_edit_request_preserves_unanchored_outline(monkeypatch, anchored):
+    import asyncio
+    import json
+    from generationengine import GenerationClient
+    from apps.live_control_server.services import action_arguments, conversation_caret, conversation_document_edit
+
+    document = dict(title="Café", sections={"section1": "Early  plans"})
+    if anchored:
+        document.update(markdown="Early  plans", anchors={"1": "Early", "2": "plans"})
+    state = dict(user_utterance="Edit this page.", document=document)
+    captured = []
+
+    class Captured(Exception):
+        pass
+
+    async def capture(self, request):
+        captured.append(json.loads(request.user_prompt)[0]["content"])
+        raise Captured
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-only")
+    monkeypatch.setattr(GenerationClient, "generate_structured", capture)
+    schema = conversation_document_edit._schema()
+    if not anchored:
+        schema = conversation_caret.build_schema(schema)
+    with pytest.raises(Captured):
+        asyncio.run(action_arguments.resolve_arguments(
+            Row(trace=None), state, instructions="Edit the supplied page.", schema=schema,
+            name="edit_document", effort="low", validate=None,
+            document_writer=dict(provider="openai", model="gpt-6-luna", api_mode="responses")))
+    original = json.dumps(state, ensure_ascii=False)
+    content, = captured
+    assert json.loads(content) == state
+    if anchored:
+        assert len(content) < len(original)
+    else:
+        assert content == original
