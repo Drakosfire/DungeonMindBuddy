@@ -158,3 +158,13 @@ def test_only_shared_proofs_in_campaign_appear_in_chronology():
     assert stale["sessions"][0]["links"][0]["earlier"] == []
     add("conflict", "A", 2, 0, "new")
     assert project_narrative(claims, (entries,))["unplaced"] == 4
+
+
+def test_highlight_choices_and_completed_construction_without_rewriting_roles():
+    choice = row(0, "presents choices to")
+    choice.record["modality"] = "alternatives"
+    craft = row(1, "makes")
+    strike = row(2, "makes a saving throw")
+    groups = construct([choice, craft, strike])
+    assert [i for g in groups for i in g["highlights"]] == ["id-0", "id-1"]
+    assert choice.record["modality"] == "alternatives"
