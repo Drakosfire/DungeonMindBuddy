@@ -59,3 +59,24 @@ def test_denied():
         assert direction.read(conn, world, authorize_world=allow) is None
         with pytest.raises(PermissionError):
             direction.history(conn, world, authorize_world=deny)
+
+
+def test_build_round_trip(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import creative_direction as api
+
+    world = create_world(name="Round trip").record.world_id
+    monkeypatch.setattr(api, "enforce_native_graph_gm", lambda _: None)
+    app = FastAPI()
+    app.include_router(api.router)
+    path = f"/api/live/worlds/{world}/creative-direction"
+    with TestClient(app) as client:
+        assert client.get(path).json() is None
+        first = dict(expected_revision=0, markdown="The sea sings.", enabled=True)
+        saved = client.post(path, json=first)
+        assert saved.status_code == 200, saved.text
+        assert client.get(path).json() == saved.json()
+        assert client.post(path, json=first).status_code == 409
+        assert client.get(path + "/history").json() == [saved.json()["revision"]]
+        assert client.post(path, json=dict(first, world_id="other")).status_code == 422
