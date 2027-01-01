@@ -7,7 +7,7 @@ import {cell, useSource} from './encounterSources';
 import type {Attack, Combination, Damage, Delivery, RuleSource, Strike, Use} from './ruleRoster';
 import type {Casting} from './AttackCast';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
-import {HitFacts, PostureActions, posture, hitSummary} from './CreaturePosture';
+import {HitFacts, PostureActions, posture, postureRule, hitSummary} from './CreaturePosture';
 import './CreatureSheet.css';
 
 type Actor = {actor:CombatEntity; draft:CombatEncounterDraft; casting?:Casting};
@@ -112,7 +112,7 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
 
 type Question={request:string;decision:{kind:'attack'|'damage';critical?:boolean;average?:number;damage_type?:string;
   pools:{dice:number;sides:number}[]}};
-type Progress={kind:'next';remaining:number;results:{target:string;hit:boolean;hp:number|null}[]};
+type Progress={kind:'next';remaining:number;results:{target:string;hit:boolean;hp:number|null;posture?:string}[]};
 function useOf({actor:_actor,cast:_cast,prior:_prior,finish:_finish,strike:_strike,...use}:Strike):Use{
   return use;
 }
@@ -136,14 +136,18 @@ function Wizard({actor,roster,combination,attack:first,mode:initial,draft,castin
     .filter(e=>e.id!==actor.id&&!e.defeated&&!e.waiting_to_enter&&
     typeof e.hp==='number'&&e.hp>0&&typeof e.max_hp==='number');
   const selected=rows.find(e=>e.id===target);
-  const known=prior.find(u=>u.target===target)?.defense;
+  const earlier=prior.find(u=>u.target===target);
+  const known=earlier?.defense;
+  const choices=combination?.attacks??[attack];
+  const trait=choices.find(a=>a.on_hit)?.on_hit;
+  const provisional=step?.progress.results.find(r=>r.target===target&&r.posture)?.posture;
   const bounds=attack.distances[mode]!;
   const long=far&&bounds.length===2;
-  const down=selected&&posture(draft,selected.id,roster);
+  const down=provisional?postureRule(provisional,roster):selected&&posture(draft,selected.id,roster);
   const near=down?.grant.near;
   const askNear=near!==undefined&&(long?bounds[0]<near&&near<bounds[1]:bounds[0]>near);
   const subject=selected?.rule_actor&&roster?.actors.find(a=>a.definition===selected.rule_actor?.definition)?.subject;
-  const kinds=[...new Set((combination?.attacks??[attack]).flatMap(parts).map(d=>d.kind))];
+  const kinds=[...new Set(choices.flatMap(parts).map(d=>d.kind))];
   const multiple=!!combination||'components' in attack.damage;
   async function send(body:Strike){
     if(lock.current)return;
@@ -182,7 +186,12 @@ function Wizard({actor,roster,combination,attack:first,mode:initial,draft,castin
     {error&&<p role="alert">{error} {last&&<button type="button" disabled={busy} onClick={()=>void send(last)}>Retry</button>}</p>}
     <fieldset disabled={busy} onChange={()=>warn('')}>
       {step&&!ask&&<div role="status">
-        {step.progress.results.map((r,i)=><div key={i}>{i+1} · {combination&&combination.attacks.find(a=>a.key===prior[i]?.child)?.title+' · '}{draft.entities.find(e=>e.id===r.target)?.name} · {r.hit?'Hit':'Miss'}{r.hp!==null?' · '+r.hp+' HP':''}</div>)}
+        {step.progress.results.map((r,i)=>{
+          const child=combination?.attacks.find(a=>a.key===prior[i]?.child);
+          const label=postureRule(r.posture,roster)?.grant.label;
+          return <div key={i}>{i+1} · {child&&child.title+' · '}{draft.entities.find(e=>e.id===r.target)?.name}
+            {r.hit?' · Hit':' · Miss'}{r.hp!==null?' · '+r.hp+' HP':''}{label&&' · '+label}</div>;
+        })}
         <button type="button" className="item-step" onClick={()=>void send({...step.body,finish:true})}>Finish after {prior.length}</button>
       </div>}
       {ask?<form key={ask.request} onSubmit={e=>{
@@ -202,7 +211,7 @@ function Wizard({actor,roster,combination,attack:first,mode:initial,draft,castin
         if(selected)void send({actor:actor.id,target,strike:combination?.key??attack.key,
           ...(combination?{child:attack.key}:{}),mode,cast:step?.body.cast??crypto.randomUUID(),
           ...(prior.length?{prior}:{}),
-          ...(data.has('property')?{property_value:String(data.get('property')),immune:data.get('immune')==='yes'}:{}),
+          ...(earlier?.property_value?{property_value:earlier.property_value,immune:earlier.immune}:data.has('property')?{property_value:String(data.get('property')),immune:data.get('immune')==='yes'}:{}),
           ...(askNear?{close:data.get('close')==='yes'}:{}),
           long_range:long,defense:known??defense,roll:String(data.get('roll')),answers:[]});
       }}>
@@ -220,7 +229,7 @@ function Wizard({actor,roster,combination,attack:first,mode:initial,draft,castin
             onClick={()=>{changeMode(m);setFar(false);warn('');}}>{m} · {distance(attack,m)}</button>)}
         </div>}
         {bounds.length===2&&<label key={attack.key}><input type="checkbox" name="far" checked={long} onChange={e=>setFar(e.target.checked)}/>Long range (over {bounds[0]} ft)</label>}
-        {selected&&<HitFacts key={JSON.stringify([target,mode,attack.key])} rule={attack.on_hit}
+        {selected&&<HitFacts key={JSON.stringify([target,mode,attack.key])} rule={earlier?undefined:trait}
           askNear={askNear} near={near} subject={subject??undefined} bound={!!selected.rule_actor}/>}
         <details><summary>Roll and {kinds.join(' / ')} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
