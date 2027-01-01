@@ -829,8 +829,13 @@ def test_saved_rules_creature_survives_edits_but_cannot_be_rebound(client):
 @pytest.mark.parametrize("repeated", [False, True])
 def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeated):
     import os
+    import shutil
     if repeated and not os.getenv("BUDDY_ATTACK_WORKER"):
-        pytest.skip("requires installed worker")
+        # app-db isolates the environment, preserving the tool search path.
+        binary = shutil.which("buddy-attacks")
+        if not binary:
+            pytest.skip("requires installed worker")
+        monkeypatch.setenv("BUDDY_ATTACK_WORKER", binary)
     from uuid import uuid4
     from apps.live_control_server.routes import players
     from apps.live_control_server.services import creature_actions as service
