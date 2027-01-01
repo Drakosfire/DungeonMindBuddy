@@ -538,7 +538,10 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
         return dict(
             instance=q["instance"],
             recipient=dict(
-                actor=q["actor"], source=q["source"], evidence=c.reference.evidence
+                actor=q["actor"],
+                source=q["source"],
+                evidence=c.reference.evidence,
+                decision="unrestricted",
             ),
             capacity=dict(
                 decision="available",
@@ -593,6 +596,22 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
 
     monkeypatch.setattr(attack_worker, "ask", reply)
     assert read()["check"] == dict(outcome="begin", reason="begin")
+    for field, value in (
+        ("capacity", "unknown"),
+        ("recipient", "excluded"),
+        ("recipient", None),
+    ):
+
+        def inconsistent(data):
+            result = reply(data)
+            result["snapshot"][field]["decision"] = value
+            return result
+
+        monkeypatch.setattr(attack_worker, "ask", inconsistent)
+        with pytest.raises(HTTPException) as invalid:
+            read()
+        assert invalid.value.status_code == 503
+
     for bad in (
         dict(interval="stale"),
         dict(snapshot={}),
@@ -605,6 +624,29 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
         with pytest.raises(HTTPException) as invalid:
             read()
         assert invalid.value.status_code == 503
+    active = verified.model_copy(
+        update=dict(
+            active=[ref["instance"]],
+            check=service.active_items.intervals.Check.model_validate(_active()),
+        )
+    )
+    request = request.model_copy(update=dict(item_check=active))
+
+    def false_death(data):
+        response = ask(dict(instance_limits=data["instance_lifecycle"]["snapshot"]))
+        response["capacity"].update(decision="already_active", occupied=1, copies=1)
+        return dict(
+            snapshot=response,
+            decision="end",
+            reason="death",
+            interval=None,
+            rule="magic_item_attunement_ending_partial",
+        )
+
+    monkeypatch.setattr(attack_worker, "ask", false_death)
+    with pytest.raises(HTTPException) as invalid:
+        read()
+    assert invalid.value.status_code == 503
     monkeypatch.setattr(
         attack_worker, "ask", lambda *_: pytest.fail("stale turn reached worker")
     )

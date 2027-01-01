@@ -81,6 +81,52 @@ _PAIRS = {
 }
 
 
+def _supported(answer, check, decision, reason):
+    """Require corresponding observations and embedded witnesses, never compute thresholds."""
+    if not isinstance(answer, dict):
+        return False
+    recipient, capacity = answer.get("recipient"), answer.get("capacity")
+    if not isinstance(recipient, dict) or not isinstance(capacity, dict):
+        return False
+    who = recipient.get("decision")
+    if who not in ("unrestricted", "applies", "excluded", "unknown"):
+        return False
+    if reason == "death":
+        return check.dead is True
+    if reason == "prerequisite":
+        return who == "excluded"
+    if reason == "separation":
+        return check.separation is not None
+    if decision not in ("begin", "retain", "end"):
+        return True
+    if (
+        check.dead is not False
+        or not check.no_replacement
+        or who not in ("unrestricted", "applies")
+    ):
+        return False
+    if decision != "begin" and check.separation is None:
+        return False
+    if decision == "retain":
+        return True
+    rest = check.rest
+    if (
+        not rest
+        or rest.interruptions != []
+        or rest.qualifying_activity is not True
+        or rest.minutes is None
+        or rest.start_points is None
+    ):
+        return False
+    if reason == "release":
+        return check.blocked is False
+    return (
+        capacity.get("decision") == "available"
+        and rest.contact is True
+        and rest.used_for_inspection is False
+    )
+
+
 def evaluate(check, snapshot, view):
     policy = _policy()
     intent = check.intent
@@ -135,8 +181,7 @@ def evaluate(check, snapshot, view):
         reason not in allowed
         or result["interval"] != interval
         or result["rule"] != policy["sources"].get(source)
-        or (decision == "begin" or reason == "release")
-        and interval is None
+        or not _supported(result["snapshot"], check, decision, reason)
     ):
         raise error
     return result["snapshot"], dict(outcome=decision, reason=reason)
