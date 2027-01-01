@@ -74,6 +74,13 @@ item choices, allow the response buttons to wrap and announce the
 result in place. Closing clears this temporary comparison. A slot
 check never saves or activates an item.
 
+Keep the optional rest or bond check collapsed below that answer.
+Use the same native summary on both sheets. Activation leaves focus
+on the summary. Wrap the fields within the card at docked widths.
+Show what the GM confirms before submitting and announce the result
+below the button. Changing the selection or closing the disclosure
+discards the observations. A rest check never advances the clock.
+
 For a verified sheet attack, show its printed total and compatible ammunition
 inside the existing item disclosure. Keep the action with the item and wrap
 on narrow screens. Off turn, show when the action becomes available.
