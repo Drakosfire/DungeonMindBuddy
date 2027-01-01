@@ -1,6 +1,6 @@
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
 import type {Section} from "./storyEdits";
-import {useMemo,useState} from "react";
+import {Fragment,useMemo,useState} from "react";
 import type {NativeGraph} from "./nativeGraphDemoApi";
 import type {Paths,Chapter,Segment} from "./graphPaths";
 import "./Story.css";
@@ -97,14 +97,18 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
     const labels=unique(g.members.map(id=>s.positions[id].scene));
     const actors=participants([...g.actions,...g.members]);
     const hot=g.highlights.filter(id=>!g.actions.includes(id));
-    const preview=g.activity==="confrontation" && g.actions.length ? g.actions.at(-1) : hot.at(-1)??g.highlights.at(-1);
+    const decisions=g.highlights.filter(id=>["alternatives","decision","plan"].includes(claims.get(id)?.modality??""));
+    const preview=g.activity==="confrontation" && g.actions.length ? g.actions.at(-1) : decisions.at(-1)??hot.at(-1)??g.highlights.at(-1);
+    const warning=g.highlights.filter(id=>claims.get(id)?.modality==="warning").at(-1);
+    const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
+    const more=g.highlights.filter(id=>!pinned.includes(id));
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
-    return <details key={g.id} className="story-segment" open={g.members.includes(target)||undefined}>
+    return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
       <summary>
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {preview && <span className="story-preview">{names.get(preview)}</span>}
+        {pinned.map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
@@ -112,7 +116,16 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
       {adjacent(s,g)}
       {sequence(g)}
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
-    </details>;
+    </details>
+    {more.length>0 && <details className="story-developments">
+      <summary>{count(more.length,"more highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
+      <ol>{more.map(id=><li key={id}>
+        <small>{unique([claims.get(id)?.standing??"",claims.get(id)?.modality??"",claims.get(id)?.predicate??""]).join(" · ")}</small>
+        <p>{names.get(id)}</p>
+        <div className="story-tools"><button onClick={()=>inspect(id)}>Inspect evidence ↗</button></div>
+      </li>)}</ol>
+    </details>}
+    </Fragment>;
   }
   const edits=useSceneEdits(current,scope);
   const sections=edits.sections.filter(g=>visible(current,g))??[];
