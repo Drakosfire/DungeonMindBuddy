@@ -144,7 +144,13 @@ def test_direction_draft(monkeypatch):
     wires = []
     output = dict(reply="Try this.", draft="Let weather speak.")
 
+    discard = False
+
     def respond(request):
+        if discard:
+            with checked_unit_of_work() as conn:
+                conn.execute("UPDATE content.work_object SET status='discarded' WHERE work_object_id=%s",
+                             (page.page.work_object_id,))
         wire = json.loads(request.content)
         wires.append(wire)
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1,
@@ -165,6 +171,7 @@ def test_direction_draft(monkeypatch):
         assert client.post(draft.replace(world, other), json=dict(example=example)).status_code == 409
         for update in [dict(revision=999), dict(excerpt="imagined")]:
             assert client.post(draft, json=dict(example=example | update)).status_code == 409
+        assert client.post(draft.replace(world, "missing"), json=dict(question="Hi")).status_code == 404
         assert not wires
         response = client.post(draft, json=dict(example=example, answers=dict(mood="warm")))
         assert response.headers["cache-control"] == "no-store"
@@ -183,3 +190,9 @@ def test_direction_draft(monkeypatch):
         output.update(reply="")
         assert client.post(draft, json=question).json()["result"] is None
         assert client.get(path).json() is None and len(wires) == 3
+        discard = True
+        output.update(reply="Stale")
+        assert client.post(draft, json=dict(example=example)).status_code == 409
+        assert len(wires) == 4
+        assert client.post(draft, json=dict(example=example)).status_code == 409
+        assert len(wires) == 4

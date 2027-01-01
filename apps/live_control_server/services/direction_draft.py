@@ -7,7 +7,8 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from application_state.content import pages
+from application_state.content import pages, repository
+from application_state.unit_of_work import checked_unit_of_work
 from application_state.errors import ApplicationStateError
 from .action_arguments import resolve_arguments
 from .provider_transcript import capture_calls, operation_trace
@@ -88,22 +89,27 @@ def _excerpt(world_id, example):
         snapshot = pages.snapshot_page(str(example.document_id), world_id=world_id)
     except ApplicationStateError:
         raise HTTPException(409, "Reopen the example page before using it.") from None
-    if (snapshot.page.object_revision != example.revision or not snapshot.committed_revision
+    if (snapshot.page.status != 'active' or snapshot.page.object_revision != example.revision or not snapshot.committed_revision
             or not example.excerpt.strip() or example.excerpt not in snapshot.committed_revision.markdown):
         raise HTTPException(409, "The example changed. Select a saved passage again.")
     return example.excerpt
 
 
 def prepare(world_id, body, authorize):
-    authorize(world_id)
-    state = body.model_dump(exclude={"example"}, exclude_none=True)
-    if body.example:
-        state["selected_style_example"] = _excerpt(world_id, body.example)
-
     def recheck():
         authorize(world_id)
         if body.example:
-            _excerpt(world_id, body.example)
+            return _excerpt(world_id, body.example)
+        try:
+            with checked_unit_of_work() as conn:
+                repository.require_inventory_world(conn, world_id)
+        except ApplicationStateError:
+            raise HTTPException(404, "World unavailable.") from None
+
+    example = recheck()
+    state = body.model_dump(exclude={"example"}, exclude_none=True)
+    if example:
+        state["selected_style_example"] = example
 
     action = SimpleNamespace(renew=recheck, trace=None, observe=None, calls=[])
     with capture_calls() as calls:
