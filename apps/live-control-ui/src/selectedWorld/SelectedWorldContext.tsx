@@ -215,11 +215,24 @@ function useManagedWorldSelection(
     if (!selection.explicit && !selection.documentId && !selection.runId && !selection.extractionRunId) return;
     const catalogRequest = new AbortController();
     let cancelled = false;
+    const accessGeneration = hosted ? getNativeGraphAccessGeneration() : null;
+    const readHostedEntry = async <T,>(read: () => Promise<T>): Promise<T> => {
+      try {
+        return await read();
+      } catch (error) {
+        // A successful response can still lose its body. Retry only the failed
+        // entry read while this selection and its signed-in account are current.
+        if (!(error instanceof TypeError) || catalogRequest.signal.aborted
+          || accessGeneration !== getNativeGraphAccessGeneration()) throw error;
+        return read();
+      }
+    };
     const lookupWorld=async (id:string)=>{
       try {
         const initial = retryGeneration === 0 && initialHostedWorld?.world_id === id
           ? initialHostedWorld : undefined;
-        const record = hosted ? initial ?? await getHostedWorldContainer(id, catalogRequest.signal)
+        const record = hosted
+          ? initial ?? await readHostedEntry(() => getHostedWorldContainer(id, catalogRequest.signal))
           : (await listWorldContainers(catalogRequest.signal)).records.find(item => item.world_id === id);
         if (!record) throw new Error(`Unknown managed World: ${id}`);
         // A mismatched response revokes the old receipt immediately, even
@@ -243,7 +256,8 @@ function useManagedWorldSelection(
         }
         const readDocument = async (documentId: string) => {
           if (coldBuildPage) {
-            const snapshot = await getWorkspaceDocumentSnapshot(documentId, catalogRequest.signal);
+            const snapshot = await readHostedEntry(() =>
+              getWorkspaceDocumentSnapshot(documentId, catalogRequest.signal));
             const record = snapshot.record;
             if (snapshot.schema_version !== "dmb_workspace_document_snapshot_v1"
               || record?.schema_version !== "dmb_workspace_document_record_v1"
@@ -254,7 +268,7 @@ function useManagedWorldSelection(
           }
           if (!hostedPlanDocument) return { record: await getWorkspaceDocumentAny(documentId) };
           // The hosted Plan read uses the snapshot route's exact ownership policy.
-          const snapshot = await getWorldOwnedPlanSnapshot(documentId);
+          const snapshot = await readHostedEntry(() => getWorldOwnedPlanSnapshot(documentId, catalogRequest.signal));
           const record = snapshot.record;
           if (snapshot.schema_version !== "dmb_workspace_document_snapshot_v2"
             || record?.schema_version !== "dmb_world_owned_plan_record_v2"
