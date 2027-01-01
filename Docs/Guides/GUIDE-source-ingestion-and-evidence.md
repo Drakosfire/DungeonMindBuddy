@@ -479,3 +479,19 @@ change related roles, establish World references or grant access. Use the
 existing reviewed decision path for confirmation. Never send these internal
 indexes directly to clients. For offline projection pass the same document
 to (campaign, session) mapping via `recaps`. Omission yields no suggestions.
+
+## Narrative reading groups
+
+[The recap constructor](../../src/graph_memory/extraction/corpus_reader/narrative.py)
+organizes an already authorized single-document collection of event records.
+The caller supplies stable claim IDs and numeric extraction positions. Reference
+statements and historical links retain their own evidence outside the action
+sequence. Recompute on every change to admitted membership. A group key covers
+its ordered claim IDs. Scope any persisted customization to its owner, world
+and source, and revalidate the underlying evidence separately.
+
+These are provisional reading aids. Activity tags, action cues and highlights
+are lexical approximations. Always show original statements, qualifications and
+evidence. Neither a shared scene nor an attack cue establishes identity,
+allegiance, injury, custody or a change to World state. Preserve the distinction
+between source passage order and the extracted sequence.
