@@ -10013,6 +10013,7 @@ def test_direction_owner(hosted, monkeypatch):
     assert hosted.client.request("GET", other + "/history").status_code == 403
     body = dict(expected_revision=0, markdown="personal", enabled=True)
     assert hosted.client.request("POST", other, json=body).status_code == 403
+    assert hosted.client.request("POST", other + "/draft", json={"question": "Help"}).status_code == 403
     assert calls == ["managed"]
 
 
