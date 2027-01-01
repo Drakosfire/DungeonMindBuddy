@@ -668,10 +668,11 @@ export function createManagedNativeGraphApi(
       }
       return body.matches;
     },
-    async readGraph(signal) {
+    async readGraph(signal, requestOptions) {
+      const currentRequested = !requestOptions?.exact;
       const startedGeneration = generation;
       const readSequence = ++graphReadSequence;
-      const entry = options.projectionReuse?.entry;
+      const entry = currentRequested ? options.projectionReuse?.entry : undefined;
       const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
       let reply: Awaited<ReturnType<typeof send>>;
       try {
@@ -683,6 +684,7 @@ export function createManagedNativeGraphApi(
             ...graphTimingHeaders,
             "X-Buddy-Graph-Projection": retained?.validator ?? "1",
             "X-Buddy-Graph-Display": "1",
+            ...(currentRequested ? { "X-Buddy-Graph-Current": "1" } : {}),
             ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
           },
           body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
@@ -699,10 +701,16 @@ export function createManagedNativeGraphApi(
       if (!response.ok) return throwManagedResponseError(response, body);
 
       const validator = headers?.get("X-Buddy-Graph-Projection");
-      const compact = response.status !== 204 && isRecord(body) && body.schema === "dmb_native_graph_explorer_compact_v1";
+      const current = currentRequested && (
+        response.status === 204
+          ? typeof retained?.envelope.graph.display_revision === "string"
+          : isRecord(body) && body.schema === "dmb_native_graph_current_display_v1"
+      );
+      const compact = response.status !== 204 && (current
+        || (isRecord(body) && body.schema === "dmb_native_graph_explorer_compact_v1"));
       const envelope = response.status === 204
         ? retained && validator === retained.validator ? retained.envelope : null
-        : graphEnvelope(compact ? { ...body, schema: "dmb_native_graph_explorer_v1" } : body, managedWorldId);
+        : graphEnvelope(compact && isRecord(body) ? { ...body, schema: "dmb_native_graph_explorer_v1" } : body, managedWorldId);
       if (!envelope) throw invalidManagedGraph("The managed graph response did not match the selected World.");
       const receivedBinding = bindingFromEnvelope(envelope);
       if (binding && !sameBinding(binding, receivedBinding)) {
@@ -712,14 +720,14 @@ export function createManagedNativeGraphApi(
       if (readSequence < installedGraphReadSequence && lastSnapshot) return lastSnapshot;
       // Only the snapshot already accepted and frozen by this client can skip shape validation.
       const graph = response.status === 204 && envelope.graph === lastSnapshot ? lastSnapshot
-        : compact ? readCompactNativeGraph(envelope.graph) : readNativeGraph(envelope.graph);
+        : compact ? readCompactNativeGraph(envelope.graph, current) : readNativeGraph(envelope.graph, current);
       if (!graph) throw invalidManagedGraph("The managed graph response did not match the selected World.");
       binding = receivedBinding;
       const snapshot = registerSnapshot(graph, startedGeneration, true);
       installedGraphReadSequence = readSequence;
       display = openDisplay(snapshot, headers?.get("X-Buddy-Graph-Display"), display);
 
-      if (options.projectionReuse) {
+      if (currentRequested && options.projectionReuse) {
         const proof = headers?.get(REVALIDATION_HEADER);
         options.projectionReuse.entry = validator && /^[a-f0-9]{64}$/.test(validator) ? {
           validator,
