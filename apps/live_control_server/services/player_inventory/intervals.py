@@ -147,6 +147,16 @@ def _supported(answer, check, decision, reason):
     )
 
 
+def supported(answer, check, decision, reason, active):
+    intent = check.intent
+    allowed = _PAIRS[intent].get(decision, set())
+    if decision == "end" and active:
+        allowed = {"death", "prerequisite", "separation"}
+        if intent == "release":
+            allowed.add("release")
+    return reason in allowed and _supported(answer, check, decision, reason)
+
+
 def evaluate(check, snapshot, view):
     policy = _policy()
     intent = check.intent
@@ -189,19 +199,13 @@ def evaluate(check, snapshot, view):
     decision, reason = result["decision"], result["reason"]
     if not isinstance(decision, str) or not isinstance(reason, str):
         raise error
-    allowed = _PAIRS[intent].get(decision, set())
-    if decision == "end" and active:
-        allowed = {"death", "prerequisite", "separation"}
-        if intent == "release":
-            allowed.add("release")
     source = (
         "terminate" if reason in {"death", "prerequisite", "separation"} else reason
     )
     if (
-        reason not in allowed
-        or result["interval"] != interval
+        result["interval"] != interval
         or result["rule"] != policy["sources"].get(source)
-        or not _supported(result["snapshot"], check, decision, reason)
+        or not supported(result["snapshot"], check, decision, reason, active)
     ):
         raise error
     return result["snapshot"], dict(outcome=decision, reason=reason)

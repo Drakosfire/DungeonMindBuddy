@@ -108,6 +108,8 @@ def dated(monkeypatch):
                 session=at,
                 pins=bond_history.copies(inv["items"]),
                 request=packet,
+                recipient="unrestricted",
+                capacity="already_active" if release else "available",
                 result=dict(outcome="end", reason="release")
                 if release
                 else dict(outcome="begin", reason="begin"),
@@ -171,14 +173,26 @@ def test_both_readers_observe_the_same_cutoff_without_changing_custody(dated):
         "partial",
         "wrong campaign",
         "bad undo",
+        "no rest",
+        "false death",
+        "bad reason",
+        "wrong capacity",
     ],
 )
 def test_withhold_a_stale_list_in_both_readers(dated, change):
     d = dated
-    row = d.event()
+    row = d.event(release=change == "false death")
     d.journal.append(row)
     event = row["bond_event"]
-    if change == "actor":
+    if change == "no rest":
+        event["request"]["check"]["rest"] = None
+    elif change == "false death":
+        event["result"]["reason"] = "death"
+    elif change == "bad reason":
+        event["result"]["reason"] = "other"
+    elif change == "wrong capacity":
+        event["capacity"] = "already_active"
+    elif change == "actor":
         event["actor"] = "a" * 64
     elif change == "transfer":
         d.rows.append(assertion("give", "next", "holds", "i", 8, "a"))

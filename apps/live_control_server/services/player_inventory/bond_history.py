@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import active_items, references
+from . import active_items, intervals, references
 
 
 class _Record(BaseModel):
@@ -23,6 +23,8 @@ class Decision(_Record):
     pins: dict[active_items.Token, active_items.Token]
     request: active_items.Observation
     result: Result
+    recipient: Literal["unrestricted", "applies", "excluded", "unknown"]
+    capacity: Literal["available", "already_active"]
 
 
 class Undo(_Record):
@@ -113,6 +115,17 @@ def recorded(scope, version, saved, items, rows, campaign, through, relation="en
             or len(before) != len(req.active)
             or req.check is None
             or set(event.pins) != before | {focus}
+            or (event.capacity == "already_active") != (focus in before)
+            or not intervals.supported(
+                dict(
+                    recipient=dict(decision=event.recipient),
+                    capacity=dict(decision=event.capacity),
+                ),
+                req.check,
+                event.result.outcome,
+                event.result.reason,
+                focus in before,
+            )
         ):
             return hold
         current = copies(items)
