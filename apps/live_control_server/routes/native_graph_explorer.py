@@ -97,11 +97,14 @@ class _RetainedProjection:
 class _ConditionalGraph:
     _proofs = OrderedDict()
     _projection_orders = count()
-    _retained_projections: OrderedDict[tuple[str, str, str, str], _RetainedProjection] = OrderedDict()
+    _retained_projections: OrderedDict[tuple[str, ...], _RetainedProjection] = OrderedDict()
     _lock = Lock()
 
-    def __init__(self, principal, world, validator):
+    def __init__(self, principal, world, validator, *, current_display=False):
+        self.current_display = current_display
         self.scope = (principal.subject, principal.auth_method, principal.role, world)
+        if current_display:
+            self.scope = (*self.scope, "current")
         self.validator = validator
         self.retain_projection = isinstance(principal, HostedOwnerGraphPrincipal)
         self.previous_projection: _RetainedProjection | None = None
@@ -127,7 +130,7 @@ class _ConditionalGraph:
         self.display_base = base
         if base is None:
             return False
-        proof = display.projection_proof(base, self.validator)
+        proof = display.projection_proof(base, self.validator, current=self.current_display)
         if proof == self.revalidation:
             return True
         retained = self.matching_retained_projection()
@@ -155,7 +158,7 @@ class _ConditionalGraph:
             return {}
         return {
             "x-buddy-graph-display": self.display_token,
-            "x-buddy-graph-revalidation": display.projection_proof(self.display_base, digest),
+            "x-buddy-graph-revalidation": display.projection_proof(self.display_base, digest, current=self.current_display),
         }
 
     def offer_retained_projection(self):
@@ -258,7 +261,15 @@ def graph(
     response: Response,
 ):
     validator = request.headers.get("x-buddy-graph-projection") if body.compact else None
-    conditional = _ConditionalGraph(principal, body.managed_world_id, validator) if validator else None
+    current_display = (
+        isinstance(principal, HostedOwnerGraphPrincipal)
+        and request.headers.get("x-buddy-graph-display") == "1"
+        and request.headers.get("x-buddy-graph-current") == "1"
+    )
+    conditional = (
+        _ConditionalGraph(principal, body.managed_world_id, validator, current_display=current_display)
+        if validator else None
+    )
     if conditional is not None:
         conditional.display_requested = request.headers.get("x-buddy-graph-display") == "1"
         offered_proof = request.headers.get("x-buddy-graph-revalidation", "")

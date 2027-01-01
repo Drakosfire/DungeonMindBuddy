@@ -63,9 +63,13 @@ function guestNodePosition(
   return low;
 }
 
+export function isOptimisticGraph(graph: NativeGraph | null): boolean {
+  return graph?.graph_sha256 === null && graph.display_revision === undefined;
+}
+
 function appendDisplay(graph: NativeGraph, revisionId: string, node?: NativeGraphNode, edge?: NativeGraphEdge): NativeGraph {
   return {
-    ...graph, revision_id: revisionId, graph_sha256: null,
+    ...graph, revision_id: revisionId, graph_sha256: null, display_revision: undefined,
     nodes: node ? insertNode(graph.nodes, node) : graph.nodes,
     edges: edge ? insert(graph.edges, edge, other => compareText(other.id, edge.id)) : graph.edges,
   };

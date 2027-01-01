@@ -421,10 +421,10 @@ def _project_graph(
             all_assertion_ids.add(assertion_id)
             if predicate == "dnd5e:name" and value.kind == "literal":
                 if isinstance(value.value, str):
-                    names[subject].append(row)
+                    names[subject].append((assertion_id, value.value))
             elif predicate == "dnd5e:classification" and value.kind == "term_ref":
                 if isinstance(value.term, str):
-                    classifications[subject].append(row)
+                    classifications[subject].append((assertion_id, value.term))
             elif value.kind == "entity_ref":
                 target = value.entity_id
                 if (
@@ -443,97 +443,10 @@ def _project_graph(
                     )
                     represented_assertion_ids.add(assertion_id)
 
-        nodes: list[dict[str, Any]] = []
-        reason_codes: set[str] = set()
-        limitations: set[str] = {
-            "Native rename and deletion are unavailable in the current WorldKeeper operation contract."
-        }
-        capabilities = _profile_capabilities(profile)
-        if "event" not in capabilities["object_kinds"]:
-            limitations.add(
-                "Event creation is unavailable because the selected native descriptor does not declare an event classification."
-            )
-        for entity_id in entity_ids:
-            name_rows = names.get(entity_id, ())
-            class_rows = classifications.get(entity_id, ())
-            entity_names = {row.value.value for row in name_rows}
-            entity_terms = {row.value.term for row in class_rows}
-            name = _display_name(entity_id, entity_names)
-            if len(entity_names) == 1:
-                represented_assertion_ids.update(row.assertion_id for row in name_rows)
-            elif not entity_names:
-                reason_codes.add("entity_name_missing")
-            else:
-                reason_codes.add("entity_name_conflict")
-            if len(entity_terms) == 1:
-                represented_assertion_ids.update(row.assertion_id for row in class_rows)
-            elif len(entity_terms) > 1:
-                reason_codes.add("entity_classification_ambiguous")
-            nodes.append(
-                {
-                    "id": entity_id,
-                    "name": name,
-                    "kind": _node_kind(entity_terms),
-                    # Presentation only: retain the exact distinct admitted values
-                    # from this same pinned catalogue, without identity inference.
-                    "presentation": {
-                        "recorded_names": sorted(entity_names),
-                        "classification_terms": sorted(entity_terms),
-                    },
-                }
-            )
-        omitted_assertions = len(all_assertion_ids) - len(represented_assertion_ids)
-        if omitted_assertions:
-            reason_codes.add("non_graph_assertions")
-            limitations.add(
-                "Some admitted native assertions are not displayed by the current node-and-edge canvas."
-            )
-        if "entity_name_missing" in reason_codes:
-            limitations.add(
-                "Some native objects have no admitted name assertion; stable identity remains visible."
-            )
-        if "entity_name_conflict" in reason_codes:
-            limitations.add(
-                "Some native objects have multiple admitted names; the canvas does not choose one as authoritative."
-            )
-        if "entity_classification_ambiguous" in reason_codes:
-            limitations.add(
-                "Some native objects have multiple admitted classifications; they are shown as generic objects."
-            )
-        projection_complete = complete and not omitted_assertions and not reason_codes
-        graph = {
-            "world_id": native_world_id,
-            "revision_id": revision_id,
-            "graph_sha256": digest,
-            "nodes": sorted(
-                nodes, key=lambda item: (item["name"].casefold(), item["id"])
-            ),
-            "edges": sorted(edge_rows, key=lambda item: item["id"]),
-            "storage": "postgres",
-            "capabilities": capabilities,
-            "limitations": sorted(limitations),
-            "completeness": {
-                "status": "complete" if projection_complete else "partial",
-                "listed_entities": len(nodes),
-                "omitted_entities": 0,
-                "unexamined_entities": 0,
-                "listed_assertions": len(represented_assertion_ids),
-                "omitted_assertions": omitted_assertions,
-                "unexamined_assertions": 0 if complete else len(all_assertion_ids),
-                "reasons": sorted(
-                    reason_codes | (set() if complete else {"core_listing_incomplete"})
-                ),
-            },
-        }
-        # Measure the full projection before compaction. Key order affects
-        # receipt digests, but not the length of this UTF-8 JSON payload.
-        if len(to_json(graph)) > MAX_GRAPH_RESPONSE_BYTES:
-            raise NativeGraphExplorerError(
-                "native_graph_response_limit",
-                "The selected World graph is too large for one safe explorer response.",
-                413,
-            )
-        return graph
+        return _render_graph(
+            native_world_id, revision_id, digest, complete, profile, entity_ids,
+            names, classifications, edge_rows, len(all_assertion_ids), represented_assertion_ids,
+        )
     except NativeGraphExplorerError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -543,6 +456,105 @@ def _project_graph(
             503,
         ) from None
 
+
+
+def _render_graph(
+    native_world_id, revision_id, digest, complete, profile, entity_ids,
+    names, classifications, edge_rows, assertion_count, represented_assertion_ids,
+) -> dict[str, Any]:
+    nodes: list[dict[str, Any]] = []
+    reason_codes: set[str] = set()
+    limitations: set[str] = {
+        "Native rename and deletion are unavailable in the current WorldKeeper operation contract."
+    }
+    capabilities = _profile_capabilities(profile)
+    if "event" not in capabilities["object_kinds"]:
+        limitations.add(
+            "Event creation is unavailable because the selected native descriptor does not declare an event classification."
+        )
+    for entity_id in entity_ids:
+        name_rows = names.get(entity_id, ())
+        class_rows = classifications.get(entity_id, ())
+        entity_names = {value for _, value in name_rows}
+        entity_terms = {value for _, value in class_rows}
+        name = _display_name(entity_id, entity_names)
+        if len(entity_names) == 1:
+            represented_assertion_ids.update(claim_id for claim_id, _ in name_rows)
+        elif not entity_names:
+            reason_codes.add("entity_name_missing")
+        else:
+            reason_codes.add("entity_name_conflict")
+        if len(entity_terms) == 1:
+            represented_assertion_ids.update(claim_id for claim_id, _ in class_rows)
+        elif len(entity_terms) > 1:
+            reason_codes.add("entity_classification_ambiguous")
+        nodes.append(
+            {
+                "id": entity_id,
+                "name": name,
+                "kind": _node_kind(entity_terms),
+                # Presentation only: retain the exact distinct admitted values
+                # from this same pinned catalogue, without identity inference.
+                "presentation": {
+                    "recorded_names": sorted(entity_names),
+                    "classification_terms": sorted(entity_terms),
+                },
+            }
+        )
+    omitted_assertions = assertion_count - len(represented_assertion_ids)
+    if omitted_assertions:
+        reason_codes.add("non_graph_assertions")
+        limitations.add(
+            "Some admitted native assertions are not displayed by the current node-and-edge canvas."
+        )
+    if "entity_name_missing" in reason_codes:
+        limitations.add(
+            "Some native objects have no admitted name assertion; stable identity remains visible."
+        )
+    if "entity_name_conflict" in reason_codes:
+        limitations.add(
+            "Some native objects have multiple admitted names; the canvas does not choose one as authoritative."
+        )
+    if "entity_classification_ambiguous" in reason_codes:
+        limitations.add(
+            "Some native objects have multiple admitted classifications; they are shown as generic objects."
+        )
+    projection_complete = complete and not omitted_assertions and not reason_codes
+    graph = {
+        "world_id": native_world_id,
+        "revision_id": revision_id,
+        "graph_sha256": digest,
+        "nodes": sorted(
+            nodes, key=lambda item: (item["name"].casefold(), item["id"])
+        ),
+        "edges": sorted(edge_rows, key=lambda item: item["id"]),
+        "storage": "postgres",
+        "capabilities": capabilities,
+        "limitations": sorted(limitations),
+        "completeness": {
+            "status": "complete" if projection_complete else "partial",
+            "listed_entities": len(nodes),
+            "omitted_entities": 0,
+            "unexamined_entities": 0,
+            "listed_assertions": len(represented_assertion_ids),
+            "omitted_assertions": omitted_assertions,
+            "unexamined_assertions": 0 if complete else assertion_count,
+            "reasons": sorted(
+                reason_codes | (set() if complete else {"core_listing_incomplete"})
+            ),
+        },
+    }
+    if digest is None:
+        graph["display_revision"] = revision_id
+    # Measure the full projection before compaction. Key order affects
+    # receipt digests, but not the length of this UTF-8 JSON payload.
+    if len(to_json(graph)) > MAX_GRAPH_RESPONSE_BYTES:
+        raise NativeGraphExplorerError(
+            "native_graph_response_limit",
+            "The selected World graph is too large for one safe explorer response.",
+            413,
+        )
+    return graph
 
 def incomplete_identity_lookup(graph: dict[str, Any]) -> bool:
     """A truncated listing can hide namesakes. Omitted non-graph facts cannot."""
@@ -947,6 +959,82 @@ def find_objects(
         _assert_binding(bound, principal, authorize_after_read=True)
 
 
+
+def _current_record_display(bound, principal, conditional, mark):
+    from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres.record_display import read_visible_record_display
+
+    from . import native_graph_record_admission as admission
+
+    if conditional.admitted_support is None:
+        return None
+    context = admission.record_name_scope(bound, principal)
+    if context is None:
+        return None
+
+    def authorize(_conn, request):
+        _assert_binding(bound, principal, authorize_after_read=True)
+        return request == context.projection
+
+    try:
+        result = read_visible_record_display(
+            context.database,
+            name_predicate="dnd5e:name",
+            classification_predicate="dnd5e:classification",
+            request=context.projection,
+            domain_contract=context.domain,
+            semantic_profile=context.profile,
+            domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=authorize,
+        )
+    except KnowledgeStaleParentRevisionError as exc:
+        raise NativeGraphExplorerError(
+            "stale_revision", "The Graph changed while opening. Try again.", 409,
+        ) from exc
+    if mark:
+        mark("current_record_display")
+    head = context.head
+    names = defaultdict(list)
+    classifications = defaultdict(list)
+    for label in result.names:
+        names[label.entity_id].append((label.assertion_id, label.value))
+    for label in result.classifications:
+        classifications[label.entity_id].append((label.assertion_id, label.value))
+    edges = [
+        {"id": row.assertion_id, "source_id": row.source_id, "target_id": row.target_id,
+         "predicate": _edge_label(row.predicate)}
+        for row in result.relationships
+    ]
+    projected = _render_graph(
+        head.space_id, head.revision_id, None, True, context.profile, result.entity_ids,
+        names, classifications, edges, result.admitted_assertion_count,
+        {edge["id"] for edge in edges},
+    )
+    envelope = _compact_graph_envelope({
+        "schema": "dmb_native_graph_explorer_v1",
+        "managed_world_id": bound["managed_world_id"],
+        "native_world_id": bound["native_world_id"],
+        "binding_version": bound["binding_version"],
+        "graph": projected,
+    })
+    envelope["schema"] = "dmb_native_graph_current_display_v1"
+    if (
+        result.head != head
+        or admission._active_head(context.database, bound, principal) != head
+        or _assert_binding(bound, principal, authorize_after_read=True, include_graph_support=True)
+        != conditional.admitted_support
+    ):
+        raise NativeGraphExplorerError("stale_revision", "The Graph changed while opening. Try again.", 409)
+    conditional.display_base = display.current_base(principal, bound, head, conditional.admitted_support)
+    conditional.finish_display(conditional.admitted_support)
+    proof = result.provenance
+    conditional.capture(None, native.GraphProvenanceProof(proof.artifact_ids, proof.revision_ids, proof.fingerprint))
+    if mark:
+        mark("projection")
+    return envelope
+
 def create_context(
     request: NativeGraphExplorerWorldRequest, principal: NativeGraphPrincipal,
 ) -> dict[str, Any]:
@@ -1014,6 +1102,10 @@ def graph(
         if mark:
             mark(phase)
         return None
+    if request.compact and conditional is not None and conditional.current_display:
+        current = _current_record_display(bound, principal, conditional, mark)
+        if current is not None:
+            return current
     return _graph_envelope(
         bound, principal, reuse_graph_proof=True, compact=request.compact,
         authorize_after_binding=True, conditional=conditional, mark=mark, measure=measure,

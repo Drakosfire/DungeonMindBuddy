@@ -3,7 +3,7 @@ import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { graphStartupTimingEnabled, logGraphCanvasWork, markGraphStartup } from "./graphStartupTiming";
-import { advanceGuestDisplay } from "./graphDisplay";
+import { advanceGuestDisplay, isOptimisticGraph } from "./graphDisplay";
 import type {
   LocalObjectId,
   LocalRelationshipId,
@@ -752,7 +752,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     // connected component outside the previous camera, without remounting.
     setCameraFocusResetRequest({
       requestId: cameraFocusRequestIdRef.current,
-      fitView: viewFocusId !== null || graph?.graph_sha256 === null,
+      fitView: viewFocusId !== null || isOptimisticGraph(graph),
     });
     selectionClearRequestIdRef.current += 1;
     setClearSelectionRequest(selectionClearRequestIdRef.current);
@@ -1332,7 +1332,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       }
     // The workspace replaces the client when a conversation edit or Undo
     // settles. Revalidate the display without reopening a verified write.
-    if (graphRef.current?.graph_sha256 === null) {
+    if (isOptimisticGraph(graphRef.current)) {
       // Undo can remove a fact without changing the revision. Do not
       // display the old incremental result while rechecking its visibility.
       graphRef.current = null;
@@ -1949,7 +1949,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         && graphRef.current === graph && !pendingRef.current;
       try {
         setNotice({ kind: "info", text: "Checking the saved revision for export…" });
-        full = await api.readGraph();
+        full = await api.readGraph(undefined, { exact: true });
         if (!current()) return;
         if (full.world_id !== graph.world_id || !full.graph_sha256) throw new Error();
         installServerGraph(full);
