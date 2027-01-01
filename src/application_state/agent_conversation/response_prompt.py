@@ -557,8 +557,10 @@ def instruction_layers(manifest, instructions):
     if not manifest:
         return ()
     parts = manifest["components"]
-    if "\n\n".join(part["text"] for part in parts) != instructions:
-        raise ValueError("Instruction layers differ from the writer request")
+    prefix = "\n\n".join(part["text"] for part in parts)
+    if not instructions.startswith(prefix):
+        # A different composition can still show its exact raw instructions.
+        return ()
     rows = []
     offset = 0
     for part in parts:
@@ -570,4 +572,8 @@ def instruction_layers(manifest, instructions):
         end = offset + len(text.encode("utf-16-le")) // 2
         rows.append(dict(name=name, version=version, start=offset, end=end))
         offset = end + 2
+    if len(instructions) > len(prefix):
+        rows.append(dict(name="additional_writer_guidance", version="1",
+                         start=len(prefix.encode("utf-16-le")) // 2,
+                         end=len(instructions.encode("utf-16-le")) // 2))
     return tuple(rows)

@@ -47,3 +47,14 @@ def test_absence_and_whitespace_preserve_default_and_wrong_world_is_rejected():
 def test_invalid_preference(world, doc, rev, text):
     with pytest.raises(ValueError):
         SavedPreference(world, doc, rev, text)
+
+
+def test_retained_and_placement_suffixes_are_indexed_from_exact_wire():
+    from application_state.agent_conversation.response_prompt import instruction_layers
+    prompt = compose_response_prompt()
+    suffix = "\nPrior context 🌏\nPlacement question"
+    wire = prompt.instructions + suffix
+    *_, extra = instruction_layers(prompt.manifest(), wire)
+    assert extra["name"] == "additional_writer_guidance"
+    assert wire.encode("utf-16-le")[extra["start"]*2:extra["end"]*2].decode("utf-16-le") == suffix
+    assert instruction_layers(prompt.manifest(), "different") == ()
