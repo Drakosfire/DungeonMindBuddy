@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Base spell values](../Reports/REPORT-rank-projection.md#base-casting-values-by-source)** ·
+The shared sheet on main compares attack bonus and save DC by class
+from observed scores. The installed worker matched eight ordinary
+sources. Signed-in verification awaits a healthy release. Next compare
+the accepted spell occurrence and printed values with that same source.
+Keep grants, preparation and payment independent.
+
 **Multiclass requirements** · [The score replay](https://github.com/Drakosfire/RulesIngestion/pull/438)
 covers held and proposed classes together. Show the worker's current
 score checks under Ability scores on each saved revision. [Live verification](../Reports/REPORT-rank-projection.md#live-entry-checks)

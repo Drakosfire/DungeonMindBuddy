@@ -1589,3 +1589,49 @@ type checks and CI inventory passed. The local browser rendered both
 examples above from synthetic records and recorded worker responses.
 These checks cover the editor in isolation. Production activation and
 signed-in checks remain pending. No spell gained execution credit.
+
+## Base casting values by source
+
+[Graph comparison](https://github.com/Drakosfire/RulesIngestion/pull/540) ·
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/541) ·
+[Worker](https://github.com/Drakosfire/RulesEngine/pull/142) ·
+[Shared sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10483) ·
+[Serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/10484)
+
+Expand the class under **Spells** on a saved revision. The class supplies
+the ability, total level supplies proficiency, and the sheet supplies
+observed scores. The comparison uses the same revision in Players and
+Combat. Printed attacks and exceptions remain separate. A class menu
+never authorizes a cast or spends a slot.
+
+The previous Gold links were sufficient. The printed comparison matched
+eight ordinary sources, 240 individual ranks, 25,080 ordered pairs and
+4,800 score cases. Only 36 catalog evidence fields changed. Run the
+registered worker replay with both seeds, copy program.json unchanged
+to apps/live_control_server/services/attack_bundle/ranked_offsets.json
+and use the exact worker specified in Dockerfile.production. A bad
+response with one incorrect source must leave every original list
+available without publishing a subset of the base values.
+
+For a local check, render the shared Spells component with a synthetic
+Cleric 3 / Wizard 2 comparison from the installed worker. Wisdom 16 and
+Intelligence 12 gave Cleric +6 and DC 14, Wizard +4 and DC 12 at 345
+and 720 px. This deliberately tests two different observed inputs
+independently of entry eligibility. The record makes no claim that
+the multiclass choice was legal. For a legal example use Intelligence
+14 instead and expect +5 and DC 13. Clear Intelligence and only Wizard
+should need a score. A previous value must never follow a new revision.
+
+An early version ran the comparison after optional equipment work.
+An equipment timeout hid both rows. Check the scores independently
+and preserve the other comparison when either worker call times out.
+Both branches passed 370 focused backend checks with one private sheet
+skipped each, 121 Players tests and both type checks. Independent review
+cleared the main and serving patches. No spell gained execution credit.
+
+Production acceptance remains open. Readiness and signed-out probes
+timed out on the predecessor. Verify the held earlier changes in order
+and check both sheet widths signed in once release health recovers.
+Use disposable records. Keep the accepted spell occurrence, its
+actual class source, overrides and funding separate when reconciling
+the base values against the live cast reader.
