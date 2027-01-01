@@ -127,7 +127,7 @@ def compare(
         complete=observation.complete,
         ranks=sorted(ranks.items()),
         total=saved.sheet.level,
-        branches=sorted((saved.sheet.subclasses or {}).items()),
+        branches=sorted((earned.branches(saved.sheet) or {}).items()),
         facts=facts,
     )
     extra = {}

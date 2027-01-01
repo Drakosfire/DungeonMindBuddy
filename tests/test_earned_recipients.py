@@ -138,6 +138,27 @@ def test_draft_branches_cannot_stand_in_for_printed_evidence(monkeypatch):
     assert earned._grant({"cleric": 3}, sheet) is None
 
 
+@pytest.mark.parametrize("kind", ["pdf", "manual"])
+def test_slot_request_uses_only_observed_branches(monkeypatch, kind):
+    hero = actor("Rogue", 13, {"rogue": "thief"})
+    hero.sheet.extraction = kind
+    monkeypatch.setattr(recipient, "_printed", lambda *_: {"rogue": 13})
+
+    class Captured(Exception):
+        pass
+
+    def capture(packet):
+        snapshot = packet["instance_limits"]
+        assert snapshot["ranks"] == [("rogue", 13)]
+        expected = [("rogue", "thief")] if kind == "manual" else []
+        assert snapshot["branches"] == expected
+        raise Captured
+
+    monkeypatch.setattr(active_items.attack_worker, "ask", capture)
+    with pytest.raises(Captured):
+        compare(hero, ["magic_amulet_health"], [])
+
+
 def test_reject_unobserved_provider():
     key = "magic_dwarven_thrower"
     selector = next(

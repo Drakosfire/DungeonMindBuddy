@@ -22,15 +22,18 @@ def _routes():
     return json.loads(raw)["ports"]["recipient_requirements"]["routes"]
 
 
-def _grant(ranks, sheet):
+def branches(sheet):
     # A printed class is not a subclass observation. Use only explicit
     # saved choices for the manual path. Keep PDF evidence to printed ranks.
-    selected = (
+    return (
         getattr(sheet, "subclasses", None)
         if getattr(sheet, "extraction", None) == "manual"
         else None
     )
-    observed = SimpleNamespace(subclasses=selected, starting_class=None)
+
+
+def _grant(ranks, sheet):
+    observed = SimpleNamespace(subclasses=branches(sheet), starting_class=None)
     keys = tuple(sorted(ranks.items()))
     try:
         milestones = progression._observed(keys, sheet.level, observed)
