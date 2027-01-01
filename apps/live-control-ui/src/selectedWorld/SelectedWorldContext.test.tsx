@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSyncExternalStore } from "react";
 
-import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocument, getWorkspaceDocumentAny, getWorkspaceDocumentSnapshot, listWorldContainers } from "../api/liveApi";
+import { getExtractionRun, getHostedWorldContainer, getNativeGraphAccessGeneration, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocument, getWorkspaceDocumentAny, getWorkspaceDocumentSnapshot, listWorldContainers } from "../api/liveApi";
 import * as hostedAuth from "../auth/HostedAuthGate";
 import { getAppLocationSnapshot } from "../chrome/appNavigation";
 import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2 } from "../api/types";
@@ -24,7 +24,7 @@ import {
 vi.mock("../api/liveApi", () => ({
   getExtractionRun: vi.fn(),
   getHostedWorldContainer: vi.fn(),
-  getNativeGraphAccessGeneration: () => 0,
+  getNativeGraphAccessGeneration: vi.fn(() => 0),
   getPlayRun: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   getWorkspaceDocument: vi.fn(),
@@ -363,7 +363,12 @@ function AdmissionProbe() {
     <output data-testid="plan-snapshot">{snapshot?.markdown ?? "none"}</output>
     <output data-testid="admission">{admission.kind}</output><button onClick={retry}>Retry admission</button></>;
 }
-function deferred<T>() { let resolve!:(value:T)=>void; const promise=new Promise<T>(r=>{resolve=r}); return {promise,resolve}; }
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((ok, notOk) => { resolve = ok; reject = notOk; });
+  return { promise, resolve, reject };
+}
 
 describe('World lifetime and incoming page admission',()=>{
  it('retains only same verified World identity while a new document is pending, then rejects a mismatch',async()=>{
@@ -494,9 +499,11 @@ it.each([
   { name: "the requested Plan", overrides: {}, expected: "managed" },
   { name: "a bare Adventure link", path: "/adventure", overrides: {}, expected: "managed" },
   { name: "a trailing slash", path: "/plan/", overrides: {}, expected: "managed" },
+  { name: "a lost snapshot response", retryRead: "snapshot", overrides: {}, expected: "managed" },
+  { name: "a lost World lookup response", retryRead: "world", overrides: {}, expected: "managed" },
   { name: "a different document", overrides: { document_id: "not-the-requested-plan" }, expected: "error" },
   { name: "a different World", overrides: { world_id: "foreign-world" }, expected: "error" },
-])("admits a hosted Plan deep link using its owned snapshot: $name", async ({ path = "/plan", overrides, expected }) => {
+])("admits a hosted Plan deep link using its owned snapshot: $name", async ({ path = "/plan", retryRead, overrides, expected }) => {
   const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
     status: "authenticated", subject: "test-subject", displayName: null,
   });
@@ -506,6 +513,8 @@ it.each([
     document_id: planId, kind: "plan", campaign_id: null, ...overrides,
   };
   try {
+    if (retryRead === "world") vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    if (retryRead === "snapshot") vi.mocked(getWorldOwnedPlanSnapshot).mockRejectedValueOnce(new TypeError("Failed to fetch"));
     vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(world);
     vi.mocked(getWorldOwnedPlanSnapshot).mockResolvedValueOnce({
       schema_version: "dmb_workspace_document_snapshot_v2", record,
@@ -518,7 +527,9 @@ it.each([
 
     await waitFor(() => expect(screen.getByTestId("admission")).toHaveTextContent(expected));
     expect(getHostedWorldContainer).toHaveBeenCalledWith(world.world_id, expect.any(AbortSignal));
-    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(planId);
+    expect(getHostedWorldContainer).toHaveBeenCalledTimes(retryRead === "world" ? 2 : 1);
+    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(retryRead === "snapshot" ? 2 : 1);
+    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledWith(planId, expect.any(AbortSignal));
     expect(getWorkspaceDocumentAny).not.toHaveBeenCalled();
     expect(screen.getByTestId("plan-snapshot")).toHaveTextContent(expected === "managed" ? "# Arrival" : "none");
     if (expected === "managed") expect(screen.getByTestId("identity"))
@@ -529,7 +540,7 @@ it.each([
       vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(world);
       fireEvent.click(screen.getByRole("button", { name: "Retry admission" }));
       expect(screen.getByTestId("plan-snapshot")).toHaveTextContent("none");
-      expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(2);
+      expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(retryRead === "snapshot" ? 3 : 2);
       retry.resolve({
         schema_version: "dmb_workspace_document_snapshot_v2", record,
         markdown: "# Revised", content_sha256: "b".repeat(64), file_fingerprint: "updated",
@@ -538,6 +549,54 @@ it.each([
       await waitFor(() => expect(screen.getByTestId("plan-snapshot")).toHaveTextContent("# Revised"));
     }
   } finally {
+    auth.mockRestore();
+  }
+});
+
+it.each([
+  { boundary: "an authorization failure", rejection: Object.assign(new Error("Denied"), { status: 403 }), calls: 1 },
+  { boundary: "a second network failure", rejection: new TypeError("Failed to fetch"), calls: 2 },
+])("ends hosted World recovery after $boundary", async ({ rejection, calls }) => {
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "test-subject", displayName: null,
+  });
+  const lookup = vi.mocked(getHostedWorldContainer).mockRejectedValue(rejection);
+  try {
+    render(<SelectedWorldProvider locationSnapshot={`/plan?world=${world.world_id}`}>
+      <AdmissionProbe />
+    </SelectedWorldProvider>);
+    await waitFor(() => expect(screen.getByTestId("admission")).toHaveTextContent("error"));
+    expect(lookup).toHaveBeenCalledTimes(calls);
+  } finally {
+    lookup.mockReset();
+    auth.mockRestore();
+  }
+});
+
+it.each(["navigation", "account"] as const)("does not retry after %s changes", async (boundary) => {
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "test-subject", displayName: null,
+  });
+  const generation = vi.mocked(getNativeGraphAccessGeneration);
+  const lookup = vi.mocked(getHostedWorldContainer);
+  const gate = deferred<WorldContainerRecord>();
+  lookup.mockReturnValueOnce(gate.promise);
+  try {
+    const view = render(<SelectedWorldProvider locationSnapshot={`/plan?world=${world.world_id}`}>
+      <AdmissionProbe />
+    </SelectedWorldProvider>);
+    const signal = lookup.mock.lastCall?.[1];
+    if (boundary === "navigation") {
+      view.rerender(<SelectedWorldProvider locationSnapshot="/"><AdmissionProbe /></SelectedWorldProvider>);
+      expect(signal?.aborted).toBe(true);
+    } else {
+      generation.mockReturnValue(1);
+    }
+    await act(async () => gate.reject(new TypeError("Failed to fetch")));
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("admission")).toHaveTextContent(boundary === "navigation" ? "legacy" : "error");
+  } finally {
+    generation.mockReturnValue(0);
     auth.mockRestore();
   }
 });
