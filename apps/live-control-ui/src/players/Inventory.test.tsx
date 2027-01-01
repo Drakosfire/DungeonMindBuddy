@@ -1078,21 +1078,28 @@ it("checks the pinned class only when a restricted card opens and never reports 
   expect(await screen.findByText(/Check for spellcasting/)).toBeVisible();
   expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
   fireEvent.click(toggle);fireEvent.click(toggle);
-  expect(await screen.findByText(/Reopen the item to retry/)).toBeVisible();
+  expect(await screen.findByText(/Couldn’t check this sheet/)).toBeVisible();
   expect(screen.getByText("Borrowed Lamp")).toBeVisible();
 });
 
 it("checks the tentative choice without saving it",async()=>{
   const c={title:"Borrowed Lamp",pdf_page:8,requirement:"restricted",evidence:"a".repeat(64)};
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[{...item,source:"graph"}]}))
-    .mockResolvedValueOnce(json({lamp:c})).mockResolvedValueOnce(json({classes:["druid"],missing:[]}));
+    .mockResolvedValueOnce(json({lamp:c})).mockRejectedValueOnce(Error("Offline"))
+    .mockResolvedValueOnce(json({classes:["druid"],missing:[]}));
   render(<Inventory {...props}/>);open();
   fireEvent.click(await screen.findByText("Gem"));
   fireEvent.click(screen.getByText("Update item"));
   fireEvent.click(screen.getByText("Identify a single item"));
   fireEvent.click(await screen.findByRole("button",{name:/Borrowed Lamp/}));
+  const again=await screen.findByRole("button",{name:"Retry prerequisite check"});
+  const note=screen.getByLabelText("Evidence or GM ruling");
+  fireEvent.change(note,{target:{value:"One item"}});
+  fireEvent.click(again);
+  expect(note).toHaveValue("One item");
+  expect(screen.getByLabelText("Count")).toHaveValue(1);
   expect(await screen.findByText(/Meets the class requirement · Druid/)).toBeVisible();
   fireEvent.click(screen.getByText("Cancel"));
   expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
-  expect(get).toHaveBeenCalledTimes(3);
+  expect(get).toHaveBeenCalledTimes(4);
 });
