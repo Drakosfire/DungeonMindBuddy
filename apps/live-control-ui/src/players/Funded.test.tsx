@@ -81,3 +81,16 @@ it("asks for a recipient then submits the chosen payment and sight observation",
   fireEvent.click(screen.getAllByText("Cast").at(-1)!);
   expect(send).toHaveBeenCalledWith(expect.objectContaining({choice:"line",facts:{target:"b",distance:30,visible:true}}));
 });
+
+it("keeps independent balances visible without action grants and submits the witnessed rest",()=>{
+  const {view,host,send}=fixture();
+  view.routes=[];
+  view.accounts={source:{tier:3,label:"Pact Magic",capacity:2,left:0,recover:{finish_short_rest:"full",finish_long_rest:"full"}}};
+  const v=render(<Funded view={view}/>);
+  expect(screen.getByText("Level 3 · 0/2")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  v.rerender(<Funded view={view} host={host}/>);
+  fireEvent.click(screen.getByText("Uses & recovery"));
+  fireEvent.click(screen.getByText("finish short rest"));
+  expect(send.mock.calls[0][0]).toEqual({cast:expect.any(String),actor:"f",funding:"token",occurrence:"finish_short_rest"});
+});

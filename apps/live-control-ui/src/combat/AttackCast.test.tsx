@@ -668,3 +668,12 @@ it("requires Dodge visibility, Prone distance and a held spell save before rolli
   fireEvent.click(roll);
   expect(send.mock.lastCall?.[0].rulings.b).toMatchObject({save:0,sees_attacker:false,distance_ft:0});
 });
+
+it("names the independent account and directs recovery to the character",async()=>{
+  const {SlotChoice}=await import("./SlotChoice");
+  render(<SlotChoice pools={[{label:"Pact Magic",level:3,remaining:0,capacity:2,sequence:10}]}
+    reason="slots" options={[]} choose={vi.fn()} save={vi.fn()}/>);
+  expect(screen.getByText("Pact Magic")).toBeTruthy();
+  expect(screen.getByText(/Record a rest under Uses/)).toBeTruthy();
+  expect(screen.queryByText(/Long rest · fill/)).toBeNull();
+});

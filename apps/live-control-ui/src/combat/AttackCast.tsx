@@ -54,7 +54,7 @@ export function AttackCast(props:Props){
       aria-label={(resume?'Resume ':label+' ')+props.name} title="SRD 5.2.1"
       onClick={()=>show(true)}>{resume?'Resume':label}</button>
     {props.inspecting&&props.state==='empty'&&<small>No slots left</small>}
-    {props.inspecting&&pools&&<small className="spell-balances">{pools.map(p=>`L${p.level} · ${p.remaining??'?'}/${p.capacity}`).join('   ')}</small>}
+    {props.inspecting&&pools&&<small className="spell-balances">{pools.map(p=>`${p.label?p.label+" · ":""}L${p.level} · ${p.remaining??'?'}/${p.capacity}`).join('   ')}</small>}
     {open&&createPortal(<Wizard {...props} storage={storage} clear={clear} dismiss={()=>show(false)}/>,document.body)}
   </>;
 }

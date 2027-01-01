@@ -189,7 +189,7 @@ def term(spec, choice, quantities):
     return result
 
 
-def project(grants, reading, stock, turn=None):
+def _offers(grants, reading, stock, turn):
     spec = release()[1]
     query, reply = quote(grants, stock)
     routes = []
@@ -240,6 +240,45 @@ def project(grants, reading, stock, turn=None):
     )
 
 
+def project(grants, reading, stock, independent=None, *, turn=None):
+    # Only quote accounts admitted by the funding program. A class pool
+    # can exist without granting any of its selected actions.
+    legacy = {k: stock[k] for g in grants.values() for k in g["accounts"]}
+    view = (
+        _offers(grants, reading, legacy, turn)
+        if grants
+        else dict(links=[], witnesses={}, routes=[], accounts={})
+    )
+    if independent:
+        key = independent.key
+        account = independent.display(stock[key][1])
+        if key in view["accounts"]:
+            original = view["accounts"][key]
+            check(
+                all(original[k] == account[k] for k in ("capacity", "recover", "left"))
+            )
+        view["accounts"][key] = account
+        view["token"] = digest(
+            [
+                view.get("token"),
+                reading,
+                stock,
+                independent.model_dump(),
+                rank_account.PIN,
+            ]
+        )
+    return view
+
+
+def _account(stats):
+    try:
+        return rank_account.from_ranks(
+            action_economy.ranks_for(stats), stats.get("level")
+        )
+    except (progression._Unsupported, Conflict) as exc:
+        raise _QuoteUnavailable("Check the installed account source.") from exc
+
+
 def bind(conn, scope, sheet, owner):
     if not owner:
         return None
@@ -249,16 +288,21 @@ def bind(conn, scope, sheet, owner):
     pair = character_storage._history(conn, pin)
     if not pair or pair[1].interpretation.review != "accepted":
         return None
-    grants = sources(vars(sheet.sheet), pair)
-    if not grants:
+    stats = vars(sheet.sheet)
+    grants = sources(stats, pair)
+    independent = _account(stats)
+    if not grants and not independent:
         return None
     reading = pair[1].interpretation.version
-    keys = sorted({k for v in grants.values() for k in v["accounts"]})
+    keys = {k for v in grants.values() for k in v["accounts"]}
+    if independent:
+        keys.add(independent.key)
+    check(len({physical(k) for k in keys}) == len(keys))
     stock = {
         k: live_pool.latest_balance(conn, *scope.params(), sheet.pc_id, physical(k))
-        for k in keys
+        for k in sorted(keys)
     }
-    return grants, reading, stock
+    return grants, reading, stock, independent
 
 
 def view(scope, sheet, principal, turn=None):
@@ -274,7 +318,8 @@ def view(scope, sheet, principal, turn=None):
 
 
 def settle(saved, row, x, turn, state):
-    grants, reading, stock = state
+    grants, reading, stock = state[:3]
+    independent = state[3] if len(state) == 4 else None
     view = project(*state, turn=turn)
     check(x.funding == view["token"])
     check(
@@ -286,12 +331,26 @@ def settle(saved, row, x, turn, state):
         and bool(x.correct) == (x.remaining is not None)
     )
     check(not any(e.cast == x.cast for e in saved.draft.funding_history))
+    if not x.choice:
+        check(
+            x.face is None and x.elapsed is None and x.clear is None and x.facts is None
+        )
+    keys = {k for v in grants.values() for k in v["accounts"]}
+    if x.occurrence:
+        check(any(x.occurrence in a["recover"] for a in view["accounts"].values()))
+    # An occurrence can concern only the independent account. Do not
+    # submit an unrelated rest to the earlier funding program.
+    ordinary_event = (
+        x.occurrence
+        if any(x.occurrence in view["accounts"][k]["recover"] for k in keys)
+        else None
+    )
     query = dict(
         sources=sorted(grants),
-        balances={k: a["left"] for k, a in view["accounts"].items()},
-        rank_context=rank_context(grants),
+        balances={k: view["accounts"][k]["left"] for k in sorted(keys)},
+        rank_context=rank_context(grants) if grants else None,
         choice=x.choice,
-        occurrence=x.occurrence,
+        occurrence=ordinary_event,
         face=x.face,
         hp=row.hp,
         maximum=row.max_hp if type(row.max_hp) is int else None,
@@ -307,13 +366,28 @@ def settle(saved, row, x, turn, state):
         result = actions.resolve(saved, row, x, turn, query, route)
         if result.get("status") == "ask":
             return result
-    else:
+    elif grants:
         result = attack_worker.ask(dict(funding=query))
+    else:
+        result = dict(changes={})
     check(
         "changes" in result,
         "Check the balance, die and requirements before using this ability.",
     )
-    changes = result["changes"]
+    changes = dict(result["changes"])
+    if independent and x.occurrence in independent.terms.recover:
+        try:
+            answer = rank_account.lookup(
+                independent.owner, independent.rank, x.occurrence
+            )
+        except progression._Unsupported as exc:
+            raise Conflict("Reopen the sheet to check recovery.") from exc
+        restored = answer.restored
+        key = independent.key
+        check(
+            restored is not None and (key not in keys or changes.get(key) == restored)
+        )
+        changes[key] = restored
     events = []
     extra = {}
     effect = None
@@ -416,7 +490,16 @@ def settle(saved, row, x, turn, state):
             label=label,
             choice=x.choice,
             occurrence=x.occurrence,
-            sources=route["sources"] if route else sorted(grants),
+            sources=route["sources"]
+            if route
+            else sorted(
+                set(grants)
+                | (
+                    {independent.owner}
+                    if independent and independent.key in changes
+                    else set()
+                )
+            ),
             round=draft.round,
             cursor=draft.effects.cursor if draft.effects else 0,
             placement=saved.placement,
