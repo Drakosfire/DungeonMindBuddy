@@ -23,7 +23,7 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
   const [text, setText] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [history, setHistory] = useState<Revision[]>();
-  const [undo, setUndo] = useState<Revision>();
+  const [undo, setUndo] = useState<Direction>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -62,26 +62,33 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
     if (!busy) dirty ? setDiscard(true) : close();
   }
 
-  async function save(restore?: Revision) {
-    if (busy || saved === undefined || invalid || (restore && dirty)) return;
+  async function save(target?: Revision | "undo") {
+    const undoing = target === "undo";
+    const previous = undoing ? undo : undefined;
+    const restore = undoing ? undefined : target;
+    if (busy || saved === undefined || invalid || (target && dirty) || (undoing && !previous)) return;
     setDiscard(false);
     setBusy(true);
     setError("");
     setMessage("");
     try {
       const result = await apiFetch<Direction>(path, { method: "POST", cache: "no-store", body: JSON.stringify({
-        expected_revision: saved?.document.object_revision ?? 0, markdown: text,
-        enabled, restore: restore?.work_revision_id,
+        expected_revision: saved?.document.object_revision ?? 0,
+        markdown: previous?.revision.markdown ?? text,
+        enabled: previous?.enabled ?? enabled,
+        restore: restore?.work_revision_id,
       }) });
       if (result.document.world_id !== world) throw Error();
-      if (result.revision.work_revision_id !== saved?.revision.work_revision_id) setUndo(saved?.revision);
+      if (result.document.object_revision !== saved?.document.object_revision) {
+        setUndo(undoing ? undefined : saved ?? undefined);
+      }
       setPreview(undefined);
       setSaved(result);
       setText(result.revision.markdown);
       setEnabled(result.enabled);
       setHistory(undefined);
       setDiscard(false);
-      setMessage(!restore ? "Saved." : result.revision.work_revision_id === saved?.revision.work_revision_id
+      setMessage(undoing ? "Last save undone." : !restore ? "Saved." : result.revision.work_revision_id === saved?.revision.work_revision_id
         ? "This text is already current." : "Restored as a new revision.");
     } catch {
       setError("Couldn’t save. Your draft is here. Copy it before reopening to check for changes.");
@@ -109,7 +116,7 @@ export function DirectionEditor({ world, close, sample, start = false }: { world
         <SurfaceNavbarIconButton icon="history" label="Revisions" showLabel aria-expanded={!!history}
           disabled={!saved || busy} onClick={revisions} />
         {undo && <SurfaceNavbarIconButton icon="reset" label="Undo" showLabel disabled={dirty || busy}
-          onClick={() => save(undo)} />}
+          onClick={() => save("undo")} />}
         <SurfaceNavbarIconButton icon="save" label="Save" showLabel disabled={busy || invalid || !dirty}
           onClick={() => save()} />
       </div>
