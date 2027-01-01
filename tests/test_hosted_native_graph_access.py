@@ -9999,7 +9999,7 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     body = dict(managed_world_id="managed", native_world_id=binding["native_world_id"],
                 binding_version=3, revision_id=revision)
     empty = SimpleNamespace(claims={})
-    roles = Mock(return_value=empty)
+    roles = Mock(return_value=(empty, None))
     monkeypatch.setattr(native_graph_paths, "_roles", roles)
     assert x.client.post("paths", json=body, session="other-session").status_code == 403
     assert x.client.post("paths", json=body, origin="https://foreign.example.test").status_code == 403
@@ -10015,7 +10015,7 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
 
     def revoke(bound):
         x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
-        return empty
+        return empty, None
 
     roles.side_effect = revoke
     denied = x.client.post("paths", json=body)
@@ -10033,7 +10033,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
                               database=None, projection="owner", domain=None, profile=None)
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
     monkeypatch.setattr(service.inspection, "presentation_records", Mock(side_effect=AssertionError))
-    roles = Mock(return_value=SimpleNamespace(claims={}))
+    roles = Mock(return_value=(SimpleNamespace(claims={}), None))
     monkeypatch.setattr(service, "_roles", roles)
 
     def read(database, *, query, authorize, request, **kwargs):
@@ -10051,7 +10051,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
 
     def change_source(_):
         context.head = SimpleNamespace(revision_id="revision", source_epoch=2)
-        return SimpleNamespace(claims={})
+        return SimpleNamespace(claims={}), None
 
     roles.side_effect = change_source
     assert hosted.client.post("paths", json=body).status_code == 409

@@ -1,6 +1,6 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
-from application_state.ingest.role_publication import current_graph
+from application_state.ingest.relation_reviews import current_snapshot
 from application_state.unit_of_work import checked_unit_of_work
 from graph_memory.extraction.corpus_reader.paths import paths
 from . import native_graph_explorer as explorer
@@ -55,7 +55,7 @@ def _catalogue(bound, principal, request, stale):
 
 def _roles(binding):
     with checked_unit_of_work() as conn:
-        return current_graph(
+        return current_snapshot(
             conn,
             world=binding["managed_world_id"],
             native_world=binding["native_world_id"],
@@ -81,8 +81,8 @@ def read_paths(request, principal):
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
     pin, assertions, record_head = _catalogue(bound, principal, request, stale)
-    graph = _roles(bound)
-    view = paths(graph, assertions, world=bound["managed_world_id"])
+    graph, relations = _roles(bound)
+    view = paths(graph, assertions, world=bound["managed_world_id"], relations=relations)
     if record_head is not None:
         latest = admission.record_name_scope(bound, principal)
         if latest is None or latest.head != record_head:
