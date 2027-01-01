@@ -29,9 +29,11 @@ a qualifying grant. Preserve uncertainty for undocumented spell origins.
 [Replay](https://github.com/Drakosfire/RulesIngestion/pull/564) matched
 700 reconstructed decisions per reader. [Save and Undo](../Reports/REPORT-rank-projection.md#recording-a-dated-list)
 are live in Players. Combat reads the last supported list at its saved
-position. All 140 positive cases passed in isolation. Next test
-[conditional item contributions](https://github.com/Drakosfire/DungeonOverMind/pull/933)
-with independent evidence for wear and unadjusted statistics.
+position. All 140 positive cases passed in isolation.
+[Observed equipment modifiers](https://github.com/Drakosfire/RulesIngestion/pull/566)
+resolved seven adjustments and ten combinations offline. First compare
+the saved sheet and applied bonuses through both inventory readers.
+Expose only unresolved facts, then verify action integration and Undo.
 No benefit credit yet.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·

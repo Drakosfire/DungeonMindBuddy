@@ -8,7 +8,7 @@ from pydantic import Field, model_validator, StrictBool
 from application_state.player_sheets import Record
 from ..attack_worker import BUNDLE
 
-PIN = "52f99c9b684a6582f3d8fa8a8c8590ea71869bdea6cac0c5cb3320cc4bf4e3ff"
+PIN = "5d689a4764454741082875c33f628e43dbeb392860401470bd6c45b5e5f97579"
 
 
 @cache

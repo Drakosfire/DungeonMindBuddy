@@ -11,9 +11,11 @@ from pydantic import (
     StrictBool,
     StrictInt,
     ValidationError,
+    model_validator,
 )
 
 from .. import attack_worker
+from . import benefits as item_benefits
 from . import earned, intervals, recipient, references
 
 Token = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -26,6 +28,21 @@ class Observation(BaseModel):
     active: list[Token]
     complete: StrictBool
     check: intervals.Check | None = None
+    benefits: item_benefits.Observed | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def disjoint(self):
+        if self.benefits is not None and (
+            self.check is not None
+            or not self.complete
+            or self.instance not in self.active
+        ):
+            raise ValueError(
+                "Confirm the active copy separately from a rest or release."
+            )
+        return self
 
 
 class _Capacity(BaseModel):
@@ -175,6 +192,13 @@ def compare(
         )
     ):
         raise error
+    if observation.benefits is not None:
+        extra["benefits"] = item_benefits.compare(
+            request, saved.sheet, observation.benefits
+        )
+    elif key in ids and observation.complete and observation.check is None:
+        if options := item_benefits.options(active):
+            extra["benefit_options"] = options
     if evidence is not None:
         evidence["recipient"] = match.get("decision")
     return dict(
