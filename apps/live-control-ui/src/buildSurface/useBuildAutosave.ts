@@ -6,6 +6,14 @@ import type { MarkdownCanvasSessionValue } from "../markdownCanvas/MarkdownCanva
 import { DOCUMENT_SAVE_COMMAND_ID } from "../markdownCanvas/markdownCanvasTypes";
 
 const AUTOSAVE_DELAY_MS = 800;
+const ISOLATED_EDIT_DELAY_MS = 350;
+
+type EditorEdit = {
+  documentKey: string;
+  editor: NonNullable<MarkdownCanvasSessionValue["editor"]>;
+  at: number;
+  isolated: boolean;
+};
 
 export function buildSaveStateFor(session: MarkdownCanvasSessionValue): DurableSaveState {
   if (session.settings?.failed || session.settings?.storageError || session.settings?.invalid) return "needs-attention";
@@ -63,6 +71,7 @@ export function useBuildAutosave(session: MarkdownCanvasSessionValue): DurableSa
   const latestSession = useRef(session);
   latestSession.current = session;
   const deadline = useRef<{key:string; at:number} | null>(null);
+  const latestEdit = useRef<EditorEdit | null>(null);
   const [editGeneration, setEditGeneration] = useState(0);
 
   useEffect(() => {
@@ -79,9 +88,22 @@ export function useBuildAutosave(session: MarkdownCanvasSessionValue): DurableSa
   useEffect(() => {
     const editor = session.editor;
     if (!editor || editor.isDestroyed) return;
-    const onEditorUpdate = () => setEditGeneration(generation => generation + 1);
+    const documentKey = session.documentKey;
+    const onEditorUpdate = () => {
+      const at = Date.now();
+      const previous = latestEdit.current;
+      const sameEditor = previous?.editor === editor && previous.documentKey === documentKey;
+      const isolated = sameEditor
+        ? at - previous.at >= AUTOSAVE_DELAY_MS
+        : deadline.current?.key !== documentKey;
+      latestEdit.current = { documentKey, editor, at, isolated: isolated && !editor.view?.composing };
+      setEditGeneration(generation => generation + 1);
+    };
     editor.on("update", onEditorUpdate);
-    return () => { editor.off("update", onEditorUpdate); };
+    return () => {
+      editor.off("update", onEditorUpdate);
+      if (latestEdit.current?.editor === editor) latestEdit.current = null;
+    };
   }, [session.documentId, session.documentKey, session.editor]);
 
   useEffect(() => {
@@ -94,18 +116,28 @@ export function useBuildAutosave(session: MarkdownCanvasSessionValue): DurableSa
     const scheduledDocumentId = session.documentId;
     const scheduledDocumentKey = session.documentKey;
     const scheduledEditor = session.editor;
+    const scheduledEdit = latestEdit.current;
+    const now = Date.now();
+    const delay = session.record?.require_processing_intent
+      && scheduledEdit?.isolated
+      && scheduledEdit.documentKey === scheduledDocumentKey
+      && scheduledEdit.editor === scheduledEditor
+      && now - scheduledEdit.at < AUTOSAVE_DELAY_MS
+      ? ISOLATED_EDIT_DELAY_MS
+      : AUTOSAVE_DELAY_MS;
     const timer = window.setTimeout(() => {
       const current = latestSession.current;
       if (
         current.documentId !== scheduledDocumentId
         || current.documentKey !== scheduledDocumentKey
         || current.editor !== scheduledEditor
+        || latestEdit.current !== scheduledEdit
         || !hasVerifiedBuildBasis(current)
       ) return;
 
       deadline.current = null;
       void current.saveMarkdown();
-    }, deadline.current ? Math.min(AUTOSAVE_DELAY_MS, Math.max(0, deadline.current.at - Date.now())) : AUTOSAVE_DELAY_MS);
+    }, deadline.current ? Math.min(delay, Math.max(0, deadline.current.at - now)) : delay);
 
     return () => window.clearTimeout(timer);
   }, [
