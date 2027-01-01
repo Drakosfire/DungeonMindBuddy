@@ -8,9 +8,11 @@ tests. [Live Healing Word and Cleric advancement](../Reports/REPORT-rank-project
 verified independent spending, reload and Undo, plus growth versus
 replacement. Keep unresolved schedules held.
 
-**[Equipment capacity](../Reports/REPORT-rank-projection.md#observed-equipment-capacity)** ·
-Offline worker checks cover 140 requirements across 258 headings.
-Next verify custody, focused rest and termination before live grants.
+**[Equipment capacity](../Reports/REPORT-rank-projection.md#observed-equipment-capacity)**
+and [lifecycle](../Reports/REPORT-rank-projection.md#observed-instance-lifecycle) ·
+Offline checks cover 140 requirements, 581 ending cases and 882 unknowns.
+Next [verify individual copies and custody](../Reports/REPORT-rank-projection.md#what-the-host-must-establish)
+across revision and time changes before writing a bond or granting benefits.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached
