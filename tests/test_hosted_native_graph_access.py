@@ -3279,10 +3279,12 @@ def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypa
     assert "Private" not in response.text
 
 
-@pytest.mark.parametrize("condition", ["current", "owner_transfer", "new_draft"])
+@pytest.mark.parametrize("condition", ["current", "owner_transfer", "new_draft", "read_failure"])
 def test_hosted_page_commit_offers_only_current_authorized_snapshot(
     hosted, application_state_dsn, monkeypatch, condition,
 ):
+    from psycopg import OperationalError
+
     from application_state.content import pages
     from apps.live_control_server.routes import live
 
@@ -3308,6 +3310,8 @@ def test_hosted_page_commit_offers_only_current_authorized_snapshot(
     def read_after_commit(root, document_id):
         current = read(root, document_id)
         assert current.loaded_revision == page.page.object_revision + 1
+        if condition == "read_failure":
+            raise OperationalError("simulated lost read connection")
         if condition == "owner_transfer":
             hosted.records["managed"] = original_owner_record.model_copy(
                 update={"owner_subject": OTHER_OWNER},
@@ -3341,6 +3345,10 @@ def test_hosted_page_commit_offers_only_current_authorized_snapshot(
         assert "verified_page_snapshot" not in result
         assert "Private newer draft." not in committed.text
         assert reopened.json()["committed_markdown"] == body["markdown"]
+    elif condition == "read_failure":
+        assert "verified_page_snapshot" not in result
+        assert reopened.json()["markdown"] == body["markdown"]
+        assert reopened.json()["content_sha256"] == result["normalized_content_sha256"]
     elif condition == "current":
         assert result["verified_page_snapshot"] == reopened.json()
         assert result["verified_page_snapshot"]["markdown"] == body["markdown"]
