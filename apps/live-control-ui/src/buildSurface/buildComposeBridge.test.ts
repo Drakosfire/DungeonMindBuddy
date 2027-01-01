@@ -1041,6 +1041,9 @@ it('requires an unchanged saved projection for a section capture', async () => {
     const bridge = createBuildComposeBridge(() => state, vi.fn());
     expect((await bridge.capture()).draftMarkdown).not.toBe(savedMarkdown);
     expect((await bridge.capture('savedBoundary')).draftMarkdown).toBe(savedMarkdown);
+    const first = editor.state.doc.firstChild!;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(0, undefined, {...first.attrs, pageBlockId: 'local-heading'}));
+    expect((await bridge.capture('savedBoundary')).draftMarkdown).toBe(savedMarkdown);
     state.dirty = true;
     await expect(bridge.capture('savedBoundary')).rejects.toThrow('Save the page');
     state.dirty = false;
