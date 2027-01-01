@@ -653,9 +653,12 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByTestId("graph-scene")).not.toBeInTheDocument();
     expect(api.inspectCurrentNode).toHaveBeenCalledExactlyOnceWith("entity:inn", expect.any(AbortSignal));
 
+    screen.getByText("Identity records and revision").focus();
+    expect(screen.getByText("Identity records and revision")).toHaveFocus();
     await act(async () => { canvas.resolve(graph); });
     expect(screen.getByTestId("graph-scene")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "Lantern Inn" })).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Lantern Inn" })).toHaveFocus());
     expect(api.inspectNode).toHaveBeenCalledWith(graph, "entity:inn", expect.any(AbortSignal));
     expect(vi.mocked(api.inspectCurrentNode!).mock.calls[0][1].aborted).toBe(true);
   });
@@ -678,6 +681,27 @@ describe("NativeGraphDemo", () => {
 
     expect(signal.aborted).toBe(true);
     await act(async () => { object.resolve(entityDetail(graph.revision_id, true)); });
+    expect(screen.queryByRole("heading", { name: "Unnamed object" })).not.toBeInTheDocument();
+  });
+
+  it("rechecks an early object after the graph API is replaced with the same read method", async () => {
+    const canvas = deferred<NativeGraph>();
+    const replacement = deferred<NativeGraphEntity>();
+    const read = vi.fn<NonNullable<NativeGraphDemoApi["inspectCurrentNode"]>>()
+      .mockResolvedValueOnce(entityDetail(graph.revision_id, true))
+      .mockReturnValueOnce(replacement.promise);
+    const api = makeApi({ readGraph: vi.fn(() => canvas.promise), inspectCurrentNode: read });
+    const props = { mode: "managed" as const, stateScopeId: "world-17", linkedNodeId: "entity:inn" };
+    const tree = (client: NativeGraphDemoApi) => <SurfaceContextProvider>
+      <SurfaceContextHost />
+      <NativeGraphDemo api={client} {...props} embedded />
+    </SurfaceContextProvider>;
+    const view = render(tree(api));
+    expect(await screen.findByRole("heading", { name: "Unnamed object" })).toBeInTheDocument();
+
+    view.rerender(tree({ ...api }));
+    expect(read.mock.calls[0][1].aborted).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("heading", { name: "Unnamed object" })).not.toBeInTheDocument();
   });
 
