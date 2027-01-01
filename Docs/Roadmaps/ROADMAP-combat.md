@@ -11,8 +11,10 @@ replacement. Keep unresolved schedules held.
 **[Equipment capacity](../Reports/REPORT-rank-projection.md#observed-equipment-capacity)**
 and [lifecycle](../Reports/REPORT-rank-projection.md#observed-instance-lifecycle) ·
 Offline checks cover 140 requirements, 581 ending cases and 882 unknowns.
-Next [verify individual copies and custody](../Reports/REPORT-rank-projection.md#what-the-host-must-establish)
-across revision and time changes before writing a bond or granting benefits.
+[Inventory comparison](../Reports/REPORT-rank-projection.md#individual-copy-comparison)
+verified historical custody in synthetic scenarios. No installed
+binding identified a required copy. Next support reviewed individual
+references across both surfaces before focused intervals and benefits.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached

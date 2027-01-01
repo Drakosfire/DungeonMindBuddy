@@ -2019,3 +2019,33 @@ identity through concurrent changes, replay, Undo and reload. Recheck
 both owners on transfer. A curse blocks voluntary release. It cannot
 overrule a mandatory exit. Use observed continuous separation, never
 the sum of disconnected periods.
+
+### Individual copy comparison
+
+[RulesIngestion #556](https://github.com/Drakosfire/RulesIngestion/pull/556)
+called the actual Players and Combat placement readers at Buddy #10524.
+Two like-named World entities stayed distinct. An old sheet line did
+not survive a reorder as evidence of the new line. During a session
+handoff the start and end returned different custody. An encounter
+without ordering could not choose between them.
+
+A quantity of one may be the last unit of a stack. An explicit split
+requires a fresh individual declaration for the new World entity.
+A count can override the displayed state while the underlying custody
+reports still conflict. Check both. Keep the physical token independent
+of holder, revision and label. Scope it to the native World binding and
+entity. Revalidate the actor, campaign, review version, sheet revision,
+source and evidence at the encounter cutoff. A new holder needs a new
+review. Neither a transfer nor custody alone establishes attunement.
+
+None of the 43 installed action bindings identified any of the 140
+required definitions. The worker accepted 140 synthetic starts and
+rejected 140 wrong-copy attempts. The other 118 headings stayed
+unspecified. The synthetic declarations, 25 refusal categories and
+worker checks are offline results only.
+
+Next give a reviewed individual a source reference in the shared
+inventory observation. Derive available references from the compiled
+relationships. Keep source identity separate from permission to use
+an item. An unreviewed or unresolved copy must remain readable.
+Retain the [interval and write requirements](#what-the-host-must-establish).
