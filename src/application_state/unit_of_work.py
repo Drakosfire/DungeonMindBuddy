@@ -27,8 +27,8 @@ def after_commit(conn: psycopg.Connection, callback: Callable[[], None]) -> None
 
 
 @contextmanager
-def unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
-    conn = connect(dsn)
+def transaction_with_commit_hints(conn: psycopg.Connection) -> Iterator[psycopg.Connection]:
+    """Own a top-level commit on a fresh or idle connection."""
     callbacks: dict[Callable[[], None], None] = {}
     token = _after_commit.set((conn, callbacks))
     try:
@@ -36,12 +36,21 @@ def unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
             yield conn
     finally:
         _after_commit.reset(token)
-        conn.close()
     for callback in callbacks:
         try:
             callback()
         except Exception as exc:
             _LOG.warning("Post-commit hint failed (%s)", type(exc).__name__)
+
+
+@contextmanager
+def unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
+    conn = connect(dsn)
+    try:
+        with transaction_with_commit_hints(conn):
+            yield conn
+    finally:
+        conn.close()
 
 
 @contextmanager
