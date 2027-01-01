@@ -224,6 +224,59 @@ it("dispatches opted-in managed Save with a single JSON content type", async () 
   ]);
 });
 
+it("uses the hosted current Graph read and requests the canonical Graph for export", async () => {
+  await setup();
+  hostedOrigin();
+  const revision = "revision-a";
+  const digest = "sha256:graph-a";
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+    const current = new Headers(init?.headers).get("X-Buddy-Graph-Current") === "1";
+    return Response.json({
+      schema: current ? "dmb_native_graph_current_display_v1" : "dmb_native_graph_explorer_v1",
+      managed_world_id: "managed-a",
+      native_world_id: "native-a",
+      binding_version: 1,
+      graph: {
+        world_id: "native-a", revision_id: revision,
+        graph_sha256: current ? null : digest,
+        ...(current ? { display_revision: revision } : {}),
+        storage: "postgres", nodes: [], edges: [], limitations: [],
+        capabilities: { create: false, connect: false, rename: false, delete: false, object_kinds: [] },
+        completeness: {
+          status: "complete", listed_entities: 0, omitted_entities: 0, unexamined_entities: 0,
+          listed_assertions: 0, omitted_assertions: 0, unexamined_assertions: 0, reasons: [],
+        },
+      },
+    });
+  });
+  const { createManagedNativeGraphApi } = await import("../nativeGraphDemo/managedNativeGraphApi");
+  const { api } = createManagedNativeGraphApi("managed-a");
+
+  await expect(api.readGraph()).resolves.toMatchObject({ display_revision: revision, graph_sha256: null });
+  await expect(api.readGraph(undefined, { exact: true })).resolves.toMatchObject({ graph_sha256: digest });
+  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Buddy-Graph-Current")))
+    .toEqual(["1", null]);
+});
+
+it.each(routes)("limits current Graph negotiation to an exact display request for %s", async (name, path, body) => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const current = "X-Buddy-Graph-Current";
+  const display = "X-Buddy-Graph-Display";
+
+  async function sent(headers: HeadersInit) {
+    await api.authenticatedApiFetch(path, { method: "POST", body: JSON.stringify(body), headers });
+    return new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get(current);
+  }
+
+  expect(await sent({ [current]: "1", [display]: "1" })).toBe(name === "graph" ? "1" : null);
+  expect(await sent({ [current]: "1" })).toBeNull();
+  expect(await sent({ [current]: "unexpected", [display]: "1" })).toBeNull();
+  expect(await sent({ [current]: "1", [display]: "1", [current.toLowerCase()]: "1" })).toBeNull();
+  expect(await sent([[current, "1"], [current, "1"], [display, "1"]])).toBeNull();
+});
+
 it("scopes the hosted Graph validator and fences confirmation consumption after account change", async () => {
   const api = await setup();
   hostedOrigin();
