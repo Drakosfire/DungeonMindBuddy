@@ -435,7 +435,24 @@ class FundingEvent(BaseModel):
     undone: bool = False
 
 
+class MechanicalChange(BaseModel):
+    """Server-only outcome, scoped to one saved encounter occurrence."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    occurrence: str = Field(min_length=1,max_length=128)
+    request: str = Field(pattern="^[0-9a-f]{64}$")
+    proof: str = Field(pattern="^[0-9a-f]{64}$")
+    revision: int = Field(ge=1)
+    actor: str = Field(min_length=1,max_length=128)
+    subject: str = Field(min_length=1,max_length=128)
+    source: str = Field(min_length=1,max_length=128)
+    before: dict[str,int | bool | str | list[str] | None]
+    after: dict[str,int | bool | str | list[str] | None]
+    result: dict[str,int | bool | str]
+    undone: bool = False
+
+
 class CombatEncounterDraft(BaseModel):
+    mechanical_changes: list[MechanicalChange] = Field(default_factory=list, exclude_if=lambda v: not v)
     funding_history: list[FundingEvent] = Field(default_factory=list, exclude_if=lambda v: not v)
     expenditures: list[Expenditure] = Field(default_factory=list, exclude_if=lambda v: not v)
     last_cast: CastReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
