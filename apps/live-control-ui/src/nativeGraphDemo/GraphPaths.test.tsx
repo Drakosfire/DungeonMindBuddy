@@ -155,3 +155,22 @@ it("shows both witnesses and limits possible continuations to linked adjacent co
   fireEvent.click(screen.getByText(/Possible continuation · Session 2/));
   expect(screen.getByText(/Possible continuation · Session 1/)).toBeVisible();
 });
+
+it("keeps alternatives and decisions visible and opens other evidence without expanding attacks",async()=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["Two routes remain possible","A scout warns of danger","They plan to wait"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["alternatives","warning","plan"].map((modality,i)=>({id:String(i),session:1,kind:"event",roles:[],
+    standing:"reported",predicate:"says",modality,category:null,uncertainty:null}));
+  const members=claims.map(c=>c.id);
+  const sessions=[{campaign:"east-c1",session:1,source:"s",links:[],
+    segments:[{id:"x",members,actions:[],activity:"planning",activities:[],highlights:members,reason:"shared passage"}],
+    positions:Object.fromEntries(members.map((id,index)=>[id,{line:1,scene:"Road",order:"",index}]))}];
+  const inspect=vi.fn();
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={inspect}/>);
+  for(const text of ["Two routes remain possible","They plan to wait"]){
+    expect(screen.getAllByText(text).some(node=>node.closest("summary"))).toBe(true);
+  }
+  fireEvent.click(screen.getByText("1 more highlight · warning"));
+  fireEvent.click(screen.getByRole("button",{name:"Inspect evidence ↗"}));
+  expect(inspect).toHaveBeenCalledWith("1");
+});
