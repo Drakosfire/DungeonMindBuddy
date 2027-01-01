@@ -4,16 +4,17 @@ import { WarmWorldGraph, type GraphClient } from "./appEntryShared";
 import { createManagedNativeGraphApi, type GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { isGraphAccessDenied } from "./nativeGraphDemo/nativeGraphDemoApi";
 
-export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectionReuse, children }: {
+export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectionReuse, recoverInterruptedOverview = false, children }: {
   worldId: string | null;
   warmOnEntry?: boolean;
   projectionReuse?: GraphProjectionReuse;
+  recoverInterruptedOverview?: boolean;
   children: ReactNode;
 }) {
   const [current, setCurrent] = useState<{ worldId: string; api: GraphClient } | null>(null);
   useEffect(() => {
     if (!worldId) return;
-    const owned = createManagedNativeGraphApi(worldId, { projectionReuse });
+    const owned = createManagedNativeGraphApi(worldId, { projectionReuse, recoverInterruptedOverview });
     const lifetime = new AbortController();
     type GraphRead = ReturnType<GraphClient["readGraph"]>;
     let warmRead: { result: GraphRead; signal?: AbortSignal } | undefined;
@@ -112,7 +113,7 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectio
       lifetime.abort();
       owned.invalidate();
     };
-  }, [worldId, projectionReuse]);
+  }, [worldId, projectionReuse, recoverInterruptedOverview]);
 
   const initial = current?.worldId === worldId ? current.api.readInitialGraph : undefined;
   useEffect(() => {

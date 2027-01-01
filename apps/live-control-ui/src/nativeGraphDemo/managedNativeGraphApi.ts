@@ -1,6 +1,6 @@
 import { validatePaths } from "./graphPaths";
 import { advanceDisplay, openDisplay } from "./graphDisplay";
-import { authenticatedApiFetch } from "../api/liveApi";
+import { authenticatedApiFetch, getNativeGraphAccessGeneration } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
 import {
@@ -29,6 +29,8 @@ const RECENT_CONNECTIONS_PATH = `${BASE}/recent-connections`;
 const GRAPH_PATH = `${BASE}/graph`;
 const CREATE_CONTEXT_PATH = BASE + "/create-context";
 const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
+const RETAINED_RECOVERY_DELAYS_MS = [300, 900, 1_600, 2_200, 2_500, 2_500];
+const RETAINED_RECOVERY_TIMEOUT_MS = 12_000;
 const MENTION_SEARCH_PATH = `${BASE}/mentions/search`;
 const PREPARE_PATH = `${BASE}/prepare`;
 const CONFIRM_PATH = `${BASE}/confirm`;
@@ -105,8 +107,11 @@ function errorFromResponse(response: Pick<Response, "ok" | "status">, body: unkn
   return decodedResponse({ error: message, code }, response.status);
 }
 
-async function responseBody(response: Response): Promise<unknown> {
-  return response.json().catch(() => null);
+async function responseBody(response: Response, reportInterruptedBody = false): Promise<unknown> {
+  return response.json().catch((error: unknown) => {
+    if (reportInterruptedBody && error instanceof TypeError) throw error;
+    return null;
+  });
 }
 
 function isInspectionPin(value: unknown): value is InspectionPin {
@@ -272,7 +277,11 @@ function decodeOperationId(path: string): string | null {
  */
 export function createManagedNativeGraphApi(
   managedWorldId: string,
-  options: { readonly fetcher?: FetchLike; readonly projectionReuse?: GraphProjectionReuse } = {},
+  options: {
+    readonly fetcher?: FetchLike;
+    readonly projectionReuse?: GraphProjectionReuse;
+    readonly recoverInterruptedOverview?: boolean;
+  } = {},
 ): ManagedNativeGraphApiClient {
   const fetcher = options.fetcher ?? (async (input, init) => {
     const result = await authenticatedApiFetch(String(input), init);
@@ -359,7 +368,7 @@ export function createManagedNativeGraphApi(
     throw new NativeGraphDemoApiError(message, code, response.status);
   }
 
-  async function send(path: string, init: RequestInit, startedGeneration: number): Promise<{ response: Pick<Response, "ok" | "status">; body: unknown; headers?: Headers }> {
+  async function send(path: string, init: RequestInit, startedGeneration: number, reportInterruptedBody = false): Promise<{ response: Pick<Response, "ok" | "status">; body: unknown; headers?: Headers }> {
     if (invalidated || startedGeneration !== generation) {
       const response = invalidResponse("The selected World changed before this managed graph request completed.");
       return { response, body: response.body };
@@ -386,11 +395,11 @@ export function createManagedNativeGraphApi(
         }
       }
       let body: unknown = null;
-      if (path === GRAPH_PATH && response.status === 204) {
+      if (path === GRAPH_PATH && (response.status === 202 || response.status === 204)) {
         // The admitted response checks the session again during consumption.
         await response.arrayBuffer();
       } else {
-        body = await responseBody(response);
+        body = await responseBody(response, reportInterruptedBody && response.ok);
       }
       if (path === GRAPH_PATH) markGraphStartup("projection body decoded");
       if (invalidated || startedGeneration !== generation) {
@@ -403,6 +412,58 @@ export function createManagedNativeGraphApi(
       externalSignal?.removeEventListener("abort", abortFromCaller);
       activeControllers.delete(controller);
     }
+  }
+
+  async function readRetainedGraph(
+    init: RequestInit, startedGeneration: number, stillCurrent: () => boolean,
+  ) {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(RETAINED_RECOVERY_TIMEOUT_MS),
+      ...(init.signal ? [init.signal] : []),
+    ]);
+    const headers = new Headers(init.headers);
+    // If the lost response was a newer revision, the server may already hold
+    // its bytes. Ask for the current retained projection rather than the old proof.
+    headers.set("X-Buddy-Graph-Projection", "1");
+    headers.delete(REVALIDATION_HEADER);
+    const probe = {
+      ...init,
+      headers,
+      body: JSON.stringify({ managed_world_id: managedWorldId, compact: true, retained_only: true }),
+      signal,
+    };
+    const canRecover = () => !signal.aborted && stillCurrent();
+    activeControllers.add(controller);
+    try {
+      for (const delay of RETAINED_RECOVERY_DELAYS_MS) {
+        if (!canRecover()) break;
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, delay);
+          signal.addEventListener("abort", finish, { once: true });
+        });
+        if (!canRecover()) break;
+        try {
+          const reply = await send(GRAPH_PATH, probe, startedGeneration, true);
+          if (!canRecover() || reply.response.status === 422) break;
+          if (reply.response.status !== 202) {
+            if (reply.response.ok) markGraphStartup("retained projection received");
+            return reply;
+          }
+        } catch (error) {
+          if (!(error instanceof TypeError)) break;
+        }
+      }
+    } finally {
+      activeControllers.delete(controller);
+    }
+    return undefined;
   }
 
   const transport: NativeGraphDemoTransport = async (path, init) => {
@@ -675,28 +736,39 @@ export function createManagedNativeGraphApi(
       const readSequence = ++graphReadSequence;
       const entry = currentRequested ? options.projectionReuse?.entry : undefined;
       const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
-      let reply: Awaited<ReturnType<typeof send>>;
+      const accessGeneration = currentRequested && options.recoverInterruptedOverview
+        ? getNativeGraphAccessGeneration() : null;
+      const init: RequestInit = {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          ...graphTimingHeaders,
+          "X-Buddy-Graph-Projection": retained?.validator ?? "1",
+          "X-Buddy-Graph-Display": "1",
+          ...(currentRequested ? { "X-Buddy-Graph-Current": "1" } : {}),
+          ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
+        },
+        body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
+        signal,
+      };
+      let reply: Awaited<ReturnType<typeof send>> | undefined;
       try {
-        reply = await send(GRAPH_PATH, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            ...graphTimingHeaders,
-            "X-Buddy-Graph-Projection": retained?.validator ?? "1",
-            "X-Buddy-Graph-Display": "1",
-            ...(currentRequested ? { "X-Buddy-Graph-Current": "1" } : {}),
-            ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
-          },
-          body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
-          signal,
-        }, startedGeneration);
+        reply = await send(GRAPH_PATH, init, startedGeneration, accessGeneration !== null);
       } catch (error) {
-        throw new NativeGraphDemoApiError(
-          error instanceof Error ? error.message : "The native graph service could not be reached.",
-          "network_error",
-          0,
-        );
+        if (error instanceof TypeError && accessGeneration !== null) {
+          const stillCurrent = () => !signal?.aborted && !invalidated && generation === startedGeneration
+            && readSequence === graphReadSequence && accessGeneration === getNativeGraphAccessGeneration();
+          const recovered = await readRetainedGraph(init, startedGeneration, stillCurrent);
+          if (stillCurrent()) reply = recovered;
+        }
+        if (!reply) {
+          throw new NativeGraphDemoApiError(
+            error instanceof Error ? error.message : "The native graph service could not be reached.",
+            "network_error",
+            0,
+          );
+        }
       }
       const { response, body, headers } = reply;
       if (!response.ok) return throwManagedResponseError(response, body);

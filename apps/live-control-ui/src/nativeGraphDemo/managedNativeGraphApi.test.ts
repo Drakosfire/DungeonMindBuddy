@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { NativeGraphDemoApiError } from "./nativeGraphDemoApi";
 import { createManagedNativeGraphApi } from "./managedNativeGraphApi";
 
-const authHarness = vi.hoisted(() => ({ fetch: vi.fn() }));
+const authHarness = vi.hoisted(() => ({ fetch: vi.fn(), generation: vi.fn(() => 0) }));
 vi.mock("../api/liveApi", () => ({
   authenticatedApiFetch: authHarness.fetch,
+  getNativeGraphAccessGeneration: authHarness.generation,
 }));
 
 const nativeGraph = {
@@ -61,6 +62,165 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it.each(["headers", "body"] as const)("recovers the retained Graph after losing %s", async loss => {
+    vi.useFakeTimers();
+    try {
+      const interrupted = response(envelope());
+      vi.spyOn(interrupted, "json").mockRejectedValue(new TypeError("Failed to fetch"));
+      const fetcher = vi.fn<(path: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
+      if (loss === "headers") fetcher.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      else fetcher.mockResolvedValueOnce(interrupted);
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 202 }))
+        .mockResolvedValueOnce(response(envelope()));
+      const { api } = createManagedNativeGraphApi("managed-a", {
+        fetcher, recoverInterruptedOverview: true,
+      });
+
+      const checked = expect(api.readGraph()).resolves.toMatchObject(nativeGraph);
+      await vi.advanceTimersByTimeAsync(1_200);
+      await checked;
+      expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+        { managed_world_id: "managed-a", compact: true },
+        { managed_world_id: "managed-a", compact: true, retained_only: true },
+        { managed_world_id: "managed-a", compact: true, retained_only: true },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers the newest retained display after losing an update to an older canvas", async () => {
+    vi.useFakeTimers();
+    try {
+      const prior = response(graphEnvelope("old-revision"));
+      const oldValidator = "a".repeat(64);
+      const oldProof = "b".repeat(64);
+      prior.headers.set("X-Buddy-Graph-Projection", oldValidator);
+      prior.headers.set("X-Buddy-Graph-Revalidation", oldProof);
+      const updated = response(graphEnvelope("new-revision"));
+      updated.headers.set("X-Buddy-Graph-Projection", "c".repeat(64));
+      const fetcher = vi.fn<(path: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(prior)
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce(updated);
+      const projectionReuse = {};
+      const { api } = createManagedNativeGraphApi("managed-a", {
+        fetcher, projectionReuse, recoverInterruptedOverview: true,
+      });
+
+      await expect(api.readGraph()).resolves.toMatchObject({ revision_id: "old-revision" });
+      const checked = expect(api.readGraph()).resolves.toMatchObject({ revision_id: "new-revision" });
+      await vi.advanceTimersByTimeAsync(300);
+      await checked;
+      const originalHeaders = new Headers(fetcher.mock.calls[1]?.[1]?.headers);
+      expect(originalHeaders.get("X-Buddy-Graph-Projection")).toBe(oldValidator);
+      expect(originalHeaders.get("X-Buddy-Graph-Revalidation")).toBe(oldProof);
+      const recovery = fetcher.mock.calls[2]?.[1];
+      const recoveryHeaders = new Headers(recovery?.headers);
+      expect(recoveryHeaders.get("X-Buddy-Graph-Projection")).toBe("1");
+      expect(recoveryHeaders.has("X-Buddy-Graph-Revalidation")).toBe(false);
+      expect(JSON.parse(String(recovery?.body))).toMatchObject({ retained_only: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["caller", "client", "account"] as const)("stops Graph recovery when the %s changes", async boundary => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const fetcher = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+      const client = createManagedNativeGraphApi("managed-a", { fetcher, recoverInterruptedOverview: true });
+      const checked = expect(client.api.readGraph(controller.signal)).rejects.toMatchObject({ code: "network_error" });
+      await vi.advanceTimersByTimeAsync(0);
+      if (boundary === "caller") controller.abort();
+      if (boundary === "client") client.invalidate();
+      if (boundary === "account") authHarness.generation.mockReturnValue(1);
+      await vi.advanceTimersByTimeAsync(300);
+      await checked;
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      authHarness.generation.mockReturnValue(0);
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops recovering a superseded overview read", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(response(envelope()));
+      const { api } = createManagedNativeGraphApi("managed-a", { fetcher, recoverInterruptedOverview: true });
+      const interrupted = expect(api.readGraph()).rejects.toMatchObject({ code: "network_error" });
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(api.readGraph()).resolves.toMatchObject(nativeGraph);
+      await vi.advanceTimersByTimeAsync(300);
+      await interrupted;
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores a retained response when a newer read started while the probe was in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      let finishProbe!: (response: Response) => void;
+      let finishNewer!: (response: Response) => void;
+      const probe = new Promise<Response>(resolve => { finishProbe = resolve; });
+      const newer = new Promise<Response>(resolve => { finishNewer = resolve; });
+      const fetcher = vi.fn<(path: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockReturnValueOnce(probe)
+        .mockReturnValueOnce(newer);
+      const { api } = createManagedNativeGraphApi("managed-a", { fetcher, recoverInterruptedOverview: true });
+      const interrupted = expect(api.readGraph()).rejects.toMatchObject({ code: "network_error" });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const latest = expect(api.readGraph()).resolves.toMatchObject({ revision_id: "latest" });
+      finishProbe(response(graphEnvelope("older")));
+      await interrupted;
+      finishNewer(response(graphEnvelope("latest")));
+      await latest;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends retained-only polling after its budget without starting another full read", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn<(path: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockImplementation(async () => new Response(null, { status: 202 }));
+      const { api } = createManagedNativeGraphApi("managed-a", { fetcher, recoverInterruptedOverview: true });
+      const checked = expect(api.readGraph()).rejects.toMatchObject({ code: "network_error" });
+      await vi.advanceTimersByTimeAsync(12_000);
+      await checked;
+      expect(fetcher).toHaveBeenCalledTimes(7);
+      expect(fetcher.mock.calls.slice(1).every(([, init]) => JSON.parse(String(init?.body)).retained_only === true)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("surfaces denial from the recovery read and leaves exact reads on their existing path", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce(response({ detail: { code: "world_access_forbidden", message: "Access denied" } }, 403))
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const { api } = createManagedNativeGraphApi("managed-a", { fetcher, recoverInterruptedOverview: true });
+      const checked = expect(api.readGraph()).rejects.toMatchObject({ status: 403, code: "world_access_forbidden" });
+      await vi.advanceTimersByTimeAsync(300);
+      await checked;
+      await expect(api.readGraph(undefined, { exact: true })).rejects.toMatchObject({ code: "network_error" });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("checks the World and connection bounds on the startup sample", async () => {
     const preview = {
       scope: {
