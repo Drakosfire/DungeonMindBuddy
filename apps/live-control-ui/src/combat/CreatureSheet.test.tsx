@@ -121,3 +121,44 @@ it('drops the old retry when the GM changes the target or defense after a failed
   fireEvent.change(modal.getByLabelText('Defense'),{target:{value:'immunity'}});
   expect(modal.queryByText('Retry')).toBeNull();
 });
+
+it('binds each defense and damage choice to one attack, and filters grants by saved release',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,draft}=scene();
+  const mixed={...card.actions[0],key:'wind',title:'Storm',damage:{components:[
+    {kind:'Frost',dice:1,sides:6,modifier:1,average:4},
+    {kind:'Mist',fixed:1},
+    {kind:'Frost',dice:1,sides:4,modifier:0,average:2}]}};
+  const active={...menu,actors:[{...card,actions:[card.actions[0],mixed]}]};
+  const ask=(request:string,decision:object)=>({status:'ask',request,decision});
+  const send=vi.fn().mockResolvedValueOnce(ask('a',{kind:'attack',pools:[{dice:1,sides:20}]}))
+    .mockResolvedValueOnce(ask('b',{kind:'damage',pools:[{dice:1,sides:6}],damage_type:'Frost',average:4}))
+    .mockResolvedValueOnce(ask('c',{kind:'damage',pools:[{dice:1,sides:4}],damage_type:'Frost',average:2}))
+    .mockResolvedValueOnce({status:'saved'});
+  const casting={send,key:'test',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  const board=(value:Roster)=><CombatRosterWorkspace draft={draft} rules={{...rules,value}} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>;
+  const view=render(board({...active,release:'f'.repeat(64),previous:{[pin.release]:['watch']}}));
+  fireEvent.click(screen.getByText('Open'));
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByText('Storm')).toBeNull();
+  view.rerender(board(active));
+  screen.getByText('+4 to hit · 1d6+1 Frost + 1 Mist + 1d4 Frost');
+  fireEvent.click(screen.getByLabelText('Storm · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Storm'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.change(modal.getByLabelText('Mist defense'),{target:{value:'immunity'}});
+  fireEvent.click(modal.getByText(/Enter roll/));
+  fireEvent.change(await modal.findByLabelText(/d20/),{target:{value:17}});
+  fireEvent.click(modal.getByText(/Resolve/));
+  await modal.findByText('Damage · Frost');
+  fireEvent.click(modal.getByText('Use 4'));
+  fireEvent.click(await modal.findByText('Use 2'));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(send.mock.calls[3][0]).toMatchObject({strike:'wind',defense:{Frost:'normal',Mist:'immunity'},
+    answers:[{request:'a',value:[17]},{request:'b',value:'average'},{request:'c',value:'average'}]});
+  expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
+});
