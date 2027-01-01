@@ -13,6 +13,7 @@ from time import monotonic
 from application_state.ingest.document_search_work import (
     DocumentSearchWork, SavedDocument, pending_document_search_work, watch_document_search_work,
 )
+from application_state.world_catalog.service import reuse_world_read_connection
 from .. import config
 from .document_search_publication import publish_pending_page
 from .memory_watch import observe_memory
@@ -65,7 +66,12 @@ def _publish(root, world_id, authorize, work):
     publish = publish_pending_recap if is_recap else publish_pending_page
     operation = "recap_search_publication" if is_recap else "page_search_publication"
     try:
-        with observe_memory(operation, fields=lambda: {"generation": work.generation}):
+        # Each binding check still runs at current committed state. Share
+        # only the idle catalog connection for this publication attempt.
+        with (
+            reuse_world_read_connection(),
+            observe_memory(operation, fields=lambda: {"generation": work.generation}),
+        ):
             published = publish(root, work, authorize_world=authorize)
         if world_id is not None:
             authorize(world_id)
