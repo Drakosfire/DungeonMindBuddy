@@ -10047,3 +10047,38 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     roles.side_effect = revoke
     denied = x.client.post("paths", json=body)
     assert denied.status_code == 403 and "claims" not in denied.json()
+
+
+def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
+    from apps.live_control_server.services import native_graph_paths as service
+    from unittest.mock import Mock
+
+    bound = hosted.lane.bound
+    body = dict(managed_world_id="managed", native_world_id=bound["native_world_id"],
+                binding_version=3, revision_id="revision")
+    context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
+                              database=None, projection="owner", domain=None, profile=None)
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(service.inspection, "presentation_records", Mock(side_effect=AssertionError))
+    roles = Mock(return_value=SimpleNamespace(claims={}))
+    monkeypatch.setattr(service, "_roles", roles)
+
+    def read(database, *, query, authorize, request, **kwargs):
+        assert authorize(None, query, request)
+        assert not authorize(None, query, "other")
+        assert query.predicates == {"dnd5e:summary", "dnd5e:name", "dnd5e:associated_with"}
+        return SimpleNamespace(head=context.head, assertions=())
+
+    monkeypatch.setattr(service, "read_visible_record_facts", read)
+    assert hosted.client.post("paths", json={**body, "revision_id":"old"}).status_code == 409
+    roles.assert_not_called()
+    response = hosted.client.post("paths", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["scope"]["scope_mode"] == "world"
+
+    def change_source(_):
+        context.head = SimpleNamespace(revision_id="revision", source_epoch=2)
+        return SimpleNamespace(claims={})
+
+    roles.side_effect = change_source
+    assert hosted.client.post("paths", json=body).status_code == 409
