@@ -4,13 +4,13 @@ import {AllowanceBar, PendingTurn} from '../players/AllowanceBar';
 import {Targets, useItemDialog} from '../players/ItemAction';
 import {ArmorValue} from './DerivedArmor';
 import {cell, useSource} from './encounterSources';
-import type {Attack, Damage, Delivery, RuleSource, Strike, Use} from './ruleRoster';
+import type {Attack, Combination, Damage, Delivery, RuleSource, Strike, Use} from './ruleRoster';
 import type {Casting} from './AttackCast';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 import './CreatureSheet.css';
 
 type Actor = {actor:CombatEntity; draft:CombatEncounterDraft; casting?:Casting};
-type Choice = {attack:Attack; mode:Delivery; origin:HTMLButtonElement};
+type Choice = {combination?:Combination & {attacks:Attack[]};attack:Attack; mode:Delivery; origin:HTMLButtonElement};
 
 export function useActiveCreature(draft:CombatEncounterDraft, casting?:Casting, pending?:boolean){
   const active=draft.entities.find(e=>e.id===draft.active_turn_entity_id&&e.rule_actor);
@@ -69,6 +69,23 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
     {card?<section className="creature-profile">
       <small>{card.title} · SRD 5.2.1 p. {card.page}</small>
       <h3>Attacks</h3>
+      {card.combinations?.map(group=>{
+        if(roster?.release!==pin.release&&!prior?.includes(group.key))return null;
+        const attacks=actions!.filter(a=>!a.repeat&&group.options.includes(a.key));
+        if(attacks.length!==group.options.length||attacks.length<2)return null;
+        const pool=allowance&&allowance.balances.find(b=>b.key===group.cost.pool);
+        const disabled=!!waiting||ineligible||!casting||!pool||pool.left<group.cost.amount;
+        return <div className="sheet-strike" key={group.key}>
+          <div><b>{group.title} · {group.count} attacks</b><span>Start with</span></div>
+          <div className="strike-options">{attacks.map(attack=>
+            <button type="button" className="item-verb" key={attack.key} disabled={disabled}
+              aria-label={group.title+' · '+attack.title} title={profile(attack)}
+              onClick={e=>choose({combination:{...group,attacks},attack,
+                mode:(Object.keys(attack.distances) as Delivery[])[0],origin:e.currentTarget})}>
+              {attack.title}
+            </button>)}</div>
+        </div>;
+      })}
       {actions?.map(attack=>{
         const pool=allowance&&allowance.balances.find(b=>b.key===attack.cost.pool);
         const disabled=!!waiting||ineligible||!casting||!pool||pool.left<attack.cost.amount;
@@ -93,12 +110,14 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
 type Question={request:string;decision:{kind:'attack'|'damage';critical?:boolean;average?:number;damage_type?:string;
   pools:{dice:number;sides:number}[]}};
 type Progress={kind:'next';remaining:number;results:{target:string;hit:boolean;hp:number|null}[]};
-function useOf({target,mode,defense,long_range,roll,answers}:Strike):Use{
-  return {target,mode,defense,long_range,roll,answers};
+function useOf({child,target,mode,defense,long_range,roll,answers}:Strike):Use{
+  return {...(child?{child}:{}),target,mode,defense,long_range,roll,answers};
 }
-function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Choice&{casting:Casting;close:()=>void}){
+function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origin,close}:Actor&Choice&{casting:Casting;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useItemDialog(dialog,origin);
+  const [attack,chooseAttack]=useState(first);
+  const count=combination?.count??attack.repeat?.count;
   const [mode,changeMode]=useState(initial);
   const [step,advance]=useState<{progress:Progress;body:Strike}>();
   const prior=step?[...(step.body.prior??[]),useOf(step.body)]:[];
@@ -115,8 +134,8 @@ function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Cho
   const selected=rows.find(e=>e.id===target);
   const known=prior.find(u=>u.target===target)?.defense;
   const bounds=attack.distances[mode]!;
-  const kinds=[...new Set(parts(attack).map(d=>d.kind))];
-  const multiple='components' in attack.damage;
+  const kinds=[...new Set((combination?.attacks??[attack]).flatMap(parts).map(d=>d.kind))];
+  const multiple=!!combination||'components' in attack.damage;
   async function send(body:Strike){
     if(lock.current)return;
     lock.current=true;pause(true);warn('');remember(body);
@@ -125,7 +144,7 @@ function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Cho
       if(reply.status==='saved'){close();return;}
       if(reply.status!=='ask')throw Error('Reopen the attack and check the current turn.');
       const progress=reply.decision as unknown as Progress;
-      if(progress.kind==='next'&&attack.repeat&&progress.remaining===attack.repeat.count-(body.prior?.length??0)-1){
+      if(progress.kind==='next'&&count&&progress.remaining===count-(body.prior?.length??0)-1){
         advance({progress,body});setAsk(undefined);
         if(progress.results.some(r=>r.target===body.target&&r.hp===0))pick('');
         return;
@@ -143,17 +162,17 @@ function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Cho
     void send({...last,answers:[...answers,{request:ask.request,value}]});
   }
   return createPortal(<dialog ref={dialog} className="combat-effects attack-wizard item-wizard"
-    aria-label={attack.title} onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}>
-    <header><div><strong>{title(attack)}</strong>
+    aria-label={combination?.title??attack.title} onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}>
+    <header><div><strong>{combination&&combination.title+' · '}{title(attack)}</strong>
       <div className="item-profile">{profile(attack)}<small>{distance(attack,mode)} · {attack.cost.amount} {attack.cost.pool}</small></div>
-      {attack.repeat&&<small>Attack {prior.length+1} of {attack.repeat.count} · Pay once when finished</small>}
+      {count&&<small>Attack {prior.length+1} of {count} · Pay once when finished</small>}
       {selected&&<div className="item-aim">→ {selected.name}</div>}</div>
       <button type="button" aria-label="Cancel attack" disabled={busy} onClick={close}>×</button>
     </header>
     {error&&<p role="alert">{error} {last&&<button type="button" disabled={busy} onClick={()=>void send(last)}>Retry</button>}</p>}
     <fieldset disabled={busy} onChange={()=>warn('')}>
       {step&&!ask&&<div role="status">
-        {step.progress.results.map((r,i)=><div key={i}>{i+1} · {draft.entities.find(e=>e.id===r.target)?.name} · {r.hit?'Hit':'Miss'}{r.hp!==null?' · '+r.hp+' HP':''}</div>)}
+        {step.progress.results.map((r,i)=><div key={i}>{i+1} · {combination&&combination.attacks.find(a=>a.key===prior[i]?.child)?.title+' · '}{draft.entities.find(e=>e.id===r.target)?.name} · {r.hit?'Hit':'Miss'}{r.hp!==null?' · '+r.hp+' HP':''}</div>)}
         <button type="button" className="item-step" onClick={()=>void send({...step.body,finish:true})}>Finish after {prior.length}</button>
       </div>}
       {ask?<form key={ask.request} onSubmit={e=>{
@@ -170,16 +189,25 @@ function Wizard({actor,attack,mode:initial,draft,casting,origin,close}:Actor&Cho
         const data=new FormData(e.currentTarget);
         const defenses=data.getAll('defense').map(String);
         const defense=multiple?Object.fromEntries(kinds.map((kind,i)=>[kind,defenses[i]])):defenses[0];
-        if(selected)void send({actor:actor.id,target,strike:attack.key,mode,cast:step?.body.cast??crypto.randomUUID(),
+        if(selected)void send({actor:actor.id,target,strike:combination?.key??attack.key,
+          ...(combination?{child:attack.key}:{}),mode,cast:step?.body.cast??crypto.randomUUID(),
           ...(prior.length?{prior}:{}),
           long_range:data.has('far'),defense:known??defense,roll:String(data.get('roll')),answers:[]});
       }}>
+        {combination&&<div role="group" aria-label="Choose attack">
+          {combination.attacks.map(a=>(Object.keys(a.distances) as Delivery[]).map(m=>
+            <button className="item-step" type="button" key={a.key+':'+m}
+              aria-pressed={attack.key===a.key&&mode===m} title={distance(a,m)}
+              onClick={()=>{chooseAttack(a);changeMode(m);warn('');remember(undefined);}}>
+              {attack.key===a.key&&mode===m?'✓ ':''}{a.title}{Object.keys(a.distances).length>1?' · '+m:''}
+            </button>))}
+        </div>}
         <Targets rows={rows} actor={actor} target={target} pick={id=>{warn('');pick(id);}} attack/>
-        {step&&Object.keys(attack.distances).length>1&&<div>
+        {!combination&&step&&Object.keys(attack.distances).length>1&&<div>
           {(Object.keys(attack.distances) as Delivery[]).map(m=><button type="button" key={m} aria-pressed={m===mode}
             onClick={()=>{changeMode(m);warn('');}}>{m} · {distance(attack,m)}</button>)}
         </div>}
-        {bounds.length===2&&<label><input type="checkbox" name="far"/>Long range (over {bounds[0]} ft)</label>}
+        {bounds.length===2&&<label key={attack.key}><input type="checkbox" name="far"/>Long range (over {bounds[0]} ft)</label>}
         <details><summary>Roll and {kinds.join(' / ')} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
           {kinds.map(kind=><label key={target+':'+kind}>{multiple?kind+' defense':'Defense'} <select name="defense"
