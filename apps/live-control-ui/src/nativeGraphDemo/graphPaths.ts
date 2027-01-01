@@ -20,7 +20,7 @@ export interface Claim {
     facets: [string, "item"][];
   };
 }
-export interface Paths { partial_facets?: boolean; claims: Claim[]; groups: string[][]; related: [string, string][] }
+export interface Paths { narrative?: Narrative; partial_facets?: boolean; claims: Claim[]; groups: string[][]; related: [string, string][] }
 
 const categories = new Map([
   ["person","character"],["character","character"],["place","location"],["location","location"],
@@ -101,5 +101,56 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
     }
   }
   if (!related.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => participants.has(id)))) return null;
-  return { claims, groups, related, ...(value.partial_facets===true ? {partial_facets:true} : {}) };
+  return { claims, groups, related, ...(validNarrative(value.narrative,claims)?{narrative:value.narrative}:{}), ...(value.partial_facets===true ? {partial_facets:true} : {}) };
+}
+
+export interface Segment {
+  id:string; members:string[]; activity:string; activities:string[];
+  actions:string[]; highlights:string[]; reason:string;
+}
+export interface Chapter {
+  campaign:string; session:number; source:string; segments:Segment[];
+  positions: Record<string,{index:number;line:number|null;scene:string;order:string}>;
+  links:{id:string;now:string[];earlier:string[]}[];
+}
+export interface Narrative {sessions:Chapter[]; unplaced:number}
+
+const strings=(v:unknown):v is string[]=>Array.isArray(v) && v.every(t=>typeof t==="string");
+export function validNarrative(raw:unknown,claims:Claim[]):raw is Narrative {
+  const data=raw as Narrative;
+  if (!data || !Array.isArray(data.sessions) || !Number.isSafeInteger(data.unplaced) || data.unplaced<0) return false;
+  const byId=new Map(claims.map(c=>[c.id,c]));
+  const owners=new Map<string,Chapter>();
+  const groups=new Set<string>();
+  for (const s of data.sessions) {
+    if (!s || !s.campaign || typeof s.campaign!=="string" || typeof s.source!=="string"
+      || !Number.isSafeInteger(s.session) || !s.positions || !Array.isArray(s.segments) || !Array.isArray(s.links)) return false;
+    const take=(id:string,kind:string)=>{
+      const p=Object.hasOwn(s.positions,id) && s.positions[id];
+      const c=byId.get(id);
+      if (!p || !c || c.kind!==kind || c.session!==s.session || owners.has(id)
+        || !Number.isSafeInteger(p.index) || typeof p.scene!=="string" || typeof p.order!=="string"
+        || !(p.line===null || Number.isSafeInteger(p.line))) return false;
+      owners.set(id,s);
+      return true;
+    };
+    for (const g of s.segments) {
+      if (!g || typeof g.id!=="string" || groups.has(g.id) || typeof g.activity!=="string"
+        || typeof g.reason!=="string" || !strings(g.activities) || !strings(g.members) || !g.members.length
+        || !g.members.every(id=>take(id,"event")) || !strings(g.actions) || !strings(g.highlights)) return false;
+      groups.add(g.id);
+      const present=new Set(g.members);
+      if (![...g.actions,...g.highlights].every(id=>present.has(id))) return false;
+    }
+    for (const l of s.links) if (!l || !take(l.id,"link") || !strings(l.now) || !strings(l.earlier)) return false;
+    if (Object.keys(s.positions).some(k=>owners.get(k)!==s)) return false;
+  }
+  for (const s of data.sessions) for (const l of s.links) {
+    if (l.now.some(id=>owners.get(id)!==s || byId.get(id)?.kind!=="event")) return false;
+    for (const id of l.earlier) {
+      const other=owners.get(id);
+      if (!other || other.campaign!==s.campaign || other.session>=s.session || byId.get(id)?.kind!=="event") return false;
+    }
+  }
+  return owners.size+data.unplaced===claims.filter(c=>c.kind!=="reference").length;
 }
