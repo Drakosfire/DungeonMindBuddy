@@ -17,3 +17,11 @@
 .buddy-paths-flow strong {color:#f5ce87}
 .buddy-paths footer button:last-child {margin-left:auto}
 .buddy-paths input::placeholder {color:#c6c8c6; opacity:1}
+
+.buddy-paths-reading {display:grid; gap:8px}
+.buddy-paths-reading small {display:inline-block;margin-left:8px;color:#ffe1a4}
+
+@media (max-width:540px) {
+  .buddy-paths-tools select {min-width:0;flex:1 1 100px}
+  .buddy-paths-tools select:first-of-type {flex-grow:2}
+}
