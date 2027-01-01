@@ -1,3 +1,4 @@
+from dungeonmind.application.vnext.frozen_json import freeze_json_value
 from types import SimpleNamespace as NS
 from graph_memory.extraction.corpus_reader.event_groups import event_groups
 from graph_memory.extraction.corpus_reader.identity import (
@@ -54,6 +55,9 @@ def test_only_live_reviewed_roles_with_authorized_evidence():
         )
 
     g = graph()
+    for assertion in assertions:
+        ext = assertion.metadata.domain_metadata[0]
+        ext.payload = freeze_json_value(ext.payload)
     assert event_groups(g, reversed(assertions)) == [
         (["role0", "role1"], ["event0", "event1"])
     ]

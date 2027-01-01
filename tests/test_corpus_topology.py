@@ -120,6 +120,73 @@ def test_native_snapshot_preserves_directed_roles_after_commit():
             role = a.metadata.domain_metadata[0].payload["role"]
             assert role not in roles
             roles[role] = names[a.value.entity_id]
+    from graph_memory.extraction.corpus_reader.identity import (
+        Occurrence,
+        RoleKey,
+        resolve,
+    )
+    from graph_memory.extraction.corpus_reader.role_graph import Endpoint, project
+    from graph_memory.extraction.corpus_reader.paths import paths
+
+    endpoints = []
+    for a in graph.assertions:
+        if a.predicate != "dnd5e:associated_with":
+            continue
+        role = a.metadata.domain_metadata[0].payload["role"]
+        o = Occurrence(
+            RoleKey("doc", record.local_id, role, 0),
+            case.space,
+            "voyage",
+            "fp",
+            roles[role],
+        )
+        endpoints.append(
+            Endpoint(summary.subject_entity_id, a.value.entity_id, o, (ev,))
+        )
+    role_graph = project(endpoints, resolve([e.occurrence for e in endpoints], []))
+    result = paths(role_graph, graph.assertions, world=case.space)
+    [claim] = result["claims"]
+    assert claim["predicate"] == record.record["predicate"]
+    assert claim["standing"] == record.record["standing"]
+    assert claim["modality"] == record.record["modality"]
+    assert {r for _, r, _ in claim["roles"]} == roles.keys()
+    assert claim["mode"] == summary.metadata.claim_mode
+    assert claim["basis"] == summary.metadata.epistemic_basis
+    assert result == paths(role_graph, reversed(graph.assertions), world=case.space)
+    # An identity shared with a hidden role must never reveal its existence.
+    from graph_memory.extraction.corpus_reader.identity import Decision
+
+    reviewed = [
+        Decision(str(i), e.occurrence, "private-label", "alias")
+        for i, e in enumerate(endpoints)
+        if e.occurrence.key.role in {"actor", "target"}
+    ]
+    reviewed_graph = project(
+        endpoints, resolve([e.occurrence for e in endpoints], reviewed)
+    )
+    joined = paths(reviewed_graph, graph.assertions, world=case.space)
+    assert joined["groups"] == [
+        sorted(rid for rid, role, _ in claim["roles"] if role in {"actor", "target"})
+    ]
+    assert "private-label" not in repr(joined)
+    actor = next(rid for rid, role, _ in claim["roles"] if role == "actor")
+    assert not paths(
+        reviewed_graph,
+        [a for a in graph.assertions if a.subject_entity_id != actor],
+        world=case.space,
+    )["groups"]
+    assert not paths(role_graph, graph.assertions, world="other")["claims"]
+    for withheld in graph.assertions:
+        subset = [a for a in graph.assertions if a != withheld]
+        shown = paths(role_graph, subset, world=case.space)["claims"]
+        if withheld == summary:
+            assert not shown
+        elif withheld.predicate == "dnd5e:associated_with" or (
+            withheld.predicate == "dnd5e:name"
+            and withheld.subject_entity_id != summary.subject_entity_id
+        ):
+            assert len(shown[0]["roles"]) == 3
+
     assert roles == {
         "actor": "Elm",
         "target": "Holly",
