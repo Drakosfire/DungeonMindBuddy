@@ -395,13 +395,14 @@ def test_conditions_hold_specialized_offers(monkeypatch, name, ref):
         ("Paladin", "Cure Wounds", 121),
     ],
 )
-def test_first_level_transfer(monkeypatch, source, name, page):
+@pytest.mark.parametrize("level", [1, 2])
+def test_first_level_transfer(monkeypatch, source, name, page, level):
     saved, a, pair, sheet = actor(name, page, None)
     stat = "wis" if source == "Druid" else "cha"
     attack = name == "Poison Spray"
     sheet.update(
-        classes=source + " 1",
-        level=1,
+        classes=f"{source} {level}",
+        level=level,
         proficiency=2,
         abilities={stat: 16},
         attacks="Poison Spray · +5 · 1d12 Poison" if attack else "",
@@ -420,7 +421,9 @@ def test_first_level_transfer(monkeypatch, source, name, page):
             "spellSaveHit1": "+5" if attack else "--",
             "spellPage1": f"SRD 5.2.1 {page}",
             "spellSaveDC0": "13",
-            "spellSlotHeader1": "2 Slots OO",
+            "spellSlotHeader1": "3 Slots OOO"
+            if level == 2 and source == "Druid"
+            else "2 Slots OO",
         }.get(s.id, s.text)
     if not attack:
         fields.append(
@@ -448,7 +451,9 @@ def test_first_level_transfer(monkeypatch, source, name, page):
         header.text = "4 Slots OOOO"
         with pytest.raises(c.Conflict):
             run()
-        header.text = "2 Slots OO"
+        header.text = (
+            "3 Slots OOO" if level == 2 and source == "Druid" else "2 Slots OO"
+        )
         assert latest(None, None, None, None, "slot:9") == (0, None)
     assert run(offers(a))["rows"] == [
         dict(occurrence=a.occurrence, name=name, paid=not attack)
@@ -536,3 +541,164 @@ def test_players_inspects_current_accepted_revision_only(monkeypatch):
     current.revision = 1
     pair[1].interpretation.review = "pending"
     assert "capabilities" not in read()
+
+
+def ranked_druid():
+    saved, a, pair, sheet = actor("Hold Person", 286, None)
+    sheet.update(classes="Druid 3", level=3, proficiency=2, abilities={"wis": 16})
+    fields = pair[1].evidence.spans
+    fields[:] = [s for s in fields if s.id != "spellSlotHeader3"]
+    for s in fields:
+        s.text = {
+            "ProfBonus": "+2",
+            "spellCastingClass0": "Druid",
+            "spellSource1": "Druid",
+            "spellCastingAbility0": "WIS",
+            "spellSaveDC0": "13",
+            "spellSlotHeader2": "2 Slots OO",
+        }.get(s.id, s.text)
+    key = "spellPrepared1"
+    fields.append(
+        NS(id=key, page=5, text="Yes", locator=Widget(field=key, occurrence=1))
+    )
+    return saved, a, pair, sheet
+
+
+def test_ranked_repeating_save(monkeypatch):
+    saved, a, pair, sheet = ranked_druid()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
+    assert run(offers(a))["rows"] == [
+        dict(occurrence=a.occurrence, name="Hold Person", paid=True)
+    ]
+    a.sequences, a.adjust = {"2": 0}, {"2": 1}
+    assert run()["status"] == "saved"
+    a.revision, a.sequences, a.adjust, a.slot = 2, {"2": 1}, None, 2
+    assert run()["decision"]["count"] == 1
+    a.targets = ["b"]
+    a.requirements_checked = True
+    a.rulings = {
+        "b": c.Ruling(
+            scope="character",
+            modifier=1,
+            type_answer=c.TypeAnswer(tag="Humanoid", matches=True),
+        )
+    }
+    q = run()
+    assert q["decision"]["target"] == "b"
+    a.answers.append(dict(request=q["request"], value=dict(d20=[1], dice={})))
+    marker = pair[1].evidence.spans[-1]
+    marker.text = "No"
+    with pytest.raises(c.Conflict):
+        run()
+    assert latest(None, None, None, None, "slot:2") == (1, 1)
+    marker.text = "Yes"
+    result = run()
+    assert result["status"] == "saved" and run() == result
+    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    record = c.CombatEncounterRecord.model_validate_json(
+        current[0].model_dump_json(by_alias=True)
+    )
+    (effect,) = record.draft.effects.active
+    assert effect.target_ids == ["b"] and effect.concentration
+    assert (
+        effect.roll_grant.retry.dc == 13
+        and effect.roll_grant.retry.condition == "Paralyzed"
+    )
+    assert run(c.Undo(undo=a.cast, revision=record.revision))["status"] == "saved"
+    assert latest(None, None, None, None, "slot:2") == (3, 1)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("spellSaveDC0", "14"),
+        ("spellSlotHeader2", "3"),
+        ("spellPrepared1", "off"),
+        ("spellSource1", "druid"),
+        ("spellCastingAbility0", "INT"),
+        ("ProfBonus", "3"),
+    ],
+)
+def test_ranked_refuses_mismatched_evidence(key, value):
+    _, a, pair, sheet = ranked_druid()
+    next(s for s in pair[1].evidence.spans if s.id == key).text = value
+    assert c.sheet_status(pair, sheet) == {a.occurrence: "inspection"}
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_existing_grant_respects_local_ceiling():
+    _, a, pair, sheet = wizard()
+    for s in pair[1].evidence.spans:
+        s.text = {"spellName1": "Fireball", "spellPage1": "SRD 5.2.1 131"}.get(
+            s.id, s.text
+        )
+    key = "spellSaveDC0"
+    pair[1].evidence.spans.append(
+        NS(id=key, page=5, text="15", locator=Widget(field=key, occurrence=1))
+    )
+    for level in range(1, 6):
+        sheet.update(classes=f"Wizard {level}", level=level)
+        assert c.sheet_status(pair, sheet) == {
+            a.occurrence: "bound" if level == 5 else "inspection"
+        }
+
+
+def test_verified_list_and_book_constrain_existing_grant():
+    from apps.live_control_server.services import spell_rosters as rosters
+
+    _, a, pair, sheet = wizard()
+    sheet.update(name="Reader", extraction="widgets", level=5, proficiency=3)
+    key = "spellSlotHeader1"
+    fields = pair[1].evidence.spans
+    fields.append(NS(id=key, page=5, text="4", locator=Widget(field=key, occurrence=1)))
+    _, choices = rosters.sources(sheet["classes"], sheet["level"])
+    menu = choices["wizard"]
+    ordered = sorted(menu["identified"].items())
+    free = [k for k, v in ordered if v[2] == "cantrip"][: menu["cantrips"]]
+    option = "spell_scorching_ray"
+    spells = [k for k, v in ordered if v[2] == "collection" and k != option]
+    selected = [option] + spells[: menu["prepared"] - 1]
+    roster = dict(
+        program=rosters._PROGRAM,
+        rank=5,
+        cantrips=free,
+        prepared=selected,
+        collection=selected + [spells[-1]],
+    )
+    sheet["spell_rosters"] = {"wizard": roster}
+    assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
+    for patch in (
+        {"collection": None},
+        {"collection": selected[1:]},
+        {"rank": 4},
+        {"prepared": selected[1:] + [spells[-1]]},
+    ):
+        sheet["spell_rosters"]["wizard"] = {**roster, **patch}
+        with pytest.raises(c.Conflict):
+            c.bind(pair, sheet, a)
+
+
+def test_ranked_reply_must_match_occurrence(monkeypatch):
+    _, a, pair, sheet = ranked_druid()
+    ask = c.attack_worker.ask
+    patch = {}
+
+    def substitute(data):
+        reply = ask(data)
+        if "membership" in data.get("rank_lookup", {}):
+            reply.update(patch)
+        return reply
+
+    monkeypatch.setattr(c.attack_worker, "ask", substitute)
+    for patch in (
+        dict(option="other"),
+        dict(tier=True),
+        dict(source="other"),
+        dict(pools={}),
+        dict(status="hold"),
+        dict(basis="collection"),
+    ):
+        with pytest.raises(c.Conflict):
+            c.bind(pair, sheet, a)

@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Ordinary class spells](../Reports/REPORT-rank-projection.md#ordinary-class-occurrences)** ·
+Check the accepted occurrence against the local class level on both
+surfaces. Recheck preparation and payment when casting. Verify the
+Druid and Wizard controls on the serving build after host recovery.
+Keep independent payment and mixed sources separate.
+
 **[Base spell values](../Reports/REPORT-rank-projection.md#base-casting-values-by-source)** ·
 The shared sheet on main compares attack bonus and save DC by class
 from observed scores. The installed worker matched eight ordinary

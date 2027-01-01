@@ -1,0 +1,105 @@
+"""Check one accepted class occurrence. The menu alone never selects a spell."""
+
+from application_state.player_sheets import Sheet
+
+from . import attack_worker, paid_slots, progression, spell_rosters
+from .character_binding import Gap
+
+
+def ordinary(fields, sheet, page, prepared, owner, level, ability, spec, previous):
+    keys = ((owner, level),)
+    option = spec["action"]
+    try:
+        menu = progression._selection(keys, level, frozenset([owner]))[owner]
+        label, tier, basis = menu["identified"][option]
+        if (
+            label != spec["name"]
+            or basis not in ("ordinary", "cantrip", "collection")
+            or ("slots" in spec) != (basis != "cantrip")
+        ):
+            raise Gap("Check the class list at this level")
+        marked = any(
+            s.page == page and s.locator.field == prepared for s in fields.spans
+        )
+        if (
+            tier
+            and marked
+            and fields.field(prepared, page).text.strip().lower()
+            not in {"yes", "true", "1", "prepared", "on"}
+        ):
+            raise Gap("Preparation")
+        roster = None
+        if sheet.get("spell_rosters"):
+            saved = Sheet.model_validate(sheet)
+            spell_rosters.comparison(saved)
+            roster = saved.spell_rosters[owner]
+
+        # A pre-existing unranked grant has its own accepted-paper contract.
+        # Constrain it to the legal menu too. Never infer book evidence for
+        # that path or let it override a recorded roster.
+        if previous and roster is None:
+            return previous, None
+
+        selected = not tier or marked
+        collected = False
+        if roster is not None:
+            selected = option in (roster.prepared if tier else roster.cantrips)
+            collected = option in (roster.collection or ())
+        axis = progression._ATTRIBUTES[ability]
+        scores = {axis: sheet["abilities"][ability]}
+        if type(scores[axis]) is not int or not 1 <= scores[axis] <= 30:
+            raise Gap("Check printed score")
+        request = dict(
+            source=owner,
+            option=option,
+            selected=selected,
+            collected=collected,
+            scores=scores,
+        )
+        reply = attack_worker.ask(
+            {"rank_lookup": dict(ranks=keys, total=level, membership=request)}
+        )
+        if not isinstance(reply, dict) or reply.get("status") != "qualified":
+            raise Gap("Unqualified class spell")
+        profile = progression._CastingSource.model_validate(reply["profile"])
+        pools = progression._Capacity.model_validate(reply["pools"])
+        bonus = progression._bonus(keys, level)
+        if (
+            not selected
+            or (basis == "collection" and not collected)
+            or reply["source"] != owner
+            or reply["option"] != option
+            or reply["label"] != label
+            or reply["basis"] != basis
+            or type(reply["tier"]) is not int
+            or reply["tier"] != tier
+            or type(reply["bonus"]) is not int
+            or reply["bonus"] != bonus
+            or profile.axis != axis
+            or profile.values is None
+            or progression._casting_inputs(attack_worker.BUNDLE)[owner] != axis
+            or pools != progression._capacity(keys, level)
+            or type(sheet.get("proficiency")) is not int
+            or sheet["proficiency"] != bonus
+            or int(fields.field("ProfBonus").text) != bonus
+        ):
+            raise Gap("Check printed class statistics")
+        if tier:
+            if not isinstance(
+                pools.shared, progression._Shared
+            ) or pools.shared.owners != [owner]:
+                raise Gap("Check payment source")
+            capacity = {i: n for i, n in enumerate(pools.shared.counts, 1) if n}
+            if paid_slots.capacities(fields, page, {"slots": range(1, 10)}) != capacity:
+                raise Gap("Check slots against class progression")
+        if spec.get("roll_grant") or "save" in spec:
+            if (
+                int(fields.field("spellSaveDC0", page).text)
+                != profile.values.difficulty
+            ):
+                raise Gap("Check printed save DC")
+        return dict(
+            previous or {}, caster=owner, source=owner.title(), ability=axis.title()
+        ), profile.values
+    except progression._Unsupported as exc:
+        raise Gap("Check the installed progression program") from exc

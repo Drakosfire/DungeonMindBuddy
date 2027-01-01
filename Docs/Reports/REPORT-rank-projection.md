@@ -1635,3 +1635,38 @@ and check both sheet widths signed in once release health recovers.
 Use disposable records. Keep the accepted spell occurrence, its
 actual class source, overrides and funding separate when reconciling
 the base values against the live cast reader.
+
+## Ordinary class occurrences
+
+[Earlier gaps](https://github.com/Drakosfire/RulesIngestion/pull/542) ·
+[RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/143) ·
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/543)
+
+The class menu constrains the accepted single-class source at the
+current level in Players and Combat. Keep printed references, the
+occurrence and revision, and recheck at submit. Existing unranked
+grants on older sheets retain their accepted reading contract inside
+that menu. They do not establish book ownership. A recorded roster
+takes precedence and must validate as a whole. A negative preparation
+marker always holds a paid class spell.
+
+For newly supported combinations, prove selection from the accepted
+cantrip, positive preparation or verified list. For a collection spell
+require the recorded book as well. Compare printed ability, proficiency,
+attack or save DC as applicable, and exact shared capacity for paid
+actions. Never infer a balance from capacity. Do not use shared payment
+for new independent pools. Multiclass payment, exceptional sources and
+the mechanics of the installed actions keep their existing limits.
+
+Run tests/test_cast_permissions.py with BUDDY_ATTACK_WORKER set to the
+Dockerfile worker. Exercise a second-level Druid with Poison Spray and
+a third-level Druid with Hold Person and four first-level and two
+second-level slots. A failed save produces a recurring DC 13 condition.
+Changing preparation before submitting must leave the slot untouched.
+Retry, reload and Undo must preserve the effect and payment contract.
+A Wizard with a third-level slot header alone cannot select Fireball
+at levels one through four. Compare the same row at five. Check the
+accepted spell note in PlayersPage.test.tsx. Local rendered checks at
+380 and 1080 pixels showed the existing note below the expanded spell
+without horizontal overflow. Signed-in verification remains pending.
+The 478 gaps and 276 exclusions are worker results only.
