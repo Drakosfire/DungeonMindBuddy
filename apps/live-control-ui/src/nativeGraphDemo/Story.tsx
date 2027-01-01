@@ -1,9 +1,12 @@
+import {SceneEditor,useSceneEdits} from "./SceneEditor";
+import type {Section} from "./storyEdits";
 import {useMemo,useState} from "react";
 import type {NativeGraph} from "./nativeGraphDemoApi";
 import type {Paths,Chapter,Segment} from "./graphPaths";
 import "./Story.css";
 
 interface Props {
+  scope?:string;
   graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
 }
 const campaignName=(id:string)=>id.replace(/^.*-c(\d+)$/i,"Campaign $1");
@@ -11,7 +14,7 @@ const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
 const unique=(values:string[])=>Array.from(new Set(values.filter(v=>v && v!=="?")));
 const chapterKey=(s:Chapter)=>JSON.stringify([s.campaign,s.session,s.source]);
 
-export function Story({graph,paths,initial,inspect}:Props) {
+export function Story({graph,paths,initial,inspect,scope}:Props) {
   const data=paths.narrative!;
   const [query,setQuery]=useState("");
   const [person,focus]=useState<string|null>(()=>initial && paths.claims.some(c=>c.kind!=="reference" && (initial===c.id || c.roles.some(([rid])=>rid===initial)))?initial:null);
@@ -74,7 +77,7 @@ export function Story({graph,paths,initial,inspect}:Props) {
       <details key={ids[0]} open={ids.includes(target)||undefined}><summary>Attacks and attempts · {ids.length}</summary><ol>{ids.map(claim)}</ol></details>
       : <ol key={ids[0]}>{ids.map(claim)}</ol>);
   }
-  function segment(s:Chapter,g:Segment){
+  function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
     const actors=participants([...g.actions,...g.members]);
     const hot=g.highlights.filter(id=>!g.actions.includes(id));
@@ -82,17 +85,20 @@ export function Story({graph,paths,initial,inspect}:Props) {
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <details key={g.id} className="story-segment" open={g.members.includes(target)||undefined}>
       <summary>
-        <span className="story-tag">{g.activity}</span> <b>{labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
+        <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
         {preview && <span className="story-preview">{claims.get(preview)?.standing} · {names.get(preview)}</span>}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
+      {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
+        next={active||sourceOrder?undefined:sections[sections.indexOf(g)+1]} names={names} save={edits.save}/>}
       {sequence(g)}
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
     </details>;
   }
-  const sections=current?.segments.filter(g=>g.members.some(id=>matches(current,id)))??[];
+  const edits=useSceneEdits(current,scope);
+  const sections=edits.sections.filter(g=>g.members.some(id=>matches(current,id)))??[];
   if(sourceOrder && current) sections.sort((a,b)=>(current.positions[a.members[0]].line??Infinity)-(current.positions[b.members[0]].line??Infinity));
   const links=current?.links.filter(l=>matches(current,l.id)||l.now.some(id=>matches(current,id)))??[];
   const active=Boolean(person||location||needle);
@@ -118,6 +124,7 @@ export function Story({graph,paths,initial,inspect}:Props) {
       {data.unplaced>0 && <p>{data.unplaced} records could not be placed. See all connections.</p>}
       {!current ? <p>No matching recap. Clear filters or try another name.</p> : <>
         <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(sections.length,"group")} · {sections.reduce((sum,g)=>sum+g.members.length,0)} events · {count(links.length,"historical link")}</p>
+        {edits.status}
         {target && <ul className="story-destination">{claim(target)}</ul>}
         {sections.map(g=>segment(current,g))}
         {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
