@@ -29,3 +29,9 @@ class RecapMemory(BaseModel):
             if placement and self.admits(placement[2], placement[1]):
                 allowed.add(pair)
         return allowed
+
+    def admits_catalog(self, catalog):
+        from .native_corpus import NativePublishedRecapCatalogV1
+        return isinstance(catalog, NativePublishedRecapCatalogV1) and self.admits(
+            catalog.source.registered_campaign_id, catalog.source.session_scope
+        )

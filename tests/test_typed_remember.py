@@ -201,3 +201,21 @@ def test_scope_union_and_unresolved_identity_have_distinct_local_queries():
         result.validate_menu(req, captured=wire)
         assert result.choice.query.records == records
         assert result.choice.query.terms == tuple(terms)
+
+
+def test_history_is_a_restricted_read_and_old_wire_cannot_offer_it():
+    req = request("read_source", "read_saved_work_and_source", "find")
+    ordinary = dict(action="read_source", subject="captain", question="Who?", document_title="")
+    historical = dict(ordinary, recap_memory=dict(campaign_id="north", session=4, boundary="before"))
+    result = flash.decode(stream(historical))
+    wire = flash.body(req)
+    old = flash.body(req, historical=False)
+    assert b"recap_memory" in wire and b"recap_memory" not in old
+    result.validate_menu(req, captured=wire)
+    assert result.choice.target.model_dump()["recap_memory"] == historical["recap_memory"]
+    flash.decode(stream(ordinary)).validate_menu(req, captured=old)
+    with pytest.raises(ValueError):
+        result.validate_menu(req, captured=old)
+    for change in [dict(action="read_saved_work_and_source"), dict(document_title="current"), dict(recap_memory=None)]:
+        with pytest.raises(ValueError):
+            flash.resolve(json.dumps(dict(selection=historical | change)), flash.menu(req))

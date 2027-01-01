@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import cached_property, partial
 from itertools import batched, groupby, takewhile
 from types import SimpleNamespace
+from application_state.agent_conversation.hybrid_action import memory_lens
 from uuid import uuid4
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.corpus_source_search import action_handle, enabled, terms, SourceRevisionIdentity
@@ -514,6 +515,10 @@ class NativeBodyNavigation:
         return source_expansion_selected(view.turn, scope_sha256=view.scope_sha256)
 
     def _scoped_offers(self, rows, search, *, view, event_nominations=frozenset()):
+        if memory_lens(view.turn.graph_context_execution) is not None:
+            if search is None:
+                return tuple(rows)
+            return tuple(row for row in rows if row.kind == "Exact source section")
         if self._page_basis() is not None:
             return tuple(row for row in rows if row.kind == "Exact source section")
         turn = view.turn
@@ -691,6 +696,9 @@ class NativeBodyNavigation:
         cutoff = None
         if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
+        lens = memory_lens(turn.graph_context_execution)
+        if lens:
+            cutoff = None
         trace = getattr(self.adapter, "trace", None)
         reserve_transfer = getattr(self.adapter, 'reserve_recap_transfer', None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
@@ -721,7 +729,7 @@ class NativeBodyNavigation:
                     principal=context.principal, prepared=context, user_text=query,
                     source_scope_text=contextual.query if contextual is not None else query,
                     recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
-                    reserve_transfer=reserve_transfer, page_basis=self._page_basis())
+                    reserve_transfer=reserve_transfer, page_basis=self._page_basis(), **({"recap_memory": lens} if lens else {}))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         if isinstance(reserve_transfer, NativeRecapTransferBudget):
@@ -792,7 +800,8 @@ class NativeBodyNavigation:
         opened_pairs = {source_identity(catalog)[:2]
                         for read, catalog in acquired if read.excerpt.selector_policy == 'native_full_document_v1'}
         rows = []
-        direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
+        lens = memory_lens(turn.graph_context_execution)
+        direct = self._source_choices() if not lens and type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
         direct_positions = {}
         for handle, (pair, digest, display) in direct.items():
             if handle not in attempted and pair not in opened_pairs and (*pair, digest) not in spent:
@@ -827,7 +836,8 @@ class NativeBodyNavigation:
                 kind="Source lexical navigation; not evidence or semantic completeness"))
             if self._page_basis() is not None:
                 return tuple(rows)
-            rows.extend(self._keyword_offers(view))
+            if not lens:
+                rows.extend(self._keyword_offers(view))
             return self._scoped_offers(rows, search, view=view)
         surface = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None)
         offer_passage_after_document = passages or surface == "play"
@@ -851,6 +861,8 @@ class NativeBodyNavigation:
         direct_pairs = {pair for pair, _, _ in direct.values()}
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:
+            if lens and not lens.admits_catalog(catalog):
+                continue
             if (not isinstance(catalog, NativePublishedPassage)
                     and is_recap_artifact(catalog.source.artifact)):
                 continue

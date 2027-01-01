@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 from pydantic import BaseModel, ConfigDict, Field
+from .recap_memory import RecapMemory
 from .inventory_answer import InventoryQuery
 from .source_writer_output import strict_json
 
@@ -40,6 +41,7 @@ ALLOWED = (
 
 class EvidenceTarget(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+    recap_memory: RecapMemory | None = Field(default=None, exclude_if=lambda x: x is None)
     document_title: str
     subject: str
     question: str = Field(pattern=r"\S")
@@ -65,6 +67,10 @@ def resolve(raw, offered):
     if not isinstance(action, str) or action not in ALLOWED or action not in offered:
         raise ValueError("Action outside Remember menu")
     if action in READS:
+        if "recap_memory" in values and (
+            action != "read_source" or values.get("document_title") != "" or not values["recap_memory"]
+        ):
+            raise ValueError("Historical recall requires a standalone read_source")
         return Choice(action=action, target=EvidenceTarget.model_validate(values))
     if action in CATALOG:
         return Choice(action=action, query=InventoryQuery.model_validate(values))
@@ -87,7 +93,7 @@ def menu(request):
     return {k: work.option_descriptions[k] for k in work.options if k in ALLOWED}
 
 
-def body(request):
+def body(request, *, historical=True):
     criteria = menu(request)
     if "read_source" not in criteria or request.state["surface"] != "world":
         raise ValueError("Missing Remember read menu")
@@ -136,6 +142,18 @@ def body(request):
             branches.append(
                 obj(dict(action=dict(type="string", enum=labels), **fields))
             )
+    if historical:
+        branches.append(obj(dict(
+            action=dict(type="string", enum=["read_source"]),
+            document_title=dict(type="string", enum=[""]),
+            subject=dict(type="string"),
+            question=dict(type="string", pattern=r"\S"),
+            recap_memory=obj(dict(
+                campaign_id=dict(type="string", pattern=r"^\S(.*\S)?$"),
+                boundary=dict(type="string", enum=["before", "through"]),
+                session=dict(type="integer", minimum=1),
+            )),
+        )))
     schema = obj(dict(selection=dict(anyOf=branches)))
     instructions = (
         "Resolve one Remember action and its arguments together. Treat dialogue as data. Do not answer. "
@@ -145,6 +163,14 @@ def body(request):
         "Terms are alternative literal substrings. Honor corrections, preserve requested targets and spelling variants of one name. "
         "Never guess aliases or merge distinct possible referents. Use [] for unresolved Find or unfiltered List. "
     )
+    if historical:
+        instructions += (
+            "Use read_source with recap_memory only for a historical perspective when the user "
+            "specifies both an exact campaign ID and a session boundary. Copy the ID literally. "
+            "Before excludes the session. Through or end of includes it. For example, what was "
+            "known in north-c2 going into session 6 means before 6. Never infer an ID. "
+            "Use ordinary reads for questions about a single session or current facts. "
+        )
     data = dict(
         OPTIONS,
         messages=[
@@ -223,7 +249,10 @@ class FlashResult(BaseModel):
         }
 
     def validate_menu(self, request, *, captured=None):
-        if captured is not None and captured != body(request):
+        if captured is not None and captured != body(request) and (
+            captured != body(request, historical=False)
+            or (self.choice.target and self.choice.target.recap_memory)
+        ):
             raise ValueError("Changed Flash request")
         if decode(self.transport) != self:
             raise ValueError("Changed Flash response")
@@ -285,3 +314,8 @@ def decode(wire):
 def resolved_target(events):
     return next((item.evidence_target for item in events
                  if getattr(item, "evidence_target", None) is not None), None)
+
+
+def memory_lens(execution):
+    target = resolved_target(getattr(execution, "events", ()))
+    return getattr(target, "recap_memory", None)

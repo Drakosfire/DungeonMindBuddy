@@ -1183,17 +1183,40 @@ def test_search_tracks_conversation_edit_and_undo(tmp_path, monkeypatch, applica
     check("Indigo", "Violet")
 
 
-@pytest.mark.parametrize(("surface", "recap"), [
-    ("workspace", False), ("plan", False), ("play", False), ("build", False), ("workspace", True),
+@pytest.mark.parametrize(("surface", "recap", "lexical", "memory"), [
+    *((surface, recap, lexical, False) for lexical in (True, False) for surface, recap in (
+        ("workspace", False), ("plan", False), ("play", False), ("build", False), ("workspace", True))),
+    pytest.param("workspace", True, True, True, id="memory"),
 ])
-@pytest.mark.parametrize("lexical", [True, False])
-def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monkeypatch, application_state_dsn, record_core_dsn, request):
+def test_world_question_reads_core_page(lexical, surface, recap, memory, tmp_path, monkeypatch,
+                                        application_state_dsn, record_core_dsn, request):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as reader
     from application_state.ingest.document_search_work import pending_document_search_work
     from apps.live_control_server.services import build_related_pages, page_search_backfill
     from tests.test_plan_jev_harness import _world_discussion
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    if memory:
+        import httpx
+        from apps.live_control_server.services import flash_transport
+        from tests.test_typed_remember import stream
+        monkeypatch.setenv("DMB_REMEMBER_FLASH", "1")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+        decide = flash_transport.decide
+
+        async def isolated(controller, action, *, live_transport):
+            return await decide(controller, action, live_transport=True)
+
+        async def arguments(self, req):
+            assert req.url.host == "openrouter.ai" and b"recap_memory" in req.content
+            selection = dict(action="read_source", document_title="", subject="Éphanna",
+                question="What did Éphanna hear?", recap_memory=dict(
+                    campaign_id="river-campaign", boundary="before", session=32))
+            return httpx.Response(200, request=req, headers={"content-type": "text/event-stream"},
+                                  text=stream(selection))
+
+        monkeypatch.setattr(flash_transport, "decide", isolated)
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
     passage = "Éphanna heard the guard."
     world, page = _committed_source(tmp_path, provisioned=True,
         markdown=passage + "\n\nThe bell is cracked.")
@@ -1223,8 +1246,8 @@ def test_world_question_reads_core_page(lexical, surface, recap, tmp_path, monke
     monkeypatch.setattr(reader, "open_admitted_native_text", forbidden)
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "source", request,
                       core_world=world.world_id, lexical=lexical,
-                      message_override="What did Éphanna hear?", recap=recap,
-                      review_move="clarify" if surface == "workspace" else None)
+                      message_override="Before session 32 in river-campaign, what did Éphanna hear?" if memory else "What did Éphanna hear?", recap=recap, memory=memory,
+                      review_move="clarify" if surface == "workspace" and not memory else None)
     assert pending_document_search_work(world_id=world.world_id) == [pending]
 
     from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
@@ -1806,3 +1829,36 @@ def test_adjacent_search_reuses_idle_connections(tmp_path, monkeypatch, applicat
             nav.select(handles)
         assert not captured
     assert len(opened) == 2 and all(c.closed for c in opened)
+
+
+def test_memory_lens_filters_before_core_ranking(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from application_state.agent_conversation.recap_memory import RecapMemory
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from apps.live_control_server.services.saved_recap_passages import publish_pending_recap
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import capture_native_sources
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
+    world = None
+
+    def authorize(selected):
+        assert selected == world.world_id
+
+    for campaign, session, detail in [("north", 3, "bridge"), ("north", 4, "crown"), ("south", 3, "tower")]:
+        world, page = _committed_source(tmp_path, world=world, provisioned=True,
+            markdown=f"The captain found the {detail}.\n\nRain fell at dawn.")
+        pages.update_page(page.document_id, world_id=world.world_id, expected_revision=page.revision,
+                          recap_session=session, recap_campaign_id=campaign)
+        work, = pending_document_search_work(world_id=world.world_id)
+        assert publish_pending_recap(tmp_path, work, authorize_world=authorize)
+
+    gm = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+    context = prepare_native_source_context(managed_world_id=world.world_id, principal=gm)
+    for boundary, session, expected in [("before", 3, set()), ("before", 4, {3}), ("through", 4, {3, 4})]:
+        lens = RecapMemory(campaign_id="north", boundary=boundary, session=session)
+        capture = capture_native_sources(managed_world_id=world.world_id, principal=gm, prepared=context,
+                                         user_text="captain", recap_memory=lens)
+        assert not capture.event_passages
+        assert {catalog.source.session_scope for catalog, _ in capture.published_recaps} == expected
+        assert all(lens.admits_catalog(catalog) for catalog, _ in capture.published_recaps)
