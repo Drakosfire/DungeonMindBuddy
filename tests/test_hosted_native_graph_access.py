@@ -463,6 +463,7 @@ def hosted(monkeypatch, request):
             **{("POST", f"{EXPLORER}/{operation}"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/{operation}")]
                for operation in OPERATIONS},
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
+            ("POST", f"{EXPLORER}/find"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/find")],
             ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
@@ -1188,6 +1189,25 @@ def test_graph_add_context_uses_hosted_owner_scope(hosted, monkeypatch):
     assert hosted.client.post("create-context", json={**payload, "managed_world_id": "foreign"}).status_code == 403
     assert hosted.client.post("create-context", json=payload, origin="https://foreign.example.test").status_code == 403
     assert calls == [("managed", "managed", HOSTED_OWNER)]
+
+
+def test_graph_find_uses_hosted_owner_scope(hosted, monkeypatch):
+    from unittest.mock import Mock
+
+    find = Mock(return_value={"matches": []})
+    monkeypatch.setattr(explorer_service, "find_objects", find)
+    payload = {"managed_world_id": "managed", "query": "Élodie"}
+    allowed = hosted.client.post("find", json=payload)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.headers["cache-control"] == "no-store"
+    request, principal = find.call_args.args
+    assert (request.managed_world_id, request.query) == ("managed", "Élodie")
+    assert (principal.managed_world_id, principal.subject) == ("managed", HOSTED_OWNER)
+
+    assert hosted.client.post("find", json={**payload, "managed_world_id": "foreign"}).status_code == 403
+    assert hosted.client.post("find", json={**payload, "revision_id": "client-selected"}).status_code == 403
+    assert hosted.client.post("find", json=payload, origin="https://foreign.example.test").status_code == 403
+    assert find.call_count == 1
 
 
 def test_unresolved_document_mentions_require_current_world_owner(hosted, monkeypatch):

@@ -186,45 +186,53 @@ def open_search(bound, pin, principal, request):
 
 
 def navigation_subjects(bound, pin, principal, request):
-    """Only matched subject claims can contribute a navigation label."""
-    repo = native.read_repository()
-    query = request.query_text
-    cap = request.bounds.max_nodes
-    if type(repo) is native.GraphReadRepository:
-        options = _options(bound, pin, principal, (query, _LIMIT, cap))
-        check = options.pop("authorize")
-
-        def authorize(conn, space, revision, text, limit, subject_limit):
-            return check(conn, space, revision, (text, limit, subject_limit))
-
-        result = read_record_search_subjects_if_active(
-            repo.record_database,
-            query=query,
-            limit=_LIMIT,
-            subject_limit=cap,
-            authorize=authorize,
-            **options,
-        )
-        if result is not None:
-            matches = result.matches
-            _check_matches(matches, pin, query, ())
-            if len(result.subjects) != min(cap, len(matches.hits)) or any(
-                not hit.admitted_match_assertions for hit in matches.hits
-            ):
-                raise InspectionUnavailable("native_inspection_search_unavailable")
-            subjects = {}
-            for hit, row in zip(matches.hits[:cap], result.subjects, strict=True):
-                key = hit.entity.entity_id
-                _check_entity(pin, key, row)
-                if not row.found or not row.assertions:
-                    raise InspectionUnavailable("native_inspection_search_unavailable")
-                subjects[key] = row
-            return matches.hits, matches.completeness, subjects
+    rows = record_navigation_subjects(
+        bound, pin, principal, request.query_text, request.bounds.max_nodes,
+    )
+    if rows is not None:
+        return rows
 
     current, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
     if current != bound:
         raise InspectionUnavailable("native_inspection_binding_changed")
-    search = SearchReadService().search_entities(read, query, limit=_LIMIT)
+    search = SearchReadService().search_entities(read, request.query_text, limit=_LIMIT)
     hits = tuple(hit for hit in search.hits if hit.admitted_match_assertions)
-    ids = tuple(hit.entity.entity_id for hit in hits[:cap])
+    ids = tuple(hit.entity.entity_id for hit in hits[:request.bounds.max_nodes])
     return hits, search.completeness, _search_subjects(read, ids)
+
+
+def record_navigation_subjects(bound, pin, principal, query, cap):
+    """Only matched subject claims from active records contribute navigation labels."""
+    repo = native.read_repository()
+    if type(repo) is not native.GraphReadRepository:
+        return None
+    options = _options(bound, pin, principal, (query, _LIMIT, cap))
+    check = options.pop("authorize")
+
+    def authorize(conn, space, revision, text, limit, subject_limit):
+        return check(conn, space, revision, (text, limit, subject_limit))
+
+    result = read_record_search_subjects_if_active(
+        repo.record_database,
+        query=query,
+        limit=_LIMIT,
+        subject_limit=cap,
+        authorize=authorize,
+        **options,
+    )
+    if result is not None:
+        matches = result.matches
+        _check_matches(matches, pin, query, ())
+        if len(result.subjects) != min(cap, len(matches.hits)) or any(
+            not hit.admitted_match_assertions for hit in matches.hits
+        ):
+            raise InspectionUnavailable("native_inspection_search_unavailable")
+        subjects = {}
+        for hit, row in zip(matches.hits[:cap], result.subjects, strict=True):
+            key = hit.entity.entity_id
+            _check_entity(pin, key, row)
+            if not row.found or not row.assertions:
+                raise InspectionUnavailable("native_inspection_search_unavailable")
+            subjects[key] = row
+        return matches.hits, matches.completeness, subjects
+    return None

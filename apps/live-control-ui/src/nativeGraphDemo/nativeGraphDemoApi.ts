@@ -1,3 +1,4 @@
+import type { AuthoredGraphReferenceV1 } from "../api/types";
 import type { NativeGraphChronology, NativeGraphEntity } from "../api/nativeGraphInspection";
 
 export type NativeObjectKind = "person" | "location" | "event";
@@ -162,6 +163,7 @@ export interface NativeGraphDemoApi {
   readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
+  findObjects?(query: string, signal: AbortSignal): Promise<readonly AuthoredGraphReferenceV1[]>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
   /** Read native records from this exact returned graph snapshot, when supported. */
   readChronology?(graph: NativeGraph, signal: AbortSignal): Promise<NativeGraphChronology>;

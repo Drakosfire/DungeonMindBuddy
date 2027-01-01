@@ -21,6 +21,7 @@ import {
 } from "./nativeGraphDemoApi";
 
 const BASE = "/api/live/native-graph-explorer";
+const FIND_PATH = `${BASE}/find`;
 const GRAPH_PATH = `${BASE}/graph`;
 const CREATE_CONTEXT_PATH = BASE + "/create-context";
 const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
@@ -585,6 +586,39 @@ export function createManagedNativeGraphApi(
     confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
     readChange: (input, checkDraft = false) => requestChange(OPERATIONS_READ_PATH, input,
       (value, id) => parseGraphOperation(value, id, checkDraft), checkDraft),
+    async findObjects(query, signal) {
+      const { response, body } = await send(FIND_PATH, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ managed_world_id: managedWorldId, query }),
+        signal,
+      }, generation);
+      if (!response.ok) return throwManagedResponseError(response, body);
+      if (!isRecord(body) || !isInspectionPin(body.scope) || body.scope.managed_world_id !== managedWorldId
+        || !Array.isArray(body.matches) || body.matches.length > 20
+        || !body.matches.every((item): item is { node_id: string; label: string } => isRecord(item)
+          && nonEmptyString(item.node_id) && nonEmptyString(item.label))
+        || new Set(body.matches.map(item => item.node_id)).size !== body.matches.length) {
+        throw invalidManagedGraph("The Graph matches could not be verified for this World.");
+      }
+      const pin = body.scope;
+      const receivedBinding = {
+        managedWorldId, nativeWorldId: pin.native_world_id, bindingVersion: pin.binding_version,
+      };
+      if (binding && !sameBinding(binding, receivedBinding)) {
+        throw invalidManagedGraph("The selected World’s native binding changed. Reload the World selection before continuing.");
+      }
+      binding = receivedBinding;
+      return body.matches.map(item => ({
+        schema: "dmb_authored_graph_reference_v1",
+        managed_world_id: pin.managed_world_id,
+        native_world_id: pin.native_world_id,
+        binding_version: pin.binding_version,
+        graph_revision: pin.revision_id,
+        node_id: item.node_id,
+        label: item.label,
+      }));
+    },
     async searchMentions(query, signal) {
       const { response, body } = await send(MENTION_SEARCH_PATH, {
         method: "POST",
