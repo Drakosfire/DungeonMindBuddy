@@ -228,6 +228,41 @@ def test_dynamic_access_rechecks_owner_revocation_and_policy(application_state_d
     authorize_world_access("alice", frozenset({world_id}), access={world_id: frozenset({"alice"})})
 
 
+def test_owned_world_checks_live_owner_on_the_grant_connection(application_state_dsn, monkeypatch):
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
+    _enable(application_state_dsn)
+    monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
+    monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", "{}")
+    created = create_owned_world(subject="alice", name="Carnival", request_key="request_key_0001")
+    world_id = created.record.world_id
+
+    with observe_storage() as admitted:
+        assert access._owned_world("alice", world_id) == created.record
+    assert admitted["connection"].count == 1
+    assert admitted["sql_select"].count == 2
+
+    def transfer_after_grant(*args, **kwargs):
+        owned = authorize_world_access(*args, **kwargs)
+        with psycopg.connect(application_state_dsn) as writer:
+            writer.execute(
+                "UPDATE workspace.managed_world SET owner_subject='bob' WHERE world_id=%s",
+                (world_id,),
+            )
+        return owned
+
+    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", transfer_after_grant)
+    with observe_storage() as transferred, catalog.reuse_world_read_connection():
+        assert catalog.get_world_owner(world_id) == "alice"
+        with pytest.raises(HTTPException) as denied:
+            access._owned_world("alice", world_id)
+        assert denied.value.status_code == 403
+        assert catalog.get_world_owner(world_id) == "bob"
+    assert transferred["connection"].count == 1
+    assert transferred["sql_select"].count == 4
+
+
 def test_dynamic_authorization_reads_only_requested_nonstatic_worlds(application_state_dsn, monkeypatch):
     from application_state.world_catalog import hosted_creation
 

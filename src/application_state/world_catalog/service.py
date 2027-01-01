@@ -209,6 +209,9 @@ _world_read_connection: ContextVar[Callable[[], psycopg.Connection] | None] = Co
 @contextmanager
 def reuse_world_read_connection() -> Iterator[None]:
     """Lease an autocommit connection for synchronous catalog statements."""
+    if _world_read_connection.get() is not None:
+        yield
+        return
     with ExitStack() as scope:
         connection: psycopg.Connection | None = None
 
