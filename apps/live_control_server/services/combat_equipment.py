@@ -293,3 +293,38 @@ class Contributions:
         for actor, values in self.checked.items():
             if values != current(conn, *self.context, actor):
                 raise Conflict(STALE)
+
+
+def display(saved, equipment):
+    """Isolate invalidated observations on the tracker. Actions still fail closed."""
+    from fastapi import HTTPException
+    from .roll_cast import project_armor
+
+    status = {}
+    held = set()
+    for row in saved.draft.entities:
+        event = latest(saved, row.id)
+        if not event or not event.result.get("observation"):
+            continue
+        try:
+            equipment(row.id, "armor_class")
+        except (HTTPException, Conflict) as error:
+            if isinstance(error, HTTPException) and error.status_code not in (409, 422):
+                raise
+            held.add(row.id)
+            status[row.id] = {"stale": True}
+            continue
+        status[row.id] = {
+            prop: value["value"] - value["base"]
+            for prop, value in equipment.checked[row.id].items()
+        }
+
+    def available(actor, prop):
+        return None if actor in held else equipment(actor, prop)
+
+    reply = project_armor(saved, equipment=available)
+    for actor in held:
+        reply["projections"].pop(actor, None)
+    if status:
+        reply["equipment"] = status
+    return reply

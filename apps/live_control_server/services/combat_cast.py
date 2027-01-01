@@ -1139,10 +1139,10 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None,
         from .combat_equipment import Contributions
         equipment = Contributions(scope, binding_version, principal, saved, conn)
         if isinstance(attempt, Armor):
-            from .roll_cast import project_armor
+            from .combat_equipment import display
             if attempt.revision != saved.revision:
                 raise Conflict("Refresh before checking AC.")
-            reply = project_armor(saved, equipment=equipment)
+            reply = display(saved, equipment)
             authorize()
             return reply
         if isinstance(attempt, Sight):

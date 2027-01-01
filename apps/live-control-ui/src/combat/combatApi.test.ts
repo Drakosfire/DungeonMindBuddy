@@ -106,3 +106,14 @@ it('never accepts a changed clock, intervening draft or another revision on read
   await expect(placeEncounter(beforePlacement,position)).rejects.toThrow('Revoked');
   expect(fetch).toHaveBeenCalledTimes(9);
 });
+
+it("sends a revision-bound observation without cast fields or automatic retry",async()=>{
+  setNativeGraphAccessToken("synthetic-combat-test-credential");
+  const {castDecision}=await import("./combatApi");
+  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json({detail:"Recheck custody."},{status:409}));
+  const change={actor:"a",equipment:"clear",operation:crypto.randomUUID()};
+  await expect(castDecision("test","enc",8,change)).rejects.toThrow("Recheck custody.");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toContain("/enc/equipment?");
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({...change,revision:8});
+});

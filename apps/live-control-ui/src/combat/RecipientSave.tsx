@@ -1,3 +1,4 @@
+import {EquipmentHint} from "./DerivedArmor";
 import {useState} from 'react';
 import {Roll,type Decision} from './AttackCast';
 import type {Settle} from './LaterRoll';
@@ -31,7 +32,7 @@ export function RecipientSave({draft,row,settle,retry,apply}:{
     <small>Success releases this creature. Failure keeps the effect until the next check.</small>
     {settle&&draft.schema==='dmb_combat_encounter_draft_v1'&&(ask?
       <Roll q={ask.decision} name={retry.ability} draft={draft} next={v=>void send(v)}/>:
-      <><label>Save bonus <input type="number" min="-100" max="100" value={bonus} onChange={e=>setBonus(e.target.value)}/></label>
+      <><EquipmentHint actor={row.actor_id}/><label>Save bonus <input type="number" min="-100" max="100" value={bonus} onChange={e=>setBonus(e.target.value)}/></label>
       <button disabled={!bonus||!Number.isInteger(Number(bonus))||Math.abs(Number(bonus))>100} onClick={()=>void send()}>Roll save</button></>)}
     {error&&<p role="alert">{error}</p>}
     <details open={!settle}><summary>Rolled at table</summary>
