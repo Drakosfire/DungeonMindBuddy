@@ -1532,6 +1532,38 @@ def test_page_transaction_per_draft_snapshot_commit_and_revision(world):
     assert counters["connection"].count == 4
 
 
+def test_page_search_wake_follows_retained_turn_commit(world):
+    from application_state.agent_conversation.service import IdleTurnConnection, _turn_write, reuse_turn_connection
+    from application_state.ingest.document_search_work import watch_document_search_work
+
+    page = pages.create_page(world_id=world, title="Search wake")
+    document_id = ident(page)
+    seen = []
+    idle = IdleTurnConnection()
+
+    def wake():
+        seen.append(pages.get_page(document_id, world_id=world).page.current_revision_id)
+
+    try:
+        with watch_document_search_work(wake), reuse_turn_connection(idle=idle):
+            with _turn_write() as original:
+                assert not seen
+            for markdown in ("One lantern", "Two lanterns"):
+                basis = pages.snapshot_page(document_id, world_id=world)
+                with _turn_write() as conn:
+                    assert conn is original
+                    _, revision = pages.commit_page_in_transaction(
+                        conn, document_id, markdown, world_id=world,
+                        expected_revision=basis.page.object_revision,
+                        expected_working_copy_revision=basis.working_copy_revision,
+                    )
+                    assert revision.work_revision_id not in seen
+                assert seen[-1] == revision.work_revision_id
+        assert len(seen) == 2
+    finally:
+        idle.close()
+
+
 def test_page_snapshot_borrows_idle_turn_connection_without_reusing_snapshot(world):
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
     from application_state.storage_observation import observe_storage

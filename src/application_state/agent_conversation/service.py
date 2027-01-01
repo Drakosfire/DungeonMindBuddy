@@ -115,7 +115,7 @@ from application_state.errors import (
 )
 from application_state.engine import connect
 from application_state.storage_observation import storage_phase
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import transaction_with_commit_hints, unit_of_work
 
 if TYPE_CHECKING:
     from application_state.build_proposal.types import BuildWriteCapability
@@ -503,7 +503,7 @@ def _open_turn_transaction(target: str, idle: IdleTurnConnection | None):
         if conn is not None:
             try:
                 # BEGIN detects an idle disconnect before any turn operation runs.
-                transaction.enter_context(conn.transaction())
+                transaction.enter_context(transaction_with_commit_hints(conn))
             except BaseException as exc:
                 conn.close()
                 if not isinstance(exc, (OperationalError, InterfaceError)):
@@ -515,7 +515,7 @@ def _open_turn_transaction(target: str, idle: IdleTurnConnection | None):
                 if idle is not None:
                     # Session reset drops server statements and their names.
                     conn.prepare_threshold = None
-                transaction.enter_context(conn.transaction())
+                transaction.enter_context(transaction_with_commit_hints(conn))
             except BaseException:
                 conn.close()
                 raise
@@ -554,7 +554,7 @@ def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
         with unit_of_work(target) as independent:
             yield independent
         return
-    with conn.transaction():
+    with transaction_with_commit_hints(conn):
         yield conn
 
 
