@@ -1188,3 +1188,73 @@ it("drops a pending result and selected copies when changing sessions",async()=>
   expect(screen.getByText("None attuned")).toBeEnabled();
   expect(get).toHaveBeenCalledTimes(4);
 });
+
+it("asks the worker about a focused rest only on request and clears it on edits",async()=>{
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
+    .mockResolvedValueOnce(json({...view,can_review:false,active_view:"six",items:[{...item,source:"graph",
+      reference:{title:"Amulet",source:"rule",pdf_page:8,evidence:"a".repeat(64),requirement:"required",instance:"copy"}}]}))
+    .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true}))
+    .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true,check:{outcome:"begin",reason:"begin"}}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByRole("button",{name:"Filters"}));
+  fireEvent.change(screen.getByLabelText("Through session"),{target:{value:"6"}});
+  fireEvent.click(screen.getByRole("button",{name:"Show"}));
+  fireEvent.click(await screen.findByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("None attuned"));
+  const rest=await screen.findByText("Check a short rest");
+  expect(screen.queryByText("Starting HP")).toBeNull();
+  fireEvent.click(rest);
+  const hp=await screen.findByLabelText("Starting HP");
+  const submit=screen.getByText("Check this rest");
+  expect(submit).toBeDisabled();
+  fireEvent.change(hp,{target:{value:"4"}});
+  fireEvent.change(screen.getByLabelText("Rest minutes"),{target:{value:"62"}});
+  expect(get).toHaveBeenCalledTimes(3);
+  fireEvent.click(submit);
+  await screen.findByText(/qualifies for attunement/);
+  expect(JSON.parse(String(get.mock.calls[3][2]?.body))).toEqual({
+    view:"six",instance:"copy",active:[],complete:true,check:{intent:"begin",dead:false,no_replacement:true,
+      rest:{minutes:62,start_points:4,contact:true,used_for_inspection:false,qualifying_activity:true,interruptions:[]}},
+  });
+  fireEvent.change(hp,{target:{value:"3"}});
+  expect(screen.queryByText(/qualifies for attunement/)).toBeNull();
+  fireEvent.click(rest);
+  await waitFor(()=>expect(screen.queryByLabelText("Starting HP")).toBeNull());
+  fireEvent.click(rest);
+  expect(await screen.findByLabelText("Starting HP")).toHaveValue(null);
+  fireEvent.click(screen.getByRole("checkbox",{name:/this copy/}));
+  expect(screen.queryByText("Check a short rest")).toBeNull();
+});
+
+it("keeps separation and release unresolved until observed and cancels a pending reply",async()=>{
+  const {ActiveItems}=await import("./ActiveItems");
+  const capacity={decision:"already_active",occupied:1,total:3,complete:false} as const;
+  let finish!:(reply:import("./ActiveItems").Capacity)=>void;
+  const pending=new Promise<import("./ActiveItems").Capacity>(resolve=>{finish=resolve;});
+  const compare=vi.fn<(s:import("./ActiveItems").Selection)=>Promise<import("./ActiveItems").Capacity>>()
+    .mockResolvedValueOnce(capacity)
+    .mockResolvedValueOnce({...capacity,check:{outcome:"unknown",reason:"block"}})
+    .mockReturnValueOnce(pending);
+  render(<ActiveItems view="six" session={6} instance="a" items={[{...item,reference:{instance:"a",requirement:"required"}} as unknown as import("./Inventory").Entry]} compare={compare}/>);
+  fireEvent.click(screen.getByText("Check attunement slots"));
+  fireEvent.click(await screen.findByRole("checkbox",{name:/this copy/}));
+  fireEvent.click(screen.getByText("List incomplete"));
+  const bond=await screen.findByText("Check bond or release");
+  fireEvent.click(bond);
+  expect(await screen.findByLabelText("Since attuning")).toHaveValue("unknown");
+  fireEvent.change(screen.getByLabelText("Since attuning"),{target:{value:"together"}});
+  fireEvent.click(screen.getByLabelText("Check voluntary release"));
+  fireEvent.change(screen.getByLabelText("Starting HP"),{target:{value:"1"}});
+  fireEvent.change(screen.getByLabelText("Rest minutes"),{target:{value:"60"}});
+  fireEvent.click(screen.getByText("Check this rest"));
+  await screen.findByText(/Verify whether/);
+  expect(compare.mock.calls[1][0].check?.blocked).toBeUndefined();
+  fireEvent.change(screen.getByLabelText("Since attuning"),{target:{value:"death"}});
+  fireEvent.click(screen.getByText("Check bond"));
+  expect(compare.mock.calls[2][0].check).toEqual({intent:"observe",dead:true});
+  fireEvent.click(bond);
+  await waitFor(()=>expect(screen.queryByText("Checking…")).toBeNull());
+  await act(async()=>{finish({...capacity,check:{outcome:"end",reason:"death"}});await pending;});
+  expect(screen.queryByText(/Death ends/)).toBeNull();
+});
