@@ -1,14 +1,17 @@
 """Publish committed Page and recap search work from the durable queue."""
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 import logging
 from pathlib import Path
 from threading import Event, Lock
+from time import monotonic
 
 from application_state.ingest.document_search_work import (
-    SavedDocument, pending_document_search_work, watch_document_search_work,
+    DocumentSearchWork, SavedDocument, pending_document_search_work, watch_document_search_work,
 )
 from .. import config
 from .document_search_publication import publish_pending_page
@@ -17,6 +20,8 @@ from .saved_recap_passages import publish_pending_recap
 
 
 _LOG = logging.getLogger(__name__)
+_MAX_RETRY_SECONDS = 600
+_MAX_RETRY_ENTRIES = 1024
 
 
 @dataclass(frozen=True)
@@ -74,8 +79,47 @@ def _publish(root, world_id, authorize, work):
     return False
 
 
-def _sweep(root, world_id, authorize, stopped, before_work=None):
+@dataclass(frozen=True, slots=True)
+class _Retry:
+    work: DocumentSearchWork
+    delay: float
+    after: float
+
+
+def _background_publisher(root, authorize, retry_seconds):
+    """Space out retries of previously indexed work after a binding change."""
+    deferred: OrderedDict[int, _Retry] = OrderedDict()
+
+    def publish(work):
+        generation = work.generation
+        if not work.binding_recheck:
+            deferred.pop(generation, None)
+            return _publish(root, None, authorize, work)
+        previous = deferred.get(generation)
+        if previous is not None and previous.work != work:
+            deferred.pop(generation)
+            previous = None
+        if previous is not None and monotonic() < previous.after:
+            return False
+        if _publish(root, None, authorize, work):
+            deferred.pop(generation, None)
+            return True
+        delay = retry_seconds if previous is None else min(
+            2 * previous.delay, max(retry_seconds, _MAX_RETRY_SECONDS),
+        )
+        deferred[generation] = _Retry(work, delay, monotonic() + delay)
+        deferred.move_to_end(generation)
+        if len(deferred) > _MAX_RETRY_ENTRIES:
+            deferred.popitem(last=False)
+        return False
+
+    return publish
+
+
+def _sweep(root, world_id, authorize, stopped, before_work=None, publish_work=None):
     """Finish a finite recovery range, allowing committed saves between old jobs."""
+    if publish_work is None:
+        publish_work = partial(_publish, root, world_id, authorize)
     attempted = {}
     if before_work is not None:
         before_work(attempted)
@@ -97,7 +141,7 @@ def _sweep(root, world_id, authorize, stopped, before_work=None):
             if attempted.get(cursor) == work:
                 continue
             attempted[cursor] = work
-            if _publish(root, world_id, authorize, work):
+            if publish_work(work):
                 acknowledged += 1
             else:
                 deferred += 1
@@ -121,6 +165,7 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
 
     hints: dict[SavedDocument, None] = {}
     hint_lock = Lock()
+    publish_background = _background_publisher(root, check, retry_seconds)
 
     def wake(saved: SavedDocument):
         with hint_lock:
@@ -146,7 +191,7 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
                 work = pending[0]
                 if attempted.get(work.generation) != work:
                     attempted[work.generation] = work
-                    _publish(root, None, check, work)
+                    publish_background(work)
 
     next_recovery = 0.0
     with watch_document_search_work(wake):
@@ -156,7 +201,9 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
                 check(None)
                 if loop.time() >= next_recovery:
                     try:
-                        await asyncio.to_thread(_sweep, root, None, check, stopped, publish_hints)
+                        await asyncio.to_thread(
+                            _sweep, root, None, check, stopped, publish_hints, publish_background,
+                        )
                     finally:
                         next_recovery = loop.time() + retry_seconds
                 else:

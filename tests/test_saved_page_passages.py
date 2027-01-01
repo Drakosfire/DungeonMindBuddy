@@ -397,7 +397,7 @@ def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatc
     from types import SimpleNamespace
     from apps.live_control_server.services import page_search_backfill as search
 
-    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2, 3)]
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None, binding_recheck=False) for n in (1, 2, 3)]
     calls = []
 
     def pending(*, world_id, newest_first=False, after_generation=0, through_generation=None, **kwargs):
@@ -427,6 +427,42 @@ def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatc
 
     asyncio.run(run())
     assert calls[:4] == [1, 2, 3, 1]
+
+
+def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from uuid import UUID
+    from application_state.ingest.document_search_work import DocumentSearchWork
+    from apps.live_control_server.services import page_search_backfill as search
+
+    now = 0.0
+    calls = []
+    old = DocumentSearchWork(
+        world_id="test", source_id=UUID(int=1), generation=11,
+        revision_id=UUID(int=2), object_revision=3, native_world_id="native-test",
+        binding_version=6, content_sha256="a" * 64, campaign_id="campaign",
+        document_class="recap", recap_session=4, recap_campaign_id="campaign",
+        visibility="internal", authority_state="asserted", binding_recheck=True,
+    )
+    changed = replace(old, binding_version=7)
+    fresh = replace(old, generation=12, binding_recheck=False)
+
+    def publish(root, world_id, authorize, work):
+        calls.append((now, work))
+        return work == changed or (work == fresh and now >= 30)
+
+    monkeypatch.setattr(search, "_publish", publish)
+    monkeypatch.setattr(search, "monotonic", lambda: now)
+    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+
+    for now in range(0, 301, 15):
+        assert not attempt(old)
+        if now <= 30:
+            assert attempt(fresh) == (now == 30)
+    assert [t for t, work in calls if work == old] == [0, 15, 45, 105, 225]
+    assert [t for t, work in calls if work == fresh] == [0, 15, 30]
+    assert attempt(changed)
+    assert calls[-1] == (300, changed)
 
 
 def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
@@ -459,7 +495,7 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
 
         def pending(*, world_id, source_id, limit):
             assert (world_id, source_id, limit) == ("guest-house", UUID(int=1), 1)
-            return [SimpleNamespace(generation=1, document_class=None, recap_session=None)]
+            return [SimpleNamespace(generation=1, document_class=None, recap_session=None, binding_recheck=False)]
 
         def publish(root, work, *, authorize_world):
             authorize_world("guest-house")
@@ -513,8 +549,8 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
 
     conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
     monkeypatch.setattr(transactions, "connect", lambda _: conn)
-    older = [SimpleNamespace(generation=n, document_class=None, recap_session=None) for n in (1, 2)]
-    saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104)]
+    older = [SimpleNamespace(generation=n, document_class=None, recap_session=None, binding_recheck=False) for n in (1, 2)]
+    saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104, binding_recheck=False)]
     source_id = UUID(int=3)
     started, release = threading.Event(), threading.Event()
     seen = []
@@ -565,7 +601,7 @@ def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
     from fastapi import HTTPException
     from apps.live_control_server.services import page_search_backfill as search
 
-    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None, binding_recheck=False) for n in (1, 2)]
     calls = []
 
     def authorize(world):
@@ -592,7 +628,7 @@ def test_cancelled_search_does_not_start_next_page(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services import page_search_backfill as search
 
-    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None) for n in (1, 2)]
+    rows = [SimpleNamespace(generation=n, document_class="lore", recap_session=None, binding_recheck=False) for n in (1, 2)]
     started, release = threading.Event(), threading.Event()
     calls = []
 

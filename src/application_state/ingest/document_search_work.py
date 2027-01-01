@@ -31,6 +31,7 @@ class DocumentSearchWork:
     recap_campaign_id: str | None
     visibility: str
     authority_state: str
+    binding_recheck: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +74,11 @@ _PENDING = f"""
     SELECT page.world_id, source_id, generation, revision_id, page.object_revision,
            binding.native_world_id, binding.binding_version, rev.content_sha256,
            page.campaign_id, meta.document_class, meta.recap_session, meta.recap_campaign_id,
-           visibility, meta.authority_state
+           visibility, meta.authority_state,
+           coalesce(indexed_generation = generation
+               AND indexed_object_revision = page.object_revision
+               AND indexed_native_world_id = binding.native_world_id
+               AND indexed_binding_version IS DISTINCT FROM binding.binding_version, false)
     FROM ingest.document_support_work
     JOIN content.work_object page ON page.world_id = document_support_work.world_id
         AND page.work_object_id = source_id AND page.current_revision_id = revision_id
