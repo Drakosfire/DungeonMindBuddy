@@ -425,10 +425,14 @@ function NativeGraphDemoContext({
 }: NativeGraphDemoContextProps) {
   // Keep Find mounted across menu closes, but discard its position on snapshot replacement.
   const searchId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [find, setFind] = useState({ graph, query: "", page: 0 });
   if (find.graph !== graph) setFind({ graph, query: find.graph ? "" : find.query, page: 0 });
   const [preview, setPreview] = useState<{ search: NonNullable<typeof findObjects>; reference: AuthoredGraphReferenceV1 }>();
-  if (preview && (preview.search !== findObjects || hasPendingOperation)) setPreview(undefined);
+  if (preview && (preview.search !== findObjects || hasPendingOperation
+    || (graph && graph.world_id !== preview.reference.native_world_id))) {
+    setPreview(undefined);
+  }
   const { query: objectQuery, page: objectPage } = find;
   const searchObjects = useMemo(() => createGraphObjectSearch(canvasSnapshot?.objects ?? [], node => {
     const raw = nodesById.get(node.id)!;
@@ -445,7 +449,7 @@ function NativeGraphDemoContext({
   const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
   const searchContent = () => <div className="native-demo-context__search">
     <label htmlFor={searchId}>{graph ? "Search loaded objects" : "Search indexed objects"}</label>
-    <input autoFocus id={searchId} type="search" value={objectQuery} placeholder={graph ? "Name, type or ID" : "Object name"}
+    <input autoFocus ref={searchInputRef} id={searchId} type="search" value={objectQuery} placeholder={graph ? "Name, type or ID" : "Object name"}
       disabled={hasPendingOperation || (!graph && !findObjects)}
       onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
     {graph ? <>
@@ -465,7 +469,7 @@ function NativeGraphDemoContext({
         <button type="button" disabled={currentObjectPage === lastObjectPage || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage + 1 })}>Next objects</button>
       </div> : null}
     </> : findObjects && !hasPendingOperation ? <GraphEarlyFindResults
-      query={objectQuery} search={findObjects} onOpen={(reference) => setPreview({ search: findObjects, reference })} /> : null}
+      query={objectQuery} search={findObjects} inputRef={searchInputRef} onOpen={(reference) => setPreview({ search: findObjects, reference })} /> : null}
   </div>;
 
   const controlsRowRef = useRef<HTMLDivElement>(null);

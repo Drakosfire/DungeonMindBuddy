@@ -125,9 +125,14 @@ it("opens an exact indexed object while the canvas is still loading and ignores 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close object preview" }));
     expect(screen.queryByRole("dialog", { name: "Object · Mara" })).toBeNull();
 
+    findObjects.mockResolvedValueOnce([ref]);
+    fireEvent.click(find);
+    const beforeHandoff = await screen.findByRole("button", { name: "Open Mara (entity:mara)" });
+    beforeHandoff.focus();
+    expect(beforeHandoff).toHaveFocus();
     await act(async () => graphRead.resolve(graph));
-    fireEvent.click(screen.getByRole("button", { name: "Find an object · 3 loaded" }));
     expect(screen.getByLabelText("Search loaded objects")).toHaveValue("Mara");
+    expect(screen.getByLabelText("Search loaded objects")).toHaveFocus();
     expect(screen.getByRole("button", { name: "Explore Mara (entity:mara)" })).toBeVisible();
   } finally {
     cleanup();

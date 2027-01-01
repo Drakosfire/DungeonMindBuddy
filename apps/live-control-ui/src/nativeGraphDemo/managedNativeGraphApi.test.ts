@@ -61,7 +61,7 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
-  it("pins indexed matches to the verified World and refuses a changed binding", async () => {
+  it("pins indexed matches without binding the canvas and then checks the loaded binding", async () => {
     const scope = {
       managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
       revision_id: nativeGraph.revision_id, scope_mode: "world", campaign_id: null,
@@ -69,6 +69,8 @@ describe("managed native graph API", () => {
     const matches = [{ node_id: "entity:lina", label: "Lina" }];
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ scope: { ...scope, managed_world_id: "managed-b" }, matches }))
+      .mockResolvedValueOnce(response({ scope, matches }))
+      .mockResolvedValueOnce(response(envelope({ binding_version: 2 })))
       .mockResolvedValueOnce(response({ scope, matches }))
       .mockResolvedValueOnce(response({ scope: { ...scope, binding_version: 2 }, matches }));
     const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
@@ -79,8 +81,10 @@ describe("managed native graph API", () => {
       native_world_id: nativeGraph.world_id, binding_version: 1, graph_revision: nativeGraph.revision_id,
       node_id: "entity:lina", label: "Lina",
     }]);
+    await expect(api.readGraph()).resolves.toMatchObject(nativeGraph);
     await expect(api.findObjects!("Lina", signal)).rejects.toBeInstanceOf(NativeGraphDemoApiError);
-    expect(fetcher.mock.calls.every(([path]) => path === "/api/live/native-graph-explorer/find")).toBe(true);
+    await expect(api.findObjects!("Lina", signal)).resolves.toEqual([expect.objectContaining({ binding_version: 2 })]);
+    expect(fetcher.mock.calls[1][0]).toBe("/api/live/native-graph-explorer/find");
     expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ managed_world_id: "managed-a", query: "Lina" });
   });
 
