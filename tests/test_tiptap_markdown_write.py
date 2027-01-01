@@ -187,7 +187,9 @@ def test_editor_admits_only_the_exact_bundled_illustration():
         assert markdown_lossy_diagnostics(image)
 
 
-def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path) -> None:
+def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path, monkeypatch) -> None:
+    from application_state.content import pages
+
     record = create_page_fixture(
         tmp_path,
         title="World Lore",
@@ -198,6 +200,15 @@ def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path) -> None:
         authority_state="draft",
         visibility_state="internal",
     )
+    read_snapshot = pages.page_read_snapshot
+    snapshot_count = 0
+
+    def count_snapshot():
+        nonlocal snapshot_count
+        snapshot_count += 1
+        return read_snapshot()
+
+    monkeypatch.setattr(pages, "page_read_snapshot", count_snapshot)
     markdown = "# Title\n\nA supported paragraph.\n"
     prepared = prepare_tiptap_markdown_write(
         root=tmp_path,
@@ -207,6 +218,7 @@ def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path) -> None:
             expected_revision=record.revision,
         ),
     )
+    assert snapshot_count == 1
     assert prepared.writer_ok is True
     assert prepared.writer_confirm_token
     assert prepared.target_relpath == f"worldbuilding_source:{record.document_id}"
@@ -220,6 +232,7 @@ def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path) -> None:
             expected_revision=record.revision,
         ),
     )
+    assert snapshot_count == 2
     assert committed.writer_ok is True
     assert committed.bytes_written
     assert get_workspace_document(tmp_path, record.document_id).content_status == "committed"
@@ -469,7 +482,7 @@ def test_source_import_rejects_non_markdown_before_document_lookup(tmp_path, mon
     def unexpected_lookup(*args, **kwargs):
         pytest.fail("Invalid source reached the document store")
 
-    monkeypatch.setattr(pages, "find_page", unexpected_lookup)
+    monkeypatch.setattr(pages, "workspace_page_save_basis", unexpected_lookup)
     kwargs = dict(document_id="source", markdown=markdown, expected_revision=1, write_mode="source_import")
     with pytest.raises(TiptapMarkdownWriteError, match="Markdown|UTF-8"):
         prepare_tiptap_markdown_write(root=tmp_path, request=TiptapMarkdownWritePrepareRequest(**kwargs))
