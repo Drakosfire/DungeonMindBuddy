@@ -216,6 +216,14 @@ export function createGraphFallbackPositions(
   type Id = LocalWorldObject["id"];
   type Point = { x: number; y: number };
   type Bubble = Point & { radius: number; id: Id };
+  type Bucket = {
+    bubbles: Bubble[];
+    maxRadius: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  };
   const ids = [...index.objects.keys()].sort();
   const degree = (id: Id) => index.relationshipCounts.get(id) ?? 0;
   const radius = (id: Id) => graphBubbleRadius(degree(id));
@@ -239,8 +247,8 @@ export function createGraphFallbackPositions(
     && connected.every(id => candidate.relationshipCounts.get(id) === degree(id))
     && samePins(candidate.pins, pins) ? candidate : undefined;
   const result = new Map<Id, Point>();
-  const buckets = new Map<number, Bubble[]>();
-  const cell = 128;
+  const buckets: Array<Bucket | undefined> = [];
+  const cell = 96;
   // Keep a conservative maximum while a bubble is temporarily removed during settling.
   let maximumOccupiedRadius = 0;
   const bucketStride = Math.floor(MAX_GRAPH_COORDINATE / cell) + 1;
@@ -248,11 +256,20 @@ export function createGraphFallbackPositions(
   function occupy(id: Id, point: Point) {
     result.set(id, point);
     const k = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
-    const list = buckets.get(k) ?? [];
-    const bubbleRadius = radius(id);
-    maximumOccupiedRadius = Math.max(maximumOccupiedRadius, bubbleRadius);
-    list.push({ ...point, radius: bubbleRadius, id });
-    buckets.set(k, list);
+    const r = radius(id);
+    maximumOccupiedRadius = Math.max(maximumOccupiedRadius, r);
+    const bubble = { ...point, radius: r, id };
+    const bucket = buckets[k];
+    if (bucket?.bubbles.length) {
+      bucket.bubbles.push(bubble);
+      bucket.maxRadius = Math.max(bucket.maxRadius, r);
+      bucket.minX = Math.min(bucket.minX, point.x);
+      bucket.maxX = Math.max(bucket.maxX, point.x);
+      bucket.minY = Math.min(bucket.minY, point.y);
+      bucket.maxY = Math.max(bucket.maxY, point.y);
+    } else {
+      buckets[k] = { bubbles: [bubble], maxRadius: r, minX: point.x, maxX: point.x, minY: point.y, maxY: point.y };
+    }
   }
   // A short phrase needs 40 units plus endpoint padding. Taper the extra
   // clearance as connected graphs grow, keeping large overviews compact.
@@ -268,9 +285,15 @@ export function createGraphFallbackPositions(
     const maxY = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.y + reach) / cell);
     for (let x = minX; x <= maxX; x += 1) {
       for (let y = minY; y <= maxY; y += 1) {
-        const nearby = buckets.get(key(x, y));
-        if (!nearby) continue;
-        for (const other of nearby) {
+        const nearby = buckets[key(x, y)];
+        if (!nearby?.bubbles.length) continue;
+        // An enclosing rectangle and the largest occupied radius can only
+        // overestimate this bucket's collision reach.
+        const dx = Math.max(nearby.minX - point.x, 0, point.x - nearby.maxX);
+        const dy = Math.max(nearby.minY - point.y, 0, point.y - nearby.maxY);
+        const bound = r + nearby.maxRadius + (neighbors ? edgeGap : 4);
+        if (dx * dx + dy * dy >= bound * bound) continue;
+        for (const other of nearby.bubbles) {
           const gap = neighbors?.includes(other.id) ? edgeGap : 4;
           if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + gap) ** 2 - 1e-7) return false;
         }
@@ -384,7 +407,9 @@ export function createGraphFallbackPositions(
           const distance = Math.hypot(point.x - root.x, point.y - root.y);
           if (distance < 1) continue;
           const oldKey = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
-          buckets.set(oldKey, buckets.get(oldKey)!.filter(bubble => bubble.id !== id));
+          const previousBucket = buckets[oldKey]!;
+          // Bounds can remain wider after a move. Exact tests use the live bubbles.
+          previousBucket.bubbles = previousBucket.bubbles.filter(bubble => bubble.id !== id);
           let settled = point;
           const adjacent = adjacency.get(id);
           for (const step of [32, 16, 8, 4]) {
