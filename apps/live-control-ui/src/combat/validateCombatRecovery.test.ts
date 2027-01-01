@@ -168,3 +168,19 @@ it('recovers an independent rules creature without accepting a merged source',()
   expect(accepts({rule_actor:{...rule_actor,release:'old'}})).toBe(false);
   expect(accepts({rule_actor:{...rule_actor,program:{}}})).toBe(false);
 });
+
+it('recovers attack-sourced Prone and older terms without weakening source validation', () => {
+  const recover = (extra: Record<string, unknown>) => {
+    const standard = {kind:'prone', until:'removed', value:null, choice:null, trigger:null,
+      spell:null, intent:null, ...extra};
+    const effect = {id:'hit', name:'Prone', source_id:'actor', target_ids:['victim'], summon_ids:[],
+      owner_id:null, concentration:false, notes:'', rounds_left:null, instructions:[], standard};
+    const effects = {active:[effect], pending:[], recent:[], review_summons:[], cursor:1, processed:2};
+    return isCombatRecoveryDraft({...draft, entities:[actor, {...actor,id:'victim',order:2}], effects});
+  };
+  expect(recover({origin_action:'strike'})).toBe(true);
+  expect(recover({})).toBe(true);
+  expect(recover({origin_action:' '})).toBe(false);
+  expect(recover({origin_action:'strike',kind:'stable'})).toBe(false);
+  expect(recover({unknown_key:'strike'})).toBe(false);
+});
