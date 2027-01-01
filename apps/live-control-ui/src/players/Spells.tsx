@@ -93,8 +93,13 @@ function BookGains({label,book}:{label:string;book:NonNullable<SourceChoices["bo
 
 function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
+  const casting=source.casting;
+  const base=casting?.values;
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
+    {casting&&<div><small>{base?
+      `Base · ${casting.axis.slice(0,3).toUpperCase()} · Attack ${base.attack>=0?"+":""}${base.attack} · Save DC ${base.difficulty}`:
+      `Base attack and save DC need ${casting.axis}.`}</small></div>}
     <small>{source.benefits?.length?"With feature":"Base limits"} · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
     {source.benefits?.map(({label,amount})=><div key={label}>{label} · +{amount} cantrip{amount===1?"":"s"}</div>)}
     <ReplacementRules label={label} source={source}/>

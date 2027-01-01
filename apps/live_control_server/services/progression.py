@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 from functools import lru_cache
+from hashlib import sha256
+import json
 from typing import Literal
 
 from pydantic import BaseModel, Field, PositiveInt, ValidationError
@@ -875,6 +877,49 @@ def _limits(ranks, total):
     return tuple(result)
 
 
+class _CastingValues(BaseModel, strict=True, extra="forbid"):
+    attack: int
+    difficulty: int
+
+
+class _CastingSource(BaseModel, strict=True, extra="forbid"):
+    axis: str
+    values: _CastingValues | None
+
+
+@lru_cache(maxsize=1)
+def _casting_inputs(bundle):
+    try:
+        raw = (bundle / "ranked_offsets.json").read_bytes()
+    except OSError as exc:
+        raise _Unsupported from exc
+    if sha256(raw).hexdigest() != "a3496797be7cdf73d4e707dc1d60b191e79eefd76dfd73570d4f277d10a0ab41":
+        raise _Unsupported
+    return json.loads(raw)["ports"]["ranked_offsets"]["inputs"]
+
+
+def _casting_values(keys, total, abilities, visible):
+    # Compare only the source rows already present on this revision. Never
+    # annotate cached choices or derive cast authority from a comparison.
+    inputs = _casting_inputs(attack_worker.BUNDLE)
+    scores = {_ATTRIBUTES[k]: v for k, v in abilities.items() if v is not None}
+    raw = attack_worker.ask(
+        {"rank_lookup": {"ranks": keys, "total": total, "offsets": scores}}
+    )
+    expected = inputs.keys() & dict(keys).keys()
+    if not isinstance(raw, dict) or raw.keys() != visible.keys() or raw.keys() != expected:
+        raise _Unsupported
+    try:
+        sources = {k: _CastingSource.model_validate(row) for k, row in raw.items()}
+    except ValidationError as exc:
+        raise _Unsupported from exc
+    for key, source in sources.items():
+        if source.axis != inputs[key] or (source.values is not None) != (source.axis in scores):
+            raise _Unsupported
+    for key, source in sources.items():
+        visible[key]["casting"] = source.model_dump()
+
+
 def compare_progression(snapshots):
     from .spell_rosters import comparison as rosters
     from .starting_skills import comparison
@@ -1013,6 +1058,15 @@ def compare_progression(snapshots):
                     if sheet.feature_choices and "selection" in current:
                         current["benefits_unverified"] = True
                     continue
+            for current, keys, sheet in additions:
+                if current.get("selection"):
+                    try:
+                        _casting_values(keys, current["total"], sheet.abilities, current["selection"])
+                    except _Unsupported:
+                        continue
+                    except ApplicationStateConflictError:
+                        # Don't retry a failed comparison for the whole roster.
+                        break
             # Complete every schedule before a timeout can interrupt optional equipment.
             menus = []
             for current, keys, sheet, decisions in verified:
