@@ -6,7 +6,8 @@ export const graphStartupTimingEnabled = mode === "warm" || mode === "deferred";
 export const warmGraphStartupForTiming = mode === "warm";
 
 type GraphStartupPoint = "projection request started" | "projection headers received"
-  | "projection body decoded" | "snapshot validated" | "linked object ready" | "overview paint opportunity";
+  | "projection body decoded" | "snapshot validated" | "linked object ready"
+  | "recent connections ready" | "overview paint opportunity";
 
 export function markGraphStartup(point: GraphStartupPoint): void {
   if (graphStartupTimingEnabled) {

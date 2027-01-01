@@ -39,6 +39,7 @@ import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
 import type { AuthoredGraphReferenceV1 } from "../api/types";
 import { NativeGraphObjectPreview } from "../graphLens/NativeGraphObjectPreview";
 import { GraphEarlyFindResults } from "./GraphEarlyFindResults";
+import { GraphRecentConnections } from "./GraphRecentConnections";
 import { OpeningLinkedObject, useOpeningLinkedObject } from "./OpeningLinkedObject";
 import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
@@ -623,6 +624,15 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [inspectionHistory, setInspectionHistory] = useState<string[]>([]);
   const inspectorHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const openingLinkedObjectRef = useRef<HTMLDivElement>(null);
+  const recentFocusHandoffRef = useRef<NativeGraphDemoApi | null>(null);
+  const handOffRecentFocus = useCallback(() => { recentFocusHandoffRef.current = api; }, [api]);
+  useLayoutEffect(() => {
+    if (!graph || recentFocusHandoffRef.current !== api) return;
+    recentFocusHandoffRef.current = null;
+    if (document.activeElement === document.body) {
+      document.getElementById("loaded-native-graph-canvas")?.focus({ preventScroll: true });
+    }
+  }, [api, graph]);
   const linkedFocusHandoffRef = useRef<{ graph: NativeGraph; nodeId: string } | null>(null);
   const focusInspectorRef = useRef(false);
   useLayoutEffect(() => {
@@ -2156,6 +2166,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const coldSavePending = !graph && coldCreateOpen && pendingOperation && !savedRead && !notice?.accessDenied;
   const canOpenColdCreate = embedded && mode === "managed" && !readOnly && stateScopeId
     && api.readCreateContext && !pendingOperation && !savedRead && !notice?.accessDenied;
+  const showRecentConnections = embedded && mode === "managed" && stateScopeId && loading && !graph
+    && !linkedNodeId && !linkedEdgeId && !pendingOperation && !coldCreateOpen && !savedRead && !notice?.accessDenied;
   if (showingColdCreate || coldSavePending || loading && !graph) {
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
@@ -2173,6 +2185,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               <span aria-hidden="true">+</span> Add object
             </button>
           </div> : null}
+        {showRecentConnections && <GraphRecentConnections api={api} onFocusHandoff={handOffRecentFocus} />}
         {openingLinkedObject && <OpeningLinkedObject nodeId={openingLinkedObject.nodeId} detail={openingLinkedObject.detail} previewRef={openingLinkedObjectRef} />}
       </div>
     </main>;

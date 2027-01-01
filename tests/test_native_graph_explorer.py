@@ -382,6 +382,54 @@ def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
     return repo
 
 
+def test_recent_connections_reads_only_admitted_links_at_the_current_head(
+    explorer, monkeypatch, native_core_dsn,
+):
+    from application_state.graph_support import GraphSupportGeneration
+    from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    source = _create_test_object(explorer, "Fixture Scout", "person")
+    target = _create_test_object(explorer, "Fixture Crossing", "location")
+    ready = _prepare(explorer, "connect", source_id=source, target_id=target, predicate="located_in")
+    assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
+    operation = ready.json()["operation_id"]
+    save = explorer.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": "managed", "operation_id": operation,
+    })
+    assert save.status_code == 200 and save.json()["status"] == "committed", save.text
+    world, space = explorer.bound["managed_world_id"], explorer.bound["native_world_id"]
+    revision = repo.get_head(space).head_revision_id
+    support = GraphSupportGeneration(world, space, explorer.bound["binding_version"], uuid4(), uuid4())
+    monkeypatch.setattr(service.display, "_support", lambda *_: support)
+    export = Mock(side_effect=AssertionError("recent connections must not reconstruct the Graph"))
+    monkeypatch.setattr(PostgresKnowledgeRevisionRepository, "_read_record_graph", export)
+
+    route = "/api/live/native-graph-explorer/recent-connections"
+    response = explorer.client.post(route, json={"managed_world_id": world})
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    data = response.json()
+    assert data["scope"]["native_world_id"] == space
+    assert data["scope"]["revision_id"] == revision
+    assert len(data["connections"]) == 1
+    connection = data["connections"][0]
+    assert connection["source"] == {"id": source, "label": "Fixture Scout"}
+    assert connection["target"] == {"id": target, "label": "Fixture Crossing"}
+    assert connection["predicate"] == "located_in"
+
+    source_id = service._source_admission_id(operation, explorer.principal.subject, explorer.bound)
+    receipt = read_receipt(repo, space, source_id, lambda: None)
+    assert receipt is not None
+    repo.withdraw_native_source(
+        space_id=space, source_artifact_id=receipt.source_artifact_id,
+        source_revision_id=receipt.source_revision_id,
+    )
+    withdrawn = explorer.client.post(route, json={"managed_world_id": world})
+    assert withdrawn.status_code == 204 and not withdrawn.content
+    export.assert_not_called()
+
+
 def test_find_returns_current_admitted_record_without_export(explorer, monkeypatch, native_core_dsn):
     from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
     from dungeonmind.infrastructure.postgres import record_identity

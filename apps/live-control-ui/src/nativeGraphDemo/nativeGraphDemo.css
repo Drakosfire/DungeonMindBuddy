@@ -291,7 +291,8 @@
 .native-demo-graph-card--embedded .world-graph-canvas:focus-visible { outline: 2px solid #dfb65f; outline-offset: 3px; }
 .native-demo-shell--embedded .native-demo-error-card,
 .native-demo-shell--embedded .native-demo-loading { margin: auto; }
-.native-demo-loading--linked { min-height: 0; overflow: auto; padding: 12px; }
+.native-demo-loading--linked,
+.native-demo-loading:has(.native-demo-recent-connections) { min-height: 0; overflow: auto; padding: 12px; }
 .native-demo-linked-preview { margin-top: 10px; }
 
 /* The native graph owns the bounded index workspace, so release the global article-width cap only while it is embedded here. */
@@ -430,3 +431,10 @@
   border-block-start: 1px solid #65563c;
   font-size: 0.9rem;
 }
+
+.native-demo-recent-connections { margin-block-start: 14px; }
+.native-demo-recent-connections h2 { margin: 0 0 6px; font-size: 14px; }
+.native-demo-recent-connections ul { display: grid; gap: 5px; padding-inline-start: 20px; margin-block: 0; }
+.native-demo-recent-connections li { line-height: 1.45; overflow-wrap: anywhere; }
+.native-demo-recent-connections a { color: #dfbd78; text-underline-offset: 2px; }
+.native-demo-recent-connections a:focus-visible { outline: 2px solid #dfb65f; outline-offset: 2px; }
