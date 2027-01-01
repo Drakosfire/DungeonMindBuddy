@@ -954,3 +954,64 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeate
     restored = post(dict(undo=request["cast"], revision=3))["record"]
     assert restored["draft"]["entities"] == accepted.json()["draft"]["entities"]
     assert restored["draft"]["expenditures"][0]["voided"]
+
+
+def test_saved_conditional_hit_stand_and_retry(client, monkeypatch):
+    import os
+    import shutil
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+
+    worker = os.getenv("BUDDY_ATTACK_WORKER") or shutil.which("buddy-attacks")
+    if not worker:
+        pytest.skip("requires installed worker")
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", worker)
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda world: dict(
+        native_world_id="native-" + world, binding_version=1))
+    http, _ = client
+    base = "/api/live/combat/encounters"
+    query = {"world_id": "elderwyld"}
+    created = http.post(base, params=query, json={
+        "title": "Posture", "ruleset_id": "dnd5e.manual-tracking",
+    }).json()
+    path = f"{base}/{created['encounter_id']}"
+
+    def post(body):
+        r = http.post(path + "/cast", params=query, json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def save(revision, draft):
+        result = http.put(path, params=query, json=dict(expected_revision=revision, draft=draft))
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    menu = post({"roster": True})
+    cards = {a["title"]: a for a in menu["actors"]}
+    rows = []
+    for name in ("Wolf", "Skeleton"):
+        card = cards[name]
+        rows.append(dict(id=name, name=name, order=len(rows)+1, hp=card["hp"],
+                         ac=card["ac"], max_hp=card["hp"],
+                         rule_actor=dict(definition=card["definition"], release=menu["release"])))
+    saved = save(1, dict(created["draft"], entities=rows, active_turn_entity_id="Wolf",
+                         round_start_entity_id="Wolf"))
+    attack = dict(actor="Wolf", target="Skeleton", revision=2, cast=str(uuid4()), mode="melee",
+                  defense="normal", commit=True, strike=cards["Wolf"]["actions"][0]["key"], answers=[])
+    for answer in ([18], "average"):
+        attack["answers"].append(dict(request=post(attack)["request"], value=answer))
+    hit = post(attack)["record"]
+    assert hit == post(attack)["record"] == http.get(path, params=query).json()
+    effect, = hit["draft"]["effects"]["active"]
+    assert effect["target_ids"] == ["Skeleton"] and effect["standard"]["origin_action"] == attack["strike"]
+    assert hit["draft"]["entities"][1]["hp"] < saved["draft"]["entities"][1]["hp"]
+    next_turn = save(3, dict(hit["draft"], active_turn_entity_id="Skeleton"))
+    stand = dict(actor="Skeleton", revision=next_turn["revision"], form="posture",
+                 cast=str(uuid4()), commit=True, facts={})
+    stood = post(stand)["record"]
+    assert stood == post(stand)["record"] == http.get(path, params=query).json()
+    assert not stood["draft"]["effects"]["active"]
+    assert stood["draft"]["expenditures"][-1]["sequence"] == 15
+    back = post(dict(undo=stand["cast"], revision=stood["revision"]))["record"]
+    assert back["draft"]["effects"]["active"] == [effect]
+    assert back["draft"]["expenditures"][-1]["voided"]
