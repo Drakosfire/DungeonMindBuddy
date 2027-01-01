@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import re
 from threading import Lock
+from typing import Literal
 from uuid import UUID
 
 from psycopg.conninfo import make_conninfo
@@ -78,7 +79,7 @@ _PENDING = f"""
            coalesce(indexed_generation = generation
                AND indexed_object_revision = page.object_revision
                AND indexed_native_world_id = binding.native_world_id
-               AND indexed_binding_version IS DISTINCT FROM binding.binding_version, false)
+               AND indexed_binding_version IS DISTINCT FROM binding.binding_version, false) AS binding_recheck
     FROM ingest.document_support_work
     JOIN content.work_object page ON page.world_id = document_support_work.world_id
         AND page.work_object_id = source_id AND page.current_revision_id = revision_id
@@ -121,6 +122,22 @@ def pending_document_search_work(
             (world_id, world_id, source_id, source_id, after_generation, through_generation, through_generation, limit),
         ).fetchall()
     return [DocumentSearchWork(*row) for row in rows]
+
+
+def document_search_publication_status(
+    world_id: str,
+) -> Literal["saved_changes", "binding_recheck", "current"]:
+    """Distinguish outstanding saved changes from previously indexed bindings."""
+    with _transaction() as conn:
+        return conn.execute(
+            f"""WITH pending AS NOT MATERIALIZED ({_PENDING} AND page.world_id = %s)
+                SELECT CASE
+                    WHEN EXISTS (SELECT 1 FROM pending WHERE NOT binding_recheck) THEN 'saved_changes'
+                    WHEN EXISTS (SELECT 1 FROM pending) THEN 'binding_recheck'
+                    ELSE 'current'
+                END""",
+            (world_id,),
+        ).fetchone()[0]
 
 
 def complete_document_search_work(work: DocumentSearchWork) -> bool:
