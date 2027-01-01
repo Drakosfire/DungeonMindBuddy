@@ -11,6 +11,7 @@
 .attack-wizard :focus-visible{outline:2px solid #76b8ff;outline-offset:2px}
 .attack-wizard .cast-levels,.attack-wizard .cast-capacity{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:.45rem 0}
 .attack-wizard .cast-levels button{flex:1 1 8rem;border-color:#aa8342;color:#ffda8a}
+.attack-wizard .cast-levels[data-accounts] button{flex-basis:14rem}
 .attack-wizard .cast-capacity input[type=checkbox]{accent-color:#e2b451;width:1.2rem;height:1.2rem;margin:0;cursor:pointer}
 .attack-wizard .cast-capacity output{margin-left:auto;font-variant-numeric:tabular-nums}
 .attack-wizard small button{margin-left:.5rem}

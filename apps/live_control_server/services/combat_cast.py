@@ -99,11 +99,12 @@ class Attempt(BaseModel):
     slot: int | None = Field(
         default=None, strict=True, ge=1, le=9, exclude_if=lambda v: v is None
     )
+    payer: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda v: v is None)
     sequences: dict[str, StrictInt] | None = Field(
-        default=None, max_length=9, strict=True, exclude_if=lambda v: v is None
+        default=None, max_length=10, strict=True, exclude_if=lambda v: v is None
     )
     adjust: dict[str, StrictInt] | None = Field(
-        default=None, max_length=9, strict=True, exclude_if=lambda v: v is None
+        default=None, max_length=10, strict=True, exclude_if=lambda v: v is None
     )
     commit: bool = False
     model_config = ConfigDict(extra="forbid")
@@ -250,7 +251,7 @@ def available(pair, sheet, query, context=None, account=None):
                     rows.append(dict(row,state="hold",reason=reason) if reason else dict(row,held=held))
                     continue
             pools = (
-                paid_slots.balances(conn, pin, spec["caps"], spec.get("payment_account")) if "caps" in spec else []
+                paid_slots.for_spell(conn, pin, spec) if "caps" in spec else []
             )
             if pools:
                 paid_slots.apply(saved, pin, probe, pools, grant)
@@ -280,6 +281,14 @@ def available(pair, sheet, query, context=None, account=None):
                 row.update(state=decision["status"], reason=decision.get("reason"))
         rows.append(row)
     return {"status": "offers", "rows": rows, "holds": holds}
+
+
+def _has_independent(ranks, level):
+    from . import progression
+    try:
+        return bool(progression._capacity(tuple(sorted(ranks.items())), level).independent)
+    except progression._Unsupported as exc:
+        raise Gap("Check the class split") from exc
 
 
 def bind(pair, sheet, attempt):
@@ -340,9 +349,9 @@ def bind(pair, sheet, attempt):
         ordinary = source == cls.title()
         if prior and not mixed:
             (profile,) = prior
-        elif mixed and ordinary and "slots" not in spec:
-            # The historical mixed grant requires slot headers. Cantrips
-            # instead use the class membership check below, even without slots.
+        elif mixed and ordinary and ("slots" not in spec or _has_independent(ranks, level)):
+            # The historical mixed grant can describe only one shared
+            # schedule. Use the qualified source and its account choices.
             profile = None
         else:
             extra = {}
@@ -416,13 +425,27 @@ def bind(pair, sheet, attempt):
             if fields.field(prepared, span.page).text.strip().lower() not in {"yes", "true", "1", "prepared", "on"}:
                 raise Gap("Preparation")
         spec = {**spec, **profile}
+        if attempt.payer is not None and (
+            attempt.slot is None or attempt.triggered or "payment_options" not in spec
+        ):
+            raise Gap("Unexpected spell account")
         if "slots" in spec:
             if attempt.selected:
                 raise Gap("Review this grant")
-            spec = {
-                **spec,
-                "caps": paid_slots.capacities(fields, span.page, spec),
-            }
+            if options := spec.get("payment_options"):
+                caps = {}
+                for tier, capacity in options.values():
+                    caps[tier] = max(caps.get(tier, 0), capacity)
+                if attempt.slot is not None and not attempt.triggered:
+                    if attempt.payer not in options:
+                        raise Gap("Select a verified spell account")
+                    tier, capacity = options[attempt.payer]
+                    if tier != attempt.slot:
+                        raise Gap("Check the selected account")
+                    caps[tier] = capacity
+                spec["caps"] = caps
+            else:
+                spec["caps"] = paid_slots.capacities(fields, span.page, spec)
         elif any(
             v is not None for v in (attempt.slot, attempt.adjust, attempt.sequences)
         ):
@@ -1219,7 +1242,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
             raise Conflict("Manage slots separately.")
         rows = []
         if "caps" in spec and not trigger:
-            rows = paid_slots.balances(conn, pin, spec["caps"], spec.get("payment_account"))
+            rows = paid_slots.for_spell(conn, pin, spec)
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)
