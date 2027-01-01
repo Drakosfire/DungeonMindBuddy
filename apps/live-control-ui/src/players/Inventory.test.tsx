@@ -1103,3 +1103,56 @@ it("checks the tentative choice without saving it",async()=>{
   expect(screen.queryByText(/Meets the class requirement/)).toBeNull();
   expect(get).toHaveBeenCalledTimes(4);
 });
+
+it("checks individual copies at the saved Combat point and drops selections on close",async()=>{
+  const combat=await import("../combat/combatApi");
+  const saved={encounter_id:"example",world_id:"test",revision:21,placement:{campaign:"a",session:7}} as Parameters<typeof combat.readEncounterInventory>[0];
+  const data={...view,active_view:"view7",encounter_id:"example",revision:21,session:7,can_review:false,
+    items:["left","right"].map(instance=>({...item,key:"graph:"+instance,source:"graph",
+      reference:{title:"Amulet",source:"rule",pdf_page:8,evidence:"a".repeat(64),requirement:"required",instance}}))};
+  const read=vi.spyOn(combat,"readEncounterInventory").mockResolvedValue(data as unknown as import("./Inventory").View);
+  const compare=vi.spyOn(combat,"compareEncounterItems")
+    .mockResolvedValueOnce({decision:"copy_limit",occupied:1,total:3,complete:true})
+    .mockResolvedValueOnce({decision:"unknown",occupied:0,total:3,complete:false});
+  const page=render(<EncounterInventory.Provider value={{saved}}><Inventory {...props}/></EncounterInventory.Provider>);
+  open();
+  fireEvent.click((await screen.findAllByText("Gem"))[0]);
+  const toggle=screen.getByText("Check attunement slots");
+  expect(compare).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  const other=await screen.findByRole("checkbox",{name:/Gem · 2/});
+  fireEvent.click(other);
+  fireEvent.click(screen.getByText("These are all"));
+  await screen.findByText(/limit for copies/);
+  expect(compare).toHaveBeenCalledWith(saved,props.record,undefined,{view:"view7",instance:"left",active:["right"],complete:true});
+  fireEvent.click(toggle);
+  await waitFor(()=>expect(screen.queryByText(/limit for copies/)).toBeNull());
+  fireEvent.click(toggle);
+  await screen.findByText("None attuned");
+  fireEvent.click(screen.getByText("List incomplete"));
+  await screen.findByText(/Other items may occupy slots/);
+  expect(compare.mock.calls[1][3]).toMatchObject({active:[],complete:false});
+  page.unmount();compare.mockRestore();read.mockRestore();
+});
+
+it("requires a dated Players view and never writes an item when checking a slot",async()=>{
+  const row={...item,source:"graph",reference:{title:"Amulet",source:"rule",pdf_page:8,
+    evidence:"a".repeat(64),requirement:"required",instance:"first"}};
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[row]}))
+    .mockResolvedValueOnce(json({...view,items:[row],active_view:"dated",can_review:false}))
+    .mockResolvedValueOnce(json({decision:"available",occupied:0,total:4,complete:true}));
+  render(<Inventory {...props}/>);open();
+  fireEvent.click(await screen.findByText("Gem"));
+  expect(screen.getByText(/Choose a campaign and session/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"Filters"}));
+  fireEvent.change(screen.getByLabelText("Through session"),{target:{value:"6"}});
+  fireEvent.click(screen.getByRole("button",{name:"Show"}));
+  await waitFor(()=>expect(get).toHaveBeenCalledTimes(2));
+  const entry=await screen.findByText("Gem");
+  if(!screen.queryByText("Check attunement slots"))fireEvent.click(entry);
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("None attuned"));
+  await screen.findByText(/0 of 4 slots used/);
+  expect(get.mock.calls[2][1]).toMatch(/^\/inventory\/capacity\?.*campaign=a&through=6/);
+  expect(JSON.parse(String(get.mock.calls[2][2]?.body))).toEqual({view:"dated",instance:"first",active:[],complete:true});
+});

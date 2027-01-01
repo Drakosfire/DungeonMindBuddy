@@ -64,3 +64,7 @@
 .pc .pc-inventory .inv-results button{text-align:left;overflow-wrap:anywhere}
 .pc .pc-inventory .inv-item .spell-prose{color:var(--ui-text-on-paper)}
 .pc .pc-inventory .inv-results button:focus-visible{outline-offset:-3px}
+.pc-inventory .inv-attunement label{display:flex;gap:6px;align-items:center;min-height:32px;line-height:1.35;cursor:pointer}
+.pc .pc-inventory .inv-attunement input[type=checkbox]{width:16px;height:16px;min-height:16px;flex:none;accent-color:#742c24}
+.pc-inventory .inv-attunement .inv-tools{margin:4px 0}
+.pc-inventory .inv-attunement [role=status]:not(:empty){margin-top:6px;font-weight:600}

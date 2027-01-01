@@ -66,6 +66,14 @@ Expand in place for the item, then disclose rules and history separately.
 Keep a single report as a small session footnote with Graph’s numbered marker. Group multiple reports under History. Only GM edits expose
 the property picker. A comparison never grants an action or a light source.
 
+Keep **Check attunement slots** collapsed inside a reviewed item
+on the shared card. In Players use the session from the existing
+sheet filters. In Combat use the saved encounter position. Keep
+the roster in place and focus on the native disclosure. Stack the
+item choices, allow the response buttons to wrap and announce the
+result in place. Closing clears this temporary comparison. A slot
+check never saves or activates an item.
+
 For a verified sheet attack, show its printed total and compatible ammunition
 inside the existing item disclosure. Keep the action with the item and wrap
 on narrow screens. Off turn, show when the action becomes available.

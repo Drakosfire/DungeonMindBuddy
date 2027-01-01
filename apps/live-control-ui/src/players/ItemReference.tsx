@@ -7,7 +7,7 @@ export type SourceChoice = {
   evidence:string;
   requirement:"required"|"restricted"|"no_header_requirement";
 };
-export type CopyReference = SourceChoice & {source:string};
+export type CopyReference = SourceChoice & {source:string;instance?:string};
 
 type Pinned={world:string;sheetQuery:string;choice:CopyReference};
 type Finding={classes:string[];missing:string[]};
