@@ -1,7 +1,7 @@
 """Authenticated selected-managed-World native graph explorer routes."""
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Lock
 from hashlib import sha256
 from itertools import count
@@ -14,6 +14,7 @@ from pydantic_core import to_json
 
 from application_state.world_catalog.service import reuse_world_read_connection
 
+from apps.live_control_server.integrations.dungeonmind.native_registry_source import GraphProvenanceProof
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerFindRequest,
     NativeGraphExplorerGraphRequest,
@@ -88,6 +89,8 @@ class _RetainedProjection:
     validator: str
     revalidation: str
     body: bytes
+    display_base: display.DisplayBase | None
+    source_proof: GraphProvenanceProof | None
 
 
 class _ConditionalGraph:
@@ -123,6 +126,21 @@ class _ConditionalGraph:
         self.display_base = base
         return base is not None and display.projection_proof(base, self.validator) == self.revalidation
 
+    def matching_retained_projection(self) -> _RetainedProjection | None:
+        retained = self.previous_projection
+        if retained is not None and (self.validator, self.revalidation) == (retained.validator, retained.revalidation):
+            return retained
+        return None
+
+    def retained_source_proof(self, base: display.DisplayBase | None) -> GraphProvenanceProof | None:
+        retained = self.matching_retained_projection()
+        previous = retained.display_base if retained is not None else None
+        if retained is None or previous is None or base is None or previous.epoch >= base.epoch:
+            return None
+        if replace(previous, epoch=base.epoch) != base:
+            return None
+        return retained.source_proof
+
     def display_headers(self, digest):
         if self.display_token is None:
             return {}
@@ -147,20 +165,26 @@ class _ConditionalGraph:
             projections = self._retained_projections
             current = projections.get(self.scope)
             if self.matched:
-                if current is not None and current is self.retained:
+                if current is not None and current is self.matching_retained_projection():
+                    if current.revalidation != revalidation:
+                        projections[self.scope] = replace(
+                            current, revalidation=revalidation, display_base=self.display_base,
+                        )
                     projections.move_to_end(self.scope)
                 return
             if current is not None and current.read_order > self.read_order:
                 return
-            projections[self.scope] = _RetainedProjection(self.read_order, digest, revalidation, body)
+            projections[self.scope] = _RetainedProjection(
+                self.read_order, digest, revalidation, body, self.display_base,
+                self.proof[1] if self.proof is not None else None,
+            )
             projections.move_to_end(self.scope)
             while len(projections) > 2 or sum(len(entry.body) for entry in projections.values()) > service.MAX_GRAPH_RESPONSE_BYTES:
                 projections.popitem(last=False)
 
     def matches(self, basis, reader):
-        # A new browser may only receive retained bytes after the current-head
-        # check. If that misses, build a fresh response even if a client with
-        # its own retained bytes would have qualified for an ordinary 204.
+        # Returning retained bytes is decided at the current-head boundary.
+        # A client validator can also match a fully reconstructed listing.
         if self.retained is not None:
             return False
         with self._lock:
@@ -263,14 +287,15 @@ def _conditional_projection(result, validator: str | None, response: Response, c
             "x-buddy-graph-projection": digest,
             "cache-control": "private, no-store",
         }
+        retained = conditional.matching_retained_projection()
+        if retained is not None:
+            conditional.remember_projection(digest, headers.get("x-buddy-graph-revalidation"), retained.body)
         if conditional.retained is not None:
-            body = conditional.retained.body
-            conditional.remember_projection(digest, headers.get("x-buddy-graph-revalidation"), body)
             retained_headers = {
                 key: value for key, value in response.headers.items()
                 if key not in {"content-length", "content-type"}
             }
-            return Response(body, media_type="application/json", headers={**retained_headers, **headers})
+            return Response(conditional.retained.body, media_type="application/json", headers={**retained_headers, **headers})
         return Response(status_code=204, headers=headers)
     if validator is None:
         return result

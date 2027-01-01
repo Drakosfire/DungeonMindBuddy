@@ -762,28 +762,43 @@ def action_candidates(
 
 
 
-def _revalidate_compact_graph(bound, principal, conditional):
+def _revalidate_compact_graph(bound, principal, conditional) -> str | None:
     """Revalidate the retained compact response after ordinary Graph admission."""
     repo = native.read_repository()
     if not native.allows_direct_record_metadata(repo):
-        return False
+        return None
     space = bound["native_world_id"]
-    try:
-        head = read_record_head_if_active(
+
+    def read_head():
+        return read_record_head_if_active(
             repo.record_database,
             space_id=space,
             expected_revision_id=None,
             authorize=lambda _conn, selected, revision: selected == space and revision is None,
         )
+
+    try:
+        head = read_head()
+        if head is None or head.graph_schema not in (
+            NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        ):
+            return None
+        base = display.current_base(principal, bound, head, conditional.admitted_support)
+        phase = "verified_head_revalidation"
+        if not conditional.revalidation_matches(base):
+            proof = conditional.retained_source_proof(base)
+            if proof is None:
+                return None
+            # A global source change can leave every dependency of this
+            # exact listing unchanged. Verify them in the new source view.
+            with repo.open_native_source_read_scope(space) as view:
+                if view.epoch != head.source_epoch or not proof.matches(view):
+                    return None
+            if read_head() != head:
+                return None
+            phase = "verified_source_revalidation"
     except PersistenceUnavailableError:
-        return False
-    if head is None or head.graph_schema not in (
-        NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
-    ):
-        return False
-    base = display.current_base(principal, bound, head, conditional.admitted_support)
-    if not conditional.revalidation_matches(base):
-        return False
+        return None
     native.resolve_dungeonbuddy_descriptors(
         domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
     )
@@ -794,7 +809,8 @@ def _revalidate_compact_graph(bound, principal, conditional):
     conditional.matched = conditional.display_token is not None
     if not conditional.matched:
         conditional.admitted_support = support
-    return conditional.matched
+        return None
+    return phase
 
 
 def find_objects(
@@ -919,10 +935,10 @@ def graph(
         and conditional is not None
         and conditional.revalidation is not None
         and principal.auth_method != "hosted_guest"
-        and _revalidate_compact_graph(bound, principal, conditional)
+        and (phase := _revalidate_compact_graph(bound, principal, conditional))
     ):
         if mark:
-            mark("verified_head_revalidation")
+            mark(phase)
         return None
     return _graph_envelope(
         bound, principal, reuse_graph_proof=True, compact=request.compact,
