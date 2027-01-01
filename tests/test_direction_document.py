@@ -108,6 +108,9 @@ def test_direction_pinned():
     wire = json.dumps(dict(instructions=rendered.instructions))
     with checked_unit_of_work() as conn:
         verify(conn, world, execution, pin, wire, replay=False)
+        with pytest.raises(ApplicationStateConflictError, match="tool selection"):
+            verify(conn, world, execution, pin, json.dumps(dict(
+                instructions=rendered.instructions, tools=[{"name": "read_source"}])), replay=False)
         with pytest.raises(ApplicationStateConflictError):
             verify(conn, world, execution, pin, wire.replace("sings", "cries"), replay=False)
         put(conn, world, first.document.object_revision, "The sea laughs")
