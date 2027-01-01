@@ -34,10 +34,11 @@ position. All 140 positive cases passed in isolation.
 resolved seven adjustments and ten combinations offline.
 [Both sheets](../Reports/REPORT-rank-projection.md#comparing-equipment-bonuses)
 can compare four supported item definitions with the printed totals.
-Next, bind a confirmed observation to one placed Combat actor. Verify
-replacement, clearing, retry and Undo before applying the same verified
-sources to armor, saves and checks. Keep all four short of live execution
-credit until action results and recovery are verified.
+[Placed equipment](../Reports/REPORT-rank-projection.md#placed-equipment-in-combat)
+is live for verified observations on a saved Combat actor. Four individual
+sets and ten combinations passed in isolation. A signed-in test confirmed
+placement recovery and inventory reload with no qualifying World copy.
+Keep live application open until a dated item is exercised.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached
