@@ -29,6 +29,7 @@ export interface BuildComposeEditorState {
   visibility: 'internal' | 'player_safe'; draftGeneration: number; selectionGeneration: number; canEdit: boolean;
   pagePresentation?: PagePresentation | null;
   savedMarkdown?: string;
+  dirty?: boolean;
 }
 export interface CapturedBuildInsertion {
   pageBodyOffer?:BuildPageBodyTarget; pageBodyTarget?:BuildPageBodyTarget;
@@ -99,7 +100,7 @@ export interface BuildComposeBridge {
   prepareWorkPlan?: (captured:CapturedBuildInsertion,reference:WorkPlanReference)=>Promise<PreparedWorkPlanPlacement>;
   applyWorkPlan?: (prepared:PreparedWorkPlanPlacement)=>void;
   captureContext: () => Promise<WorldBuildDraftSnapshotV1>;
-  capture: () => Promise<CapturedBuildInsertion>;
+  capture: (target?: 'savedBoundary') => Promise<CapturedBuildInsertion>;
   pickInsertion?: (options: { signal: AbortSignal; mode: 'click' | 'drag'; assetId: string }) => Promise<CapturedBuildInsertion>;
   insert: (captured: CapturedBuildInsertion, markdown: string) => void;
   placeSavedVariantLink?: (captured: CapturedBuildInsertion, variant: SavedConversationVariantTarget) => Promise<PreparedBuildProposal>;
@@ -245,13 +246,13 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       throw new Error('Saving this insertion would change existing structure or block identities.');
     return {transaction, after, body, projection, savedMarkdown};
   }
-  function assertSame(captured: CapturedBuildInsertion, originalAnchor = false) {
+  function assertSame(captured: CapturedBuildInsertion, originalAnchor = false, checkSelection = !originalAnchor) {
     const now = getCurrent(); const basis = captured.basis;
     if (!now?.canEdit || now.editor.isDestroyed || now.editor !== captured.editor
       || now.worldId !== basis.world_id || now.documentId !== basis.document_id
       || !savedPageMatches(now, basis, originalAnchor)
       || now.visibility !== basis.visibility || now.draftGeneration !== basis.draft_generation
-      || (!originalAnchor && (now.selectionGeneration !== basis.selection_generation
+      || (checkSelection && (now.selectionGeneration !== basis.selection_generation
         || now.editor.state.selection.from !== basis.caret
         || now.editor.state.selection.to !== (basis.selection?.end ?? basis.caret)))
       || JSON.stringify(now.editor.getJSON()) !== captured.editorJson) {
@@ -380,25 +381,47 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       };inspect();editor.on('transaction',inspect);return()=>editor.off('transaction',inspect);
     },
     captureContext: () => captureBuildDraftSnapshot(getCurrent),
-    async capture() {
+    async capture(target) {
       const now = getCurrent();
       if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Save and open an editable Build page first.');
+      const savedBoundary = target === 'savedBoundary';
       const selection = now.editor.state.selection;
-      const selectedText = selection.empty ? '' : now.editor.state.doc.textBetween(selection.from,selection.to,'\n');
-      if (!selection.empty && (!(selection instanceof TextSelection) || !selectedText.trim())) {
+      const hasSelection = !savedBoundary && !selection.empty;
+      const selectedText = hasSelection ? now.editor.state.doc.textBetween(selection.from,selection.to,'\n') : '';
+      if (hasSelection && (!(selection instanceof TextSelection) || !selectedText.trim())) {
         throw new NoProsePlacement('Select a text passage to revise, or place a caret to add something.');
       }
-      const editorJson = JSON.stringify(now.editor.getJSON());
-      const draftMarkdown = tiptapJsonToSemanticMarkdown(now.editor.getJSON());
+      const document = now.editor.getJSON();
+      const editorJson = JSON.stringify(document);
+      let draftMarkdown: string;
+      if (savedBoundary) {
+        const saved = now.savedMarkdown;
+        // Compare with the same parsed document Build loads. The server
+        // resolves the section on the original bytes, including formatting
+        // that the editor cannot serialize losslessly.
+        if (saved === undefined || now.dirty || now.pagePresentation
+            || !now.editor.state.doc.eq(now.editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))) {
+          throw new Error('Save the page before inserting into a section.');
+        }
+        draftMarkdown = saved;
+      } else {
+        draftMarkdown = tiptapJsonToSemanticMarkdown(document);
+      }
       const caret = now.editor.state.selection.from;
       const draftGeneration = now.draftGeneration; const selectionGeneration = now.selectionGeneration;
       const captured: CapturedBuildInsertion = { editor: now.editor, editorJson, draftMarkdown,
         basis: { world_id: now.worldId, document_id: now.documentId, registry_revision: now.revision,
           content_sha256: now.contentSha256, visibility: now.visibility, draft_sha256: await sha256(draftMarkdown),
           editor_sha256: await sha256(editorJson), caret, draft_generation: draftGeneration, selection_generation: selectionGeneration,
-          ...(!selection.empty ? {selection:{end:selection.to,text:selectedText}} : {}) } };
-      assertSame(captured);
-      if (selection.empty && supportsRootProse(now.editor.getJSON()) &&
+          ...(hasSelection ? {selection:{end:selection.to,text:selectedText}} : {}) } };
+      assertSame(captured, false, !savedBoundary);
+      if (savedBoundary) {
+        if (captured.basis.draft_sha256 !== captured.basis.content_sha256 || getCurrent()?.dirty) {
+          throw new Error('Save the page before inserting into a section.');
+        }
+        return captured;
+      }
+      if (selection.empty && supportsRootProse(document) &&
           canonicalProjection(now.editor, draftMarkdown, true)) {
         captured.contextualProse = true;
       }

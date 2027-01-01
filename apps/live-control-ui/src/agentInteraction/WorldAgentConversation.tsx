@@ -358,7 +358,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
       const work=bound.saved?.work;
       return !!original && original.account===account && original.surface==="build" && original.worldId===world
         && original.documentId===work?.object_id && original.revision===work.expected_revision;
-    });
+    },'savedBoundary');
     return {reader, mount(){
       try {
         const stop=source.watchExcerpt!(()=>{active=false;refreshContent(n=>n+1);},true);
