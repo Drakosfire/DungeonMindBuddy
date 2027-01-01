@@ -33,6 +33,9 @@ Defense = Literal["normal", "resistance", "vulnerability", "immunity"]
 
 
 class Use(Closed):
+    child: str | None = Field(
+        default=None, min_length=1, max_length=128, exclude_if=lambda v: v is None
+    )
     target: str = Field(min_length=1, max_length=128)
     mode: Literal["melee", "ranged"]
     long_range: StrictBool = False
@@ -98,20 +101,34 @@ def installed():
         raise Conflict("Creature rules unavailable. Keep tracking manually.") from exc
 
 
-def profile_for(data, actions, offer):
+def profiles(data, actions, offer):
+    """Resolve only installed, same-owner children, including unselected ones."""
     if "sequence" not in offer:
-        return offer["profile"], {}
+        return {None: offer["profile"]}
     seq = offer["sequence"]
-    child = seq["child"]
-    if (
-        child not in actions
-        or actions[child]["sha256"] != seq["sha256"]
-        or not 2 <= seq["count"] <= 7
-    ):
+    choices = seq.get("choices")
+    if not 2 <= seq["count"] <= 7 or (choices is not None and len(choices) < 2):
         raise Conflict("Check the installed creature actions.")
-    return data["programs"][child]["ports"]["offer"]["profile"], dict(
-        repeat=dict(count=seq["count"], title=actions[child]["title"])
-    )
+    options = {}
+    for child, pin in (choices or {seq["child"]: seq["sha256"]}).items():
+        if child not in actions or actions[child]["sha256"] != pin:
+            raise Conflict("Check the installed creature actions.")
+        child_offer = data["programs"][child]["ports"]["offer"]
+        if (
+            child_offer.get("profile", {}).get("owner") != seq["owner"]
+            or child_offer["cost"] != offer["cost"]
+        ):
+            raise Conflict("Check the installed creature actions.")
+        options[child if choices else None] = child_offer["profile"]
+    return options
+
+
+def damage_kinds(options):
+    return {
+        part["kind"]
+        for profile in options.values()
+        for part in profile["damage"].get("components", [profile["damage"]])
+    }
 
 
 def menu():
@@ -119,9 +136,34 @@ def menu():
     actors = []
     for identity, card in data["actors"].items():
         actions = []
+        combinations = []
         for key, info in card["actions"].items():
             offer = data["programs"][key]["ports"]["offer"]
-            terms, extra = profile_for(data, card["actions"], offer)
+            options = profiles(data, card["actions"], offer)
+            seq = offer.get("sequence")
+            if None not in options:
+                # Older sheets can ignore these links and still use individual attacks.
+                combinations.append(
+                    dict(
+                        key=key,
+                        title=info["title"],
+                        page=int(info["at"].split("@")[0]),
+                        count=seq["count"],
+                        options=list(options),
+                        cost=offer["cost"],
+                    )
+                )
+                continue
+            terms = options[None]
+            extra = (
+                {}
+                if not seq
+                else dict(
+                    repeat=dict(
+                        count=seq["count"], title=card["actions"][seq["child"]]["title"]
+                    )
+                )
+            )
             actions.append(
                 dict(
                     key=key,
@@ -142,6 +184,7 @@ def menu():
                 ac=card["ac"],
                 hp=card["hp"],
                 actions=actions,
+                **(dict(combinations=combinations) if combinations else {}),
             )
         )
     return dict(
@@ -175,18 +218,21 @@ def verify_pin(saved, row, *, adding=False):
     return pin
 
 
-def observation(saved, src, dst, x, profile, equipment):
+def observation(saved, src, dst, x, options, equipment):
     if not dst or src == dst:
         raise Conflict("Choose another saved combatant.")
     draft = saved.draft
+    if x.child not in options:
+        raise Conflict("Choose a listed attack for each use.")
+    profile = options[x.child]
     damage = profile["damage"]
     parts = damage.get("components", [damage])
     if len(x.answers) > 1 + sum("dice" in part for part in parts):
         raise Conflict("Check the rolls for this attack.")
-    if "components" in damage:
-        if not isinstance(x.defense, dict) or set(x.defense) != {
-            p["kind"] for p in parts
-        }:
+    # A target's initial state participates in every earlier prompt digest.
+    # Bind all relevant types once, even when a later use changes attack.
+    if "components" in damage or x.child:
+        if not isinstance(x.defense, dict) or set(x.defense) != damage_kinds(options):
             raise Conflict("Check each damage type on this attack.")
         defenses = x.defense
     elif isinstance(x.defense, str):
@@ -216,6 +262,7 @@ def observation(saved, src, dst, x, profile, equipment):
                 dict(source="review", kind=defense, damage_type=kind)
             )
     return b, dict(
+        **(dict(child=x.child) if x.child else {}),
         target=x.target,
         observed=dict(
             mode=x.mode,
@@ -242,15 +289,15 @@ def resolve(saved, x, equipment):
     ):
         raise Conflict("Choose a listed attack on this creature.")
     offer = data["programs"][x.strike]["ports"]["offer"]
-    profile, extra = profile_for(data, actions, offer)
-    count = extra.get("repeat", {}).get("count", 1)
+    options = profiles(data, actions, offer)
+    count = offer.get("sequence", {}).get("count", 1)
     if len(x.prior) >= count or x.finish and len(x.prior) + 1 >= count:
         raise Conflict("Check the number of attacks remaining.")
     states = {}
     uses = []
     for item in [*x.prior, x]:
         state, use = observation(
-            saved, src, actors.get(item.target), item, profile, equipment
+            saved, src, actors.get(item.target), item, options, equipment
         )
         if states.setdefault(item.target, state) != state:
             raise Conflict(
@@ -315,6 +362,7 @@ def resolve(saved, x, equipment):
     if len(strikes) != len(uses) or any(
         strike.get("actor") != x.actor
         or strike.get("target") != target
+        or strike.get("child") != uses[index].get("child")
         or strike.get("event") != (digest([event, index]) if count > 1 else event)
         for index, (strike, target) in enumerate(zip(strikes, x.targets))
     ):

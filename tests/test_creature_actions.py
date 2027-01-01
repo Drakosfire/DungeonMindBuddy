@@ -240,7 +240,8 @@ def test_previous_creature_keeps_its_grants_without_gaining_actions():
     card = next(a for a in menu["actors"] if a["title"] == "Priest Acolyte")
     saved = encounter(card)
     row = saved.draft.entities[0]
-    prior, second = menu["previous"]
+    prior, second, third = menu["previous"]
+    assert len(menu["previous"][third]) == 313
     assert len(menu["previous"][second]) == 265
     row.rule_actor = row.rule_actor.model_copy(update={"release": prior})
     assert c.verify_pin(saved, row).release == prior
@@ -408,3 +409,109 @@ def test_zero_damage_does_not_restore_the_previous_strike():
     assert len(result.expenditures) == 1
     after = saved.model_copy(update=dict(revision=2, draft=result))
     assert c.cast_commit.undo(after, x.cast).entities == saved.draft.entities
+
+
+def options_for(card, parent):
+    actions = {v["key"]: v for v in card["actions"]}
+    children = [actions[k] for k in parent["options"]]
+    defenses = {
+        p["kind"]: "normal"
+        for a in children
+        for p in a["damage"].get("components", [a["damage"]])
+    }
+    return children, defenses
+
+
+@worker
+def test_each_order_replays_chosen_profiles_and_undo():
+    from itertools import product
+
+    total = 0
+    for card in c.menu()["actors"]:
+        saved = encounter(card)
+        for parent in card.get("combinations", []):
+            children, defenses = options_for(card, parent)
+            for order in product(children, repeat=parent["count"]):
+                expected = 0
+                x = attempt(order[0], next(iter(order[0]["distances"]))).model_copy(
+                    update=dict(strike=parent["key"], defense=defenses)
+                )
+                for i, action in enumerate(order):
+                    if i:
+                        x = following(x)
+                    x = x.model_copy(
+                        update=dict(
+                            child=action["key"], mode=next(iter(action["distances"]))
+                        )
+                    )
+                    ask = c.resolve(saved, x, None)
+                    assert ask["decision"]["modifier"] == action["bonus"]
+                    x = answer(x, ask, [18])
+                    result = c.resolve(saved, x, None)
+                    damage = action["damage"]
+                    for part in damage.get("components", [damage]):
+                        if "fixed" not in part:
+                            assert result["decision"]["average"] == part["average"]
+                            x = answer(x, result, "average")
+                            result = c.resolve(saved, x, None)
+                        expected += part.get("fixed", part.get("average"))
+                    if i + 1 < len(order):
+                        assert result["decision"]["results"][-1]["hp"] == 200 - expected
+                        assert not saved.draft.expenditures
+                assert (
+                    result.last_cast.damage == expected
+                    and result.entities[1].hp == 200 - expected
+                )
+                assert (
+                    len(result.expenditures) == 1 and result.expenditures[0].units == 1
+                )
+                after = saved.model_copy(update=dict(revision=2, draft=result))
+                assert (
+                    c.cast_commit.undo(after, x.cast).entities == saved.draft.entities
+                )
+                total += 1
+    assert total == 72
+
+
+@worker
+def test_choice_requires_current_grant_and_consistent_defenses():
+    menu = c.menu()
+    card = next(a for a in menu["actors"] if a["title"] == "Bandit Captain")
+    (parent,) = card["combinations"]
+    children, defs = options_for(card, parent)
+    first, second = children
+    saved = encounter(card)
+    base = attempt(first, next(iter(first["distances"])))
+    assert "child" not in base.model_dump()
+    x = base.model_copy(
+        update=dict(child=first["key"], strike=parent["key"], defense=defs)
+    )
+    for invalid in [
+        dict(child=None),
+        dict(child="foreign"),
+        dict(strike=first["key"]),
+        dict(defense={}),
+    ]:
+        with pytest.raises(c.Conflict):
+            c.resolve(saved, x.model_copy(update=invalid), None)
+    defs[second["damage"]["kind"]] = "immunity"
+    x = answer(x, c.resolve(saved, x, None), [1])
+    assert c.resolve(saved, x, None)["decision"]["remaining"] == 1
+    y = following(x, child=second["key"], mode=next(iter(second["distances"])))
+    with pytest.raises(c.Conflict, match="same defenses"):
+        c.resolve(
+            saved,
+            y.model_copy(update=dict(defense=dict.fromkeys(defs, "normal"))),
+            None,
+        )
+    y = answer(y, c.resolve(saved, y, None), [18])
+    r = c.resolve(saved, y, None)
+    if isinstance(r, dict):
+        r = c.resolve(saved, answer(y, r, "average"), None)
+    assert r.entities[1].hp == 200 and len(r.expenditures) == 1
+    row = saved.draft.entities[0]
+    row.rule_actor = row.rule_actor.model_copy(
+        update=dict(release=list(menu["previous"])[-1])
+    )
+    with pytest.raises(c.Conflict, match="listed attack"):
+        c.resolve(saved, x, None)

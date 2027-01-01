@@ -826,7 +826,7 @@ def test_saved_rules_creature_survives_edits_but_cannot_be_rebound(client):
         assert api.get(path).json() == edited.json()
 
 
-@pytest.mark.parametrize("repeated", [False, True])
+@pytest.mark.parametrize("repeated", [False, True, "choices"])
 def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeated):
     import os
     import shutil
@@ -855,7 +855,8 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeate
     response = http.post(cast, params=query, json={"roster": True})
     assert response.status_code == 200, response.text
     menu = response.json()
-    card = next(a for a in menu["actors"] if a["title"] == ("Animated Armor" if repeated else "Skeleton"))
+    title = "Bandit Captain" if repeated == "choices" else "Animated Armor" if repeated else "Skeleton"
+    card = next(a for a in menu["actors"] if a["title"] == title)
     pin = dict(release=menu["release"], definition=card["definition"])
     rows = [
         dict(id="r", name="Watcher", order=1, ac=card["ac"], hp=card["hp"],
@@ -906,13 +907,20 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeate
                     strike=dict(actor="r", target="t", event=facts["event"],
                                 impact=dict(allocation=dict(taken=6), life=life)))
 
-    if repeated:
+    if repeated == "choices":
+        parent, = card["combinations"]
+        action, other = sorted(card["actions"], key=lambda a: "melee" not in a["distances"])
+    elif repeated:
         action = next(a for a in card["actions"] if "repeat" in a)
     else:
         monkeypatch.setattr(service.attack_worker, "ask", worker)
         action = next(a for a in card["actions"] if "ranged" in a["distances"])
     request = dict(actor="r", target="t", revision=2, cast=str(uuid4()), mode="melee" if repeated else "ranged",
                    defense="normal", commit=True, strike=action["key"], answers=[])
+
+    if repeated == "choices":
+        request.update(strike=parent["key"], child=action["key"],
+                       defense={a["damage"]["kind"]: "normal" for a in (action, other)})
 
     def post(body):
         result = http.post(cast, params=query, json=body)
@@ -931,6 +939,9 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch, repeate
         assert post(request)["decision"]["remaining"] == 1
         assert http.get(path, params=query).json() == accepted.json()
         request["prior"] = [{k: request[k] for k in ("target","mode","defense","answers")}]
+        if repeated == "choices":
+            request["prior"][0]["child"] = action["key"]
+            request.update(child=other["key"], mode="ranged")
         request["answers"] = []
         request["answers"].append(dict(request=post(request)["request"], value=[1]))
     else:
