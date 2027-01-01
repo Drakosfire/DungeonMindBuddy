@@ -1,6 +1,7 @@
 """Authenticated selected-managed-World native graph explorer routes."""
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from threading import Lock
 from hashlib import sha256
 import re
@@ -28,6 +29,7 @@ from apps.live_control_server.services import native_graph_display as display
 from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.hosted_native_graph_access import (
     HostedGuestGraphPrincipal,
+    HostedOwnerGraphPrincipal,
     native_graph_explorer_dependency,
 )
 
@@ -79,13 +81,23 @@ def _call(operation, body, principal, *, service_guards_read=False):
         ) from None
 
 
+@dataclass(frozen=True, slots=True)
+class _RetainedProjection:
+    validator: str
+    revalidation: str
+    body: bytes
+
+
 class _ConditionalGraph:
     _proofs = OrderedDict()
+    _retained_projections: OrderedDict[tuple[str, str, str, str], _RetainedProjection] = OrderedDict()
     _lock = Lock()
 
     def __init__(self, principal, world, validator):
         self.scope = (principal.subject, principal.auth_method, principal.role, world)
         self.validator = validator
+        self.retain_projection = isinstance(principal, HostedOwnerGraphPrincipal)
+        self.retained: _RetainedProjection | None = None
         self.proof = None
         self.matched = False
         self.provenance_checked = False
@@ -110,7 +122,32 @@ class _ConditionalGraph:
             "x-buddy-graph-revalidation": display.projection_proof(self.display_base, digest),
         }
 
+    def offer_retained_projection(self):
+        if not self.retain_projection or self.validator != "1" or not self.display_requested:
+            return
+        with self._lock:
+            retained = self._retained_projections.get(self.scope)
+        if retained is not None:
+            self.retained = retained
+            self.validator = retained.validator
+            self.revalidation = retained.revalidation
+
+    def remember_projection(self, digest, revalidation, body):
+        if not self.retain_projection or not revalidation or len(body) > service.MAX_GRAPH_RESPONSE_BYTES:
+            return
+        with self._lock:
+            projections = self._retained_projections
+            projections[self.scope] = _RetainedProjection(digest, revalidation, body)
+            projections.move_to_end(self.scope)
+            while len(projections) > 2 or sum(len(entry.body) for entry in projections.values()) > service.MAX_GRAPH_RESPONSE_BYTES:
+                projections.popitem(last=False)
+
     def matches(self, basis, reader):
+        # A new browser may only receive retained bytes after the current-head
+        # check. If that misses, build a fresh response even if a client with
+        # its own retained bytes would have qualified for an ordinary 204.
+        if self.retained is not None:
+            return False
         with self._lock:
             previous = self._proofs.get((self.scope, self.validator))
         self.provenance_checked = previous is not None and previous[0] == basis
@@ -168,6 +205,8 @@ def graph(
             and re.fullmatch(r"[a-f0-9]{64}", offered_proof)
         ):
             conditional.revalidation = offered_proof
+        else:
+            conditional.offer_retained_projection()
     options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
         result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
@@ -203,18 +242,32 @@ def graph(
 
 def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
     if conditional is not None and conditional.matched:
-        return Response(status_code=204, headers={
-            **conditional.display_headers(validator),
-            "x-buddy-graph-projection": validator,
+        digest = conditional.validator
+        headers = {
+            **conditional.display_headers(digest),
+            "x-buddy-graph-projection": digest,
             "cache-control": "private, no-store",
-        })
+        }
+        if conditional.retained is not None:
+            body = conditional.retained.body
+            conditional.remember_projection(digest, headers.get("x-buddy-graph-revalidation"), body)
+            retained_headers = {
+                key: value for key, value in response.headers.items()
+                if key not in {"content-length", "content-type"}
+            }
+            return Response(body, media_type="application/json", headers={**retained_headers, **headers})
+        return Response(status_code=204, headers=headers)
     if validator is None:
         return result
     representation = Response(to_json(result), media_type="application/json")
     digest = sha256(representation.body).hexdigest()
     if conditional is not None:
         conditional.remember(digest)
-        representation.headers.update(conditional.display_headers(digest))
+        display_headers = conditional.display_headers(digest)
+        conditional.remember_projection(
+            digest, display_headers.get("x-buddy-graph-revalidation"), representation.body,
+        )
+        representation.headers.update(display_headers)
     for key, value in response.headers.items():
         representation.headers[key] = value
     representation.headers["x-buddy-graph-projection"] = digest
