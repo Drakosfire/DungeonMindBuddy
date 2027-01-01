@@ -401,6 +401,25 @@ coverage claim.
 
 Hold required mixes and replacement clauses.
 
+**H4 to H5 · Fixed counts within one action** · Register
+`h4-sequence-quotas`. Of 181 sequences, 17 have a fixed mix and
+three have every child installed. Require exactly one Hooves and one
+Radiant Horn for Unicorn. Freeze for Xorn (one Bite, three Claws)
+and Brown Bear (one Bite, one Claw with conditional Prone).
+Check all eight complete orders and every prefix. Allow voluntary
+early finish only on a legal prefix. Refuse exhausted options before
+asking for a roll. Preserve one debit, independent targets, provisional
+posture, retry, reload and Undo. Keep the 14 missing-child mixes held.
+Reconcile [the catalog](https://github.com/Drakosfire/RulesIngestion/pull/606)
+after graph, worker, service and isolated live proofs.
+
+**Conditional Multiattack checkpoint** · Five added sequences including
+three graph-only transfers. 144 worker settlements replayed and 108
+invalid requests refused. [Service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10625)
+and [wizard](https://github.com/Drakosfire/DungeonMindBuddy/pull/10628)
+support 67 of 181 sequences and 283 of 429 strikes across 246 owners.
+114 sequences remain held. Production verification pending.
+
 **H4 to H5 · Multiattack after a conditional hit** · Register
 `h4-posture-sequences`. Reconcile all 181 sequences against the 429
 attacks and 345 installed grants. Use Water Elemental and Stone Giant
