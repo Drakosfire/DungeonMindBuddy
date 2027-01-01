@@ -106,3 +106,42 @@ def continuity(
         if proofs:
             result[key] = Continuity(next(iter(anchors[group])), tuple(sorted(proofs)))
     return MappingProxyType(result)
+
+
+def candidate_evidence(graph: RoleGraph, visible: set[str]) -> frozenset[str]:
+    """Bound passage reads to visible role pairs that could share proof.
+
+    This is an overestimate, never a decision. Both endpoints need all
+    their references. Run continuity with the full graph for conflict checks.
+    """
+    reviewed = defaultdict(list)
+    pending = defaultdict(list)
+    for key in visible:
+        link = graph.roles[key]
+        o = link.endpoint.occurrence
+        if (
+            o.key.role not in {"about", "actor", "target"}
+            or key in graph.components
+            or not o.surface.istitle()
+        ):
+            continue
+        if link.assignment.identity:
+            index = reviewed
+        elif link.assignment.disposition == "unresolved":
+            index = pending
+        else:
+            continue
+        for ref in link.endpoint.evidence:
+            index[o.world, o.campaign, o.surface, ref].append(link.endpoint)
+
+    wanted = set()
+    for group in reviewed.keys() & pending.keys():
+        for endpoints, others in (
+            (reviewed[group], pending[group]),
+            (pending[group], reviewed[group]),
+        ):
+            docs = {e.occurrence.key.document for e in others}
+            for e in endpoints:
+                if len(docs) > 1 or e.occurrence.key.document not in docs:
+                    wanted.update(e.evidence)
+    return frozenset(wanted)
