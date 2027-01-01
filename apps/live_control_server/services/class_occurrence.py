@@ -9,6 +9,7 @@ from . import (
     paid_slots,
     progression,
     rank_account,
+    rank_payment,
     spell_rosters,
     timed_cast,
 )
@@ -76,10 +77,9 @@ def ordinary(fields, sheet, page, index, owner, ranks, ability, spec, previous):
         # Constrain it to the legal menu too. Never infer book evidence for
         # that path or let it override a recorded roster.
         schedule = progression._capacity(keys, level)
-        if tier and len(keys) > 1 and schedule.independent:
-            raise Gap("Check separate spell slot accounts")
+        mixed_payment = bool(tier and len(keys) > 1 and schedule.independent)
         independent = tier and owner in schedule.independent
-        if previous and roster is None and not independent:
+        if previous and roster is None and not independent and not mixed_payment:
             return previous, None
 
         selected = not tier or marked
@@ -98,8 +98,13 @@ def ordinary(fields, sheet, page, index, owner, ranks, ability, spec, previous):
             collected=collected,
             scores=scores,
         )
+        query = (
+            dict(payment=request, tiers=spec["slots"])
+            if mixed_payment
+            else dict(membership=request)
+        )
         reply = attack_worker.ask(
-            {"rank_lookup": dict(ranks=keys, total=level, membership=request)}
+            {"rank_lookup": dict(ranks=keys, total=level, **query)}
         )
         if not isinstance(reply, dict) or reply.get("status") != "qualified":
             raise Gap("Unqualified class spell")
@@ -127,7 +132,11 @@ def ordinary(fields, sheet, page, index, owner, ranks, ability, spec, previous):
         ):
             raise Gap("Check printed class statistics")
         payment = {}
-        if tier:
+        if mixed_payment:
+            payment["payment_options"] = rank_payment.options(
+                fields, page, ranks, schedule, tier, spec["slots"], reply["payments"]
+            )
+        elif tier:
             if independent:
                 account = rank_account.lookup(owner, level)
                 if account.tier < tier or account.tier not in spec["slots"]:

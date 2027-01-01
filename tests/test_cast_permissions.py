@@ -203,18 +203,23 @@ def test_origin_conflicts(defect):
         c.bind(pair, sheet, a)
 
 
-def check_healing(monkeypatch, setup, modifier):
+def check_healing(monkeypatch, setup, modifier, payer=None):
     saved, a, pair, sheet = setup
     saved.draft.entities[1].hp = 15
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     options = run()["pools"]
-    a.sequences = {str(r["level"]): 0 for r in options}
+    a.sequences = {r.get("payer", str(r["level"])): 0 for r in options}
     a.adjust = dict.fromkeys(a.sequences, 1)
     assert run()["status"] == "saved"
     a.adjust = None
     a.revision = 2
     a.sequences = dict.fromkeys(a.sequences, 1)
     a.slot = 1
+    if payer:
+        for wrong in (None, "unverified", "slot:2"):
+            with pytest.raises(c.Conflict):
+                run(a.model_copy(update={"payer": wrong}))
+        a.payer = payer
     assert run()["decision"]["modifier"] == modifier
     a.targets = ["b"]
     a.rulings = {"b": c.Ruling(scope="character")}
@@ -239,10 +244,15 @@ def check_healing(monkeypatch, setup, modifier):
         == "Spell slot spent this turn."
     )
     current[0].draft.entities[0].conditions = []
-    assert latest(None, None, None, None, "slot:1") == (2, 0)
+    if payer:
+        other = "pact" if payer == "slot:1" else "slot:1"
+        assert latest(None, None, None, None, other) == (1, 1)
+    assert latest(None, None, None, None, payer or "slot:1") == (2, 0)
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.entities[1].hp == 15
-    assert latest(None, None, None, None, "slot:1") == (3, 1)
+    assert latest(None, None, None, None, payer or "slot:1") == (3, 1)
+    if payer:
+        assert latest(None, None, None, None, other) == (1, 1)
 
 
 def test_ranger_heal(monkeypatch):
@@ -567,19 +577,47 @@ def ranked_druid():
     return saved, a, pair, sheet
 
 
-@pytest.mark.parametrize("resource", ["slot:2", "pact"])
-def test_ranked_repeating_save(monkeypatch, resource):
+@pytest.mark.parametrize(
+    "resource,mixed_payer",
+    [("slot:2", False), ("pact", False), ("slot:2", True), ("pact", True)],
+)
+def test_ranked_repeating_save(monkeypatch, resource, mixed_payer):
     saved, a, pair, sheet = (
-        ranked_druid() if resource == "slot:2" else independent_caster()
+        ranked_druid()
+        if resource == "slot:2" and not mixed_payer
+        else independent_caster()
     )
+    if mixed_payer:
+        sheet.update(classes="Warlock 3 / Bard 3", level=6, proficiency=3)
+        spans = pair[1].evidence.spans
+        spans.insert(
+            0,
+            NS(
+                id="classes",
+                page=1,
+                text=sheet["classes"],
+                locator=Widget(field="CLASS  LEVEL", occurrence=1),
+            ),
+        )
+        for s in spans:
+            s.text = {
+                "spellSaveDC0": "14",
+                "spellSaveHit1": "WIS 14",
+                "ProfBonus": "+3",
+            }.get(s.id, s.text)
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
     assert run(offers(a))["rows"] == [
         dict(occurrence=a.occurrence, name="Hold Person", paid=True)
     ]
-    a.sequences, a.adjust = {"2": 0}, {"2": 1}
+    keys = ["slot:2", "pact"] if mixed_payer else ["2"]
+    a.sequences, a.adjust = dict.fromkeys(keys, 0), dict.fromkeys(keys, 1)
     assert run()["status"] == "saved"
-    a.revision, a.sequences, a.adjust, a.slot = 2, {"2": 1}, None, 2
+    a.revision, a.sequences, a.adjust, a.slot = 2, dict.fromkeys(keys, 1), None, 2
+    if mixed_payer:
+        a.payer = resource
+        with pytest.raises(c.Conflict, match="Slots changed"):
+            run(a.model_copy(update={"sequences": {"slot:2": 1, "pact": 0}}))
     assert run()["decision"]["count"] == 1
     a.targets = ["b"]
     a.requirements_checked = True
@@ -608,7 +646,7 @@ def test_ranked_repeating_save(monkeypatch, resource):
     (effect,) = record.draft.effects.active
     assert effect.target_ids == ["b"] and effect.concentration
     assert (
-        effect.roll_grant.retry.dc == 13
+        effect.roll_grant.retry.dc == (14 if mixed_payer else 13)
         and effect.roll_grant.retry.condition == "Paralyzed"
     )
     if resource == "pact":
@@ -646,7 +684,10 @@ def test_ranked_repeating_save(monkeypatch, resource):
     assert run(c.Undo(undo=a.cast, revision=record.revision))["status"] == "saved"
     assert latest(None, None, None, None, resource) == (3, 1)
 
-    if resource != "slot:2":
+    if mixed_payer:
+        other = "slot:2" if resource == "pact" else "pact"
+        assert latest(None, None, None, None, other) == (1, 1)
+    elif resource != "slot:2":
         assert latest(None, None, None, None, "slot:2") == (0, None)
 
 
@@ -976,11 +1017,15 @@ def test_shared_source_rechecked_before_payment(monkeypatch, key, value):
     assert latest(None, None, None, None, "slot:1") == (0, None)
 
 
-def test_separate_payment_held_even_with_matching_shared_capacity():
-    _, a, pair, sheet = shared("Bard 5 / Warlock 1")
+@pytest.mark.parametrize("payer", ["pact", "slot:1"])
+def test_separate_payment_with_matching_shared_capacity(monkeypatch, payer):
+    setup = shared("Bard 5 / Warlock 1")
+    _, a, pair, sheet = setup
     sheet["level"] = 6
-    with pytest.raises(c.Conflict):
-        c.bind(pair, sheet, a)
+    spec = c.bind(pair, sheet, a)[0]
+    assert spec["payment_options"]["slot:1"] == (1, 4)
+    assert spec["payment_options"]["pact"] == (1, 1)
+    check_healing(monkeypatch, setup, 4, payer)
 
 
 def test_mixed_cantrip_without_slot_headers():
@@ -1149,3 +1194,26 @@ def test_mixed_payment_distinct_headers():
         checked("3 Slots OOO", "2 Pact OO")
     with pytest.raises(c.Gap):
         checked("2 Pact OO", "2 Slots OO")
+
+
+@pytest.mark.parametrize("missing", [None, 0])
+@pytest.mark.parametrize("selected", ["pact", "slot:1"])
+def test_unavailable_payer_never_borrows_sibling(monkeypatch, selected, missing):
+    saved, a, pair, sheet = shared("Bard 5 / Warlock 1")
+    sheet["level"] = 6
+    saved.draft.entities[1].hp = 15
+    current, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    funded = "pact" if selected == "slot:1" else "slot:1"
+    monkeypatch.setattr(
+        c.paid_slots,
+        "latest_balance",
+        lambda *args: (2, 1) if args[-1] == funded else (0, missing),
+    )
+    a.sequences = {r["payer"]: r["sequence"] for r in run()["pools"]}
+    a.slot = 1
+    a.payer = selected
+    with pytest.raises(c.Conflict, match="this account"):
+        run()
+    assert current[0].revision == 1
+    a.payer = funded
+    assert run()["decision"]["kind"] == "targets"

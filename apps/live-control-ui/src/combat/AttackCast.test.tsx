@@ -677,3 +677,35 @@ it("names the independent account and directs recovery to the character",async()
   expect(screen.getByText(/Record a rest under Uses/)).toBeTruthy();
   expect(screen.queryByText(/Long rest · fill/)).toBeNull();
 });
+
+it('keeps two same-level payers distinct through selection and change',async()=>{
+  const rows=[
+    {level:2,capacity:2,remaining:1,sequence:9,payer:"pact",label:"Pact Magic"},
+    {level:2,capacity:3,remaining:2,sequence:4,payer:"slot:2",label:"Shared"},
+  ];
+  const send=paidFixture([2],rows);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Scorching Ray"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Pact Magic · Level 2 · 1/2 left"}));
+  await screen.findByText(/Pact Magic · Level 2 · 1 slot/);
+  expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,payer:"pact",sequences:{pact:9,"slot:2":4}});
+  fireEvent.click(screen.getByText("Change"));
+  fireEvent.click(await screen.findByRole("button",{name:"Shared · Level 2 · 2/3 left"}));
+  await screen.findByText(/Shared · Level 2 · 1 slot/);
+  expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,payer:"slot:2"});
+});
+
+it('corrects equal-level balances by account and preserves both sequences',async()=>{
+  const {SlotChoice,sequences}=await import("./SlotChoice");
+  const rows=[
+    {level:2,capacity:2,remaining:null,sequence:0,payer:"pact",label:"Pact Magic"},
+    {level:2,capacity:3,remaining:2,sequence:4,payer:"slot:2",label:"Shared"},
+  ];
+  const save=vi.fn();
+  render(<SlotChoice pools={rows} options={[2]} choose={vi.fn()} save={save}/>);
+  expect(sequences(rows)).toEqual({pact:0,"slot:2":4});
+  expect(screen.queryByRole("button",{name:/Pact Magic · Level 2/})).toBeNull();
+  fireEvent.click(screen.getByLabelText("Pact Magic · Level 2 slot 1"));
+  expect(screen.getByRole("button",{name:/Shared · Level 2/}).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByText("Save counts"));
+  expect(save).toHaveBeenCalledWith({pact:1,"slot:2":2});
+});

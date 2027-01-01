@@ -2,7 +2,7 @@ import {ArmorValue} from './DerivedArmor';
 import {AreaConsequence,type ObjectEffect} from './AreaConsequence';
 import {TrackerTargets} from './TrackerTargets';
 import {useContext} from 'react';
-import {SlotChoice,sequences,type Pool} from "./SlotChoice";
+import {SlotChoice,sequences,funded,type Pool} from "./SlotChoice";
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {CombatEncounterDraft,CombatEncounterRecord,CombatEntity} from './combatTypes';
@@ -14,7 +14,7 @@ type Ruling={sees_attacker?:boolean;distance_ft?:number;defenses?:Record<string,
 type Attempt={ready?:string;triggered?:string;
   label_review?:string;
   origin_ability?:string;
-  roll_mode?:"shared"|"individual";requirements_checked?:boolean;willing?:boolean;consume_material?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
+  roll_mode?:"shared"|"individual";requirements_checked?:boolean;willing?:boolean;consume_material?:boolean;slot?:number;payer?:string;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
@@ -82,8 +82,10 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
       try{sessionStorage.setItem(storage,JSON.stringify(next))}catch{/* no local recovery */}
       setInput(next);
       let answer=await casting.send(next);
-      if(auto&&answer.status==='ask'&&answer.decision.kind==='slot'&&answer.decision.options?.length===1&&answer.pools){
-        next={...next,slot:answer.decision.options[0],sequences:sequences(answer.pools)};
+      const available=answer.status==='ask'&&answer.decision.kind==='slot'&&answer.pools
+        ?funded(answer.pools,answer.decision.options??[]):[];
+      if(auto&&available.length===1&&answer.pools&&!answer.pools.some(p=>p.payer&&p.remaining===null)){
+        next={...next,slot:available[0].level,payer:available[0].payer,sequences:sequences(answer.pools)};
         setInput(next);
         try{sessionStorage.setItem(storage,JSON.stringify(next))}catch{/* no local recovery */}
         answer=await casting.send(next);
@@ -98,6 +100,7 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
   }
   useLayoutEffect(()=>{void run(start)},[]);
   const q=reply?.status==='ask'?reply.decision:null;
+  const selectedPayer=reply?.pools?.find(p=>input.payer&&p.payer===input.payer)?.label;
   const recipient=input.targets[0];
   const match=q?.matches?.[recipient];
   const chooseOne=q?.removal?.mode==='one';
@@ -170,11 +173,11 @@ function Wizard({actor,draft,held,name,version,occurrence,casting,storage,close,
     </>}
     {reply?.pools&&!input.slot&&<SlotChoice pools={reply.pools}
       options={q?.options??[]} reason={reply.status==='hold'?reply.reason:undefined}
-      choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
+      choose={(slot,payer)=>void run({...input,slot,payer,sequences:sequences(reply.pools!)})}
       save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
     {held&&<small>Reaction · {held.trigger}{held.slot?" · Level "+held.slot+" paid":""}</small>}
-    {!held&&input.slot&&<small>Level {input.slot} · 1 slot on completion
-      {(q?.kind==='targets'||q?.kind==='temporary')&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,willing:undefined,consume_material:undefined,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
+    {!held&&input.slot&&<small>{selectedPayer&&selectedPayer+" · "}Level {input.slot} · 1 slot on completion
+      {(q?.kind==='targets'||q?.kind==='temporary')&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,willing:undefined,consume_material:undefined,requirements_checked:undefined,slot:undefined,payer:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
