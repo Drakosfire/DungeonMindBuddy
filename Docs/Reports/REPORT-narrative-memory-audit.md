@@ -65,4 +65,28 @@ Compare production with native same-thread restoration, selective decision recal
 3. Keep Core as the source of World evidence. Use the [narrative projection](../../src/graph_memory/extraction/corpus_reader/narrative_view.py) as a pointer. It can join references to earlier passages in the same campaign. It supplies no bodies or proof of causation. Use existing permission-checked reads. Never infer past knowledge from session number alone. A current character seed cannot certify what the GM knew before that session. If the old revision or availability date is absent, label the historical verdict unknown.
 4. Keep creative intent in Buddy. Preserve the existing [World voice](../Roadmaps/GOAL-world-creative-direction.md) independently. Require an OverMind ownership decision before changing shared contracts. No storage engine or new tool is selected here.
 
-**Still open in 3A.** Follow one uninterrupted Elderwyld trajectory through correction, save, actual restart, new chat and deliberate forgetting. Verify the trace at each consumer and the historical version boundary in Core. Test upstream maintenance behavior where practical. Compare usefulness, failed dependencies, repeated reads, first useful output, completion median and p95, tokens and cost before selecting the implementation.
+## Cold restart across conversations
+
+[Regression test #10713](../../tests/test_creative_memory_boundary.py) checks the ordinary discussion path at the HTTP boundary. It uses disposable PostgreSQL, real Pi workers and scripted providers. It checks worker exit, matching Domain and Action history, writer speaker text, and exclusion of full prior utterances from the three fresh requests. The permanent test uses generic text to keep campaign data private.
+
+A separate private replay ran **serving source cefca277b243** with locked Core b104c2c and worker SHA256 acb1ef5d1c023eac990e95295ea1bc973bb6958e882e8c24d1b4da54b5d23619. The disk-backed B01 restore verified the existing manifest across 81 pages, 208 sources and two campaigns. 78 pages had no recorded coverage issues. The App database migrated to 0308. The harness supplied a fixture owner and scripted the provider results. It launched the mounted app and worker in a separate process for each Send. This exercised local clones, with no live inference or production writes.
+
+| Request | Prior pairs in both decisions | Prior speaker messages at writer |
+| --- | --- | --- |
+| First five retained turns on Build | 0, 1, 2, 3, 4 | 0, 2, 4, 6, 8 |
+| Final question on Workspace in a new chat | 0 | 0 |
+| Same question after reopening the original on Workspace | 5 | 10 |
+
+All prior text matched in the reopened conversation. The fresh question referred to an unspecified earlier idea. It is a useful isolation control. It cannot establish that Buddy should have inferred a particular source chat. Keep the explicit speaker history isolated when adding decision recall.
+
+**Anchored control.** In a separate counterfactual B01 variant, the GM adopted the second option, rejected another, left one outcome open and corrected a specific detail. The follow-up independently identified the scene. The exact correction appeared in none of the three fresh requests, all three reopened requests and none after removing the test conversation from the isolated clone. Service lookup confirmed removal. The first test assertion mistakenly expected the correction to be absent when the GM supplied it. The corrected run counted that occurrence separately.
+
+These results establish where the recorded text is available. Scripted replies cannot establish whether an unprompted writer would use a memory, infer something similar, or retrieve related facts independently. No live model latency, cost or quality claims follow.
+
+### What the history can establish
+
+At the serving Core pin, [fictional time](https://github.com/Drakosfire/DungeonMind/blob/b104c2c861aad63443fc4c6cec634c9bc7e41e07/src/dungeonmind/application/fictional_time_query_service.py#L24-L49) requires a stored revision and a caller-supplied claim bundle. [Publication history](https://github.com/Drakosfire/DungeonMind/blob/b104c2c861aad63443fc4c6cec634c9bc7e41e07/src/dungeonmind/application/publication_history.py#L42-L70) scans ancestors for finalized reviews under the selected reviewer and schema. Neither establishes when a GM heard an unrecorded detail. Buddy’s saved passage reader checks the precise source anchor against the historical graph revision. If unavailable, it fails without substituting the latest text.
+
+The prior private B01 historical controls already distinguish an earlier recap with no stated species, an isolated hypothetical revision, and a later disclosure. Retain those separate histories. Do not promote a synthetic fact into the recovered original.
+
+**Next.** Compare an anchored fresh conversation with a saved preparation and a conversation-only choice. Track the first missing dependency and actual authorized evidence. Test revised and withdrawn decisions and unrelated prompts before assessing usefulness with live models. Preserve the negative control and separate source deletion from withdrawal of derived memories.
