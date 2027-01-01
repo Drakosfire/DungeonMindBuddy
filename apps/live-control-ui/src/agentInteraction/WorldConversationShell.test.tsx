@@ -2364,26 +2364,28 @@ it.each(["ordinary","caret","selection","different document","different thread",
   "boundary moved","boundary typed","boundary remounted","remounted","changed editor","changed selection","changed during capture","locked","wrong basis","throws"])(
   "keeps Build placement private until an exact request (%s)",async mode=>{
   vi.stubGlobal("crypto",webcrypto);
-  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Private copper lamp.</p>"});
-  page.commands.setTextSelection(mode==="selection"?{from:1,to:8}:1);
+  const savedMarkdown="# Major beats\n\n\nPrivate copper lamp.\n";
+  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:markdownToTiptapDoc(savedMarkdown).doc});
+  const contentSha256=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(savedMarkdown))).toString("hex");
+  page.commands.setTextSelection(mode==="selection"?{from:14,to:21}:1);
   const worldId=scope.world;
   const documentId="gate";
-  const source={worldId,documentId,revision:3,contentSha256:"a".repeat(64),
-    surfaceInstanceId:"book",title:"Gate",dirty:true};
-  const state={...source,editor:page,visibility:"internal" as const,
+  const source={worldId,documentId,revision:3,contentSha256,
+    surfaceInstanceId:"book",title:"Gate",dirty:!mode.startsWith("boundary")};
+  const state={...source,savedMarkdown,editor:page,visibility:"internal" as const,
     draftGeneration:2,selectionGeneration:4,canEdit:mode!=="locked"};
   const bridge=createBuildComposeBridge(()=>state,()=>{});
   const original=bridge.capture;
-  const capture=vi.spyOn(bridge,"capture").mockImplementation(async()=>{
+  const capture=vi.spyOn(bridge,"capture").mockImplementation(async(target)=>{
     if(mode==="throws")throw new Error("private capture error");
-    const current=await original();
+    const current=await original(target);
     if(mode==="changed during capture")page.commands.setTextSelection(2);
     if(mode==="wrong basis")current.basis.registry_revision++;
     return current;
   });
   function Page(){
     const target=useWorkingTarget({surface:"build",worldId,localId:"book",generation:2,editable:state.canEdit,
-      editor:page,title:"Gate",populated:true,documentId,revision:3,dirty:true});
+      editor:page,title:"Gate",populated:true,documentId,revision:3,dirty:source.dirty});
     usePublishWorldBuildConversation(source,undefined,bridge,target);
     return null;
   }
@@ -2411,7 +2413,7 @@ it.each(["ordinary","caret","selection","different document","different thread",
     if(mode!=="ordinary"){
       if(mode==="detached")view.rerender(shell("plan"));
       if(mode==="remounted" || mode==="boundary remounted")view.rerender(host(2));
-      if(mode==="boundary moved")act(()=>{page.commands.setTextSelection(3);});
+      if(mode==="boundary moved")act(()=>{page.commands.setTextSelection({from:2,to:5});});
       if(mode==="changed editor" || mode==="boundary typed")act(()=>{page.commands.insertContent("Later ");});
       if(mode==="changed selection")act(()=>{page.commands.setTextSelection(3);});
       await act(async()=>ask());
@@ -2419,11 +2421,15 @@ it.each(["ordinary","caret","selection","different document","different thread",
       expect(receipts[0]).toMatchObject({purpose:"build_authoring",draft:null,
         build:mode==="selection"||mode==="caret"||mode==="boundary moved"?{
           idempotency_key:await worldTurnIdempotencyKey(worldId,requests[0].turn_id),
-          expected_pointer_revision:3,conversation_id:thread,draft_markdown:expect.stringContaining("Private copper lamp."),
-          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:mode==="boundary moved"?3:1,
-            ...(mode==="selection" && {selection:{end:8,text:"Private"}})},
+          expected_pointer_revision:3,conversation_id:thread,draft_markdown:mode==="boundary moved"?savedMarkdown:expect.stringContaining("Private copper lamp."),
+          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:mode==="boundary moved"?2:mode==="selection"?14:1,
+            ...(mode==="selection" && {selection:{end:21,text:"Private"}})},
         }:null});
-      if(mode==="selection")expect(receipts[0]).not.toHaveProperty("build.boundary_editor_json");
+      if(mode==="selection" || mode==="boundary moved")expect(receipts[0]).not.toHaveProperty("build.boundary_editor_json");
+      if(mode==="boundary moved"){
+        expect(receipts[0]).toHaveProperty("build.basis.draft_sha256",contentSha256);
+        expect(receipts[0]).not.toHaveProperty("build.basis.selection");
+      }
       if(mode==="caret")expect(receipts[0]).toHaveProperty("build.boundary_editor_json",JSON.stringify(page.getJSON()));
       await act(async()=>finish());
     }

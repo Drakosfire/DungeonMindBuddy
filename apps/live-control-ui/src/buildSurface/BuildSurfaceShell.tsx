@@ -425,6 +425,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
     visibility: session.record?.visibility_state === "player_safe" ? "player_safe" : "internal",
     pagePresentation: session.snapshot?.page_presentation,
     savedMarkdown: session.snapshot?.markdown,
+    dirty: session.dirty,
     draftGeneration: composeGeneration.current.draft, selectionGeneration: composeGeneration.current.selection,
     canEdit: Boolean(session.lookupAdmission("editable").ok) && !session.activeCommand,
   } : null;

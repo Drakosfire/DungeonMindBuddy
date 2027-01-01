@@ -1029,3 +1029,27 @@ it.each([
     expect(capture.contextualProse).toBe(offered ? true : undefined);
   } finally { editor.destroy(); }
 });
+
+it('requires an unchanged saved projection for a section capture', async () => {
+  const savedMarkdown = '## Major beats\n\n* The gate opens.\n';
+  const editor = new Editor({extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, ...PAGE_COMPOSER_EXTENSIONS],
+    content: markdownToTiptapDoc(savedMarkdown).doc});
+  try {
+    const state: BuildComposeEditorState = {editor, worldId: 'fixture', documentId: id, revision: 1,
+      contentSha256: await testDigest(savedMarkdown), visibility: 'internal', draftGeneration: 0, selectionGeneration: 0,
+      canEdit: true, savedMarkdown, dirty: false};
+    const bridge = createBuildComposeBridge(() => state, vi.fn());
+    expect((await bridge.capture()).draftMarkdown).not.toBe(savedMarkdown);
+    expect((await bridge.capture('savedBoundary')).draftMarkdown).toBe(savedMarkdown);
+    const first = editor.state.doc.firstChild!;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(0, undefined, {...first.attrs, pageBlockId: 'local-heading'}));
+    expect((await bridge.capture('savedBoundary')).draftMarkdown).toBe(savedMarkdown);
+    state.dirty = true;
+    await expect(bridge.capture('savedBoundary')).rejects.toThrow('Save the page');
+    state.dirty = false;
+    editor.commands.insertContent('Changed ');
+    await expect(bridge.capture('savedBoundary')).rejects.toThrow('Save the page');
+  } finally {
+    editor.destroy();
+  }
+});
