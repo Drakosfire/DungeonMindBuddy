@@ -88,7 +88,7 @@ export interface OngoingEffect extends EffectLinks {
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
   capability?: {choice:string;kind:"link"|"armor"|"light"|"skill";expires:number;value?:number|null;detail?:string|null};
-  standard?: {kind:"nonprovoking"|"extra_movement"|"evasion"|"assist_attack"|"assist_roll"|"hidden"|"held"|"retry"|"grappled"|"prone"|"stable"|"against"|"outgoing"|"light";
+  standard?: {origin_action?:string;kind:"nonprovoking"|"extra_movement"|"evasion"|"assist_attack"|"assist_roll"|"hidden"|"held"|"retry"|"grappled"|"prone"|"stable"|"against"|"outgoing"|"light";
     until:"turn_end"|"next_start"|"removed"|"elapsed"|"next_end";value:number|string|null;choice:string|null;
     trigger:string|null;spell:string|null;intent:string|null};
   activation?: {grant:string;event:string;proof:string;kind:"nonprovoking"|"armor";until:"turn_end"|"next_start";value:number|null};
@@ -216,6 +216,7 @@ function validStandard(t:NonNullable<OngoingEffect["standard"]>) {
   const expected=t.kind==="against"?"next_end":["light","extra_movement","nonprovoking"].includes(t.kind)?"turn_end":
     ["assist_roll","assist_attack","held","evasion","outgoing"].includes(t.kind)?"next_start":
     t.kind==="retry"?"elapsed":"removed";
+  if(t.origin_action!==undefined&&(t.kind!=="prone"||typeof t.origin_action!=="string"||!t.origin_action.trim()))return false;
   if(t.until!==expected||(t.kind==="held"?!(t.trigger&&t.choice):!!(t.trigger||t.choice))||
       !!t.spell!==(t.choice==="cast")||!!t.intent!==(t.kind==="retry"))return false;
   if(["evasion","extra_movement","grappled","retry","hidden"].includes(t.kind))return typeof t.value==="number";

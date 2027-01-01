@@ -7,6 +7,7 @@ import {cell, useSource} from './encounterSources';
 import type {Attack, Combination, Damage, Delivery, RuleSource, Strike, Use} from './ruleRoster';
 import type {Casting} from './AttackCast';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
+import {HitFacts, PostureActions, posture, hitSummary} from './CreaturePosture';
 import './CreatureSheet.css';
 
 type Actor = {actor:CombatEntity; draft:CombatEncounterDraft; casting?:Casting};
@@ -68,6 +69,8 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
     </header>
     {card?<section className="creature-profile">
       <small>{card.title} · SRD 5.2.1 p. {card.page}</small>
+      {casting&&<PostureActions draft={draft} actor={actor} casting={casting} waiting={!!waiting||ineligible}
+        rule={posture(draft,actor.id,roster)} speed={card.subject?.speed}/>}
       <h3>Attacks</h3>
       {card.combinations?.map(group=>{
         if(roster?.release!==pin.release&&!prior?.includes(group.key))return null;
@@ -90,7 +93,7 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
         const pool=allowance&&allowance.balances.find(b=>b.key===attack.cost.pool);
         const disabled=!!waiting||ineligible||!casting||!pool||pool.left<attack.cost.amount;
         return <div className="sheet-strike" key={attack.key}>
-          <div><b>{title(attack)}</b><span>{profile(attack)}</span></div>
+          <div><b>{title(attack)}</b><span>{profile(attack)}</span>{attack.on_hit&&<span>{hitSummary(attack.on_hit)}</span>}</div>
           <div className="strike-options">{(Object.keys(attack.distances) as Delivery[]).map(mode=>
             <button type="button" className="item-verb" key={mode} disabled={disabled}
               aria-label={attack.title+' · '+mode} title={distance(attack,mode)}
@@ -101,7 +104,7 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
       })}
       <small>{!casting?'Read only. ':!current?'Available on this creature’s turn. ':ineligible?'Check HP and turn status. ':''}
         One action per selection. Resolve unlisted abilities at the table.</small>
-      {choice&&casting&&current&&<Wizard {...choice} actor={actor} casting={casting} draft={draft} close={()=>choose(undefined)}/>}
+      {choice&&casting&&current&&<Wizard roster={roster} {...choice} actor={actor} casting={casting} draft={draft} close={()=>choose(undefined)}/>}
     </section>:rules?.error?<button type="button" onClick={rules.retry}>Retry creature rules</button>
       :<p role="status">{rules&&!rules.value?'Opening creature…':'This creature’s rules are unavailable. Track manually.'}</p>}
   </div>;
@@ -110,10 +113,10 @@ export function CreatureSheet({actor,draft,casting,rules,turn,commands,pending}:
 type Question={request:string;decision:{kind:'attack'|'damage';critical?:boolean;average?:number;damage_type?:string;
   pools:{dice:number;sides:number}[]}};
 type Progress={kind:'next';remaining:number;results:{target:string;hit:boolean;hp:number|null}[]};
-function useOf({child,target,mode,defense,long_range,roll,answers}:Strike):Use{
-  return {...(child?{child}:{}),target,mode,defense,long_range,roll,answers};
+function useOf({actor:_actor,cast:_cast,prior:_prior,finish:_finish,strike:_strike,...use}:Strike):Use{
+  return use;
 }
-function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origin,close}:Actor&Choice&{casting:Casting;close:()=>void}){
+function Wizard({actor,roster,combination,attack:first,mode:initial,draft,casting,origin,close}:Actor&Choice&{roster:NonNullable<RuleSource>["value"];casting:Casting;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useItemDialog(dialog,origin);
   const [attack,chooseAttack]=useState(first);
@@ -122,6 +125,7 @@ function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origi
   const [step,advance]=useState<{progress:Progress;body:Strike}>();
   const prior=step?[...(step.body.prior??[]),useOf(step.body)]:[];
   const [target,pick]=useState('');
+  const [far,setFar]=useState(false);
   const [ask,setAsk]=useState<Question>();
   const [last,remember]=useState<Strike>();
   const [busy,pause]=useState(false);
@@ -134,6 +138,11 @@ function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origi
   const selected=rows.find(e=>e.id===target);
   const known=prior.find(u=>u.target===target)?.defense;
   const bounds=attack.distances[mode]!;
+  const long=far&&bounds.length===2;
+  const down=selected&&posture(draft,selected.id,roster);
+  const near=down?.grant.near;
+  const askNear=near!==undefined&&(long?bounds[0]<near&&near<bounds[1]:bounds[0]>near);
+  const subject=selected?.rule_actor&&roster?.actors.find(a=>a.definition===selected.rule_actor?.definition)?.subject;
   const kinds=[...new Set((combination?.attacks??[attack]).flatMap(parts).map(d=>d.kind))];
   const multiple=!!combination||'components' in attack.damage;
   async function send(body:Strike){
@@ -145,7 +154,7 @@ function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origi
       if(reply.status!=='ask')throw Error('Reopen the attack and check the current turn.');
       const progress=reply.decision as unknown as Progress;
       if(progress.kind==='next'&&count&&progress.remaining===count-(body.prior?.length??0)-1){
-        advance({progress,body});setAsk(undefined);
+        setFar(false);advance({progress,body});setAsk(undefined);
         if(progress.results.some(r=>r.target===body.target&&r.hp===0))pick('');
         return;
       }
@@ -165,6 +174,7 @@ function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origi
     aria-label={combination?.title??attack.title} onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}>
     <header><div><strong>{combination&&combination.title+' · '}{title(attack)}</strong>
       <div className="item-profile">{profile(attack)}<small>{distance(attack,mode)} · {attack.cost.amount} {attack.cost.pool}</small></div>
+      {attack.on_hit&&<small>{hitSummary(attack.on_hit)}</small>}
       {count&&<small>Attack {prior.length+1} of {count} · Pay once when finished</small>}
       {selected&&<div className="item-aim">→ {selected.name}</div>}</div>
       <button type="button" aria-label="Cancel attack" disabled={busy} onClick={close}>×</button>
@@ -192,22 +202,26 @@ function Wizard({actor,combination,attack:first,mode:initial,draft,casting,origi
         if(selected)void send({actor:actor.id,target,strike:combination?.key??attack.key,
           ...(combination?{child:attack.key}:{}),mode,cast:step?.body.cast??crypto.randomUUID(),
           ...(prior.length?{prior}:{}),
-          long_range:data.has('far'),defense:known??defense,roll:String(data.get('roll')),answers:[]});
+          ...(data.has('property')?{property_value:String(data.get('property')),immune:data.get('immune')==='yes'}:{}),
+          ...(askNear?{close:data.get('close')==='yes'}:{}),
+          long_range:long,defense:known??defense,roll:String(data.get('roll')),answers:[]});
       }}>
         {combination&&<div role="group" aria-label="Choose attack">
           {combination.attacks.map(a=>(Object.keys(a.distances) as Delivery[]).map(m=>
             <button className="item-step" type="button" key={a.key+':'+m}
               aria-pressed={attack.key===a.key&&mode===m} title={distance(a,m)}
-              onClick={()=>{chooseAttack(a);changeMode(m);warn('');remember(undefined);}}>
+              onClick={()=>{chooseAttack(a);changeMode(m);setFar(false);warn('');remember(undefined);}}>
               {attack.key===a.key&&mode===m?'✓ ':''}{a.title}{Object.keys(a.distances).length>1?' · '+m:''}
             </button>))}
         </div>}
         <Targets rows={rows} actor={actor} target={target} pick={id=>{warn('');pick(id);}} attack/>
         {!combination&&step&&Object.keys(attack.distances).length>1&&<div>
           {(Object.keys(attack.distances) as Delivery[]).map(m=><button type="button" key={m} aria-pressed={m===mode}
-            onClick={()=>{changeMode(m);warn('');}}>{m} · {distance(attack,m)}</button>)}
+            onClick={()=>{changeMode(m);setFar(false);warn('');}}>{m} · {distance(attack,m)}</button>)}
         </div>}
-        {bounds.length===2&&<label key={attack.key}><input type="checkbox" name="far"/>Long range (over {bounds[0]} ft)</label>}
+        {bounds.length===2&&<label key={attack.key}><input type="checkbox" name="far" checked={long} onChange={e=>setFar(e.target.checked)}/>Long range (over {bounds[0]} ft)</label>}
+        {selected&&<HitFacts key={JSON.stringify([target,mode,attack.key])} rule={attack.on_hit}
+          askNear={askNear} near={near} subject={subject??undefined} bound={!!selected.rule_actor}/>}
         <details><summary>Roll and {kinds.join(' / ')} defense</summary>
           <label>Roll <select name="roll"><option>normal</option><option>advantage</option><option>disadvantage</option></select></label>
           {kinds.map(kind=><label key={target+':'+kind}>{multiple?kind+' defense':'Defense'} <select name="defense"

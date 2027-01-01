@@ -163,13 +163,15 @@ it('binds each defense and damage choice to one attack, and filters grants by sa
   expect(new Set(send.mock.calls.map(([x])=>x.cast)).size).toBe(1);
 });
 
-it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing whether to %s',async path=>{
+it.each(['split','finish','cancel','repeat','nearby'])('keeps one parent while choosing whether to %s',async path=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const {owner,victim,draft}=scene();
   draft.entities.push({...victim,id:'next',name:'Guard'});
   const repeat={...card.actions[0],key:'burst',title:'Volley',repeat:{title:'Sling',count:2}};
-  const value={...menu,actors:[{...card,actions:[...card.actions,repeat]}]};
+  if(path==='nearby')draft.effects={active:[{id:'test',name:'Prone',source_id:owner.id,target_ids:[victim.id],
+    standard:{kind:'prone',origin_action:'watch',until:'removed'}}]} as unknown as CombatEncounterDraft['effects'];
+  const value={...menu,actors:[{...card,actions:[{...card.actions[0],on_hit:hitRule},repeat]}]};
   const send=vi.fn()
     .mockResolvedValueOnce({status:'ask',request:'a',decision:{kind:'attack',pools:[{dice:1,sides:20}]}})
     .mockResolvedValueOnce({status:'ask',request:'b',decision:{kind:'next',remaining:1,
@@ -188,6 +190,7 @@ it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing w
   expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(true);
   fireEvent.click(modal.getByText('Scout'));
   expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(false);
+  if(path==='nearby')fireEvent.click(modal.getByLabelText('No'));
   fireEvent.change(modal.getByLabelText('Defense'),{target:{value:'resistance'}});
   fireEvent.click(modal.getByText(/Enter roll/));
   fireEvent.change(await modal.findByLabelText(/d20/),{target:{value:17}});
@@ -203,6 +206,10 @@ it.each(['split','finish','cancel','repeat'])('keeps one parent while choosing w
   }else if(path==='finish'){
     fireEvent.click(modal.getByText('Finish after 1'));
     expect(send.mock.calls[2][0]).toEqual({...send.mock.calls[1][0],finish:true});
+  }else if(path==='nearby'){
+    fireEvent.click(modal.getByLabelText('Yes'));
+    fireEvent.click(modal.getByText(/Enter roll/));
+    expect(send.mock.calls[2][0]).toMatchObject({close:true,prior:[{close:false}]});
   }else if(path==='repeat'){
     expect(modal.getByText('✓ Scout').parentElement?.textContent).toContain('3 HP');
     expect((modal.getByLabelText('Defense') as HTMLSelectElement).disabled).toBe(true);
@@ -273,4 +280,85 @@ it.each(['switch','finish','previous','incomplete','retry'])('links choices to i
       defense,long_range:false,prior:[{child:'watch',mode:'ranged',defense,long_range:true,answers:[{request:'a',value:[2]}]}]});
   }
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+const hitRule={when:{property:'size',domain:['Small','Large','Huge'],accept:['Small','Large']},
+  grant:{label:'Prone',until:'stand' as const,near:6,stand:2,crawl:1}};
+function proneSheet(bound:boolean,down:'owner'|'victim'|'none'){
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  if(bound)draft.entities[1]={...victim,rule_actor:pin};
+  if(down!=='none'){
+    draft.effects={active:[{id:'test',name:'Prone',source_id:down==='owner'?victim.id:owner.id,
+      target_ids:[down==='owner'?owner.id:victim.id],standard:{kind:'prone',origin_action:'watch',until:'removed'}}]} as unknown as CombatEncounterDraft['effects'];
+  }
+  const send=vi.fn().mockResolvedValue({status:'saved'});
+  const casting={send,key:'r',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  const custom={...card,subject:{properties:{size:['Small','Large']},immunities:{Prone:false},speed:30},
+    actions:[{...card.actions[0],on_hit:hitRule}]};
+  const show=()=> <CombatRosterWorkspace draft={draft} rules={{...rules,value:{...menu,actors:[custom]}}} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>;
+  const view=render(show());
+  fireEvent.click(screen.getByText('Open'));
+  return {send,draft,victim,owner,rerender:()=>view.rerender(show())};
+}
+
+it.each([true,false])('asks only for missing target facts, bound = %s',async bound=>{
+  const {send}=proneSheet(bound,'none');
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Sling · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Sling'}));
+  modal.getByText('Prone on hit · Large or smaller');
+  fireEvent.click(modal.getByText('Scout'));
+  if(bound){
+    modal.getByText('Small or Large');
+    expect(modal.queryByText('Target size')).toBeNull();
+  }else{
+    fireEvent.click(modal.getByText(/Enter roll/));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(modal.getByLabelText('Small'));
+    fireEvent.click(modal.getByLabelText('No'));
+  }
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+  const body=send.mock.calls[0][0];
+  if(bound)expect(body).not.toHaveProperty('property_value');
+  else expect(body).toMatchObject({property_value:'Small',immune:false});
+});
+
+it('binds near only when the delivery spans the posture threshold',async()=>{
+  const {send}=proneSheet(true,'victim');
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByText('Stand up')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Sling · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Sling'}));
+  fireEvent.click(modal.getByText('Scout'));
+  modal.getByText('Target prone · within 6 ft?');
+  fireEvent.click(modal.getByLabelText('Yes'));
+  fireEvent.click(modal.getByLabelText(/Long range/));
+  expect(modal.queryByText(/within 6 ft/)).toBeNull();
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][0]).not.toHaveProperty('close');
+});
+
+it('uses standard posture and keeps the printed speed on the server',async()=>{
+  const {send,owner}=proneSheet(true,'owner');
+  await waitFor(()=>expect((screen.getByText('Stand up') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByText('Stand up'));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][0]).toMatchObject({actor:owner.id,form:'posture',facts:{}});
+});
+
+it('allows a custom target to stand with observed speed on its own turn',async()=>{
+  const {send,victim,draft,rerender}=proneSheet(false,'victim');
+  draft.active_turn_entity_id=victim.id;
+  rerender();
+  fireEvent.change(screen.getByLabelText('Speed (ft)'),{target:{value:'25'}});
+  fireEvent.click(screen.getByText('Stand up'));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][0]).toMatchObject({actor:victim.id,form:'posture',facts:{speed:25}});
 });
