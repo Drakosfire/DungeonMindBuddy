@@ -401,13 +401,36 @@ coverage claim.
 
 Hold required mixes and replacement clauses.
 
-**H4 to H5 · Conditional hits** · Register `h4-conditional-hit-evidence`.
-Determine which held attacks and parent actions can reuse a size check
-on a hit followed by the existing posture effect. Use Wolf and Stone Giant.
-Freeze the compiler, engine and host for the source audit. Check all
-429 attacks and 181 sequences before extending the shared offer. Require
-the complete consequence, later attacks, standing, one debit and Undo
-before live credit. Keep unrelated riders held.
+**H4 to H5 · Conditional hits** · The [audit](https://github.com/Drakosfire/RulesIngestion/pull/595)
+found 18 attacks where target size alone gates Prone. Another 19
+include other consequences. After Wolf and Stone Giant, [16 transferred](https://github.com/Drakosfire/RulesIngestion/pull/596)
+through Gold alone. All 505 earlier programs stayed unchanged.
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/597) covered
+405 cases including immunity and zero damage. The [roster](https://github.com/Drakosfire/RulesIngestion/pull/598)
+preserves four prior releases. [Target facts](https://github.com/Drakosfire/RulesIngestion/pull/599)
+retain 29 size alternatives. [Movement](https://github.com/Drakosfire/RulesEngine/pull/159)
+uses the original grant. [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/10613)
+checked 4,428 pairings. The [sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10614)
+asks for proximity per target and exposes standing and crawling.
+
+[Live verification](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53176132356)
+reopened a committed Wolf hit after [schema repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/10618).
+The source field must remain optional for older terms. Check the saved
+revision before retrying a failed response. Skeleton went from 13 HP
+to 8. Undo restored HP and the spent action. Stone Giant's Boulder
+left Assassin at 82 of 97 HP after reload. Standing cleared Prone.
+Undo restored Prone without changing HP.
+
+The attacker also displayed Prone because the row treated the source
+as a recipient. [Separate those roles](https://github.com/Drakosfire/DungeonMindBuddy/pull/10620)
+while preserving concentration controls. After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53177125818),
+the same saved revision showed Prone only on Assassin.
+
+The [single catalog](https://github.com/Drakosfire/RulesIngestion/pull/600)
+records 283 of 429 individual attacks and 62 of 181 sequences across
+246 owners. Revisit two repeat and three choice sequences. Carry Prone
+between strikes before committing one payment and one Undo. Brown Bear
+requires one of each attack. Keep all six sequences held until proven.
 
 
 
