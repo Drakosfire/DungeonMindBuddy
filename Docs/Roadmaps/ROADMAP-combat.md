@@ -343,12 +343,35 @@ reviewed parent action establishes a different cost.
 **H4 to H5 · Repeated actions** · [The comparison](https://github.com/Drakosfire/RulesIngestion/pull/582)
 and [catalog](https://github.com/Drakosfire/RulesIngestion/pull/583)
 identify 48 repeats among 64 sequences with every required strike
-available. Register `h4-repeated-offers`. Prove Animated Armor’s Slams
-and the Deva’s Holy Maces. Reuse 26 existing count records and supply
-22 missing quantities from reviewed evidence. Freeze before the other
-46. Preserve individual attack prices outside the parent. Verify a
-single payment, independent targets, rolls, defenses and HP changes,
-cancellation, stale inputs, reload and Undo before live credit.
+available. [Compilation](https://github.com/Drakosfire/RulesIngestion/pull/584)
+preserved 443 programs. Both controls and all 46 transfers use one
+contract. The graph supplied 26 counts and needed 22 reviewed additions.
+[Worker replay](https://github.com/Drakosfire/RulesIngestion/pull/585)
+settled 336 cases twice, with 624 refusals. [Installation](https://github.com/Drakosfire/RulesIngestion/pull/586)
+preserved both historical rosters. [Service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10603)
+and [sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10604)
+share one action across independent targets and rolls. The
+[catalog](https://github.com/Drakosfire/RulesIngestion/pull/587)
+records 313 actions on 234 owners, including 48 sequences.
+
+[Release](https://github.com/Drakosfire/DungeonMindBuddy/pull/10605)
+and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53162744570)
+passed signed-in checks in the disposable Repeated actions encounter.
+Animated Armor could cancel after one Slam without spending. Two Slams
+on different targets changed 97 and 13 HP to 92 and 8. Reload preserved
+both and one spent action. Undo restored all three. The Deva hit the
+same Assassin twice, dealing 7 bludgeoning and 18 radiant each time.
+HP fell from 97 to 72 to 47. A separate hit at 13 HP removed the
+Skeleton from the picker. Finishing there spent one action. Undo
+restored all four actors and readiness at revision 13. The earlier
+Guard retained both spear modes and the Assassin retained its crossbow.
+Only the two controls have live sequence evidence.
+
+The next 16 linked sequences have two distinct children. Fourteen
+permit any combination. Eight already enumerate every permitted order,
+while six lack those structured terms. Check the two required mixes
+separately for order and quota evidence. No additional execution credit.
+
 Keep the 133 other sequences outside this contract.
 
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
