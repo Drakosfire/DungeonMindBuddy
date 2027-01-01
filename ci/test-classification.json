@@ -48,6 +48,7 @@
       "tests/test_right_action_domains.py",
       "tests/test_right_action_remember.py",
       "tests/test_typed_remember.py",
+      "tests/test_recap_memory.py",
       "tests/test_discussion_orientation.py",
       "tests/test_domain_segments.py",
       "tests/test_right_action_smoke.py",
