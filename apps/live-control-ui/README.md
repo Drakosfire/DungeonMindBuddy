@@ -302,3 +302,9 @@ spellings without a visible reviewed group remain separate. Worldbuilding
 subjects share a statement without gaining an invented relationship. The
 view preserves the original predicate, uncertainty and reported or proposed
 status. On a stale response close the view and refresh the graph.
+
+In World connections, Derived relationships filters to directed readings
+supported by a statement's visible roles. Crafted items marks the object
+of a completed making event in that statement. Neither filter is exhaustive.
+An item label does not establish delivery or possession. Select a participant
+to follow its reviewed group, or inspect the claim to read its source.

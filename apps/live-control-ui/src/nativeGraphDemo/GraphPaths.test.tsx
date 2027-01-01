@@ -15,6 +15,8 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
   paths.claims.push({id:"7",kind:"link",predicate:"attacked before the guard killed",
     roles:[["8","actor",0],["9","target",0]],session:8,category:null,
     standing:"reported",modality:"rescue",uncertainty:null});
+  paths.claims[0].uncertainty="?";
+  paths.claims[0].semantic={rule:"completed_making",edges:[["3","makes","6"]],facets:[["6","item"]]};
   const inspect = vi.fn();
   const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
   Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(){this.open=true;}});
@@ -28,7 +30,9 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     expect(card).toHaveTextContent("Target Traveler");
     expect(card).not.toHaveTextContent(/killed\s*Traveler/);
     fireEvent.change(dialog.getByLabelText("Session number across campaigns"),{target:{value:""}});
-    fireEvent.change(await dialog.findByRole("searchbox"),{target:{value:"charm"}});
+    fireEvent.change(await dialog.findByRole("searchbox"),{target:{value:"makes silver charm"}});
+    expect(dialog.getByText("Item")).toBeVisible();
+    expect(dialog.getByText("makes →")).toBeVisible();
     fireEvent.click(dialog.getByText("Ari"));
     expect(dialog.getAllByRole("article")).toHaveLength(2);
     expect(dialog.getByText(/reported · proposed/)).toBeVisible();
@@ -39,4 +43,19 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     if(show) Object.defineProperty(HTMLDialogElement.prototype,"showModal",show);
     else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
   }
+});
+
+it("rejects derived pointers outside the claim and wrong role direction",async()=>{
+  const {validatePaths} = await import("./graphPaths");
+  const graph = {nodes:["c","a","b","x"].map(id=>({id})),
+    edges:["a","b"].map(target_id=>({source_id:"c",target_id}))} as unknown as NativeGraph;
+  const claim = {id:"c",kind:"event",session:1,standing:"observed",modality:"completed",
+    category:null,uncertainty:"?",predicate:"makes",roles:[["a","actor",0],["b","target",0]]};
+  const test = (edge:string[], item:string) => validatePaths({groups:[],related:[],claims:[{...claim,
+    semantic:{rule:"completed_making",edges:[edge],facets:[[item,"item"]]}}]},graph);
+  expect(test(["a","makes","b"],"b")).not.toBeNull();
+  expect(test(["a","makes","x"],"b")).toBeNull();
+  expect(test(["a","makes","b"],"a")).toBeNull();
+  expect(test(["b","makes","a"],"a")).toBeNull();
+  expect(test(["a","owns","b"],"b")).toBeNull();
 });

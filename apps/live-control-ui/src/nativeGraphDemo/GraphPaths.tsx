@@ -51,7 +51,10 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     const root = new Map<string,string>();
     for (const group of paths.groups) for (const id of group) root.set(id,group[0]);
     const cards = paths.claims.map(c => ({
-      c, key: [names.get(c.id),c.predicate,c.category,...c.roles.map(([id])=>names.get(id))].join(" ").toLowerCase(),
+      c, key: [names.get(c.id), c.category, c.predicate,
+        ...c.roles.map(([id])=>names.get(id)),
+        ...(c.semantic?.edges ?? []).map(([a,p,b])=>[names.get(a),p,names.get(b)].join(" ")),
+        ...(c.kind==="event" ? c.roles.filter(([,role])=>role==="target").map(([id])=>[c.predicate,names.get(id)].join(" ")) : [])].join(" ").toLowerCase(),
       people: new Set(c.roles.map(([id])=>root.get(id) ?? id)),
     })).sort((a,b)=>(b.c.session ?? 0)-(a.c.session ?? 0));
     return {names,root,cards};
@@ -60,7 +63,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     c.session == null ? [] : [c.session]))).sort((a,b)=>b-a), [cards]);
   const needle = query.trim().toLowerCase();
   const current = focus && cards.some(({c,people})=>c.id===focus || people.has(root.get(focus) ?? focus)) ? focus : null;
-  const hits = cards.filter(({c,key,people})=> (!session || String(c.session)===session) && (!kind || c.kind===kind) && key.includes(needle)
+  const hits = cards.filter(({c,key,people})=> (!session || String(c.session)===session) && (!kind || (kind==="item" ? c.semantic?.facets.length : kind==="directed" ? c.semantic?.edges.length : c.kind===kind)) && key.includes(needle)
     && (!current || c.id===current || people.has(root.get(current) ?? current)));
   function follow(id: string | null) { select(id); show(30); search(""); filter(""); setSession(""); }
   return <>
@@ -70,6 +73,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
       <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
         <option value="">All connections</option><option value="event">Events</option>
         <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
+        <option value="directed">Derived relationships</option><option value="item">Crafted items</option>
       </select>
       {sessions.length>0 && <select aria-label="Session number across campaigns" value={session}
         onChange={e=>{setSession(e.target.value);show(30);}}>
@@ -81,19 +85,33 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
       {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
       {hits.length} of {cards.length} statements
     </div>
-    <div className="buddy-paths-list" key={JSON.stringify([current,query,kind])}>
+    <div className="buddy-paths-list" key={JSON.stringify([current,query,kind,session])}>
       {hits.slice(0,limit).map(({c})=>{
         const role = (field: string) => c.roles.filter(([,r])=>r===field).map(([id])=>
           <button key={id} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}</button>);
         const reporter=role("reporter");
+        const edges = c.semantic?.edges ?? [];
+        const others = c.roles.filter(([id, field])=>field==="about"
+          && !edges.some(([a,,b])=>a===id || b===id));
+        const participant = (id: string) => <button type="button" onClick={()=>follow(id)}>
+          {names.get(id)}{c.semantic?.facets.some(([rid])=>rid===id) && <small>Item</small>}
+        </button>;
         return <article key={c.id}>
           <div className="buddy-paths-meta">{[c.session && "Session "+c.session, c.kind==="reference" ? c.category : c.kind==="link" ? "Historical link" : "Event",c.standing,c.modality,c.uncertainty].filter(v=>v && v!=="?").join(" · ")}</div>
-          <div className="buddy-paths-flow">
+          {edges.length ? <div className="buddy-paths-reading">
+            <div className="buddy-paths-meta">Derived from this statement</div>
+            {edges.map(([a,p,b])=><div key={JSON.stringify([a,p,b])} className="buddy-paths-flow">
+              {participant(a)}<strong>{p} →</strong>{participant(b)}
+            </div>)}
+            {others.length>0 && <div className="buddy-paths-flow">Also mentioned
+              {others.map(([id])=><span key={id}>{participant(id)}</span>)}
+            </div>}
+          </div> : <div className="buddy-paths-flow">
             {c.kind==="reference" ? role("about") : c.kind==="link" ? <>
               {role("actor").length>0 && <span>Actor {role("actor")}</span>}
               {role("target").length>0 && <span>Target {role("target")}</span>}
             </> : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
-          </div>
+          </div>}
           <p>{names.get(c.id)}</p>
           {c.kind==="link" && c.predicate && <div className="buddy-paths-meta">Extracted phrase “{c.predicate}”</div>}
           <footer>{reporter.length>0 && <>Reported by {reporter}</>}<button onClick={()=>inspect(c.id)}>Inspect claim ↗</button></footer>
