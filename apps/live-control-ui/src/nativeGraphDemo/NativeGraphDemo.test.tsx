@@ -419,6 +419,11 @@ describe("NativeGraphDemo", () => {
     const filterEdges = vi.spyOn(corpus.edges, "filter");
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(corpus), inspectNode: vi.fn().mockResolvedValue(entityDetail(corpus.revision_id, false)) });
     renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Corpus", stateScopeId: "managed:world-17" });
+    const compact = await screen.findByRole("button", { name: "Show full overview" });
+    expect(document.querySelectorAll("[data-node-id]")).toHaveLength(64);
+    fireEvent.click(compact);
+    expect(compact).toHaveAccessibleName("Show compact overview");
+    expect(localStorage.getItem("dungeonmind-native-demo:compact-overview:managed%3Aworld-17")).toBe("false");
     await screen.findByText(/561\/1404 objects shown · 559 relationships/);
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(561);
     expect(document.querySelectorAll("[data-edge-id]")).toHaveLength(559);
@@ -524,6 +529,7 @@ describe("NativeGraphDemo", () => {
     vi.stubGlobal("ResizeObserver", undefined);
     localStorage.setItem(`dungeonmind-native-demo:layout:managed%3Aworld-17:${encodeURIComponent(corpus.world_id)}`, JSON.stringify({"entity:1403": {x: 5800, y: 5800}}));
     const revised = {...corpus, revision_id: "revision-003", graph_sha256: "sha256:graph-003"};
+    localStorage.setItem("dungeonmind-native-demo:compact-overview:managed%3Aworld-17", "false");
     const delayed = deferred<NativeGraphEntity>();
     const api = makeApi({ readGraph: vi.fn().mockResolvedValueOnce(corpus).mockResolvedValueOnce(revised), inspectNode: vi.fn(() => delayed.promise) });
     renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Corpus", stateScopeId: "managed:world-17" });
