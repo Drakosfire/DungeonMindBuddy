@@ -8,10 +8,14 @@ tests. [Live Healing Word and Cleric advancement](../Reports/REPORT-rank-project
 verified independent spending, reload and Undo, plus growth versus
 replacement. Keep unresolved schedules held.
 
-**[Equipment prerequisites](../Reports/REPORT-rank-projection.md#equipment-prerequisites)** ·
-The offline selector proof covers 258 headings. Verify actual ownership
-and bonds before activating benefits. [Sheet saves](../Reports/REPORT-rank-projection.md#slow-sheet-saves)
-still time out during full World reads.
+**[Equipment capacity](../Reports/REPORT-rank-projection.md#observed-equipment-capacity)** ·
+Offline worker checks cover 140 requirements across 258 headings.
+Next verify custody, focused rest and termination before live grants.
+
+**[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
+The scoped character check is live. The disposable Cleric reached
+revision 2 and reopened at level 4. New character creation remains
+a separate timing question.
 
 **[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
 Keep independent uses and their rest clocks at the source class level
