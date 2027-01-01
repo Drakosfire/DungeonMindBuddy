@@ -2902,12 +2902,12 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     db = repo.record_database
     convert_lane(db, other_space, other_root.published_revision_id)
 
-    def publish_unrelated_source(key):
-        text = "An unrelated source in another World."
+    def publish_unrelated_source(key, selected_space=other_space):
+        text = "An unrelated source for the graph fixture."
         digest = hashlib.sha256(text.encode()).hexdigest()
         admission = NativeTextSourceAdmissionV1(
-            space_id=other_space, admission_id=key,
-            expected_parent_revision_id=repo.get_head(other_space).head_revision_id,
+            space_id=selected_space, admission_id=key,
+            expected_parent_revision_id=repo.get_head(selected_space).head_revision_id,
             created_at=datetime(2026, 11, 1, tzinfo=UTC), body_text=text, expected_body_sha256=digest,
             source_classification=service.SOURCE_CLASSIFICATION, authority="primary", visibility={"kind": "public"},
             origin={"namespace": "test.document", "object_id": key, "revision_id": "1"},
@@ -2996,6 +2996,40 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert latest.status_code == 200 and latest.content == appended.content
     exports.assert_not_called()
 
+    if current_display:
+        from psycopg import connect
+
+        publish_unrelated_source("same-world-unreferenced", selected_space=space)
+        # The generation can change while the exact requested source projection remains equal.
+        with connect(application_state_dsn) as conn:
+            assert conn.execute(
+                "UPDATE workspace.graph_support_generation SET generation=DEFAULT WHERE world_id=%s",
+                (world,),
+            ).rowcount == 1
+        with monkeypatch.context() as reuse:
+            reuse.setattr(
+                service, "_current_record_display", Mock(side_effect=AssertionError("Rebuilt Graph"))
+            )
+            advanced = explorer.client.post(route, json=body, headers={
+                **headers,
+                "X-Buddy-Graph-Projection": latest.headers["x-buddy-graph-projection"],
+                "X-Buddy-Graph-Revalidation": latest.headers["x-buddy-graph-revalidation"],
+            })
+        assert advanced.status_code == 200, advanced.text
+        assert "verified_evidence_display_advance" in advanced.headers["server-timing"]
+        assert advanced.headers["x-buddy-graph-projection"] != latest.headers["x-buddy-graph-projection"]
+        revision = repo.get_head(space).head_revision_id
+        advanced_graph = advanced.json()["graph"]
+        assert advanced_graph["revision_id"] == advanced_graph["display_revision"] == revision
+        with monkeypatch.context() as cold:
+            cold.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+            rebuilt = open_tab()
+        assert rebuilt.status_code == 200 and rebuilt.content == advanced.content
+        assert "current_record_display" in rebuilt.headers["server-timing"]
+        assert open_tab().content == advanced.content
+        exports.assert_not_called()
+        publish_unrelated_source("same-world-before-withdrawal", selected_space=space)
+
     def withdraw():
         repo.withdraw_native_source(
             space_id=space, source_artifact_id=source.source_artifact_id,
@@ -3003,7 +3037,8 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         )
 
     if withdraw_during_revalidation:
-        publish_unrelated_source("unrelated-three")
+        if not current_display:
+            publish_unrelated_source("unrelated-three")
         matches = GraphProvenanceProof.matches
 
         def withdraw_after_matching(proof, reader):
@@ -3024,7 +3059,8 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         withdrawn = open_tab()
     assert withdrawn.status_code == 200, withdrawn.text
     assert "verified_source_revalidation" not in withdrawn.headers["server-timing"]
-    assert withdrawn.json()["graph"]["revision_id"] == appended.json()["graph"]["revision_id"]
+    assert "verified_evidence_display_advance" not in withdrawn.headers["server-timing"]
+    assert withdrawn.json()["graph"]["revision_id"] == repo.get_head(space).head_revision_id
     assert "Withdrawable fixture" not in withdrawn.text
     assert_read_path()
 

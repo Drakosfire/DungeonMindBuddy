@@ -10,14 +10,14 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import hashlib
 import re
 import unicodedata
 from typing import Any, Iterator
 
-from pydantic_core import to_json
+from pydantic_core import from_json, to_json
 from graph_memory.vnext.world_vocabulary import ReviewRequired, authored_relationship
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
@@ -960,6 +960,72 @@ def find_objects(
 
 
 
+def _advance_retained_record_display(bound, principal, conditional):
+    """Repin an admitted hosted overview across verified evidence append events."""
+    from dungeonmind.infrastructure.postgres.record_display_advance import (
+        verify_evidence_only_record_advance,
+    )
+
+    from . import native_graph_record_admission as admission
+
+    retained = conditional.previous_projection
+    if retained is None or retained.display_base is None or retained.source_proof is None:
+        return None
+    previous = retained.display_base
+    context = admission.record_name_scope(bound, principal)
+    if context is None:
+        return None
+    head = context.head
+    base = display.current_base(principal, bound, head, conditional.admitted_support)
+    if (
+        base is None
+        or previous.revision == base.revision
+        or previous.epoch > base.epoch
+        or replace(previous, revision=base.revision, epoch=base.epoch, support=base.support) != base
+    ):
+        return None
+
+    def authorize(_conn, space, retained_revision, revision):
+        if (space, retained_revision, revision) != (head.space_id, previous.revision, head.revision_id):
+            return False
+        _assert_binding(bound, principal, authorize_after_read=True)
+        return True
+
+    try:
+        if not verify_evidence_only_record_advance(
+            context.database, retained_revision_id=previous.revision,
+            expected_head=head, authorize=authorize,
+        ):
+            return None
+        with native.read_repository().open_native_source_read_scope(head.space_id) as view:
+            if view.epoch != head.source_epoch or not retained.source_proof.matches(view):
+                return None
+    except PersistenceUnavailableError:
+        return None
+
+    envelope = from_json(retained.body)
+    if envelope["schema"] != "dmb_native_graph_current_display_v1":
+        return None
+    snapshot = envelope["graph"]
+    if (
+        snapshot["display_revision"] != previous.revision
+        or snapshot["revision_id"] != previous.revision
+        or snapshot["graph_sha256"] is not None
+    ):
+        return None
+    snapshot["revision_id"] = snapshot["display_revision"] = head.revision_id
+    if (
+        admission._active_head(context.database, bound, principal) != head
+        or _assert_binding(bound, principal, authorize_after_read=True, include_graph_support=True)
+        != conditional.admitted_support
+    ):
+        return None
+    conditional.display_base = base
+    conditional.finish_display(conditional.admitted_support)
+    conditional.capture(None, retained.source_proof)
+    return envelope
+
+
 def _current_record_display(bound, principal, conditional, mark):
     from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
     from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
@@ -1107,6 +1173,11 @@ def graph(
         # probe may only revalidate existing bytes, never start a second read.
         return None
     if request.compact and conditional is not None and conditional.current_display:
+        advanced = _advance_retained_record_display(bound, principal, conditional)
+        if advanced is not None:
+            if mark:
+                mark("verified_evidence_display_advance")
+            return advanced
         current = _current_record_display(bound, principal, conditional, mark)
         if current is not None:
             return current
