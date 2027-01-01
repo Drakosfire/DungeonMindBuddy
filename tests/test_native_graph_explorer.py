@@ -383,6 +383,9 @@ def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
 
 
 def test_find_returns_current_admitted_record_without_export(explorer, monkeypatch, native_core_dsn):
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres import record_identity
+
     from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
 
     repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
@@ -427,6 +430,15 @@ def test_find_returns_current_admitted_record_without_export(explorer, monkeypat
     assert withdrawn.status_code == 200, withdrawn.text
     assert withdrawn.json()["scope"]["revision_id"] == revision
     assert withdrawn.json()["matches"] == []
+
+    monkeypatch.setattr(record_identity, "read_record_identities", Mock(
+        side_effect=KnowledgeStaleParentRevisionError(
+            space_id=space, expected_parent_revision_id=revision, actual_head_revision_id="new-revision",
+        ),
+    ))
+    stale = explorer.client.post(route, json=request)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "stale_revision"
     export.assert_not_called()
 
 
