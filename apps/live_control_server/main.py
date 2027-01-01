@@ -80,6 +80,7 @@ from apps.live_control_server.routes.world_graph_projection import (
 from apps.live_control_server.routes.world_graph_retrieval import (
     router as world_graph_retrieval_router,
 )
+from apps.live_control_server.routes.creative_direction import router as direction_router
 from apps.live_control_server.routes.workspace_documents import (
     router as workspace_documents_router,
 )
@@ -273,6 +274,9 @@ PDF_STATBLOCK_REVIEW_PATH = f"{PDF_STATBLOCK_REVIEWS_PATH}/{{review_id}}"
 _PLAN_INVENTORY_PATH = "/api/live/workspace-documents/world-plans/page"
 _GRAPH_SAVE_TIMING_PATHS = (f"{EXPLORER_PREFIX}/prepare", f"{EXPLORER_PREFIX}/confirm")
 HOSTED_WORLD_SCOPE_RESOLVERS = {
+    ("GET", "/api/live/worlds/{world_id}/creative-direction"): resolve_hosted_conversation_world,
+    ("GET", "/api/live/worlds/{world_id}/creative-direction/history"): resolve_hosted_conversation_world,
+    ("POST", "/api/live/worlds/{world_id}/creative-direction"): resolve_hosted_conversation_world,
     ("POST", "/api/live/worlds/{world_id}/guest-releases"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/status"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/selection-options"): resolve_hosted_guest_release_world,
@@ -900,6 +904,7 @@ def create_app(*, local_frontend: Path | None = None) -> FastAPI:
     application.include_router(world_graph_retrieval_router)
     application.include_router(rules_lookup_router)
     application.include_router(workspace_documents_router)
+    application.include_router(direction_router)
     application.include_router(workspace_lifecycle_router)
     application.include_router(world_containers_router)
     application.include_router(guest_releases_router)

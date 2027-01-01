@@ -133,3 +133,9 @@ Read and edit through the World-scoped Content direction service. Recheck
 World access and charge the existing write quota in the caller's transaction.
 Keep preferences out of authored page metadata, Core search and Play. After
 saving a direction, recover forward with a reader that knows this Content kind.
+
+Build uses GET and POST on `/api/live/worlds/{world_id}/creative-direction`
+and GET on its `/history` child. These require the local GM or signed-in
+World owner. An empty World returns null. Save with expected_revision zero
+for creation, then the last document object_revision. On conflict keep the
+local text for recovery. A restore names a revision of this same document.

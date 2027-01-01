@@ -349,6 +349,8 @@ def hosted(monkeypatch, request):
     from apps.live_control_server.routes import workspace_lifecycle
 
     app.include_router(workspace_lifecycle.router)
+    from apps.live_control_server.routes import creative_direction
+    app.include_router(creative_direction.router)
     from apps.live_control_server.routes import rules_lookup
 
     app.include_router(rules_lookup.router)
@@ -444,6 +446,7 @@ def hosted(monkeypatch, request):
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
                if resolver is access.resolve_hosted_workbench
+               or "/creative-direction" in key[1]
                or key[1].endswith("/conversation/draft-reply")
                or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
                or "/variant-reviews/{review_id}" in key[1]
@@ -9986,3 +9989,27 @@ def test_hosted_equipment_requires_both_world_scopes(hosted, monkeypatch):
     result = post("POST", path, json=body)
     assert result.status_code == 200, result.text
     assert calls == [("managed", 1, f"hosted_dms:{OWNER}", encounter)]
+
+
+def test_direction_owner(hosted, monkeypatch):
+    from contextlib import nullcontext
+    from apps.live_control_server.routes import creative_direction as route
+
+    calls = []
+    monkeypatch.setattr(route, "checked_unit_of_work", nullcontext)
+
+    def read(conn, world_id, *, authorize_world):
+        authorize_world(world_id)
+        calls.append(world_id)
+
+    monkeypatch.setattr(route.direction, "read", read)
+    path = "/api/live/worlds/managed/creative-direction"
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    other = path.replace("managed", "foreign")
+    assert hosted.client.request("GET", other).status_code == 403
+    assert hosted.client.request("GET", other + "/history").status_code == 403
+    body = dict(expected_revision=0, markdown="personal", enabled=True)
+    assert hosted.client.request("POST", other, json=body).status_code == 403
+    assert calls == ["managed"]
