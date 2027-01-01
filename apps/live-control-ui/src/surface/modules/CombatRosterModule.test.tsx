@@ -169,9 +169,10 @@ describe("CombatRosterModule", () => {
     };
   }
 
-  it.each(['cantrip','paid attack','paid attack from collapsed row'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
+  it.each(['cantrip','paid attack','paid attack from collapsed row','independent slot','ranked slot'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
     const paid=kind!=='cantrip';
     const inspect=kind==='paid attack';
+    const pool=kind==='independent slot'?'pact':kind==='ranked slot'?'rank:pilot:reserve':'slot:2';
     const spell=paid?'Scorching Ray':'Fire Bolt';
     const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
       created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};
@@ -198,7 +199,7 @@ describe("CombatRosterModule", () => {
       }
       if(x.undo)return {status:'saved',record:{...initial,revision:revision+1}};
       if(x.answers.length===(paid?4:2))return {status:'saved',record:{...initial,revision:2,draft:{...initial.draft,
-        entities:[{...entity,hp:66},pc],last_cast:{revision:2,hits:1,damage:10,cast:x.cast,undone:false,payment:paid?{pool:'slot:2',remaining:0}:undefined}}}};
+        entities:[{...entity,hp:66},pc],last_cast:{revision:2,hits:1,damage:10,cast:x.cast,undone:false,payment:paid?{pool,remaining:0}:undefined}}}};
       return {status:'ask',request:'q',decision:!x.targets.length?{kind:'targets',count:paid?3:1,eligible:[entity.id]}:
         !x.answers.length?{kind:'attack',target:entity.id,count:1,index:0,dc:15,bonus:7,dice:{}}:
         {kind:'damage',count:2,sides:paid?6:10,target:entity.id,optional:null}};
@@ -220,7 +221,7 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     if(paid){
       expect(cast.mock.calls[0][3]).toMatchObject({commit:!inspect});
-      expect(undo.textContent).toContain('Spent 1 level 2 slot');
+      expect(undo.textContent).toMatch(pool==='slot:2'?/Spent 1 level 2 slot$/:/Spent 1 slot$/);
       fireEvent.click(undo);
       await screen.findByText(/Slots changed after this cast/);
       expect(screen.getByRole('button',{name:/Undo cast/})).toBeTruthy();
