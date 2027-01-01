@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from application_state.content import direction
+from apps.live_control_server.services import direction_draft
 from application_state.content.types import WorkRevision
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError,
@@ -70,3 +71,9 @@ def save(request: Request, response: Response, world_id: str, body: Save) -> dir
 
     return _execute(request, response, world_id, direction.save,
                     authorize_commit=commit, **body.model_dump())
+
+
+@router.post("/draft")
+def draft(request: Request, response: Response, world_id: str, body: direction_draft.Request):
+    response.headers["Cache-Control"] = "no-store"
+    return direction_draft.prepare(world_id, body, lambda world: _access(request, world))

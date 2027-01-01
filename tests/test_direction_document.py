@@ -120,3 +120,79 @@ def test_direction_pinned():
     adapter.authorize_saved_context = None
     with pytest.raises(ApplicationStateConflictError):
         bind(prompt, adapter, execution, SimpleNamespace(creative_direction=pin))
+
+
+def test_direction_draft(monkeypatch):
+    import json
+
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import creative_direction as api
+    from apps.live_control_server.services import plan_jev_writer
+    from application_state.content.pages import create_committed_lore_page
+
+    world = create_world(name="Starting point").record.world_id
+    other = create_world(name="Private").record.world_id
+    with checked_unit_of_work() as conn:
+        page, _ = create_committed_lore_page(conn, world_id=world, title="Market",
+                                              markdown="The rain sings. Private notes.")
+    example = dict(document_id=str(page.page.work_object_id), revision=page.page.object_revision,
+                   excerpt="The rain sings.")
+    monkeypatch.setattr(api, "enforce_native_graph_gm", lambda _: None)
+    provider = plan_jev_writer.PlanWriterProvider
+    wires = []
+    output = dict(reply="Try this.", draft="Let weather speak.")
+
+    discard = False
+
+    def respond(request):
+        if discard:
+            with checked_unit_of_work() as conn:
+                conn.execute("UPDATE content.work_object SET status='discarded' WHERE work_object_id=%s",
+                             (page.page.work_object_id,))
+        wire = json.loads(request.content)
+        wires.append(wire)
+        return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1,
+            status="completed", model=wire["model"], output=[dict(type="message", id="msg_test",
+                role="assistant", status="completed",
+                content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
+            usage=dict(input_tokens=90, output_tokens=32, total_tokens=122,
+                       input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
+
+    monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                        lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
+    app = FastAPI()
+    app.include_router(api.router)
+    path = f"/api/live/worlds/{world}/creative-direction"
+    with TestClient(app) as client:
+        draft = path + "/draft"
+        assert client.post(draft, json={"answers": {}}).status_code == 422
+        assert client.post(draft.replace(world, other), json=dict(example=example)).status_code == 409
+        for update in [dict(revision=999), dict(excerpt="imagined")]:
+            assert client.post(draft, json=dict(example=example | update)).status_code == 409
+        assert client.post(draft.replace(world, "missing"), json=dict(question="Hi")).status_code == 404
+        assert not wires
+        response = client.post(draft, json=dict(example=example, answers=dict(mood="warm")))
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["result"] == output
+        assert not response.json()["trace"]["gaps"]
+        wire, = wires
+        assert wire["tools"] == [] and "Private notes" not in str(wire)
+        state = json.loads(wire["input"][0]["content"])
+        assert state["selected_style_example"] == example["excerpt"]
+        assert state["answers"]["mood"] == "warm"
+        history = [dict(question="Draft it", **output)]
+        output.update(draft=None)
+        question = dict(history=history, question="What else could sing?")
+        assert client.post(draft, json=question).json()["result"] == output
+        assert json.loads(wires[-1]["input"][0]["content"])["history"] == history
+        output.update(reply="")
+        assert client.post(draft, json=question).json()["result"] is None
+        assert client.get(path).json() is None and len(wires) == 3
+        discard = True
+        output.update(reply="Stale")
+        assert client.post(draft, json=dict(example=example)).status_code == 409
+        assert len(wires) == 4
+        assert client.post(draft, json=dict(example=example)).status_code == 409
+        assert len(wires) == 4

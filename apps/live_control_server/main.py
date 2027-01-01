@@ -277,6 +277,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/worlds/{world_id}/creative-direction"): resolve_hosted_conversation_world,
     ("GET", "/api/live/worlds/{world_id}/creative-direction/history"): resolve_hosted_conversation_world,
     ("POST", "/api/live/worlds/{world_id}/creative-direction"): resolve_hosted_conversation_world,
+    ("POST", "/api/live/worlds/{world_id}/creative-direction/draft"): resolve_hosted_conversation_world,
     ("POST", "/api/live/worlds/{world_id}/guest-releases"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/status"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/selection-options"): resolve_hosted_guest_release_world,

@@ -162,3 +162,14 @@ collaboration and the enabled World preference. Open the World component to
 see the document and revision. The trace indexes the retained instructions
 in UTF-16 units. It never fetches a newer copy of the document. Historical
 exports without component boundaries still show their original request.
+
+### Creative Direction drafts
+
+The Build wizard and its discussion use the World owner’s draft endpoint
+`POST /api/live/worlds/{world_id}/creative-direction/draft`. It accepts short
+answers, the working brief, prior exchanges and an optional chosen excerpt.
+Buddy checks the selected page, World, revision and exact saved passage before
+dispatch and again before returning a result. Only the excerpt goes to the
+writer. A single structured request returns a reply and optionally a proposed
+brief, with a private operation trace. A null result indicates failure.
+This operation has no write tools. Only saving in Build changes the preference.
