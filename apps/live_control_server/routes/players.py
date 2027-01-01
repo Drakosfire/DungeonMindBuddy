@@ -723,6 +723,24 @@ def inventory_references(request: Request, response: Response, world_id: str):
         return inventory.references.choices()
 
 
+@router.get("/inventory/recipient")
+def inventory_recipient(request: Request, response: Response, world_id: str, pc_id: NativeWorldId,
+                        native_world_id: NativeWorldId, binding_version: int, revision: int,
+                        operation_id: UUID, source: str, evidence: str):
+    """Compare the selected source with the pinned revision, including historical sheets."""
+    from apps.live_control_server.services.player_inventory import recipient
+
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, current):
+        if (scope.native_world_id, current) != (native_world_id, binding_version):
+            raise HTTPException(409, "World changed. Reopen the sheet.")
+        saved = next((s for s in store.history(scope, pc_id)
+                      if (s.pc_id, s.revision, s.operation_id) == (pc_id, revision, operation_id)), None)
+        if not saved:
+            raise HTTPException(409, "Reopen this sheet to check the item.")
+        return recipient.compare(scope, principal, saved, source, evidence)
+
+
 @router.get("/inventory")
 def inventory_view(request: Request, response: Response, world_id: str, pc_id: NativeWorldId,
                    native_world_id: NativeWorldId, binding_version: int, revision: int,

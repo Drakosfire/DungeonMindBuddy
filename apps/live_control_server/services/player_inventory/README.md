@@ -392,3 +392,29 @@ observations before any future transfer of mechanical authority.
 Verify the generated SHA against RulesIngestion's published summary.
 Regenerate the file from its replay. Never maintain a list of labels
 here.
+
+### Comparing attunement prerequisites
+
+Expanding a restricted reference on either sheet or selecting one
+in the Players editor checks the exact saved revision against the source.
+The owner-only GET at /inventory/recipient accepts a World binding,
+PC, revision, operation, source and evidence. It receives no class
+claims from the browser. It does not require a saved observation to
+compare a tentative selection. It cannot read or change ownership,
+attunement, resources or permissions.
+
+Only a manual revision or an accepted and undisputed class field
+matching the snapshot supplies printed membership. Verify the ranks
+with the installed progression table. Never treat the class list as a
+complete set of recipient facts. The worker can return multiple matches.
+A missing match asks the GM to check the source. It cannot rule out
+traits, another bond, species or other qualifying evidence. The card
+does not start an attunement or apply a benefit.
+
+Install the unchanged recipient_requirements.json from the
+[recipient comparison](https://github.com/Drakosfire/RulesIngestion/tree/941ce59/evals/semantic_lifting/srd_effects/composition/foundations/rank_qualification_worker).
+Check it against the recipient_requirements digest in item_references.json.
+Use RulesEngine 9505d80. This release adds only the optional recipient
+program. The capacity and interval programs remain offline. Exercise
+tests/test_inventory_references.py with BUDDY_ATTACK_WORKER pointing
+to the built controls binary.
