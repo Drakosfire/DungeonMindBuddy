@@ -492,6 +492,8 @@ export function WorldGraphCanvas({
     () => indexLocalWorldGraph(record.snapshot, committedIndex.current)), [record.snapshot, onCanvasWorkTiming]);
   useLayoutEffect(() => { committedIndex.current = index; }, [index]);
   const fullCorpus = projectionOptions?.fullCorpus === true;
+  const focusedLayoutId = fullCorpus && nodeShape === "circle" ? projectionOptions?.focusObjectId : null;
+  const useRadialFocusLayout = Boolean(focusedLayoutId && index.objects.has(focusedLayoutId) && !alternatePositions);
   const initialDraft = editorDraftState?.draft ?? emptyEditorDraft(editorDraftState?.version ?? 0);
   const [selectedIds, setSelectedIds] = useState<LocalObjectId[]>([...initialDraft.selectedIds]);
   const lastSelectionClearRequestRef = useRef<number | null>(null);
@@ -513,7 +515,7 @@ export function WorldGraphCanvas({
   ])], [showUnconnected, useCompactLayout, selectedHiddenKey, projectionOptions?.revealObjectIds, cameraFocusRequest?.nodeId, revealObjectId]);
   const fallbackRef = useRef<{ inputs: PackingInputs; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
   const fallback = useMemo(() => {
-    if (!fullCorpus || useCompactLayout) return null;
+    if (!fullCorpus || useCompactLayout || useRadialFocusLayout) return null;
     const inputs = {
       worldId: record.snapshot.worldId, pins: record.layout.positions,
       neighbors: index.neighbors, relationshipCounts: index.relationshipCounts,
@@ -524,7 +526,7 @@ export function WorldGraphCanvas({
       savedPositions: inputs.pins, reuseConnected: { previous: previous?.positions },
     }));
     return { inputs, positions };
-  }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions, onCanvasWorkTiming]);
+  }, [fullCorpus, useCompactLayout, useRadialFocusLayout, index, record.snapshot.worldId, record.layout.positions, onCanvasWorkTiming]);
   useLayoutEffect(() => { if (fallback) fallbackRef.current = fallback; }, [fallback]);
   const fallbackPositions = fallback?.positions;
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
@@ -538,10 +540,10 @@ export function WorldGraphCanvas({
   const previewObjectId = cameraFocusRequest?.selectNode === false ? cameraFocusRequest.nodeId ?? undefined : undefined;
   const projection = useMemo(() => measureCanvasWork(onCanvasWorkTiming, "visible projection",
     () => projectLocalWorldGraph(record, {
-      ...projectionOptions, fallbackPositions, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
+      ...projectionOptions, fallbackPositions, useRadialFocusLayout, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId,
     }, index)),
     [record.snapshot, record.layout, index, fullCorpus, fallbackPositions, projectionOptions?.compactOverview, projectionOptions?.maxNodes, projectionOptions?.maxEdges,
-      projectionOptions?.focusObjectId, projectionOptions?.neighborhoodDepth, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId, onCanvasWorkTiming]);
+      projectionOptions?.focusObjectId, projectionOptions?.neighborhoodDepth, useRadialFocusLayout, showUnconnected, revealObjectIds, hiddenKinds, retainedSelectionId, previewObjectId, onCanvasWorkTiming]);
   const legend = useMemo(() => [...new Set(record.snapshot.objects.map((object) => object.kind))].sort(), [record.snapshot]);
   const filterKinds = layoutControls ? [...new Set([...legend, "event", "pc", "npc"])].sort() : legend;
   const importantNodeIds = useMemo(() => {
@@ -673,7 +675,6 @@ export function WorldGraphCanvas({
   }, []);
 
   const selectedObject = projection.nodes.find((node) => node.id === selectedIds.at(-1));
-  const focusedLayoutId = fullCorpus && nodeShape === "circle" ? projectionOptions?.focusObjectId : null;
   useLayoutEffect(() => {
     if (!focusedLayoutId) lastOverviewWorldRef.current = record.snapshot.worldId;
   }, [focusedLayoutId, record.snapshot.worldId]);

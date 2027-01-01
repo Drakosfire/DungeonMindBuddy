@@ -53,6 +53,8 @@ export interface GraphProjectionOptions {
   readonly maxNodes?: number;
   readonly maxEdges?: number;
   readonly focusObjectId?: LocalWorldObject["id"] | null;
+  /** The caller will arrange the visible neighborhood without overview coordinates. */
+  readonly useRadialFocusLayout?: boolean;
   readonly neighborhoodDepth?: number;
   readonly hiddenKinds?: ReadonlySet<string>;
   readonly retainedSelectionId?: LocalObjectId;
@@ -502,7 +504,8 @@ export function projectLocalWorldGraph(
   const focused = Boolean(options.focusObjectId && index.objects.has(options.focusObjectId));
   const compactOverview = options.compactOverview && !focused;
   const fullOverview = options.fullCorpus && !focused && !compactOverview;
-  const retainedPositions = options.fullCorpus ? options.fallbackPositions : undefined;
+  const useOverviewPositions = options.fullCorpus && !(focused && options.useRadialFocusLayout);
+  const retainedPositions = useOverviewPositions ? options.fallbackPositions : undefined;
   let generatedPositions: GraphFallbackPositions | undefined;
   const focusId = options.focusObjectId;
   const useNeighborhood = maxNodes > 0 && focusId && focused;
@@ -586,7 +589,7 @@ export function projectLocalWorldGraph(
   const nodes = visibleObjects.map((object, position) => {
     const saved = record.layout.positions[object.id];
     let fallback = (compactPositions ?? retainedPositions)?.get(object.id);
-    if (options.fullCorpus && (!fallback || !Number.isFinite(fallback.x) || !Number.isFinite(fallback.y))) {
+    if (useOverviewPositions && (!fallback || !Number.isFinite(fallback.x) || !Number.isFinite(fallback.y))) {
       generatedPositions ??= createGraphFallbackPositions(index, { savedPositions: record.layout.positions });
       fallback = generatedPositions.get(object.id);
     }
