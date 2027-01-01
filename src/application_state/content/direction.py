@@ -88,7 +88,7 @@ def save(conn, world_id: str, *, expected_revision: int, markdown: str, enabled:
         authorize_world(world_id)
         conn.execute("""
             UPDATE content.work_object SET direction_enabled=%s,
-                object_revision=object_revision+%s, updated_at=now()
+                object_revision=object_revision+%s, updated_at=clock_timestamp()
             WHERE work_object_id=%s AND world_id=%s AND kind='creative_direction'
         """, (enabled, int(updated.object_revision == expected_revision),
               document.work_object_id, world_id))

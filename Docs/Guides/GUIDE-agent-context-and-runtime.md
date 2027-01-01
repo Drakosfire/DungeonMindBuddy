@@ -119,3 +119,17 @@ Keep host metadata out of serialized model inputs, including tool results. Resol
 Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
 
 This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes out of provider requests. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
+
+### World Creative Direction storage
+
+App revision 0308 adds one optional Creative Direction document per World.
+Build starts empty. The first save allocates its permanent Content identity.
+Text uses ordinary work revisions. Restoring copies previous prose into the
+current document. Enablement belongs to the document and survives a restore.
+An enablement change advances the edit version even when text stays unchanged.
+World removal counts this document with pages and includes its revisions.
+
+Read and edit through the World-scoped Content direction service. Recheck
+World access and charge the existing write quota in the caller's transaction.
+Keep preferences out of authored page metadata, Core search and Play. After
+saving a direction, recover forward with a reader that knows this Content kind.
