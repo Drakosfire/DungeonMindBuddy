@@ -396,7 +396,7 @@ def test_conditions_hold_specialized_offers(monkeypatch, name, ref):
     ],
 )
 @pytest.mark.parametrize("level", [1, 2])
-def test_first_level_transfer(monkeypatch, source, name, page, level):
+def test_first_two_levels_transfer(monkeypatch, source, name, page, level):
     saved, a, pair, sheet = actor(name, page, None)
     stat = "wis" if source == "Druid" else "cha"
     attack = name == "Poison Spray"
@@ -556,6 +556,7 @@ def ranked_druid():
             "spellCastingAbility0": "WIS",
             "spellSaveDC0": "13",
             "spellSlotHeader2": "2 Slots OO",
+            "spellSaveHit1": "WIS 13",
         }.get(s.id, s.text)
     key = "spellPrepared1"
     fields.append(
@@ -613,6 +614,8 @@ def test_ranked_repeating_save(monkeypatch):
     "key,value",
     [
         ("spellSaveDC0", "14"),
+        ("spellSaveHit1", "WIS 14"),
+        ("spellSaveHit1", "DEX 13"),
         ("spellSlotHeader2", "3"),
         ("spellPrepared1", "off"),
         ("spellSource1", "druid"),
@@ -702,3 +705,35 @@ def test_ranked_reply_must_match_occurrence(monkeypatch):
     ):
         with pytest.raises(c.Conflict):
             c.bind(pair, sheet, a)
+
+
+def test_missing_occurrence_save_uses_verified_page_dc():
+    _, a, pair, sheet = ranked_druid()
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if s.id != "spellSaveHit1"]
+    assert c.bind(pair, sheet, a)[2]["dc"] == 13
+
+
+def test_independent_pool_does_not_offer_or_write_shared_balance(monkeypatch):
+    saved, a, pair, sheet = ranked_druid()
+    sheet.update(classes="Warlock 3", abilities={"cha": 16})
+    fields = pair[1].evidence.spans
+    fields[:] = [s for s in fields if s.id != "spellSlotHeader1"]
+    for s in fields:
+        s.text = {
+            "spellCastingClass0": "Warlock",
+            "spellSource1": "Warlock",
+            "spellCastingAbility0": "CHA",
+        }.get(s.id, s.text)
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run(offers(a))["rows"] == []
+    a.sequences = {"2": 0}
+    a.adjust = {"2": 1}
+    with pytest.raises(c.Conflict, match="grant") as caught:
+        run()
+    assert str(caught.value.__cause__) == "Check payment source"
+    a.adjust, a.slot = None, 2
+    with pytest.raises(c.Conflict):
+        run()
+    assert current[0] == saved
+    assert latest(None, None, None, None, "slot:2") == (0, None)

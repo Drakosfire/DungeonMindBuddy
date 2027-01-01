@@ -1,12 +1,40 @@
 """Check one accepted class occurrence. The menu alone never selects a spell."""
 
+import re
+
 from application_state.player_sheets import Sheet
 
-from . import attack_worker, paid_slots, progression, spell_rosters
+from . import attack_worker, paid_slots, progression, spell_rosters, timed_cast
 from .character_binding import Gap
 
 
-def ordinary(fields, sheet, page, prepared, owner, level, ability, spec, previous):
+def _check_save(fields, page, index, spec, dc):
+    ability = (
+        spec["save"]["ability"]
+        if "save" in spec
+        else timed_cast._terms(spec).get("save")
+    )
+    key = "spellSaveHit" + index
+    if not ability or not any(
+        s.page == page and s.locator.field == key for s in fields.spans
+    ):
+        return
+    # The page DC supplies an omitted value. An explicit row must agree with
+    # both the installed saving throw and the verified class difficulty.
+    value = fields.field(key, page).text.strip()
+    if value in ("--", "—"):
+        return
+    match = re.fullmatch(r"([A-Za-z]+)\s*(?:DC\s*)?([0-9]+)", value, re.IGNORECASE)
+    if (
+        not match
+        or match[1].lower() not in (ability.lower(), ability[:3].lower())
+        or int(match[2]) != dc
+    ):
+        raise Gap("Check this spell’s save and DC")
+
+
+def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
+    prepared = "spellPrepared" + index
     keys = ((owner, level),)
     option = spec["action"]
     try:
@@ -98,6 +126,7 @@ def ordinary(fields, sheet, page, prepared, owner, level, ability, spec, previou
                 != profile.values.difficulty
             ):
                 raise Gap("Check printed save DC")
+            _check_save(fields, page, index, spec, profile.values.difficulty)
         return dict(
             previous or {}, caster=owner, source=owner.title(), ability=axis.title()
         ), profile.values

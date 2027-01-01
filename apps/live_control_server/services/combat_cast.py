@@ -403,7 +403,7 @@ def bind(pair, sheet, attempt):
             from . import class_occurrence
 
             profile, values = class_occurrence.ordinary(
-                fields, sheet, span.page, prepared, cls.lower(), level, ability, spec,
+                fields, sheet, span.page, index[1], cls.lower(), level, ability, spec,
                 profile if profile and "rank" not in profile else None,
             )
         elif not origin and "slots" in spec and any(

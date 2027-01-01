@@ -1670,3 +1670,16 @@ accepted spell note in PlayersPage.test.tsx. Local rendered checks at
 380 and 1080 pixels showed the existing note below the expanded spell
 without horizontal overflow. Signed-in verification remains pending.
 The 478 gaps and 276 exclusions are worker results only.
+
+Review caught a copied Dexterity save on the Wisdom fixture. Check
+an explicit row against the program and page DC. When that row is
+absent, use the verified page value. No payment may precede the check.
+
+Run tests/test_class_occurrences.py to reproduce the synthetic sweep
+across all 7,200 installed class levels with positive printed fields.
+The binder rejected all 5,268 ineligible cases. It accepted 360 free
+and 1,508 paid cases. The other 64 eligible cases need an independent
+payment source. They are Bane (20), Hold Person (18), Blight (14)
+and Hold Monster (12) on the Warlock track. Keep that balance separate
+from the shared tier, including after revision changes and Undo.
+These tests check acceptance only. No spell completion count changes.
