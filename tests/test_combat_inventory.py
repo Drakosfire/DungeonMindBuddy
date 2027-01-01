@@ -651,6 +651,15 @@ def test_save_checks_only_current_pc_facts(hosted_inventory, monkeypatch, create
         save()
     assert stale.value.status_code == 409 and "pilot" not in calls
 
+    def unavailable(*a, **kw):
+        raise RuntimeError("private reader details")
+
+    monkeypatch.setattr(display, "read_visible_record_facts", unavailable)
+    with pytest.raises(HTTPException) as outage:
+        save()
+    assert outage.value.status_code == 503
+    assert "private" not in outage.value.detail and "pilot" not in calls
+
     def revoked(*a, **kw):
         result = select(*a, **kw)
 
