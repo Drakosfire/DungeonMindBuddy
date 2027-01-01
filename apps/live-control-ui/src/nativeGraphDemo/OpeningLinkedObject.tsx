@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { GraphNodeViewer } from "../graphLens/GraphNodeViewer";
 import { NodeDossier } from "../graphLens/NodeDossier";
@@ -6,25 +6,26 @@ import { buildNodeExplorer } from "../graphLens/nodeExplorerModel";
 import { markGraphStartup } from "./graphStartupTiming";
 import type { NativeGraphDemoApi } from "./nativeGraphDemoApi";
 
-type InspectCurrentNode = NonNullable<NativeGraphDemoApi["inspectCurrentNode"]>;
-
-export function useOpeningLinkedObject(link: string, nodeId: string | null, read: InspectCurrentNode | undefined) {
-  const [result, setResult] = useState<{ link: string; nodeId: string; read: InspectCurrentNode; detail: NativeGraphEntity }>();
+export function useOpeningLinkedObject(link: string, nodeId: string | null, api: NativeGraphDemoApi) {
+  const [result, setResult] = useState<{ link: string; nodeId: string; api: NativeGraphDemoApi; detail: NativeGraphEntity }>();
   useEffect(() => {
     setResult(undefined);
+    const read = api.inspectCurrentNode;
     if (!nodeId || !read) return;
     const controller = new AbortController();
     void read(nodeId, controller.signal).then(detail => {
-      if (!controller.signal.aborted) setResult({ link, nodeId, read, detail });
+      if (!controller.signal.aborted) setResult({ link, nodeId, api, detail });
     }).catch(() => {
       // The full Graph still owns failures and retry. This read only helps while it opens.
     });
     return () => controller.abort();
-  }, [link, nodeId, read]);
-  return result?.link === link && result.nodeId === nodeId && result.read === read ? result : undefined;
+  }, [api, link, nodeId]);
+  return result?.link === link && result.nodeId === nodeId && result.api === api ? result : undefined;
 }
 
-export function OpeningLinkedObject({ nodeId, detail }: { nodeId: string; detail: NativeGraphEntity }) {
+export function OpeningLinkedObject({ nodeId, detail, previewRef }: {
+  nodeId: string; detail: NativeGraphEntity; previewRef: Ref<HTMLDivElement>;
+}) {
   const names = [...new Set(detail.entity.assertions.flatMap(assertion => (
     assertion.subject_entity_id === nodeId && assertion.predicate === "dnd5e:name"
       && assertion.value.kind === "literal" && typeof assertion.value.value === "string"
@@ -36,7 +37,9 @@ export function OpeningLinkedObject({ nodeId, detail }: { nodeId: string; detail
   useEffect(() => {
     markGraphStartup("linked object ready");
   }, [detail]);
-  return <GraphNodeViewer label={label}>
-    <NodeDossier model={model} detail={detail} entityId={nodeId} labels={labels} showStatblocks={false} compactPreview />
-  </GraphNodeViewer>;
+  return <div className="native-demo-linked-preview" ref={previewRef} data-linked-node-id={nodeId}>
+    <GraphNodeViewer label={label}>
+      <NodeDossier model={model} detail={detail} entityId={nodeId} labels={labels} showStatblocks={false} compactPreview />
+    </GraphNodeViewer>
+  </div>;
 }
