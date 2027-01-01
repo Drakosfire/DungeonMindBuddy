@@ -90,11 +90,13 @@ def consequence(b):
     # These are cues for reading the original claim, never a state transition.
     if b.record["modality"] in {"alternatives", "decision", "warning", "plan"}:
         return True
-    if b.record["modality"] == "completed" and words(
-        r"^(?:crafts?|forges?|brews?|carves?|makes?|creates?)", b.verb
-    ) and not words(
-        r"attacks?|checks?|saves?|saving throws?|attempts?|rolls?|moves?|way|sense",
-        b.verb + " " + b.record["target"],
+    if (
+        b.record["modality"] == "completed"
+        and words(r"^(?:crafts?|forges?|brews?|carves?|makes?|creates?)", b.verb)
+        and not words(
+            r"attacks?|checks?|saves?|saving throws?|attempts?|rolls?|moves?|way|sense",
+            b.verb + " " + b.record["target"],
+        )
     ):
         return True
     return words(
@@ -301,3 +303,87 @@ def construct(beats):
         groups.append(group)
         start = stop
     return groups
+
+
+def passage_series(segments, positions):
+    """Offer navigation around a list without changing any child's identity."""
+    labels = [
+        [positions[i]["scene"].strip() for i in group["members"]] for group in segments
+    ]
+    runs = []
+    start = 0
+    while start < len(segments):
+        first = segments[start]
+        label = labels[start][0]
+        stop = start + 1
+        if (
+            len(first["members"]) == 1
+            and not first["actions"]
+            and first["activity"] in {"scene", "planning", "conversation"}
+            and label.casefold() not in {"", "?", "unknown", "unspecified"}
+        ):
+            while stop < len(segments):
+                nxt = segments[stop]
+                if (
+                    len(nxt["members"]) != 1
+                    or nxt["actions"]
+                    or nxt["activity"] != first["activity"]
+                    or labels[stop][0].casefold() != label.casefold()
+                ):
+                    break
+                stop += 1
+            if stop - start >= 3:
+                runs.append((start, stop, label))
+        start = stop
+
+    def anchored(index, label):
+        if not 0 <= index < len(segments):
+            return False
+        group = segments[index]
+        return (
+            not group["actions"]
+            and group["activity"] != "combat"
+            and any(
+                re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", s, re.I)
+                for s in labels[index]
+            )
+        )
+
+    spans = []
+    for start, stop, label in runs:
+        if spans:
+            left, end, anchor, _ = spans[-1]
+            if all(anchored(i, anchor) for i in range(end, stop)):
+                spans[-1] = left, stop, anchor, True
+                continue
+        spans.append((start, stop, label, False))
+
+    result = []
+    limit = 0
+    for idx, (start, stop, label, connected) in enumerate(spans):
+        # Retain at most one framing passage of the same activity on each side.
+        ceiling = spans[idx + 1][0] if idx + 1 < len(spans) else len(segments)
+        if (
+            connected
+            and start > limit
+            and anchored(start - 1, label)
+            and (segments[start - 1]["activity"] == segments[start]["activity"])
+        ):
+            start -= 1
+        if (
+            connected
+            and stop < ceiling
+            and anchored(stop, label)
+            and (segments[stop]["activity"] == segments[stop - 1]["activity"])
+        ):
+            stop += 1
+        limit = stop
+        children = [g["id"] for g in segments[start:stop]]
+        result.append(
+            dict(
+                id=hashlib.sha256(json.dumps(children).encode()).hexdigest(),
+                label=label,
+                children=children,
+            )
+        )
+    return result
