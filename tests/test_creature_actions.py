@@ -515,3 +515,33 @@ def test_choice_requires_current_grant_and_consistent_defenses():
     )
     with pytest.raises(c.Conflict, match="listed attack"):
         c.resolve(saved, x, None)
+
+
+@worker
+def test_equal_melee_profiles_cannot_exchange_rolls_and_ranged_still_works():
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Guard Captain")
+    (parent,) = card["combinations"]
+    children, defenses = options_for(card, parent)
+    javelin, sword = sorted(children, key=lambda a: "ranged" not in a["distances"])
+    assert javelin["bonus"] == sword["bonus"]
+    assert javelin["distances"]["melee"] == sword["distances"]["melee"]
+    saved = encounter(card)
+    x = attempt(javelin, "melee").model_copy(
+        update=dict(child=javelin["key"], strike=parent["key"], defense=defenses)
+    )
+    first = answer(x, c.resolve(saved, x, None), [1])
+    changed = first.model_copy(update=dict(child=sword["key"]))
+    with pytest.raises(c.Conflict):
+        c.resolve(saved, changed, None)
+    second = following(first, mode="ranged", long_range=True)
+    with pytest.raises(c.Conflict):
+        c.resolve(
+            saved,
+            following(changed, mode="ranged", child=javelin["key"], long_range=True),
+            None,
+        )
+    assert not saved.draft.expenditures
+    result = c.resolve(
+        saved, answer(second, c.resolve(saved, second, None), [1, 1]), None
+    )
+    assert len(result.expenditures) == 1 and not result.last_cast.hits
