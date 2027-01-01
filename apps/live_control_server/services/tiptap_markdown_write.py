@@ -845,9 +845,10 @@ def prepare_tiptap_markdown_write(
     from application_state.errors import ApplicationStateError
 
     try:
-        state = pages.find_page(request.document_id)
-        if state is not None:
-            return _prepare_page(request, write_mode, state)
+        saved = pages.workspace_page_save_basis(request.document_id)
+        if saved is not None:
+            _require_page_write_basis(request, saved)
+            return _prepare_page(request, write_mode, saved)
     except ApplicationStateError as exc:
         raise _map_registry_error(
             WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
@@ -874,11 +875,15 @@ def commit_tiptap_markdown_write(
     from application_state.errors import ApplicationStateError
 
     try:
-        state = pages.find_page(request.document_id)
-        if state is not None:
+        saved = pages.workspace_page_save_basis(request.document_id)
+        if saved is not None:
             if authorize_runbook_world is not None:
                 raise TiptapMarkdownWriteConflictError("The authorized Runbook is no longer available")
-            return _commit_page(request, write_mode, state, authorize_world=authorize_world, authorize_commit=authorize_commit)
+            _require_page_write_basis(request, saved)
+            return _commit_page(
+                request, write_mode, saved,
+                authorize_world=authorize_world, authorize_commit=authorize_commit,
+            )
     except ApplicationStateError as exc:
         raise _map_registry_error(
             WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
@@ -898,17 +903,13 @@ def commit_tiptap_markdown_write(
     return result
 
 
-def _page_write_basis(request, state):
-    from application_state.content import pages
-
+def _require_page_write_basis(request, saved) -> None:
     if request.title is not None or request.world_id is not None:
         raise TiptapMarkdownWriteError(
             "World-owned Plan write contract cannot write an authored Page"
         )
-    saved = pages.committed_page(request.document_id, world_id=state.page.world_id)
     if saved.page.status != "active":
         raise TiptapMarkdownWriteConflictError("authored Page is discarded")
-    return saved
 
 
 def _page_token(saved, revision, copy_revision, content, mode, layout=None, profile=None):
@@ -973,8 +974,7 @@ def _page_content(request, mode, saved):
     return normalize_markdown(content)
 
 
-def _prepare_page(request, mode, state):
-    saved = _page_write_basis(request, state)
+def _prepare_page(request, mode, saved):
     if mode == "source_import" and request.page_presentation is not None:
         raise TiptapMarkdownWriteError(
             "import source bytes first; compose only admitted authoring content"
@@ -1033,13 +1033,12 @@ def _prepare_page(request, mode, state):
     )
 
 
-def _commit_page(request, mode, state, *, authorize_world=None, authorize_commit=None):
+def _commit_page(request, mode, saved, *, authorize_world=None, authorize_commit=None):
     from application_state.content import pages
     from apps.live_control_server.services.workspace_document_registry import (
         _record_from_page,
     )
 
-    saved = _page_write_basis(request, state)
     if mode == "source_import" and request.page_presentation is not None:
         raise TiptapMarkdownWriteError(
             "import source bytes first; compose only admitted authoring content"

@@ -753,14 +753,25 @@ def saved_page_in_transaction(conn, document_id: UUID, *, world_id: str) -> Save
     return _committed_snapshot(conn, state)
 
 
+def _page_save_basis(conn, state: PageState) -> CommittedPageSnapshot:
+    saved = _committed_snapshot(conn, state)
+    return CommittedPageSnapshot(
+        **dict(saved),
+        working_copy_revision=repo.get_working_copy_revision(conn, saved.page.work_object_id),
+    )
+
+
 def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
     """Read saved bytes and current CAS basis coherently, ignoring draft content."""
     with page_read_snapshot() as conn:
-        saved = _committed_snapshot(conn, _state(conn, document_id, world_id))
-        return CommittedPageSnapshot(
-            **dict(saved),
-            working_copy_revision=repo.get_working_copy_revision(conn, saved.page.work_object_id),
-        )
+        return _page_save_basis(conn, _state(conn, document_id, world_id))
+
+
+def workspace_page_save_basis(document_id: str) -> CommittedPageSnapshot | None:
+    """Resolve a Page and read its committed write basis from one snapshot."""
+    with page_read_snapshot() as conn:
+        state = _find_page(conn, document_id)
+        return _page_save_basis(conn, state) if state is not None else None
 
 
 class SavedProseSnapshot(BaseModel):
