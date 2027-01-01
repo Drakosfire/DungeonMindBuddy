@@ -31,7 +31,7 @@ def _pin(meta):
     )
 
 
-def _entries(assertions):
+def admitted_index(assertions):
     summaries = defaultdict(list)
     names = set()
     edges = set()
@@ -118,7 +118,13 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None, relation
     as separate navigation links, never as assignments. Preserve compound
     arguments intact and never distribute the predicate across participants.
     """
-    summaries, names, edges = _entries(assertions)
+    return indexed_paths(graph, admitted_index(assertions), world=world, continuity=continuity,
+                         relations=relations, subjects=subjects)
+
+
+def indexed_paths(graph, entries, *, world, continuity=None, relations=None, subjects=None):
+    """Use only under the same authorization as the admitted index."""
+    summaries, names, edges = entries
     claims = []
     groups = defaultdict(list)
     visible = {}
