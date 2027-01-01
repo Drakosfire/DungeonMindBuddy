@@ -152,3 +152,13 @@ Authorization checks the current document, revision and final instruction
 text. A recovered writer must retain its original revision and current access.
 An unmarked old authorization stays unmarked. The next fresh writer sees the
 new setting. Recover forward after recording a marked authorization.
+
+### Inspecting creative instructions
+
+Open Trace Explorer and select Models or step to the answer writer. Current
+request shows the GM's instruction for this turn. Instruction layers breaks
+the actual system text into expandable components, including identity,
+collaboration and the enabled World preference. Open the World component to
+see the document and revision. The trace indexes the retained instructions
+in UTF-16 units. It never fetches a newer copy of the document. Historical
+exports without component boundaries still show their original request.

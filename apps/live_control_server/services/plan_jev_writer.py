@@ -251,7 +251,7 @@ def _estimate_native_writer_input(adapter, policy, budget, expected):
         raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
 
 
-def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *, creative_direction=None,
+def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *, creative_direction=None, prompt_components=None,
                             composed_build_work: _ComposedBuildWork | None = None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None, prior_empty_wording=None):
@@ -362,7 +362,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         view=dict(provider='openai',model=model,apiMode='responses',payloadJson=prepared.body.decode(),
             payloadSha256=prepared.body_sha256,payloadUtf8Bytes=prepared.body_size)
         rules.authorize(view, committed_rules=committed_rules)
-    adapter._capture_prepared_prompt(view,event)
+    adapter._capture_prepared_prompt(dict(view, components=prompt_components), event)
     return event
 
 
@@ -1070,7 +1070,7 @@ class PlanJevWriter:
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
-                        creative_direction=self.creative_direction,
+                        creative_direction=self.creative_direction, prompt_components=self.prompt_components,
                         composed_build_work=self._composed_build_work, prior_empty_wording=self.prior_empty_wording,
                         compact_plan_editor_prose=self.compact_plan_editor_prose,
                         compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
@@ -1201,7 +1201,7 @@ class PlanJevWriter:
         prompts = [row for row in adapter.context_capture.trace.observations
                    if row.kind == 'prompt_reference' and row.provider_attempt_id == event.provider_attempt_id]
         if not prompts:
-            adapter._capture_prepared_prompt(view, event)
+            adapter._capture_prepared_prompt(dict(view, components=self.prompt_components), event)
         elif len(prompts) != 1 or prompts[0].payload_sha256 != event.envelope_sha256:
             raise ValueError('Reclaimed writer has a different protected prompt')
 

@@ -81,3 +81,25 @@ try {
 } finally {
   await batchBrowser.close()
 }
+
+const directionBrowser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined})
+try {
+  const page = await directionBrowser.newPage()
+  await page.setContent(readFileSync(new URL('../src/planSurface/components/TraceExplorer.html',import.meta.url),'utf8'))
+  const instructions = 'Identity 🌍\n\n<em>Never HTML</em>'
+  const request = JSON.stringify({instructions,input:[{role:'user',content:'Use another voice today'}]})
+  const prompt = {kind:'prompt_reference',provider_attempt_id:'author',direction_document_id:'brief',
+    direction_revision_id:'retained-revision',instruction_layers:[
+      {name:'agent_identity',version:'1',start:0,end:11},
+      {name:'world_creative_direction',version:'1',start:13,end:instructions.length}]}
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',gaps:[],
+    calls:[{provider_attempt_id:'author',model:'writer',request,phase:'complete',application:[]}],
+    trace:{schema:'dmb_turn_context_trace_v1',observations:[prompt]}}))
+  await page.locator('#parse').click()
+  await page.selectOption('#view',{label:'Models'})
+  const panel=page.locator('#display')
+  await panel.getByText(/world creative direction/i).first().click({timeout:3000})
+  await panel.getByText(/retained-revision/).first().waitFor({timeout:3000})
+  assert.match(await panel.innerText(),/<em>Never HTML<\/em>/)
+  assert.equal(await panel.locator('em').count(),0)
+} finally { await directionBrowser.close() }

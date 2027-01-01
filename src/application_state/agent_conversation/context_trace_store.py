@@ -871,6 +871,11 @@ def validate_prompt_authorization(observation: TracePromptReference, execution: 
         "envelope_sha256": observation.payload_sha256,
     }.items()):
         raise ApplicationStateValidationError("prompt reference differs from this attempt's durable provider authorization")
+    pin = matches[0].get("creative_direction")
+    if pin != (dict(document_id=str(observation.direction_document_id),
+                    revision_id=str(observation.direction_revision_id))
+               if observation.direction_document_id or observation.direction_revision_id else None):
+        raise ApplicationStateValidationError("Creative Direction differs from the authorized revision")
 
 
 def validate_authored_reference_observation(observation: TraceAuthoredGraphReferenceV1, execution: object, trace: TurnContextTraceV1) -> None:
