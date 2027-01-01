@@ -455,3 +455,103 @@ def test_placement_requires_its_own_endpoint_details(hosted_inventory):
         s.scope, 3, s.owner, s.placement.model_copy(update={"event": "another"})
     )
     assert s.calls == 3
+
+
+def test_editor_catalog_matches_graph_and_rechecks_read(hosted_inventory, monkeypatch):
+    from dataclasses import replace
+    from fastapi import HTTPException
+    from apps.live_control_server.services.player_inventory import display
+    from apps.live_control_server.routes import players
+
+    s = hosted_inventory
+    g = display.graph
+    s.head.space_id = s.scope.native_world_id
+    profile = Row(
+        predicates=[
+            Row(term="dnd5e:name", allowed_value_kinds=("literal",)),
+            Row(term="dnd5e:classification", allowed_value_kinds=("term_ref",)),
+        ],
+        classification_terms=["dnd5e:player_character"],
+    )
+    monkeypatch.setattr(
+        g.native,
+        "resolve_dungeonbuddy_descriptors",
+        lambda **kwargs: (
+            Row(admission_policy_id=display.DUNGEONBUDDY_POLICY_ID),
+            profile,
+        ),
+    )
+    monkeypatch.setattr(g.native, "assertion_contract", lambda row: row)
+    rows = [
+        assertion("p" + k, k, "classification", "player_character")
+        for k in ("a", "b", "c", "d", "e")
+    ]
+    rows.extend(
+        [
+            assertion("n1", "a", "name", "Anne"),
+            assertion("n2", "b", "name", "Anne"),
+            assertion("n3", "c", "name", "Carol"),
+            assertion("n4", "c", "name", "Cara"),
+            assertion("n5", "d", "classification", "location"),
+            assertion("n6", "f", "classification", "item"),
+            assertion("n7", "f", "name", "Other"),
+        ]
+    )
+    listing = Row(
+        identity=Row(
+            space_id=s.scope.native_world_id,
+            revision_id="r1",
+            graph_payload_sha256="a" * 64,
+        ),
+        completeness=Row(status="complete"),
+        entities=[Row(entity_id=k) for k in "abcdef"],
+    )
+    expected = g._project_graph(
+        s.binding, Row(**s.binding, revision_id="r1"), listing, rows, profile
+    )
+    monkeypatch.setattr(g, "graph", lambda *a, **kw: dict(**s.binding, graph=expected))
+    reference = players.catalog(s.scope, 3, s.owner)
+    assert reference["can_create"] and [
+        n["id"] for n in reference["characters"]
+    ] == list("abce")
+    head = Row(**vars(s.head))
+
+    def select(db, *, query, request, authorize, **kwargs):
+        assert query.predicates == query.subjects == frozenset()
+        assert query.terms == {"dnd5e:player_character"}
+        assert query.details == {"dnd5e:name", "dnd5e:classification"}
+        assert (
+            request.space_id == s.scope.native_world_id and request.revision_id == "r1"
+        )
+        assert authorize(None, query, request)
+        assert not authorize(None, replace(query, terms=frozenset()), request)
+        return Row(
+            head=head,
+            assertions=[r for r in rows if r.subject_entity_id != "f"],
+            scopes=(),
+        )
+
+    monkeypatch.setattr(display, "read_visible_record_facts", select)
+    monkeypatch.setattr(
+        g, "graph", lambda *a, **kw: pytest.fail("unexpected full graph")
+    )
+    assert players.catalog(s.scope, 3, s.owner, for_display=True) == reference
+    assert display.editor_catalog(s.scope, 3, object()) is None
+    s.support = None
+    assert display.editor_catalog(s.scope, 3, s.owner) is None
+    s.support = "policy"
+    head.source_epoch += 1
+    with pytest.raises(HTTPException) as stale:
+        display.editor_catalog(s.scope, 3, s.owner)
+    assert stale.value.status_code == 409
+    assert stale.value.detail == "World changed. Reopen Players."
+    head.source_epoch -= 1
+
+    def changed(*args, **kwargs):
+        s.support = "changed"
+        return select(*args, **kwargs)
+
+    monkeypatch.setattr(display, "read_visible_record_facts", changed)
+    with pytest.raises(HTTPException) as stale:
+        display.editor_catalog(s.scope, 3, s.owner)
+    assert stale.value.status_code == 409
