@@ -18,6 +18,7 @@ from pydantic import Field, StrictBool, StrictInt
 from scripts.combat_actor_snapshot import digest
 from . import action_economy, attack_worker, cast_commit, combat_equipment, combat_items
 from .roll_cast import target_armor
+from . import creature_posture as posture
 
 
 class Roster(Closed):
@@ -33,6 +34,11 @@ Defense = Literal["normal", "resistance", "vulnerability", "immunity"]
 
 
 class Use(Closed):
+    property_value: str | None = Field(
+        default=None, min_length=1, max_length=128, exclude_if=lambda v: v is None
+    )
+    immune: StrictBool | None = Field(default=None, exclude_if=lambda v: v is None)
+    close: StrictBool | None = Field(default=None, exclude_if=lambda v: v is None)
     child: str | None = Field(
         default=None, min_length=1, max_length=128, exclude_if=lambda v: v is None
     )
@@ -164,6 +170,8 @@ def menu():
                     )
                 )
             )
+            if rule := terms.get("on_hit"):
+                extra["on_hit"] = rule
             actions.append(
                 dict(
                     key=key,
@@ -184,6 +192,7 @@ def menu():
                 ac=card["ac"],
                 hp=card["hp"],
                 actions=actions,
+                subject=data["subjects"][identity],
                 **(dict(combinations=combinations) if combinations else {}),
             )
         )
@@ -248,6 +257,8 @@ def observation(saved, src, dst, x, options, equipment):
     if effects and effects.pending:
         raise Conflict("Open Effects and resolve the pending check first.")
     for effect in effects.active if effects else []:
+        if effect.standard and effect.standard.origin_action:
+            continue
         if {src.id, dst.id}.intersection(
             [effect.source_id, effect.owner_id, *effect.target_ids, *effect.summon_ids]
         ):
@@ -266,7 +277,7 @@ def observation(saved, src, dst, x, options, equipment):
         target=x.target,
         observed=dict(
             mode=x.mode,
-            feet=bounds[-1 if x.long_range else 0],
+            feet=posture.bind(saved, dst, x, profile, b, bounds),
             eligible=True,
             advantage=x.roll == "advantage",
             disadvantage=x.roll == "disadvantage",
@@ -305,6 +316,8 @@ def resolve(saved, x, equipment):
             )
         uses.append(use)
     a = combat_items.actor(src)
+    if origin := posture.active(draft, src.id):
+        a["posture"] = origin
     turn = action_economy.Turn(saved, src.id, {}, [], x.cast)
     if reason := turn.reason("ordinary"):
         raise Conflict(reason)
@@ -410,6 +423,20 @@ def resolve(saved, x, equipment):
         receipt=digest([result, outcomes if count > 1 else outcomes[0]]),
         ended=[],
     )
+    for strike in strikes:
+        target = strike["target"]
+        life = strike.get("impact", {}).get("life", {})
+        if life.get("dead") or life.get("prone"):
+            # The life transition owns its own row markers.
+            receipt["ended"].extend(
+                e.id
+                for e in (draft.effects.active if draft.effects else [])
+                if target in e.target_ids and e.standard and e.standard.origin_action
+            )
+        elif "grant" in strike:
+            if count != 1 or "standard" in receipt:
+                raise Conflict("Resolve this combination at the table.")
+            receipt["standard"] = posture.consequence(data, x.strike, strike)
     updated = cast_commit.change(saved, x, receipt)
     turn.commit(updated, "ordinary")
     return updated
