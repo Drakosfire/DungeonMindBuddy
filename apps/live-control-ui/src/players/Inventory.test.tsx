@@ -1156,3 +1156,35 @@ it("requires a dated Players view and never writes an item when checking a slot"
   expect(get.mock.calls[2][1]).toMatch(/^\/inventory\/capacity\?.*campaign=a&through=6/);
   expect(JSON.parse(String(get.mock.calls[2][2]?.body))).toEqual({view:"dated",instance:"first",active:[],complete:true});
 });
+
+it("drops a pending result and selected copies when changing sessions",async()=>{
+  const row={...item,source:"graph",reference:{title:"Amulet",source:"rule",pdf_page:8,
+    evidence:"a".repeat(64),requirement:"required",instance:"first"}};
+  const dated={...view,items:[row],can_review:false};
+  let finish!:(reply:Response)=>void;
+  const pending=new Promise<Response>(resolve=>{finish=resolve;});
+  const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json({...view,items:[row]}))
+    .mockResolvedValueOnce(json({...dated,active_view:"six"})).mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(json({...dated,active_view:"seven"}));
+  render(<Inventory {...props}/>);open();
+  await screen.findByText("Gem");
+  async function select(time:string){
+    fireEvent.click(screen.getByRole("button",{name:"Filters"}));
+    fireEvent.change(screen.getByLabelText("Through session"),{target:{value:time}});
+    fireEvent.click(screen.getByRole("button",{name:"Show"}));
+    await screen.findByText(new RegExp("Through session "+time));
+    const entry=await screen.findByText("Gem");
+    if(!screen.queryByText("Check attunement slots"))fireEvent.click(entry);
+    fireEvent.click(await screen.findByText("Check attunement slots"));
+    return screen.findByRole("checkbox",{name:/this copy/});
+  }
+  fireEvent.click(await select("6"));
+  fireEvent.click(screen.getByText("These are all"));
+  await screen.findByText(/Checking slots/);
+  const current=await select("7");
+  await act(async()=>{finish(json({decision:"already_active",occupied:1,total:3,complete:true}));await pending;});
+  expect(current).not.toBeChecked();
+  expect(screen.queryByText(/marked this copy/)).toBeNull();
+  expect(screen.getByText("None attuned")).toBeEnabled();
+  expect(get).toHaveBeenCalledTimes(4);
+});
