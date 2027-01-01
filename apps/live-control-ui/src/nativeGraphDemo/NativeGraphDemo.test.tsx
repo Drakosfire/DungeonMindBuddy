@@ -632,15 +632,27 @@ describe("NativeGraphDemo", () => {
   });
 
   it("opens the exact saved node from a Graph record link", async () => {
+    const user = userEvent.setup();
+    const project = vi.spyOn(projection, "projectLocalWorldGraph");
     renderEmbeddedDemo({ api: makeApi(), mode: "managed", stateScopeId: "world-17", linkedNodeId: "entity:inn" });
     expect(await screen.findByRole("heading", { name: "Lantern Inn" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Saved relationship" })).not.toBeInTheDocument();
+    expect(new Set(project.mock.calls.map(([, options]) => options?.focusObjectId)))
+      .toEqual(new Set(["entity:inn"]));
+    const scene = screen.getByTestId("graph-scene");
+    await user.click(await screen.findByRole("button", { name: "Exit focus" }));
+    const restored = scene.getAttribute("transform");
+    await user.click(screen.getByRole("button", { name: "Fit graph" }));
+    expect(scene).toHaveAttribute("transform", restored);
   });
 
   it("opens the directed relationship identified by a Graph record link", async () => {
+    const project = vi.spyOn(projection, "projectLocalWorldGraph");
     renderEmbeddedDemo({ api: makeApi(), mode: "managed", stateScopeId: "world-17", linkedEdgeId: "assertion:stays" });
     expect(await screen.findByRole("region", { name: "Saved relationship" }))
       .toHaveTextContent("Mara → stays at → Lantern Inn");
+    expect(new Set(project.mock.calls.map(([, options]) => options?.focusObjectId)))
+      .toEqual(new Set(["entity:mara"]));
   });
 
   it("shows managed inspection from the exact loaded snapshot through the shared details view", async () => {
