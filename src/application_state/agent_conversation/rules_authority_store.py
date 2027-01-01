@@ -493,6 +493,9 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
     from .revision_output import _answer_writers
     stored = _answer_writers(prior)
     replay = bool(stored) and (stored[-1] == authorization or authorization.prior_empty_wording is None)
+    if authorization.creative_direction is not None:
+        from .direction_binding import verify
+        verify(conn, turn.world_id, prior, authorization.creative_direction, prepared_request_json, replay=replay)
     if replay and stored[-1] != authorization:
         raise ApplicationStateConflictError("Native writer authorization changed on replay")
     with storage_phase("native_writer_execution_binding"):

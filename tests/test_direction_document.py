@@ -80,3 +80,43 @@ def test_build_round_trip(monkeypatch):
         assert client.post(path, json=first).status_code == 409
         assert client.get(path + "/history").json() == [saved.json()["revision"]]
         assert client.post(path, json=dict(first, world_id="other")).status_code == 422
+
+
+def test_direction_pinned():
+    from types import SimpleNamespace
+    import json
+    from application_state.agent_conversation.direction_binding import DirectionPin, bind, verify
+    from application_state.agent_conversation.domain_link import DomainLinkV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+    from application_state.agent_conversation.response_prompt import ResponsePrompt, VOICE
+
+    world = create_world(name="Pinned").record.world_id
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=SimpleNamespace(world_id=world)),
+                              authorize_saved_context=lambda _: None)
+    def selected(name):
+        event = NativeRetrievalAuthorizedV1.model_construct(domain_step=DomainLinkV1.model_construct(selected=name))
+        return SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")), events=[event])
+
+    with checked_unit_of_work() as conn:
+        first = put(conn, world, 0, "The sea sings")
+    prompt = ResponsePrompt((VOICE,))
+    for domain in ("remember", "understand", "run"):
+        assert bind(prompt, adapter, selected(domain), None) == (prompt, None)
+    execution = selected("imagine")
+    rendered, pin = bind(prompt, adapter, execution, None)
+    assert pin == DirectionPin(document_id=first.document.work_object_id, revision_id=first.revision.work_revision_id)
+    wire = json.dumps(dict(instructions=rendered.instructions))
+    with checked_unit_of_work() as conn:
+        verify(conn, world, execution, pin, wire, replay=False)
+        with pytest.raises(ApplicationStateConflictError):
+            verify(conn, world, execution, pin, wire.replace("sings", "cries"), replay=False)
+        put(conn, world, first.document.object_revision, "The sea laughs")
+    with checked_unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError):
+            verify(conn, world, execution, pin, wire, replay=False)
+        verify(conn, world, execution, pin, wire, replay=True)
+    assert bind(prompt, adapter, execution, SimpleNamespace(creative_direction=pin)) == (rendered, pin)
+    assert "laughs" in bind(prompt, adapter, execution, None)[0].instructions
+    adapter.authorize_saved_context = None
+    with pytest.raises(ApplicationStateConflictError):
+        bind(prompt, adapter, execution, SimpleNamespace(creative_direction=pin))
