@@ -7,6 +7,7 @@ present in the catalogue. No generated IDs, persisted decisions or graph edits.
 from collections import defaultdict
 from collections.abc import Mapping
 
+from .claim_relations import Argument, interpret
 from .role_graph import RoleGraph
 
 _CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
@@ -130,6 +131,23 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None):
             if link.assignment.identity:
                 groups[link.assignment.identity].append(rid)
         if roles:
+            arguments = [
+                Argument(rid, role, visible[rid].endpoint.occurrence.surface)
+                for rid, role, _ in roles
+                if role in {"actor", "target", "about"}
+            ]
+            assigned = [visible[a.identifier].assignment for a in arguments]
+            identities = [a.identity for a in assigned if a.identity]
+            if (
+                len(set(identities)) != len(identities)
+                or any(
+                    a.disposition not in ("assigned", "unresolved") for a in assigned
+                )
+                or any(graph.components.get(a.identifier) for a in arguments)
+            ):
+                semantic = dict(rule="review_boundary", edges=[], facets=[])
+            else:
+                semantic = interpret(kind, record, arguments)
             claims.append(
                 dict(
                     id=claim,
@@ -143,6 +161,7 @@ def paths(graph: RoleGraph, assertions, *, world: str, continuity=None):
                     predicate=record.get("predicate"),
                     category=record.get("category"),
                     roles=sorted(roles),
+                    semantic=semantic,
                 )
             )
     related = set()
