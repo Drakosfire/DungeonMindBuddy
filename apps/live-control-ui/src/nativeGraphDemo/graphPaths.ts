@@ -11,6 +11,7 @@ export interface Claim {
   category: string | null;
   session: number | null;
   roles: Role[];
+  reviewed?: [string, "later_title" | "member_of", string][];
   semantic?: {
     rule: string;
     edges: [string, string, string][];
@@ -20,6 +21,9 @@ export interface Claim {
 export interface Paths { claims: Claim[]; groups: string[][]; related: [string, string][] }
 
 function validReading(c: Claim) {
+  if (c.reviewed !== undefined && (!Array.isArray(c.reviewed) || !c.reviewed.every(row =>
+    Array.isArray(row) && row.length===3 && row.every(part=>typeof part==="string" && part.trim())
+    && row[0]!==row[2] && ["later_title","member_of"].includes(row[1])))) return false;
   if (c.semantic === undefined) return true;
   const reading = c.semantic;
   if (!reading || typeof reading.rule !== "string"

@@ -3,6 +3,8 @@ import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 import type { Paths } from "./graphPaths";
 import "./GraphPaths.css";
 
+const reviewedVerb = {later_title:"later known as", member_of:"member of"} as const;
+
 interface Props {
   graph: NativeGraph;
   read: NonNullable<NativeGraphDemoApi["readPaths"]>;
@@ -53,6 +55,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     const cards = paths.claims.map(c => ({
       c, key: [names.get(c.id), c.category, c.predicate,
         ...c.roles.map(([id])=>names.get(id)),
+        ...(c.reviewed ?? []).map(([a,p,b])=>[a,reviewedVerb[p],b].join(" ")),
         ...(c.semantic?.edges ?? []).map(([a,p,b])=>[names.get(a),p,names.get(b)].join(" ")),
         ...(c.kind==="event" ? c.roles.filter(([,role])=>role==="target").map(([id])=>[c.predicate,names.get(id)].join(" ")) : [])].join(" ").toLowerCase(),
       people: new Set(c.roles.map(([id])=>root.get(id) ?? id)),
@@ -63,7 +66,16 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     c.session == null ? [] : [c.session]))).sort((a,b)=>b-a), [cards]);
   const needle = query.trim().toLowerCase();
   const current = focus && cards.some(({c,people})=>c.id===focus || people.has(root.get(focus) ?? focus)) ? focus : null;
-  const hits = cards.filter(({c,key,people})=> (!session || String(c.session)===session) && (!kind || (kind==="item" ? c.semantic?.facets.length : kind==="directed" ? c.semantic?.edges.length : c.kind===kind)) && key.includes(needle)
+  function matchesKind(c: Paths["claims"][number]) {
+    switch (kind) {
+      case "": return true;
+      case "item": return Boolean(c.semantic?.facets.length);
+      case "directed": return Boolean(c.semantic?.edges.length);
+      case "reviewed": return Boolean(c.reviewed?.length);
+      default: return c.kind===kind;
+    }
+  }
+  const hits = cards.filter(({c,key,people})=> (!session || String(c.session)===session) && matchesKind(c) && key.includes(needle)
     && (!current || c.id===current || people.has(root.get(current) ?? current)));
   function follow(id: string | null) { select(id); show(30); search(""); filter(""); setSession(""); }
   return <>
@@ -73,6 +85,7 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
       <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
         <option value="">All connections</option><option value="event">Events</option>
         <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
+        <option value="reviewed">Reviewed links</option>
         <option value="directed">Derived relationships</option><option value="item">Crafted items</option>
       </select>
       {sessions.length>0 && <select aria-label="Session number across campaigns" value={session}
@@ -113,6 +126,12 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
             </> : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
           </div>}
           <p>{names.get(c.id)}</p>
+          {Boolean(c.reviewed?.length) && <div className="buddy-paths-reading">
+            <div className="buddy-paths-meta">Reviewed in this account</div>
+            {c.reviewed?.map(([a,p,b])=><div className="buddy-paths-flow" key={JSON.stringify([a,p,b])}>
+              <span>{a}</span><strong>{reviewedVerb[p]} →</strong><span>{b}</span>
+            </div>)}
+          </div>}
           {c.kind==="link" && c.predicate && <div className="buddy-paths-meta">Extracted phrase “{c.predicate}”</div>}
           <footer>{reporter.length>0 && <>Reported by {reporter}</>}<button onClick={()=>inspect(c.id)}>Inspect claim ↗</button></footer>
         </article>;

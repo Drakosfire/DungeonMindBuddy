@@ -17,6 +17,7 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     standing:"reported",modality:"rescue",uncertainty:null});
   paths.claims[0].uncertainty="?";
   paths.claims[0].semantic={rule:"completed_making",edges:[["3","makes","6"]],facets:[["6","item"]]};
+  paths.claims[2].reviewed=[["Kit","later_title","the Warden"]];
   const inspect = vi.fn();
   const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
   Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(){this.open=true;}});
@@ -30,6 +31,13 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     expect(card).toHaveTextContent("Target Traveler");
     expect(card).not.toHaveTextContent(/killed\s*Traveler/);
     fireEvent.change(dialog.getByLabelText("Session number across campaigns"),{target:{value:""}});
+    const filter = dialog.getByLabelText("Connection type");
+    fireEvent.change(filter,{target:{value:"reviewed"}});
+    fireEvent.change(dialog.getByRole("searchbox"),{target:{value:"Kit later known as the Warden"}});
+    expect(dialog.getByRole("article")).toHaveTextContent("Reviewed in this account");
+    expect(dialog.getByText("later known as →")).toBeVisible();
+    expect(dialog.queryByRole("button",{name:"the Warden"})).toBeNull();
+    fireEvent.change(filter,{target:{value:""}});
     fireEvent.change(await dialog.findByRole("searchbox"),{target:{value:"makes silver charm"}});
     expect(dialog.getByText("Item")).toBeVisible();
     expect(dialog.getByText("makes →")).toBeVisible();

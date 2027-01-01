@@ -324,3 +324,7 @@ supported by a statement's visible roles. Crafted items marks the object
 of a completed making event in that statement. Neither filter is exhaustive.
 An item label does not establish delivery or possession. Select a participant
 to follow its reviewed group, or inspect the claim to read its source.
+
+Reviewed links in World connections show titles and membership from existing
+review decisions. They stay with the account that supports them. These labels
+are distinct from automatic readings and do not merge names across accounts.
