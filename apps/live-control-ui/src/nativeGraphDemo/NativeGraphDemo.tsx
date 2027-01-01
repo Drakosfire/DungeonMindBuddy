@@ -2519,7 +2519,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
             {!embedded && api.readChronology && <button type="button" className="native-demo-button native-demo-button--quiet"
               aria-expanded={chronologyOpen} onClick={() => setChronology(chronologyOpen ? null : { graph })}>Chronology</button>}
             {embedded && mode === "managed" && api.readPaths && !pendingOperation && !isOptimisticGraph(graph) && (
-              <GraphPaths storyOpen={storyGraph===graph} closeStory={()=>openStory(null)} key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
+              <GraphPaths scope={stateScopeId} storyOpen={storyGraph===graph} closeStory={()=>openStory(null)} key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
                 inspect={id => { handleCanvasSelectionChange(id as LocalObjectId); requestCameraFocus(id); }} />
             )}
             {embedded && !viewFocusId && !chronologyOpen && graph.nodes.length > 64 && (

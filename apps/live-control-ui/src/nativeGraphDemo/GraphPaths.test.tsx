@@ -100,7 +100,7 @@ it("scopes chronology to current claims and opens an ordered action group",async
     standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:null}));
   const segment={id:"x",members:["0","1","2"],actions:["1","2"],activity:"combat",activities:[],highlights:[],reason:"combat cues"};
   const session={campaign:"north-c1",session:8,source:"source",links:[],segments:[segment],
-    positions:Object.fromEntries(claims.map((c,index)=>[c.id,{line:9,scene:"Courtyard",order:"first",index}]))};
+    positions:Object.fromEntries(claims.map((c,index)=>[c.id,{line:9,scene:index===1?"Gate":"Courtyard",order:"first",index}]))};
   const narrative={sessions:[session],unplaced:0};
   expect(validNarrative(narrative,claims)).toBe(true);
   expect(validNarrative({...narrative,sessions:[session,session]},claims)).toBe(false);
@@ -108,11 +108,50 @@ it("scopes chronology to current claims and opens an ordered action group",async
   const inspect=vi.fn();
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={inspect}/>);
   fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"court"}});
-  fireEvent.click(screen.getByText("Courtyard"));
+  fireEvent.change(screen.getByLabelText("Find events and participants"),{target:{value:"charges"}});
+  fireEvent.click(screen.getByText("Courtyard / Gate"));
   fireEvent.click(screen.getByText("Attacks and attempts · 2"));
   expect(screen.getByText("Two charges")).toBeVisible();
   fireEvent.click(screen.getAllByText("Inspect claim ↗")[1]);
   expect(inspect).toHaveBeenCalledWith("1");
   fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"elsewhere"}});
   expect(screen.getByText(/No matching recap/)).toBeVisible();
+});
+
+it("replays scoped scene operations without adding members and holds stale operations",async()=>{
+  const {replay}=await import("./storyEdits");
+  const input={id:"a",members:["a","b","c"],actions:["b"],highlights:["a"],activity:"combat",activities:[],reason:"automatic"};
+  const split={kind:"split",id:"a",before:"b"} as const;
+  const [left,right]=replay([input],[split]).sections;
+  expect(left.members).toEqual(["a"]);
+  expect(right.actions).toEqual(["b"]);
+  expect(right.highlights).toEqual([]);
+  const edit={kind:"label",id:right.id,title:"Skirmish",activity:"confrontation"} as const;
+  const changed=replay([input],[split,edit]);
+  expect(changed.sections[1].title).toBe("Skirmish");
+  const merged=replay([input],[split,edit,{kind:"join",id:left.id,next:right.id}]);
+  expect(merged.sections[0].members).toEqual(input.members);
+  const replaced={...input,id:"new",members:["b","c"]};
+  expect(replay([replaced],[split,edit])).toEqual({held:2,sections:[replaced]});
+});
+
+it("shows both witnesses and limits possible continuations to linked adjacent combats",async()=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["First","Second","Third","History"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=graph.nodes.map(({id})=>({id,session:Number(id)<2?1:2,kind:id==="3"?"link":"event",roles:[],
+    standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:null}));
+  const sessions=[1,2].map(session=>{
+    const members=session===1?["0","1"]:["2"];
+    return {campaign:"north-c1",session,source:String(session),
+      links:session===1?[]:[{id:"3",now:["2"],earlier:["0","1"]}],
+      segments:[{id:String(session),members,actions:[],activity:"combat",activities:[],highlights:[],reason:"combat cues"}],
+      positions:Object.fromEntries([...members,...(session===2?["3"]:[])].map((id,index)=>[id,{line:1,scene:"Hall",order:"",index}]))};
+  });
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={vi.fn()}/>);
+  fireEvent.click(screen.getByText(/Earlier evidence/));
+  expect(screen.getByText(/Session 1 · First/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Session 1 · Second/));
+  expect(screen.getByText(/Possible continuation · Session 2/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Possible continuation · Session 2/));
+  expect(screen.getByText(/Possible continuation · Session 1/)).toBeVisible();
 });

@@ -511,3 +511,12 @@ text as well as roles. Following a role uses only the reviewed group or that
 one local occurrence. Earlier evidence opens a passage witness. Inspect claim
 returns to the existing World selection and evidence controls. The graph
 itself remains available behind the dialog.
+
+Scene corrections follow the managed graph layout scope in this browser.
+After the owner read succeeds, apply the account, World, campaign, session
+and source-specific history to exact group keys. Edit scene supports rename,
+activity correction and split. Merge is available in unfiltered extracted
+order only. Undo removes the last operation. A stale group or changed
+adjacency holds an edit instead of applying it to different records. Clearing
+browser storage clears these view preferences. They are not synced to other
+devices or used in retrieval. Only enter labels suitable for this browser.

@@ -34,3 +34,8 @@
  .story-paging select{flex:1 1 44%;min-width:0}
  .story-paging button{flex:auto}
 }
+.story-editor {padding:4px 12px;background:#181d20;margin-top:8px;border-radius:8px}
+.story-editor .story-tools{margin:10px 0}
+.story-editor select{min-width:0}
+.story-editor summary{color:#a5dfd3}
+.story-editor p{font-size:.85rem;color:#d5c9b0}
