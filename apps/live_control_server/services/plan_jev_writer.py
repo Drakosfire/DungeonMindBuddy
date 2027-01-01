@@ -508,6 +508,18 @@ def _competing_directions(frame):
     return not sources.isdisjoint(targets)
 
 
+def _imagine_on_page(execution, work):
+    """Use only the admitted Domain of an ordinary page-backed discussion."""
+    from application_state.agent_conversation.domain_link import DomainLinkV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    if "page_context" not in work:
+        return False
+    domains = [event.domain_step.selected for event in execution.events
+               if type(event) is NativeRetrievalAuthorizedV1 and isinstance(event.domain_step, DomainLinkV1)]
+    return domains == ["imagine"]
+
+
 def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring, task=None, evidence=None):
     """Give complex answers more room without changing authoring or Rules."""
     if default != "low" or not shared or rules_active or authoring or not isinstance(provider_work, dict):
@@ -818,6 +830,7 @@ class PlanJevWriter:
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
                 direct_dialogue=direct_dialogue,
+                player_feedback=direct_dialogue and _imagine_on_page(turn.graph_context_execution, self.provider_work),
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
                 session_records=(self.provider_work.get("completed_sessions") or {}).get("records", ()),
                 world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
