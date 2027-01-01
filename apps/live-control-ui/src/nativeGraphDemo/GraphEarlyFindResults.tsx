@@ -37,10 +37,12 @@ export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
         if (!controller.signal.aborted) setResult({ term, search, matches });
       }, error => {
         if (controller.signal.aborted) return;
-        let message = "Indexed object search is unavailable. Try another search or wait for the canvas.";
+        let message = "Name search is unavailable. Try another search or wait for the canvas.";
         if (isGraphAccessDenied(error)) message = "You no longer have access to search this World.";
         else if (error instanceof NativeGraphDemoApiError && error.code === "find_unavailable") {
           message = "Find is available when the Graph opens.";
+        } else if (error instanceof NativeGraphDemoApiError && error.code === "stale_revision") {
+          message = error.message;
         }
         setResult({ term, search, error: message });
       });
@@ -48,13 +50,13 @@ export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
     return () => { window.clearTimeout(debounce); controller.abort(); };
   }, [canSearch, search, term]);
 
-  if (length < 2) return <p>Enter at least two characters to find an object before the canvas opens.</p>;
-  if (length > 120) return <p>Use up to 120 characters for indexed search.</p>;
-  if (result?.term !== term || result.search !== search) return <p role="status">Searching indexed objects…</p>;
+  if (length < 2) return <p>Enter the full name or alias of an object.</p>;
+  if (length > 120) return <p>Use up to 120 characters for name search.</p>;
+  if (result?.term !== term || result.search !== search) return <p role="status">Searching recorded names…</p>;
   if (result.error) return <p role="status">{result.error}</p>;
-  if (!result.matches?.length) return <p role="status">No indexed matches. Try another name or search the canvas when it opens.</p>;
+  if (!result.matches?.length) return <p role="status">No exact matches. Try another name or search the canvas when it opens.</p>;
   return <>
-    <p role="status">Showing up to 20 indexed matches while the canvas opens.</p>
+    <p role="status">Showing up to 20 exact name matches.</p>
     <ul ref={matchesRef} aria-label="Matching graph objects">{result.matches.map(reference => (
       <li key={reference.node_id}>
         <button type="button" data-graph-search-result

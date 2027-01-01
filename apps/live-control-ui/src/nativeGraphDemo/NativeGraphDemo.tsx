@@ -448,8 +448,8 @@ function NativeGraphDemoContext({
   const currentObjectPage = Math.min(objectPage, lastObjectPage);
   const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
   const searchContent = () => <div className="native-demo-context__search">
-    <label htmlFor={searchId}>{graph ? "Search loaded objects" : "Search indexed objects"}</label>
-    <input autoFocus ref={searchInputRef} id={searchId} type="search" value={objectQuery} placeholder={graph ? "Name, type or ID" : "Object name"}
+    <label htmlFor={searchId}>{graph ? "Search loaded objects" : "Search by exact name"}</label>
+    <input autoFocus ref={searchInputRef} id={searchId} type="search" value={objectQuery} placeholder={graph ? "Name, type or ID" : "Full name or alias"}
       disabled={hasPendingOperation || (!graph && !findObjects)}
       onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
     {graph ? <>

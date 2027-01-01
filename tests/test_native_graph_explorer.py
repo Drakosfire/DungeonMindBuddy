@@ -402,7 +402,7 @@ def test_find_returns_current_admitted_record_without_export(explorer, monkeypat
     export = Mock(side_effect=AssertionError("Find must not open the full graph"))
     monkeypatch.setattr(service, "_graph_envelope", export)
     monkeypatch.setattr(service.native, "read_context", export)
-    request = {"managed_world_id": "managed", "query": "Fixture Witness"}
+    request = {"managed_world_id": "managed", "query": "  fixture witness  "}
     route = "/api/live/native-graph-explorer/find"
     response = explorer.client.post(route, json=request)
     assert response.status_code == 200, response.text
@@ -414,6 +414,10 @@ def test_find_returns_current_admitted_record_without_export(explorer, monkeypat
         },
         "matches": [{"node_id": saved.json()["created_node_id"], "label": "Fixture Witness"}],
     }
+
+    partial = explorer.client.post(route, json={**request, "query": "Fixture"})
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["matches"] == []
 
     repo.withdraw_native_source(
         space_id=space, source_artifact_id=source.source_artifact_id,

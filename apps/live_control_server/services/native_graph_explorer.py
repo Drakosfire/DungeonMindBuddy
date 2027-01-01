@@ -800,35 +800,55 @@ def _revalidate_compact_graph(bound, principal, conditional):
 def find_objects(
     request: NativeGraphExplorerFindRequest, principal: NativeGraphPrincipal,
 ) -> dict[str, Any]:
-    """Search current admitted records without opening the canvas export."""
+    """Resolve an exact recorded name through the active identity index."""
+    from dungeonmind.infrastructure.postgres.record_identity import read_record_identities
+
+    from . import native_graph_record_admission as admission
     from .native_graph_reads import _navigation_labels
-    from .native_graph_record_search import record_navigation_subjects
+    from .native_graph_record_assertion import _check_entity, _options
 
     _require_gm(principal)
     if principal.auth_method == "hosted_guest":
         raise NativeGraphExplorerError("find_forbidden", "Find requires World owner access.", 403)
     bound, _ = _authorized_binding(request.managed_world_id, principal)
     try:
-        head = native.read_repository().get_head(bound["native_world_id"])
+        repo = native.read_repository()
+        head = (
+            admission._active_head(repo.record_database, bound, principal)
+            if type(repo) is native.GraphReadRepository else None
+        )
         if head is None:
             raise NativeGraphExplorerError("find_unavailable", "Find is available when the Graph opens.", 409)
         pin = InspectionPin(
             managed_world_id=request.managed_world_id,
-            native_world_id=bound["native_world_id"],
+            native_world_id=head.space_id,
             binding_version=bound["binding_version"],
-            revision_id=head.head_revision_id,
+            revision_id=head.revision_id,
         )
-        rows = record_navigation_subjects(bound, pin, principal, request.query.strip(), 20)
-        if rows is None:
-            raise NativeGraphExplorerError("find_unavailable", "Find is available when the Graph opens.", 409)
-        hits, _, subjects = rows
-        labels = _navigation_labels(subjects)
+        predicate = "dnd5e:name"
+        ids = frozenset()
+        names = frozenset((request.query.strip(),))
+        options = _options(bound, pin, principal, (predicate, ids, names))
+        check = options.pop("authorize")
+
+        def authorize(conn, space, revision, selected_predicate, selected_ids, selected_names):
+            return check(conn, space, revision, (selected_predicate, selected_ids, selected_names))
+
+        rows = read_record_identities(
+            repo.record_database, name_predicate=predicate, entity_ids=ids,
+            labels=names, authorize=authorize, **options,
+        )
+        matches = {}
+        for row in rows[:20]:
+            key = row.identity.entity_id
+            _check_entity(pin, key, row)
+            matches[key] = row
+        if admission._active_head(repo.record_database, bound, principal) != head:
+            raise NativeGraphExplorerError("stale_revision", "The Graph changed. Try your search again.", 409)
+        labels = _navigation_labels(matches)
         return {
             "scope": pin.model_dump(mode="json"),
-            "matches": [
-                {"node_id": hit.entity.entity_id, "label": labels[hit.entity.entity_id]}
-                for hit in hits[:len(subjects)]
-            ],
+            "matches": [{"node_id": key, "label": labels[key]} for key in matches],
         }
     finally:
         _assert_binding(bound, principal, authorize_after_read=True)
