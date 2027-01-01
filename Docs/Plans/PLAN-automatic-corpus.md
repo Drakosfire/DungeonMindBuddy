@@ -797,3 +797,18 @@ removes it from both indexes. No ownership, adjacency or participation
 follows. Deploy the relation reader before appending reviews. Older readers
 cannot decode this journal even after withdrawal. Use a compatible image
 for rollback. See tests/test_corpus_relations.py.
+
+### Shared-passage continuity
+
+The internal corpus_reader.continuity projection takes one authorized active
+role graph, its current passage texts keyed by native evidence ID, and recap
+scope and session numbers. It derives a reversible index from an unresolved
+whole role to an earlier reviewed role in the same campaign, or between two
+World references. Inspect the exact supporting role and passage for every
+match. Recompute from scratch on scope, evidence or decision changes.
+
+This identifies a shared reference for navigation. It does not authorize
+reads, change assignments, resolve ambiguous names conclusively, transfer
+properties between statements or establish the truth of a comparison.
+Only supply passages after checking revision and visibility. The projection
+is not connected to a client or the write journal. See tests/test_corpus_continuity.py.
