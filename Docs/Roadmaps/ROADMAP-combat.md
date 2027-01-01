@@ -401,6 +401,15 @@ coverage claim.
 
 Hold required mixes and replacement clauses.
 
+**H4 to H5 · Conditional hits** · Register `h4-conditional-hit-evidence`.
+Determine which held attacks and parent actions can reuse a size check
+on a hit followed by the existing posture effect. Use Wolf and Stone Giant.
+Freeze the compiler, engine and host for the source audit. Check all
+429 attacks and 181 sequences before extending the shared offer. Require
+the complete consequence, later attacks, standing, one debit and Undo
+before live credit. Keep unrelated riders held.
+
+
 
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
 added table provenance. That audit measures source coverage only. Require
