@@ -276,3 +276,28 @@ def test_same_anchor_occurrence_review_does_not_expand_either_group():
     for identity, links in g.identities.items():
         assert len(links) == 2
         assert g.related_roles(identity, campaign="one") == links
+
+
+def test_inherited_facet_is_bound_to_one_current_published_role():
+    from application_state.ingest.reviewed_facets import active_types
+
+    scope = ("world", "native", 5)
+    a = Occurrence(RoleKey("one", "1", "actor", 0), "world", "c", "fp", "Ari")
+    b = replace(a, key=RoleKey("two", "2", "actor", 0))
+    ends = [Endpoint("c1", "r1", a, ("p",)), Endpoint("c2", "r2", b, ("q",))]
+    ds = [Decision("a", a, "ari", "review"), Decision("b", b, "ari", "review")]
+    graph = project(ends, resolve([a, b], ds))
+    receipt = dict(scope=[*scope, "one", 7], facets=[["r1", "a", "character"]])
+    rows = [("one", 7, receipt, [{"durable_object_id": "r1"}])]
+    assert active_types(scope, graph, rows * 2) == {"r1": "character"}
+    assert not active_types(("world", "native", 6), graph, rows)
+    assert not active_types(scope, graph, [("one", 7, receipt, [])])
+    for anchor in (None, "someone-else", "ari"):
+        updated = Decision("new", a, anchor, "changed", ("a",))
+        revised = project(ends, resolve([a, b], [*ds, updated]))
+        assert not active_types(scope, revised, rows)
+    assert not active_types(scope, graph, [("two", 7, receipt, rows[0][-1])])
+    assert not active_types(scope, graph, [("one", 8, receipt, rows[0][-1])])
+    conflict = dict(receipt, facets=[["r1", "a", "place"]])
+    with pytest.raises(ValueError, match="Conflicting"):
+        active_types(scope, graph, rows + [("one", 7, conflict, rows[0][-1])])

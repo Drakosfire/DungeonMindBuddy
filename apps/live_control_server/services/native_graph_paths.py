@@ -1,6 +1,7 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
 from application_state.ingest.relation_reviews import current_snapshot
+from application_state.ingest.reviewed_facets import current_types
 from application_state.unit_of_work import checked_unit_of_work
 from graph_memory.extraction.corpus_reader.paths import paths, related_pairs
 from graph_memory.extraction.corpus_reader.continuity import (
@@ -66,12 +67,15 @@ def _catalogue(bound, principal, request, stale):
 
 def _roles(binding):
     with checked_unit_of_work() as conn:
-        return current_snapshot(
+        graph, relations = current_snapshot(
             conn,
             world=binding["managed_world_id"],
             native_world=binding["native_world_id"],
             version=binding["binding_version"],
         )
+
+        scope = binding["managed_world_id"], binding["native_world_id"], binding["binding_version"]
+        return graph, relations, current_types(conn, scope, graph)
 
 
 def read_paths(request, principal):
@@ -92,10 +96,14 @@ def read_paths(request, principal):
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
     pin, assertions, record_head = _catalogue(bound, principal, request, stale)
-    graph, relations = _roles(bound)
+    graph, relations, types = _roles(bound)
     subjects = {}
     view = paths(graph, assertions, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
+    for claim in view["claims"]:
+        facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
+        if facets:
+            claim["reviewed_facets"] = facets
     if record_head is not None:
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         _facets(view, subjects, bound, principal, record_head, stale)
