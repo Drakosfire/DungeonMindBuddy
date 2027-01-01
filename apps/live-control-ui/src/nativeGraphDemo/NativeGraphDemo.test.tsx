@@ -2119,6 +2119,21 @@ describe("NativeGraphDemo", () => {
     expect(api.confirmChange).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the exact export separately from a verified current display", async () => {
+    const user = userEvent.setup();
+    const current = { ...graph, graph_sha256: null, display_revision: graph.revision_id };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(current).mockResolvedValueOnce({
+        ...createdGraph, revision_id: "revision-003",
+      }),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await screen.findByRole("button", { name: "Graph tools" });
+    await user.click(graphAction("Export snapshot"));
+    expect(await screen.findByText(/Review the current revision before exporting/)).toBeVisible();
+    expect(api.readGraph).toHaveBeenLastCalledWith(undefined, { exact: true });
+  });
+
   it("checks the canonical revision for export and stops if the graph advanced", async () => {
     const user = userEvent.setup();
     const next = { ...createdGraph, graph_sha256: null };

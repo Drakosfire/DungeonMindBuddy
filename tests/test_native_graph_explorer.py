@@ -2767,8 +2767,9 @@ def test_later_graph_read_retains_its_projection_in_either_completion_order(monk
 
 
 @pytest.mark.parametrize("withdraw_during_revalidation", [False, True])
+@pytest.mark.parametrize("current_display", [False, True])
 def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
-    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation,
+    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation, current_display,
 ):
     from collections import OrderedDict
     from dataclasses import asdict
@@ -2834,14 +2835,38 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     headers = {
         "X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1", "X-Buddy-Graph-Timing": "1",
     }
+    if current_display:
+        headers["X-Buddy-Graph-Current"] = "1"
     body = {"managed_world_id": world, "compact": True}
+
+    def assert_read_path():
+        assert exports.call_count == (0 if current_display else 1)
 
     def open_tab():
         return explorer.client.post(route, json=body, headers=headers)
 
     first = open_tab()
     assert "Withdrawable fixture" in first.text and first.status_code == 200
-    exports.assert_called_once()
+    assert_read_path()
+    if current_display:
+        exact = explorer.client.post(route, json=body, headers={"X-Buddy-Graph-Projection": "1"})
+        assert exact.status_code == 200, exact.text
+        exports.assert_called_once()
+        current_data, exact_data = first.json(), exact.json()
+        assert current_data["schema"] == "dmb_native_graph_current_display_v1"
+        assert exact_data["schema"] == "dmb_native_graph_explorer_compact_v1"
+        assert current_data["graph"].pop("display_revision") == exact_data["graph"]["revision_id"]
+        assert current_data["graph"]["graph_sha256"] is None
+        assert exact_data["graph"]["graph_sha256"]
+        current_data["graph"]["graph_sha256"] = exact_data["graph"]["graph_sha256"]
+        assert current_data["graph"] == exact_data["graph"]
+        exact_client = explorer.client.post(route, json=body, headers={
+            "X-Buddy-Graph-Projection": first.headers["x-buddy-graph-projection"],
+            "X-Buddy-Graph-Revalidation": first.headers["x-buddy-graph-revalidation"],
+            "X-Buddy-Graph-Display": "1",
+        })
+        assert exact_client.status_code == 200
+        assert exact_client.json()["schema"] == "dmb_native_graph_explorer_compact_v1"
     exports.reset_mock()
     same = open_tab()
     assert same.status_code == 200 and same.content == first.content
@@ -2875,7 +2900,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         command = RecordSourceCommand(admission, domain, profile, lambda *_: True)
         command.dispatch(db, command.prepare(db))
 
-    slow_before_source_change = _ConditionalGraph(actor, world, "1")
+    slow_before_source_change = _ConditionalGraph(actor, world, "1", current_display=current_display)
     publish_unrelated_source("unrelated-one")
     after_other_world = open_tab()
     assert after_other_world.status_code == 200 and after_other_world.content == first.content
@@ -2926,10 +2951,10 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         assert rebuilt.status_code == 200 and rebuilt.content == first.content
         assert "verified_head_revalidation" not in rebuilt.headers["server-timing"]
         unavailable.assert_called_once()
-        exports.assert_called_once()
+        assert_read_path()
 
-    slow_full_read = _ConditionalGraph(actor, world, "1")
-    slow_retained_read = _ConditionalGraph(actor, world, "1")
+    slow_full_read = _ConditionalGraph(actor, world, "1", current_display=current_display)
+    slow_retained_read = _ConditionalGraph(actor, world, "1", current_display=current_display)
     slow_retained_read.display_requested = True
     slow_retained_read.offer_retained_projection()
     assert slow_retained_read.retained is not None
@@ -2940,7 +2965,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert appended.status_code == 200, appended.text
     assert appended.json()["graph"]["revision_id"] != first.json()["graph"]["revision_id"]
     assert "Second fixture" in appended.text
-    exports.assert_called_once()
+    assert_read_path()
 
     # A delayed old read must not replace the freshly installed projection.
     earlier_receipt = (
@@ -2981,7 +3006,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert "verified_source_revalidation" not in withdrawn.headers["server-timing"]
     assert withdrawn.json()["graph"]["revision_id"] == appended.json()["graph"]["revision_id"]
     assert "Withdrawable fixture" not in withdrawn.text
-    exports.assert_called_once()
+    assert_read_path()
 
     binding = binding.model_copy(update={"binding_version": binding.binding_version + 1})
     stored = catalog.save_world(_world(world, binding=binding, owner=owner), expected_revision=stored.revision)
@@ -2989,7 +3014,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     rebound = open_tab()
     assert rebound.status_code == 200, rebound.text
     assert rebound.json()["binding_version"] == binding.binding_version
-    exports.assert_called_once()
+    assert_read_path()
 
     catalog.save_world(_world(world, binding=binding, owner=successor), expected_revision=stored.revision)
     exports.reset_mock()
@@ -3000,7 +3025,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     set_principal(successor)
     transferred = open_tab()
     assert transferred.status_code == 200 and "Second fixture" in transferred.text
-    exports.assert_called_once()
+    assert_read_path()
 
 
 def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
