@@ -18,6 +18,8 @@ from . import (
     character_storage,
     live_pool,
     paid_slots,
+    progression,
+    rank_account,
     cast_commit,
 )
 
@@ -127,8 +129,10 @@ def sources(stats, pair=None):
 
 
 def physical(k):
-    # All published slot schedules debit the same native tier on a single-class sheet.
-    return "slot:" + k.split(":")[1] if ":" in k and k.split(":")[1].isdigit() else k
+    try:
+        return rank_account.funding_address(k)
+    except progression._Unsupported as exc:
+        raise _QuoteUnavailable("Check the installed account source.") from exc
 
 
 def rank_context(grants):

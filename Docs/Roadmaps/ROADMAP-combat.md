@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Independent payment](../Reports/REPORT-rank-projection.md#independent-account-ownership)** ·
+Bind paid spells and earlier selection grants to the same account.
+Keep historical tier balances separate. Show the current balance and
+support recovery at later ranks next. Signed-in checks await stable
+roster access.
+
 **[Ordinary class spells](../Reports/REPORT-rank-projection.md#ordinary-class-occurrences)** ·
 Check the accepted occurrence against the local class level on both
 surfaces. Recheck preparation and payment when casting. Verify the

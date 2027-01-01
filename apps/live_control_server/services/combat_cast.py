@@ -250,7 +250,7 @@ def available(pair, sheet, query, context=None, account=None):
                     rows.append(dict(row,state="hold",reason=reason) if reason else dict(row,held=held))
                     continue
             pools = (
-                paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
+                paid_slots.balances(conn, pin, spec["caps"], spec.get("payment_account")) if "caps" in spec else []
             )
             if pools:
                 paid_slots.apply(saved, pin, probe, pools, grant)
@@ -1211,7 +1211,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None)
             raise Conflict("Manage slots separately.")
         rows = []
         if "caps" in spec and not trigger:
-            rows = paid_slots.balances(conn, pin, spec["caps"])
+            rows = paid_slots.balances(conn, pin, spec["caps"], spec.get("payment_account"))
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)

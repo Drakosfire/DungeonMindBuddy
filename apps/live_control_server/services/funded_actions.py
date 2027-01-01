@@ -6,7 +6,7 @@ from pydantic import Field, StrictInt, StrictBool
 from application_state.combat_encounters.placement import Closed
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_actor_snapshot import digest
-from . import attack_worker, character_binding
+from . import attack_worker, character_binding, paid_slots, progression, rank_account
 
 
 class Inputs(Closed):
@@ -92,7 +92,9 @@ def select(stats, pair, job, predicates, spec, selected):
                 or type(prof) is not int
                 or int(read("ProfBonus")) != prof
                 or int(read(ability.upper())) != score
-                or int(read("spellSlotHeader1")) != spec["accounts"][slot]["capacity"]
+                or paid_slots.printed_capacity(
+                    read("spellSlotHeader1"), rank_account.funding_address(slot)
+                ) != spec["accounts"][slot]["capacity"]
             ):
                 continue
             attack = prof + (score - 10) // 2
@@ -105,7 +107,7 @@ def select(stats, pair, job, predicates, spec, selected):
                 dc=8 + attack,
                 accounts=[*predicate["accounts"], slot],
             )
-        except (character_binding.Gap, ValueError, KeyError, TypeError):
+        except (progression._Unsupported, character_binding.Gap, ValueError, KeyError, TypeError):
             continue
     return found
 

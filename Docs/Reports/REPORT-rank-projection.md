@@ -1683,3 +1683,47 @@ payment source. They are Bane (20), Hold Person (18), Blight (14)
 and Hold Monster (12) on the Warlock track. Keep that balance separate
 from the shared tier, including after revision changes and Undo.
 These tests check acceptance only. No spell completion count changes.
+
+## Independent account ownership
+
+[Compiler](https://github.com/Drakosfire/RulesIngestion/pull/544) ·
+[Worker](https://github.com/Drakosfire/RulesEngine/pull/144) ·
+[Installed comparison](https://github.com/Drakosfire/RulesIngestion/pull/545)
+
+The menu comparison missed one payment gap. Level-one Bane already
+had permission. Verify the account even when permission exists.
+The single-class replay now matches 360 free, 1,508 shared and 64
+independent choices. All 5,268 outside the ordinary menu remain
+unavailable. Positive cases assume matching observations. The replay
+does not execute every outcome or qualify mixed funding.
+
+Use the owner and resource as the stable address within a native PC.
+A higher rank can change the tier without creating a fresh balance.
+An old shared tier receipt cannot establish how many independent uses
+are left. Leave that balance unknown until observed or restored.
+Undo still checks the exact latest receipt. The selected grant and
+ordinary spell pathways now read the same independent address.
+
+Run tests/test_class_occurrences.py, tests/test_cast_permissions.py and
+tests/test_funding.py with the installed worker from c9bcc622 and the
+bundle from the same checkout. Compare Hold Person under Druid 3 and
+Warlock 3. Replay the request, reload the receipt, check the recurring
+save and Undo. Check that a prior ordinary tier cannot fund the cast.
+At rank one use an Acolyte with the selected Cleric spells to verify
+the earlier short-rest route reaches this same balance.
+
+The previous option release reached 4bc7786710b5 in deployment
+53083578676. Its successor 06cb32af6ce7 reached production in
+53084107369. Signed-in Players opened in Elderwyld but the roster
+request failed. Readiness subsequently timed out. Keep deployment
+and signed-in verification separate from the local payment checks.
+
+Independent review of 63c17ad6 found an existing balance in the staged
+Sleep path and an existing printed header outside the numeric fixtures.
+Keep its historical `pact` address across all tiers, including selected
+grants. No receipt conversion is needed. A later staged rest invalidates
+a stale spell refund. Accept `2 Pact OO` only on this independent source.
+A missing account artifact must hold payment. The first rest fixture
+accidentally retained server turn evidence. The staged writer rejected
+it correctly. After fixing the fixture, 608 checks passed with one
+private sheet skipped.
