@@ -462,7 +462,7 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
             waiting.clear()
             with pytest.raises(RuntimeError, match="rollback"):
                 with transactions.unit_of_work() as active:
-                    wake_search_after_page_save(active, world_id="test-world")
+                    wake_search_after_page_save(active, world_id="guest-house")
                     raise RuntimeError("rollback")
             with transactions.unit_of_work() as active:
                 wake_search_after_page_save(active, world_id="guest-" + "a" * 32)
@@ -471,8 +471,8 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
             assert sweeps == [1]
 
             with transactions.unit_of_work() as active:
-                wake_search_after_page_save(active, world_id="test-world")
-                wake_search_after_page_save(active, world_id="test-world")
+                wake_search_after_page_save(active, world_id="guest-house")
+                wake_search_after_page_save(active, world_id="guest-house")
                 for _ in range(3):
                     await asyncio.sleep(0)
                 assert sweeps == [1]

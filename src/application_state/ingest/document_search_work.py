@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+import re
 from threading import Lock
 from uuid import UUID
 
@@ -56,7 +57,7 @@ def _notify_document_search_work() -> None:
 
 
 def wake_search_after_page_save(conn, *, world_id: str) -> None:
-    if not world_id.startswith("guest-"):
+    if re.fullmatch(r"guest-[0-9a-f]{32}", world_id) is None:
         after_commit(conn, _notify_document_search_work)
 
 
