@@ -828,3 +828,12 @@ remains a separate pair of role IDs. Keep predicate, standing, modality and
 uncertainty with each claim, including historical links. An event target can
 be an argument of a longer phrase. Rendering the entire predicate matters.
 A reference category describes a statement and cannot type all its subjects.
+
+The owner-only POST /api/live/native-graph-explorer/paths reads these paths
+at the current revision. Supply managed_world_id, native_world_id,
+binding_version and revision_id from the displayed graph. A stale binding
+or revision requires refresh. The reply is private, cannot be cached and
+contains no journal labels. This first API reads reviewed roles only. Empty
+results mean no matching supported roles at the supplied scope. Keep the
+raw graph available on empty and error responses. The graph display cache
+and conversation retrieval have no dependency on this endpoint.

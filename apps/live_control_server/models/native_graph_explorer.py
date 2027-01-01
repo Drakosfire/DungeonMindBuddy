@@ -29,6 +29,12 @@ class NativeGraphExplorerWorldRequest(Closed):
     managed_world_id: ManagedWorldId
 
 
+class NativeGraphPathsRequest(NativeGraphExplorerWorldRequest):
+    native_world_id: NativeWorldId
+    binding_version: Annotated[int, Field(gt=0)]
+    revision_id: RevisionId
+
+
 class NativeGraphExplorerGraphRequest(NativeGraphExplorerWorldRequest):
     compact: bool = False
 
