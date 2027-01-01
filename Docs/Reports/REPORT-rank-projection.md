@@ -2326,3 +2326,62 @@ actor and position independently of that submission token. A transfer
 withheld the reference in both views. That does not establish whether
 the previous bond ended. A correction must leave earlier evidence
 available without silently reusing it as a later fact.
+
+### Recording a dated list
+
+[Reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/10560) ·
+[Writer](https://github.com/Drakosfire/DungeonMindBuddy/pull/10564) ·
+[Shared sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10565)
+
+In Players, choose the campaign and Through session in Filters. Open
+one reviewed copy and check the current list. It starts from the
+last supported report. Confirm the complete set or correct the
+selection first. A qualifying rest offers Record attunement. A verified
+end offers Record end. The comparison itself has no side effects.
+Open the same session to undo its latest standing decision. A later
+standing decision leaves earlier sessions inspectable. Combat can
+check the same copies but has no save controls.
+
+The owner route reconstructs a fresh selection from admitted records
+and rechecks the installed worker. Both views pin the actor, reviewed
+copy, source evidence, campaign and session. An exact retry returns
+the original version. Uncertain delivery asks the GM to reload.
+Undo appends a correction. The first implementation rechecked the
+focused copy only on save. Undo can restore other active copies.
+Check every restored claim under the same lock as the journal append.
+
+Run the managed inventory and owner route tests and the shared UI
+inventory suite. With the installed worker on PATH as buddy-attacks,
+use the disposable App database for
+`test_dated_attunement_save_release_retry_and_undo` in
+`tests/application_state/test_player_inventory_postgres.py`. Verify
+the test ran. Its two characters, conflict, duplicate requests, Undo and
+later sheet revision exercise real storage. The World records are
+fixtures. A separate narrow browser fixture with an in-memory journal
+exercised the Druid and Pearl of Power through start, reload, observed
+death and Undo. Never use that as production-write evidence.
+
+For the release check, use the five control and 253 transfer inputs
+from [the dated replay](https://github.com/Drakosfire/RulesIngestion/pull/564).
+Keep the scenario's reviewed copies, class selections, starting
+active set and session 8. Rebuild Players and placed Combat from
+the same serialized journal after each write. Retry each operation
+unchanged. Check the active list after start, voluntary release
+and Undo. Session 7 excludes the start. Session 9 withholds the
+list after the handoff. The installed worker and both readers agreed
+for four controls and 136 transfers. The other 118 offered no slot
+check. Storage and authorization were substituted for this population
+check. No spell or item status changed.
+
+A saved list is a report at a fictional position. It proves neither
+continued possession nor wear. Bonuses require separate evidence,
+including whether the recorded statistic already includes them.
+
+[Release #10566](https://github.com/Drakosfire/DungeonMindBuddy/pull/10566)
+activated 1322a8a50320 in [run 53130404838](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53130404838).
+Staging and production matched. Readiness returned 200 and signed-out
+identity returned 401. Signed-in Players showed the five-foot light
+and consumption note in the Session 5 read-only view without a bond prompt.
+The linked encounter at revision 328 still requires World placement
+review. Its 27 sheet items remained readable. No party record changed.
+The positive write and correction checks used isolated fixtures only.
