@@ -27,9 +27,12 @@ now supply a positive example for each of the eight original gaps.
 Each reader matched 469 decisions including seven unknowns without
 a qualifying grant. Preserve uncertainty for undocumented spell origins.
 [Replay](https://github.com/Drakosfire/RulesIngestion/pull/564) matched
-700 reconstructed decisions per reader. Next preserve confirmed
-observations through reload and correction. Recheck the copy and
-time on both sheets. Benefits require a separate proof.
+700 reconstructed decisions per reader. [Save and Undo](../Reports/REPORT-rank-projection.md#recording-a-dated-list)
+are live in Players. Combat reads the last supported list at its saved
+position. All 140 positive cases passed in isolation. Next test
+[conditional item contributions](https://github.com/Drakosfire/DungeonOverMind/pull/933)
+with independent evidence for wear and unadjusted statistics.
+No benefit credit yet.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached
