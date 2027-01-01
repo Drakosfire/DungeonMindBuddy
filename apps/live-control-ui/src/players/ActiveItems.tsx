@@ -1,11 +1,12 @@
+import {ItemInterval,type Check} from "./ItemInterval";
 import {useState} from "react";
 import type {Entry} from "./Inventory";
 import {message} from "./api";
 
-export type Selection={view:string; instance:string; active:string[]; complete:boolean};
+export type Selection={view:string; instance:string; active:string[]; complete:boolean; check?:Check};
 export type Capacity={decision:"unverified"}|{
   decision:"already_active"|"available"|"copy_limit"|"total_limit"|"unknown";
-  occupied:number; total:number|null; complete:boolean;
+  occupied:number; total:number|null; complete:boolean; check?:{outcome:string;reason:string};
 };
 type Props={
   view:string; instance:string; items:Entry[]; session:number;
@@ -30,11 +31,21 @@ function report(reply:Capacity){
 function SelectionList({view,instance,items,compare,session}:Props){
   const [active,set]=useState<string[]>([]);
   const [answer,show]=useState("");
+  const [follow,onResult]=useState<{selection:Selection;attuned:boolean}|null>(null);
   const [busy,wait]=useState(false);
   const rows=items.filter(i=>i.reference?.instance&&i.reference.requirement!=="no_header_requirement");
   async function check(complete:boolean){
-    wait(true);show("");
-    try{show(report(await compare({view,instance,active,complete})));}
+    wait(true);show("");onResult(null);
+    try{
+      const selection={view,instance,active,complete};
+      const reply=await compare(selection);
+      show(report(reply));
+      if(reply.decision==="already_active"&&active.includes(instance))
+        onResult({selection,attuned:true});
+      if(reply.decision==="available"&&reply.complete&&complete&&!active.includes(instance)
+        &&reply.total!=null&&reply.total>reply.occupied)
+        onResult({selection,attuned:false});
+    }
     catch(error){show(message(error));}
     finally{wait(false);}
   }
@@ -45,7 +56,7 @@ function SelectionList({view,instance,items,compare,session}:Props){
       const twins=rows.filter(r=>r.name===row.name);
       return <label key={id}>
         <input type="checkbox" disabled={busy} checked={active.includes(id)} onChange={e=>{
-          show("");
+          show("");onResult(null);
           set(e.target.checked?[...active,id]:active.filter(v=>v!==id));
         }}/>
         <span>{row.name}{twins.length>1&&" · "+(twins.indexOf(row)+1)}
@@ -59,6 +70,7 @@ function SelectionList({view,instance,items,compare,session}:Props){
       <button type="button" disabled={busy} onClick={()=>void check(false)}>List incomplete</button>
     </div>
     <small role="status">{busy?"Checking slots…":answer}</small>
+    {follow&&<ItemInterval {...follow} compare={compare}/>}
   </>;
 }
 
