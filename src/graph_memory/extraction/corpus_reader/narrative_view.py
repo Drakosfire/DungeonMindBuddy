@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 import re
 
-from .narrative import Beat, construct
+from .narrative import Beat, construct, passage_series
 
 
 def _row(summary, claim):
@@ -108,12 +108,14 @@ def project_narrative(claims, entries):
                 scene=b.record["scene"],
                 order=b.record["order"],
             )
+        groups = construct(events)
         sessions.append(
             dict(
                 campaign=campaign,
                 session=n,
                 source=sha256(doc.encode()).hexdigest(),
-                segments=construct(events),
+                segments=groups,
+                series=passage_series(groups, positions),
                 positions=positions,
                 links=notes,
             )

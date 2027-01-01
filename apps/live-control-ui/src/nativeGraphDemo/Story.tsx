@@ -132,6 +132,35 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
   if(sourceOrder && current) sections.sort((a,b)=>(current.positions[a.members[0]].line??Infinity)-(current.positions[b.members[0]].line??Infinity));
   const links=current?.links.filter(l=>(matches(current,l.id)&&(!location||current.positions[l.id].scene.toLowerCase().includes(location)))||l.now.some(id=>sections.some(g=>g.members.includes(id))))??[];
   const active=Boolean(person||location||needle);
+  // A changed membership, filter or different ordering invalidates the wrapper only.
+  const parents=new Map((current?.series??[]).map(parent=>[parent.children[0],parent]));
+  function outline(s:Chapter){
+    const result=[];
+    for(let i=0;i<sections.length;i++){
+      const head=sections[i];
+      const parent=parents.get(head.id);
+      if(active || sourceOrder || !parent || !parent.children.every((id,j)=>sections[i+j]?.id===id)){
+        result.push(segment(s,head));
+        continue;
+      }
+      const children=sections.slice(i,i+parent.children.length);
+      i+=children.length-1;
+      const members=children.flatMap(child=>child.members);
+      const preview=children.flatMap(child=>child.highlights).at(-1);
+      result.push(<details className="story-series" key={parent.id} open={members.includes(target)||undefined}>
+        <summary>
+          <span className="story-tag">Related passages</span> <b>{parent.label}</b>
+          <small>{count(members.length,"event")} · {count(children.length,"group")}</small>
+          <span>{unique(children.map(child=>child.activity)).join(" · ")}</span>
+          {preview && <span className="story-preview">{names.get(preview)}</span>}
+        </summary>
+        <small>Consecutive entries share a scene label. Each group keeps its own evidence.</small>
+        {children.map(child=>segment(s,child))}
+      </details>);
+    }
+    return result;
+  }
+  const displayed=current?outline(current):[];
   const index=filtered.indexOf(current);
   return <>
     <div className="story-tools story-filters">
@@ -153,10 +182,10 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
     <div className="story-scroll" key={JSON.stringify([current&&chapterKey(current),person,query,place,target,sourceOrder])}>
       {data.unplaced>0 && <p>{data.unplaced} records could not be placed. See all connections.</p>}
       {!current ? <p>No matching recap. Clear filters or try another name.</p> : <>
-        <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(sections.length,"group")} · {sections.reduce((sum,g)=>sum+g.members.length,0)} events · {count(links.length,"historical link")}</p>
+        <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(displayed.length,"group")} · {count(sections.reduce((sum,g)=>sum+g.members.length,0),"event")} · {count(links.length,"historical link")}</p>
         {edits.status}
         {target && <ul className="story-destination">{claim(target)}</ul>}
-        {sections.map(g=>segment(current,g))}
+        {displayed}
         {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
           <summary>Earlier evidence · {links.length} links</summary>
           <p>Shared passages show context. They do not establish causality or identity.</p>

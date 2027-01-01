@@ -174,3 +174,27 @@ it("keeps alternatives and decisions visible and opens other evidence without ex
   fireEvent.click(screen.getByRole("button",{name:"Inspect evidence ↗"}));
   expect(inspect).toHaveBeenCalledWith("1");
 });
+
+it("wraps only contiguous unchanged passages and exposes the individual scenes on search",async()=>{
+  const {Story}=await import("./Story");
+  const {validNarrative}=await import("./graphPaths");
+  const graph={nodes:["An offer","A counteroffer","They agree"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=graph.nodes.map(({id})=>({id,session:1,kind:"event",roles:[],
+    standing:"reported",predicate:"says",modality:"reported",category:null,uncertainty:null}));
+  const members=claims.map(c=>c.id);
+  const chapter={campaign:"east-c1",session:1,source:"s",links:[],
+    segments:members.map(id=>({id,members:[id],actions:[],activity:"scene",activities:[],highlights:[],reason:"shared passage"})),
+    positions:Object.fromEntries(members.map((id,index)=>[id,{line:index+1,scene:"Hall",order:"",index}]))};
+  const data=(children:string[])=>({sessions:[{...chapter,series:[{id:"series",children,label:"Hall"}]}],unplaced:0});
+  expect(validNarrative(data(["0","2","1"]),claims)).toBe(false);
+  expect(validNarrative(data(["0","1","1"]),claims)).toBe(false);
+  const narrative=data(members);
+  expect(validNarrative(narrative,claims)).toBe(true);
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={vi.fn()}/>);
+  expect(screen.getByText(/1 group · 3 events/)).toBeVisible();
+  fireEvent.click(screen.getByText("Related passages"));
+  expect(screen.getByText(/Consecutive entries/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Find events and participants"),{target:{value:"counteroffer"}});
+  expect(screen.queryByText("Related passages")).toBeNull();
+  expect(screen.getByText(/1 group · 1 event/)).toBeVisible();
+});
