@@ -3150,3 +3150,50 @@ def test_overview_excludes_whole_planned_unverified_and_over_budget(monkeypatch)
     assert core._overview_nomination(access, key, lengths, budget).pin.span_id == "story"
     with pytest.raises(ValueError, match="differs"):
         core._overview_nomination(access, ("id", "r", "other"), lengths, budget)
+
+
+@pytest.mark.parametrize("filtered", ["none", "batch", "batch_and_individual"])
+def test_grouped_overview_preserves_topical_hit_and_rechecks_filtered_miss(monkeypatch, filtered):
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    slots = []
+    for index, ref in enumerate(("miss", "hit")):
+        key = (ref, "rev", "a" * 64)
+        fresh.source_presentation[key] = ("Recap", index + 1, "campaign")
+        source = SimpleNamespace(
+            source_artifact=SimpleNamespace(source_artifact_id=ref),
+            source_revision=SimpleNamespace(source_revision_id="rev", content_sha256=key[2]),
+        )
+        slots.append((index, key, source, (ref,), ()))
+    pin = SimpleNamespace(evidence_ref_id="hit", start_byte=0, end_byte=20,
+                          source_artifact_id="hit", source_revision_id="rev", content_sha256="a" * 64)
+    match = SimpleNamespace(pin=pin, matched_terms=("refresh",))
+    calls = []
+
+    def search(access, refs, terms, *, max_matches):
+        calls.append(tuple(refs))
+        skipped = "miss" in refs and (filtered == "batch_and_individual"
+                                      or filtered == "batch" and len(refs) > 1)
+        return SimpleNamespace(complete=True, scanned_spans=len(refs) - int(skipped),
+                               matches=(match,) if "hit" in refs else ())
+
+    monkeypatch.setattr(core, "search_admitted_native_spans", search)
+    monkeypatch.setattr(core, "is_registered_recap", lambda source: True)
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    monkeypatch.setattr(budget, "allows_pin", lambda p: True)
+    monkeypatch.setattr(budget, "covers_pin", lambda p: False)
+    fallback = object()
+    monkeypatch.setattr(core, "_overview_nomination", lambda *args: fallback)
+    query = {"refresh"}
+    prefetched = core._prefetch_direct_recap_matches(fresh, query, slots)
+    assert set(prefetched) == ({0, 1} if filtered == "none" else set())
+
+    def choose(slot, cached):
+        i, _, source, refs, _ = slot
+        return core._nominate_direct_recap(fresh, source, query, refs, budget=budget,
+            prefetched_matches=cached.get(i), overview_sessions=(1, 2))
+
+    grouped = [choose(slot, prefetched) for slot in slots]
+    assert calls == [("miss", "hit")] + ([] if filtered == "none" else [("miss",), ("hit",)])
+    assert grouped == [choose(slot, {}) for slot in slots]
+    assert grouped[0] is (None if filtered == "batch_and_individual" else fallback)
+    assert grouped[1].pin == pin
