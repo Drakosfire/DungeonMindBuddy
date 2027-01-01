@@ -29,6 +29,7 @@
       "tests/test_character_binding.py",
       "tests/test_player_inventory.py",
       "tests/test_inventory_references.py",
+      "tests/test_earned_recipients.py",
       "tests/test_inventory_binding.py",
       "tests/test_item_actions.py",
       "tests/test_action_economy.py",

@@ -480,3 +480,20 @@ can be declared. The UI cannot establish a second actor's identity.
 Death and sustained separation can still end an observed bond.
 No check writes history, spends a rest, grants benefits or changes
 the attuned list. Use manual tracking for actual changes.
+
+### Positive evidence on restricted items
+
+[The earned comparison](https://github.com/Drakosfire/RulesIngestion/pull/563)
+connects the feature spell and active item selectors to observations.
+Use the existing rank and fixed list reader on demand for a relevant
+selector. Cite one example of the earned feature and its spell.
+Manual revisions can supply an explicit subclass. A PDF reading here
+establishes printed class ranks only. Do not infer a subclass, trait
+or spell origin from a name, spell list, payment route or slot.
+No fixed grant leaves this evidence unresolved.
+
+Only the dated slot check binds another active item. It uses reviewed
+instances selected in the same observation and excludes the focused
+copy. Custody alone cannot qualify. The card names the observed
+support only while it remains selected. Neither check grants an item,
+authorizes spending or establishes a durable bond.

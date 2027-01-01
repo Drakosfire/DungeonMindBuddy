@@ -1,3 +1,4 @@
+import {qualification,type Witness} from "./ItemReference";
 import {ItemInterval,type Check} from "./ItemInterval";
 import {useState} from "react";
 import type {Entry} from "./Inventory";
@@ -6,7 +7,7 @@ import {message} from "./api";
 export type Selection={view:string; instance:string; active:string[]; complete:boolean; check?:Check};
 export type Capacity={decision:"unverified"}|{
   decision:"already_active"|"available"|"copy_limit"|"total_limit"|"unknown";
-  occupied:number; total:number|null; complete:boolean; check?:{outcome:string;reason:string};
+  occupied:number; total:number|null; complete:boolean; witness?:Witness; check?:{outcome:string;reason:string};
 };
 type Props={
   view:string; instance:string; items:Entry[]; session:number;
@@ -39,7 +40,9 @@ function SelectionList({view,instance,items,compare,session}:Props){
     try{
       const selection={view,instance,active,complete};
       const reply=await compare(selection);
-      show(report(reply));
+      const bond=reply.decision!=="unverified"&&reply.witness&&"bond" in reply.witness
+        ?qualification(reply.witness):"";
+      show([report(reply),bond].filter(Boolean).join(" "));
       if(reply.decision==="already_active"&&active.includes(instance))
         onResult({selection,attuned:true});
       if(reply.decision==="available"&&reply.complete&&complete&&!active.includes(instance)
