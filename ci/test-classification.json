@@ -779,6 +779,7 @@
       "tests/test_ownership_ci_partition.py",
       "tests/test_release_checkout.py",
       "tests/test_response_prompt.py",
+      "tests/test_world_direction_prompt.py",
       "tests/test_revision_discovery.py",
       "tests/test_rules_pilot_mechanics.py",
       "tests/test_rules_pilot_review.py",

@@ -11,6 +11,22 @@ contents at intake or require a ready editor for ordinary chat. Verify the
 [hosted path](../Reports/REPORT-conversation-slice-eight.md#production-verification)
 separately because local operator experiments bypass this transport.
 
+## World Creative Direction composition
+
+Buddy uses Pi Agent Core through the [World worker](../../apps/pi-worker/main.ts).
+Its host prepares the actual provider request. Pi’s coding-agent
+[system prompt hook](https://pi.dev/changelog/releases/0.39.0) operates in a
+different host. Keep the [response composer](../../src/application_state/agent_conversation/response_prompt.py)
+as the sole owner of ordered response instructions. The voice component contains
+identity and collaboration guidance. Preserve the current GM request in the
+user input. Apply a saved preference only after the caller has determined
+creative scope and authorized the exact World and revision. Keep its identifiers
+in private provenance. Empty and absent directions preserve the default prompt.
+
+The composer alone has no effect on a Send. The integration must bind the
+saved revision and verify the final request. A preference grants no access,
+authorizes no action and supplies no campaign evidence.
+
 ## Follow a turn
 
 1. Start with Buddy's [Agent runtime port](../../apps/live_control_server/services/agent_runtime.py),
