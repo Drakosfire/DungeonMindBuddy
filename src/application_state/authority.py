@@ -276,9 +276,17 @@ def _fingerprint_table(
         domain == table == "mechanics_revision.purge"
         and _revision_from_connection(conn) == "20261218_0257"
     )
+    # The 0308 migration adds this default to every existing document.
+    # Compare complete rows on both sides, including the stored flag on 0308.
+    project_direction = (
+        domain == table == "content.work_object"
+        and _revision_from_connection(conn) == "20261230_0307"
+    )
     with conn.cursor(name="app_state_fingerprint", row_factory=dict_row) as cursor:
         cursor.execute(f"SELECT * FROM {table} ORDER BY {order_by}")  # noqa: S608
         for row in cursor:
+            if project_direction:
+                row = {"direction_enabled": False, **row}
             if project_receipt:
                 row = {"world_operation_id": None, "provider_confirmed": False,
                        "files_removed": False, **row}

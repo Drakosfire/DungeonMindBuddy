@@ -463,3 +463,54 @@ def test_release_fingerprint_preserves_statblock_receipt_across_world_upgrade(
         assert digest(row) == after.digest
         for key in row:
             assert digest({**row, key: "changed"}) != after.digest
+
+
+def test_existing_document_fingerprint_across_direction_upgrade(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    import hashlib
+
+    import psycopg
+    from alembic import command
+    from psycopg.rows import dict_row
+
+    from application_state.cli import alembic_config
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from tests.application_state.conftest import empty_app_state
+
+    def fingerprint(conn):
+        return authority._fingerprint_table(
+            conn, "content.work_object", "content.work_object", "work_object_id"
+        )
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(alembic_config(), "20261230_0307")
+        with psycopg.connect(dsn) as conn:
+            conn.execute("""
+                INSERT INTO content.work_object
+                    (work_object_id, kind, world_id, title, status, object_revision,
+                     created_at, updated_at)
+                VALUES (gen_random_uuid(), 'plan', 'test-world', 'Existing plan',
+                        'active', 1, now(), now())
+            """)
+            before = fingerprint(conn)
+
+        command.upgrade(alembic_config(), "20270101_0308")
+        with psycopg.connect(dsn) as conn:
+            after = fingerprint(conn)
+            with conn.cursor(row_factory=dict_row) as cursor:
+                row = cursor.execute("SELECT * FROM content.work_object").fetchone()
+            assert row["direction_enabled"] is False
+            assert before.row_count == 1 and before == after
+            raw = (authority._canonical_row(row) + "\n").encode()
+            assert after.digest == hashlib.sha256(raw).hexdigest()
+            conn.execute("UPDATE content.work_object SET title = 'Changed'")
+            assert fingerprint(conn) != before
+            conn.execute("""
+                UPDATE content.work_object
+                SET kind = 'creative_direction', title = 'Creative Direction'
+            """)
+            off = fingerprint(conn)
+            conn.execute("UPDATE content.work_object SET direction_enabled = true")
+            assert fingerprint(conn) != off
