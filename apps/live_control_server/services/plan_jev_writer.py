@@ -836,7 +836,9 @@ class PlanJevWriter:
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
             from .world_experiment import writer_prompt
             prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
-            if receipt.work_context.surface_id == "world":
+            # A first answer can choose a source instead of writing prose.
+            # Only a writer with no remaining tool choice may see the preference.
+            if receipt.work_context.surface_id == "world" and not self._first_offer:
                 from application_state.agent_conversation.direction_binding import bind
                 prompt, self.creative_direction = bind(prompt, adapter, execution, self._resumed_writer)
             self.instructions = prompt.instructions

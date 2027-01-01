@@ -145,7 +145,14 @@ local text for recovery. A restore names a revision of this same document.
 For a World GM with saved-context access, the shared World answer writer
 uses the admitted Imagine, Decide, Make or Change domain to look up the
 enabled preference. There is no retrieval step or model vote for this lookup.
-Remember, Understand and Run omit it. The creator's prose is a quoted final
+Remember, Understand and Run omit it. A writer offered a tool such as
+`read_source` also omits the preference. If it answers immediately, that reply
+uses the default voice. If it reads, the subsequent creative writer with no
+tools receives the preference. No extra call is made for style. Verify each
+request independently in the trace. Drain any previously marked tool-capable
+authorizations on their original version before switching.
+
+The creator's prose is a quoted final
 instruction component. The user message remains the immediate request.
 
 Authorization checks the current document, revision and final instruction

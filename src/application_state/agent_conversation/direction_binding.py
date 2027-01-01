@@ -76,5 +76,8 @@ def verify(conn, world, execution, pin, prepared, *, replay):
     if not direction or (pin.document_id, pin.revision_id) != (direction.document_id, direction.revision_id):
         raise ApplicationStateConflictError("Creative Direction changed before authorization")
     suffix = ResponsePrompt(()).with_creative_direction(world_id=world, direction=direction).instructions
-    if not json.loads(prepared)["instructions"].endswith("\n\n" + suffix):
+    packet = json.loads(prepared)
+    if packet.get("tools"):
+        raise ApplicationStateConflictError("Creative Direction cannot guide tool selection")
+    if not packet["instructions"].endswith("\n\n" + suffix):
         raise ApplicationStateConflictError("Creative Direction missing from prepared instructions")

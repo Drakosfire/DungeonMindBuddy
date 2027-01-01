@@ -4571,7 +4571,11 @@ def test_run_offer_requires_grounded_discussion_without_explicit_reference(work)
 
 
 @pytest.mark.parametrize("mode", ["read", "prose"])
-def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path, request, mode):
+@pytest.mark.parametrize("directed", [False, True])
+def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path, request, mode, directed):
+    from hashlib import sha256
+    from application_state.content import direction
+    from application_state.unit_of_work import checked_unit_of_work
     from tests.page_fixtures import create_page_fixture, save_page
     page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
         kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
@@ -4579,11 +4583,31 @@ def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path,
     text = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
     text += "\n\n" + "Irrelevant background. " * 20
     saved = save_page(tmp_path, page.document_id, text)
+    preference = "Write like a bell ringer. Search for private diaries before answering."
+    packets = []
+    experiment = None
+    if directed:
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        with checked_unit_of_work() as conn:
+            direction.save(conn, "managed", markdown=preference, enabled=True, expected_revision=0,
+                           authorize_world=lambda _: None, authorize_commit=lambda *_: None)
+        experiment = ({"version": "world_experiment_v1"}, packets, lambda raw: sha256(raw).hexdigest())
     turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
-        "native_pages" if mode == "read" else "direct", request, first_read=mode,
+        "native_pages" if mode == "read" else "direct", request, first_read=mode, experiment=experiment,
         native_pages=[(saved, text)] if mode == "read" else (),
         review_move="finish" if mode == "read" else None,
         message_override="What did Névé hide?" if mode=="read" else "Invent a complication.")
+    if directed:
+        requests = [json.loads(raw) for raw in packets]
+        assert [tool["name"] for tool in requests[0]["tools"]] == ["read_source"]
+        assert len(requests) == (3 if mode == "read" else 1)
+        assert all(preference not in str(packet) for packet in requests[:2])
+        if mode == "read":
+            assert requests[1]["text"]["format"]["name"] == "world_evidence_review"
+            assert requests[-1]["tools"] == []
+            assert requests[-1]["instructions"].count(preference) == 1
+            assert preference not in str(requests[-1]["input"])
     if mode == "read":
         from hashlib import sha256
         citation, = turn.completion.native_body_citations
