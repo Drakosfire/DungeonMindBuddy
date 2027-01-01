@@ -2117,3 +2117,92 @@ check all 140 requirements after the controls, exercise a nonstandard
 limit, and preserve all 118 unspecified headings. Show the result on
 demand, with no extra worker calls during preload. No writes, inferred
 intervals, active grants or item completion credit in this comparison.
+
+### Observed active copies
+
+[RulesIngestion #561](https://github.com/Drakosfire/RulesIngestion/pull/561)
+compared the same actor and reviewed copies through Players and Combat.
+Use the catalog's source_family column for this population. Ten of
+258 item headings also serve as action or trait evidence. Filtering
+on kind alone would miss them. The 119 unconditional and 21 restricted
+requirements produced 1,680 paired comparisons. Both runs rejected
+2,240 stale or invalid submissions each. All 118 headings without a
+requirement stayed outside this control. All 174 prior programs and
+25,080 progression checks held. No new complete item.
+
+[Server #10539](https://github.com/Drakosfire/DungeonMindBuddy/pull/10539)
+and [card #10540](https://github.com/Drakosfire/DungeonMindBuddy/pull/10540)
+share the authorized dated read. In Players select the campaign and
+session. In Combat use a placed encounter. Open a reviewed individual
+item and choose Check attunement slots. Closing the check or changing
+the session discards the selection, even with a request in flight.
+No active set or item benefit is saved.
+
+With synthetic World custody at session 8, the rendered inventory sent
+selections to Buddy's comparison code and the actual Rust worker using
+the serving bundle. None attuned showed 0 of 3. List incomplete left
+capacity unresolved. Selecting another Amulet of Health reached the
+copy limit. The fixture supplied the inventory and transport. The
+worker decided each result. The disposable placement test used main
+because the serving branch predates its database launcher. Both the
+service and the placement test matched byte for byte.
+
+[Serving #10541](https://github.com/Drakosfire/DungeonMindBuddy/pull/10541)
+activated 84beb4da9ea5 in [run 53118896176](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53118896176).
+Readiness returned 200 and signed-out access 401. Signed-in Players
+retained the dated custom item's light, consumption note and citation
+without displaying an attunement control. An unplaced disposable
+encounter correctly requested a position. No eligible reviewed item
+was exercised in production. The positive checks above used fixtures.
+
+### Placement review after a binding change
+
+A live pinned encounter still showed the expected campaign and session.
+Reopening the sheet and retrying both failed before item comparison.
+A read-only comparison established a matching native World and a
+different binding version. The saved position had a location, no event
+and the expected earlier cutoff. This is not an equipment load failure.
+A revision check prevents an older authorization from silently carrying
+forward. The full placement picker also failed to load on that visit.
+
+[Main #10543](https://github.com/Drakosfire/DungeonMindBuddy/pull/10543)
+and [serving #10545](https://github.com/Drakosfire/DungeonMindBuddy/pull/10545)
+use fresh, owner-authorized evidence on each review and submission.
+Select all campaign, location and event classifications, then all their
+names, competing classifications and timeline links. Recheck access,
+source generation and revision. Keep the existing resolver. Test
+changed support, duplicate edges, ambiguous locations, failed reads
+and the absence of any write after a projection error. A saved
+placement still requires explicit review. Retry cannot renew it.
+
+[Run 53121046411](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53121046411)
+activated ff70c1de47c8. Readiness returned 200 and signed-out access 401.
+Signed-in review loaded the saved campaign, session, within-session
+precision, location and earlier cutoff. Two similarly named locations
+were distinct choices. After cancellation the sheet showed the new
+placement guidance, kept printed gear visible and withheld World items.
+No live placement or resource changed. This verifies the review path.
+Restored custody after a live save remains unverified.
+
+### Focused intervals from reviewed inventory
+
+[RulesIngestion #562](https://github.com/Drakosfire/RulesIngestion/pull/562)
+connected the observed copy set to the existing lifecycle port.
+The worker, compiler and Buddy stayed frozen. Two process orders
+agreed on 2,100 paired decisions. Both readers used synthetic
+custody and a manual class witness. Of 140 requirements, 132
+supported starting, retaining and releasing a bond with the
+corresponding observations. Seven require evidence that a spell
+comes from a feature or trait. One requires a species or a bond
+with another item. All 140 still admitted mandatory endings for
+death, confirmed replacement and sustained separation. A missing
+positive qualification cannot establish its loss.
+
+Next project the worker's decision at the same position on the
+shared card. Separate a focused rest from routine resource recovery.
+Only an explicit observation can establish activity, interruptions,
+contact, competing focus and prior identification. A voluntary release
+also needs evidence about any block. Do not assume continuous distance
+from endpoints. Preserve unknown outcomes, cancellation and exact
+identities. Do not infer a saved activation, grant a benefit, spend
+a resource or mark a completed item from an advisory decision.

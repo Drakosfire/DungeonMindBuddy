@@ -17,10 +17,13 @@ verified historical custody in synthetic scenarios. The
 [passed signed-in search](../Reports/REPORT-rank-projection.md#signed-in-item-references).
 Both readers agreed on all 258 synthetic handoffs. The
 [live prerequisite check](../Reports/REPORT-rank-projection.md#signed-in-prerequisite-check)
-kept a draft class unverified. Next compare
-[observed active copies](../Reports/REPORT-rank-projection.md#goal-for-active-item-observations)
-at one fictional position. Keep focused intervals, actual activation
-and benefits separate.
+kept a draft class unverified. [Observed active copies](../Reports/REPORT-rank-projection.md#observed-active-copies)
+are compared on demand at one dated position. A changed World binding
+requires [placement review](../Reports/REPORT-rank-projection.md#placement-review-after-a-binding-change).
+Next project the [focused interval decision](../Reports/REPORT-rank-projection.md#focused-intervals-from-reviewed-inventory)
+on both sheets. Printed membership supported 132 of 140 starts in
+fixtures. Preserve eight unresolved prerequisites. Actual activation
+and benefits remain separate.
 
 **[Sheet revision save](../Reports/REPORT-rank-projection.md#current-character-on-save)** ·
 The scoped character check is live. The disposable Cleric reached
