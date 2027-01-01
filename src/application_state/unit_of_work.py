@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+import logging
 
 import psycopg
 
@@ -11,14 +13,35 @@ from application_state.cli import assert_connection_at_head
 from application_state.engine import connect
 
 
+_LOG = logging.getLogger(__name__)
+_after_commit: ContextVar[tuple[psycopg.Connection, dict[Callable[[], None], None]] | None] = ContextVar(
+    "application_state_after_commit", default=None,
+)
+
+
+def after_commit(conn: psycopg.Connection, callback: Callable[[], None]) -> None:
+    """Register a best-effort hint for this managed transaction only."""
+    owner = _after_commit.get()
+    if owner is not None and owner[0] is conn:
+        owner[1][callback] = None
+
+
 @contextmanager
 def unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
     conn = connect(dsn)
+    callbacks: dict[Callable[[], None], None] = {}
+    token = _after_commit.set((conn, callbacks))
     try:
         with conn.transaction():
             yield conn
     finally:
+        _after_commit.reset(token)
         conn.close()
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception as exc:
+            _LOG.warning("Post-commit hint failed (%s)", type(exc).__name__)
 
 
 @contextmanager

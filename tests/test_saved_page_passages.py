@@ -429,6 +429,62 @@ def test_background_search_continues_past_failure_and_stops(tmp_path, monkeypatc
     assert calls[:4] == [1, 2, 3, 1]
 
 
+def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
+    import asyncio
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from application_state import unit_of_work as transactions
+    from application_state.ingest.document_search_work import wake_search_after_page_save
+    from apps.live_control_server.services import page_search_backfill as search
+
+    conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
+    monkeypatch.setattr(transactions, "connect", lambda _: conn)
+
+    async def run():
+        waiting = asyncio.Event()
+        stop = asyncio.Event()
+        sweeps = []
+        wait = search._wait_for_next_sweep
+
+        async def observe_wait(*args):
+            waiting.set()
+            await wait(*args)
+
+        def sweep(*args):
+            sweeps.append(len(sweeps) + 1)
+
+        monkeypatch.setattr(search, "_wait_for_next_sweep", observe_wait)
+        monkeypatch.setattr(search, "_sweep", sweep)
+        worker = asyncio.create_task(search.reconcile_page_search_until_stopped(tmp_path, stop))
+        try:
+            await waiting.wait()
+            waiting.clear()
+            with pytest.raises(RuntimeError, match="rollback"):
+                with transactions.unit_of_work() as active:
+                    wake_search_after_page_save(active, world_id="test-world")
+                    raise RuntimeError("rollback")
+            with transactions.unit_of_work() as active:
+                wake_search_after_page_save(active, world_id="guest-" + "a" * 32)
+            for _ in range(3):
+                await asyncio.sleep(0)
+            assert sweeps == [1]
+
+            with transactions.unit_of_work() as active:
+                wake_search_after_page_save(active, world_id="test-world")
+                wake_search_after_page_save(active, world_id="test-world")
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                assert sweeps == [1]
+            await waiting.wait()
+            assert sweeps == [1, 2]
+        finally:
+            stop.set()
+            await worker
+
+    asyncio.run(asyncio.wait_for(run(), timeout=5))
+
+
 def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from fastapi import HTTPException
@@ -585,15 +641,28 @@ def test_page_catalog_waits_for_publication(tmp_path, monkeypatch, application_s
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
     world, page = _committed_source(tmp_path, provisioned=True)
-    _, recap = _committed_source(tmp_path, world=world, provisioned=True, markdown="Arrival.\n\nDeparture.")
-    pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
-                      title="Arrival", recap_session=2, recap_campaign_id="river-campaign")
+    from application_state.ingest.document_search_work import pending_document_search_work, watch_document_search_work
+    from tests.page_fixtures import save_page
+    notifications = []
+
+    def wake():
+        notifications.append(tuple(pending_document_search_work(world_id=world.world_id)))
+
+    with watch_document_search_work(wake):
+        _, recap = _committed_source(tmp_path, world=world, provisioned=True, markdown="Arrival.\n\nDeparture.")
+        recap = pages.update_page(recap.document_id, world_id=world.world_id, expected_revision=recap.revision,
+                                  title="Arrival", recap_session=2, recap_campaign_id="river-campaign")
+        save_page(tmp_path, str(recap.page.work_object_id), "Arrival.\n\nSafe passage.\n\nDeparture.")
+        page = save_page(tmp_path, page.document_id, "The ferry arrived.\n\nThe gate opened.")
+    assert [len(rows) for rows in notifications] == [2, 2, 2, 2]
+    for rows in notifications[1:3]:
+        assert any(row.recap_session == 2 and row.recap_campaign_id == "river-campaign" for row in rows)
+    assert notifications[-1] == tuple(pending_document_search_work(world_id=world.world_id))
     principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
 
     def titles():
         return catalog.current_titles(tmp_path, world.world_id, principal, lambda w: None)
 
-    from application_state.ingest.document_search_work import pending_document_search_work
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
 
     def publish_pending():
