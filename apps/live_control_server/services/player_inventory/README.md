@@ -497,3 +497,28 @@ instances selected in the same observation and excludes the focused
 copy. Custody alone cannot qualify. The card names the observed
 support only while it remains selected. Neither check grants an item,
 authorizes spending or establishes a durable bond.
+
+### Reading dated attunement observations
+
+Install this reader before a writer can add bond_event rows to
+player_inventory_observation. Roll back a future writer only to an
+image that understands those rows. No row of this kind is a change
+to custody, quantity, description or equipment. It advances the same
+inventory version and must never mask another character's custody
+claim. The journal still belongs to one World binding, PC and campaign.
+
+The event records a complete list reported by the GM before a check
+and the worker's start or end result. The recorded list after the
+check is evidence at the stated session. It is never authority for a
+benefit or a future operation. Keep the original submission for audit.
+Validate the actor and review pins independently of the original
+view token. An undo refers to the latest decision at that same time.
+A changed item or sheet, an unordered boundary or a broken chain
+requires review. Never substitute a different copy by name.
+
+Players uses the end of the selected session. Combat uses its own
+placed boundary. A start excludes the session's later observations.
+An unordered encounter in that session cannot use the new list.
+Earlier campaigns may contribute custody evidence only. Keep the
+attunement history local to the campaign. No additional worker call
+is needed on sheet preload.

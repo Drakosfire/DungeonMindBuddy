@@ -358,7 +358,7 @@ def project_facts(evidence, pc, campaign, through, sheet, reviews):
     """Project the same authorized identity and custody evidence once per cutoff."""
     from .stock import subtract
     history_rows=reviews
-    reviews=[r for r in reviews if not r.get("stock_event")]
+    reviews=[r for r in reviews if not r.get("stock_event") and "bond_event" not in r]
     if sheet is not None and sheet.pc_id != pc:
         raise ValueError("Mismatched player sheet")
     valid, pc_witness, graph = evidence

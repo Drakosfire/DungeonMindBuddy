@@ -7,7 +7,7 @@ from application_state import player_inventory as db, player_sheets as sheets
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
 from apps.live_control_server.services import native_graph_inspection as inspection
 from .capabilities import options
-from . import active_items, references
+from . import active_items, bond_history, references
 from .projection import Observation, LINKS, SAME_CHARACTER, campaign_of, active, facts, project_facts
 
 
@@ -128,7 +128,7 @@ def read(
             raise HTTPException(409, "Item unavailable. Reload inventory.")
         if any(
             r["observation"]["session"] > correction.observation.session
-            for r in reviews if r["key"]==key
+            for r in reviews if "bond_event" not in r and r["key"]==key
         ):
             raise HTTPException(422, "Use the latest GM session or later.")
         if any(
@@ -170,4 +170,5 @@ def read(
         definitions=options(),
         can_review=valid and through is None,
         **comparison,
+        **bond_history.recorded(scope, version, sheet, items, reviews, campaign, through),
     )
