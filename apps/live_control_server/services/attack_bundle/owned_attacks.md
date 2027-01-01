@@ -34,17 +34,29 @@ and stores the ordered impacts together. Defenses for a repeated
 target must agree. The existing receipt supports up to seven impacts.
 Resolve anything beyond this limit manually.
 
+## Conditional hits
+
+The installed roster includes 18 additional attacks, 283 individual
+profiles and 62 combinations in total. A hit on an eligible, nonimmune
+target grants Prone independently of damage taken. Bind the source
+action to the standard effect on the recipient. The effect changes
+later rolls, movement and standing until removed. An attacker does
+not suffer the condition it caused. Life transitions own the markers
+at zero HP. Creature properties come from 246 verified headers.
+Preserve both printed sizes where present. Ask for an unbound
+target's size and immunity, and proximity only when it affects a roll.
+
 ## Reproduction
 
-- Rebuild the reviewed roster from RulesIngestion #592 and compare its
-  SHA-256 to the bundle field in choice_roster/summary.json. Run
-  choice_roster.verify_install with RulesEngine #157 (ad2e9a79).
+- Rebuild the reviewed roster from RulesIngestion #599 and compare its
+  SHA-256 to the bundle field in roster_target_facts/summary.json. Run
+  roster_target_facts.verify_install with RulesEngine #159 (c67cc46a).
   The installed release and checksum belong to the reviewed image.
   Never load a client-provided directory.
 - Set BUDDY_ATTACK_WORKER to the resulting attacks binary and run
-  tests/test_creature_actions.py. The 169 original and 96 additional
-  attacks cover all 277 delivery modes across 234 definitions. 48 uniform and 14 free combinations share these children.
-- Run the saved roster test in tests/test_live_combat_encounters.py
+  tests/test_creature_actions.py and tests/test_creature_posture.py. The 169 original and 96 additional
+  attacks cover the earlier 277 delivery modes. Test all 4,428 conditional pairs across 246 definitions. 48 uniform and 14 free combinations share these children.
+- Run the saved roster and conditional hit tests in tests/test_live_combat_encounters.py
   through app-db. It uses a worker double for a single
   attack and the installed worker for repeated attacks. Check authenticated
   storage, stale submissions, retries, reopen and Undo.

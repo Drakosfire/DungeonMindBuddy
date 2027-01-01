@@ -177,3 +177,26 @@ def test_every_conditional_profile_across_entire_roster():
                 assert len(after.draft.expenditures) == 1
                 count += 1
     assert count == 18 * 246
+
+
+@pytest.mark.parametrize("team", ["pc", "enemy"])
+def test_zero_hp_replaces_managed_posture_and_undo_restores_it_once(team):
+    saved, x = setup(recipient=None)
+    saved.draft.entities[1].team = team
+    x = x.model_copy(update=dict(property_value="Medium", immune=False))
+    after = perform(saved, x)
+    after.draft.entities[1].hp = 1
+    after.draft.expenditures = []
+    down = after.draft.effects.active[0]
+    attack = x.model_copy(update=dict(cast=uuid4(), revision=2))
+    attack = answer(attack, c.resolve(after, attack, None), [18, 18])
+    attack = answer(attack, c.resolve(after, attack, None), "average")
+    updated = c.resolve(after, attack, None)
+    target = updated.entities[1]
+    assert target.hp == 0 and target.defeated == (team == "enemy")
+    assert target.conditions == (["Unconscious", "Prone"] if team == "pc" else [])
+    assert not updated.effects.active
+    back = c.cast_commit.undo(
+        after.model_copy(update=dict(revision=3, draft=updated)), attack.cast
+    )
+    assert back.effects.active == [down] and back.entities == after.draft.entities
