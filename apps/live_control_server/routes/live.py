@@ -16,6 +16,11 @@ from apps.live_control_server.config import (
     repo_root,
     session_dir,
 )
+from apps.live_control_server.services.workspace_document_registry import (
+    WorkspaceDocumentRegistryError,
+    WorkspaceDocumentSnapshot,
+    get_workspace_document_snapshot,
+)
 from apps.live_control_server.services.world_container_registry import (
     WorldContainerRegistryError,
     get_world_container,
@@ -745,6 +750,49 @@ def post_tiptap_markdown_write_prepare(
     return response.model_dump(mode="json")
 
 
+def _read_back_committed_page(
+    request: Request, receipt: TiptapMarkdownWriteCommitResponse,
+) -> WorkspaceDocumentSnapshot | None:
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        require_hosted_build_page_world,
+    )
+
+    world_id = receipt.committed_record.world_id
+    if (
+        not receipt.writer_ok or not world_id
+        or receipt.committed_record.kind != "worldbuilding_source"
+        or not receipt.committed_record.require_processing_intent
+    ):
+        return None
+    try:
+        snapshot = get_workspace_document_snapshot(repo_root(), receipt.document_id)
+        if (
+            not isinstance(snapshot, WorkspaceDocumentSnapshot)
+            or snapshot.record.world_id != world_id
+            or snapshot.record.kind != "worldbuilding_source"
+            or snapshot.record.document_id != receipt.document_id
+            or not snapshot.record.require_processing_intent
+            or snapshot.record.status != "active"
+            or snapshot.record.content_status != "committed"
+            or snapshot.record.revision != receipt.committed_revision
+            or snapshot.loaded_revision != receipt.committed_revision
+            or snapshot.content_sha256 != receipt.normalized_content_sha256
+            or snapshot.committed_content_sha256 != receipt.normalized_content_sha256
+            or snapshot.page_presentation_sha256 != receipt.page_presentation_sha256
+            or snapshot.layout_writer_profile != receipt.layout_writer_profile
+            or snapshot.file_fingerprint != receipt.file_fingerprint
+        ):
+            return None
+        if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+            require_hosted_build_page_world(request, world_id)
+    except (WorkspaceDocumentRegistryError, HTTPException):
+        # The commit has succeeded. Let the ordinary snapshot request report
+        # the current authorization or read failure to clients.
+        return None
+    return snapshot
+
+
 @router.post(
     "/tiptap/markdown-write/commit",
     response_model=TiptapMarkdownWriteCommitResponse,
@@ -782,6 +830,8 @@ def post_tiptap_markdown_write_commit(
             _require_markdown_media_world(request, world_id, body.world_id)
     except TiptapMarkdownWriteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if request.headers.get("X-Buddy-Verify-Page-Save") == "1":
+        response.verified_page_snapshot = _read_back_committed_page(request, response)
     return response.model_dump(mode="json")
 
 
