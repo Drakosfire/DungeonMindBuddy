@@ -85,7 +85,13 @@ def check(request, scope, version):
         raise HTTPException(409, "World changed. Reopen Players.")
 
 
-def catalog(scope, version, principal):
+def catalog(scope, version, principal, for_display=False):
+    if for_display:
+        from apps.live_control_server.services.player_inventory.display import editor_catalog
+
+        choices = editor_catalog(scope, version, principal)
+        if choices is not None:
+            return choices
     envelope = graph.graph(
         NativeGraphExplorerGraphRequest(managed_world_id=scope.world_id), principal
     )
@@ -122,7 +128,7 @@ def roster(
         if view == "sheets" and (sheets or pc_id is not None):
             return dict(native_world_id=scope.native_world_id, binding_version=version,
                         graph_revision=None, can_create=None, characters=[], sheets=sheets)
-        return {**catalog(scope, version, principal), "sheets": sheets}
+        return {**catalog(scope, version, principal, True), "sheets": sheets}
 
 
 class ClassRanks(store.Record):

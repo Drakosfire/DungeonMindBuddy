@@ -8,6 +8,12 @@ and check each offered account against the printed sheet and class split.
 Check equal tiers separately. Keep the live restriction until selection,
 charge, retry and Undo carry the account through Combat.
 
+**Editor roster** · The signed-in Elderwyld sheet opened but the full
+catalog request on Edit sheet failed twice. Read only admitted character
+names and competing classifications at a pinned World revision. Keep
+write checks intact. Verify the unsaved two-class editor before resuming
+the queued character releases.
+
 **[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
 Keep independent uses and their rest clocks at the source class level
 when another class is present. Verify both sheet surfaces and Undo.
