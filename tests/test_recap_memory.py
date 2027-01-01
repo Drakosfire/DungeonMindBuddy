@@ -19,9 +19,11 @@ def test_same_number_other_campaign_and_missing_provenance():
         (5, "v1", "current"): ("Session 2", 5, "north"),
         (7, "v1", "current"): ("Revoked", 1, "north"),
     }
-    assert lens.source_pairs(rows, presentation) == {(0, "v1")}
+    allowed, unplaced = lens.source_pairs(rows, presentation)
+    assert allowed == {(0, "v1")}
+    assert unplaced == {(3, "v1"), (4, "v1"), (6, "v1")}
     inclusive = RecapMemory(campaign_id="north", boundary="through", session=4)
-    assert inclusive.source_pairs(rows, presentation) == {(0, "v1"), (1, "v1")}
+    assert inclusive.source_pairs(rows, presentation)[0] == {(0, "v1"), (1, "v1")}
 
 
 @pytest.mark.parametrize("change", [
@@ -31,3 +33,10 @@ def test_same_number_other_campaign_and_missing_provenance():
 def test_reject_invalid_lens(change):
     with pytest.raises(ValueError):
         RecapMemory.model_validate(dict(campaign_id="north", boundary="before", session=4) | change)
+
+
+@pytest.mark.parametrize("handle", ["completed-session:1", "sheet:1", "native-corpus-search:wrong"])
+def test_otherwise_available_offers_cannot_cross_the_lens(handle):
+    lens = RecapMemory(campaign_id="north", boundary="before", session=4)
+    with pytest.raises(ValueError, match="historical recap"):
+        lens.require_offer((), "Who?", [Row(handle=handle)])

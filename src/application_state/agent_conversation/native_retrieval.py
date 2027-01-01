@@ -448,6 +448,14 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         from .world_statblock_selection import require_offer as require_sheet_offer
         require_offer(execution.events[:auth.sequence], parent)
         require_sheet_offer(execution.events[:auth.sequence], parent)
+        from .hybrid_action import resolved_target
+        from .native_corpus import lexical_query_text
+        earlier = execution.events[:auth.sequence]
+        target = resolved_target(earlier)
+        if target and target.recap_memory:
+            target.recap_memory.require_offer(
+                earlier, lexical_query_text(execution, turn.user_text), getattr(parent, "candidates", ())
+            )
     preceding = execution.events[:auth.sequence]
     if isinstance(auth.domain_step, DomainLinkV1):
         from .domain_history import check_domain_history

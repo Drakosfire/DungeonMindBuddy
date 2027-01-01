@@ -1862,3 +1862,16 @@ def test_memory_lens_filters_before_core_ranking(tmp_path, monkeypatch, applicat
         assert not capture.event_passages
         assert {catalog.source.session_scope for catalog, _ in capture.published_recaps} == expected
         assert all(lens.admits_catalog(catalog) for catalog, _ in capture.published_recaps)
+        assert capture.unavailable_source_count == 0
+
+    from application_state.source import service as sources
+    from psycopg import OperationalError
+
+    def unavailable(**kwargs):
+        raise OperationalError("placement lookup failed")
+
+    monkeypatch.setattr(sources, "get_source_revision_metadata", unavailable)
+    fresh = prepare_native_source_context(managed_world_id=world.world_id, principal=gm)
+    partial = capture_native_sources(managed_world_id=world.world_id, principal=gm, prepared=fresh,
+                                     user_text="captain", recap_memory=lens)
+    assert partial.unavailable_source_count == 3 and not partial.published_recaps

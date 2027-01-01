@@ -626,7 +626,11 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         if recap_memory is not None:
             # Intersect before ranking. Event expansion can draw on the entire Graph.
             event_offers_enabled = False
-            eligible = recap_memory.source_pairs(prepared.admitted_source_metadata, prepared.source_presentation)
+            eligible, unplaced = recap_memory.source_pairs(
+                (m for m in prepared.admitted_source_metadata if is_recap_artifact(m.source_artifact)),
+                prepared.source_presentation,
+            )
+            unavailable += len(unplaced.intersection(pairs))
             pairs = {pair: refs for pair, refs in pairs.items() if pair in eligible}
         if pairs and recap_session_cutoff is not None:
             # The existing capture metadata establishes a session only for an
