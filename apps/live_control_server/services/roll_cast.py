@@ -60,7 +60,9 @@ def bindings(state):
     return rules, ranks
 
 
-def resolve(saved, a, spec, grant, rows):
+def resolve(saved, a, spec, grant, rows, *, equipment=None):
+    from .combat_equipment import roll_modifier
+
     step = timed_cast._terms(spec)
     state = saved.draft.effects
     active = state.active if state else []
@@ -140,7 +142,7 @@ def resolve(saved, a, spec, grant, rows):
             ):
                 raise Conflict("Resolve unclassified effects on this target manually.")
         facts[target] = dict(
-            modifier=r.modifier,
+            modifier=roll_modifier(equipment, target, "saving_throw", r.modifier),
             advantage=r.advantage,
             disadvantage=r.disadvantage,
             effects=effects,
@@ -211,6 +213,7 @@ def resolve(saved, a, spec, grant, rows):
             condition=condition["name"],
             ability=step["save"],
             dc=grant["dc"],
+            # Store the printed input. Re-evaluate equipment on each later save.
             bonuses={k: a.rulings[k].modifier for k in recipients},
         )
     return dict(
@@ -236,7 +239,9 @@ def resolve(saved, a, spec, grant, rows):
     )
 
 
-def retry_save(saved, request, parent, prompt):
+def retry_save(saved, request, parent, prompt, *, equipment=None):
+    from .combat_equipment import roll_modifier
+
     state = saved.draft.effects
     target = prompt.actor_id
     term = parent.roll_grant
@@ -268,7 +273,9 @@ def retry_save(saved, request, parent, prompt):
                 dc=retry.dc,
                 facts={
                     target: dict(
-                        modifier=request.save,
+                        modifier=roll_modifier(
+                            equipment, target, "saving_throw", request.save
+                        ),
                         advantage=request.advantage,
                         disadvantage=request.disadvantage,
                         effects=effects,
@@ -304,24 +311,48 @@ def activation_terms(state, actor):
     return list(best.values())
 
 
-def activation_bonus(state, actor):
-    return sum(t["value"] for t in activation_terms(state, actor))
+def armor_input(state, actor, recorded, equipment=None):
+    """Choose a base without printed equipment, then add each source once."""
+    if type(recorded) is not int or recorded < 0:
+        return recorded, []
+    bases = [
+        dict(id=e.id, operator="base", value=e.capability.value)
+        for e in state.active if e.capability and e.capability.kind=="armor"
+        and actor in e.target_ids and e.rounds_left
+    ] if state else []
+    additions = activation_terms(state, actor)
+    item = equipment(actor, "armor_class") if equipment else None
+    if item:
+        if item["base"] != recorded:
+            raise Conflict("Check the recorded AC before applying equipment.")
+        recorded -= sum(item["sources"][key] for key in item["included"])
+        if recorded < 0:
+            raise Conflict("Check which bonuses are included in AC.")
+        additions.extend(dict(id="equipment:"+key, operator="add", value=amount)
+                         for key, amount in sorted(item["sources"].items()))
+    base = max([recorded] + [b["value"] for b in bases])
+    return base + sum(t["value"] for t in additions), bases + additions
 
 
-def project_armor(saved):
+def project_armor(saved, *, equipment=None, target=None):
     state = saved.draft.effects
     bindings(state)
     sources = armor_sources(state)
     projections = {}
     for row in saved.draft.entities:
-        terms = activation_terms(state, row.id)
-        bases=[dict(id=e.id,operator="base",value=e.capability.value) for e in state.active if e.capability and e.capability.kind=="armor" and row.id in e.target_ids and e.rounds_left] if state else []
-        if (terms or bases or row.id in sources) and type(row.ac) is int and row.ac >= 0:
-            base = max([row.ac]+[b["value"] for b in bases]) + sum(t["value"] for t in terms)
+        if target is not None and row.id != target:
+            continue
+        base, terms = armor_input(state, row.id, row.ac, equipment)
+        if (terms or row.id in sources) and type(base) is int and base >= 0:
             result = attack_worker.ask({"derived_ac":dict(
                 recorded=base, grants=sources.get(row.id, [])
             )})
             if type(result.get("effective")) is not int:
                 raise Conflict("Check active armor before continuing.")
-            projections[row.id] = dict(result, recorded=row.ac, applied=bases + terms + result["applied"])
+            projections[row.id] = dict(result, recorded=row.ac, applied=terms + result["applied"])
     return dict(status="armor", projections=projections)
+
+
+def target_armor(saved, dest, equipment=None):
+    projection = project_armor(saved, equipment=equipment, target=dest.id)
+    return projection["projections"].get(dest.id, {}).get("effective", dest.ac)

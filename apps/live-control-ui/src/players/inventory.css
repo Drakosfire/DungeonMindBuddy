@@ -82,3 +82,9 @@
 .pc .pc-inventory .inv-benefits .inv-tools button{font-size:13px;padding:2px 5px}
 .pc .pc-inventory .inv-benefits .inv-tools small{flex:1 1 7rem}
 .pc .pc-inventory .inv-benefits .inv-tools span{font-size:14px}
+.pc .equipment-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:4px 0}
+.pc .equipment-summary small{flex:1 1 8rem}
+.pc .equipment-summary button{font-size:13px;padding:2px 6px}
+.pc .pc-inventory fieldset.inv-benefits{display:flex;flex-direction:column;gap:4px}
+.pc .pc-inventory .inv-benefits .inv-tools{margin:2px 0}
+.pc .pc-inventory .inv-benefits .inv-tools span{flex:1 1 auto}

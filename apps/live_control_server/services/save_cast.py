@@ -20,7 +20,9 @@ def catalog():
     return data["rows"] + data["recovery"] + data["temporary"] + data["timed"] + roll_cast.catalog()
 
 
-def resolve(base, attempt, spec, grant, eligible, *, evading=()):
+def resolve(base, attempt, spec, grant, eligible, *, evading=(), equipment=None):
+    from .combat_equipment import roll_modifier
+
     save = spec["save"]
     ability = save["ability"]
     ids = attempt.targets
@@ -172,7 +174,15 @@ def resolve(base, attempt, spec, grant, eligible, *, evading=()):
             if not forced and ability == "constitution" and r.save != r.modifier:
                 raise Conflict("Check Constitution modifiers.")
             bonuses["constitution"] = r.save
-        facts[key] = {"scope": r.scope, "bonuses": bonuses}
+        # Constitution may be both the original save and concentration.
+        # Compose after deduplication so the source participates only once.
+        facts[key] = {
+            "scope": r.scope,
+            "bonuses": {
+                stat: roll_modifier(equipment, key, "saving_throw", amount)
+                for stat, amount in bonuses.items()
+            },
+        }
         if key in evading and not forced:
             from .standard_program import project
             mode,_=project("evade",dict(speed=evading[key],incapacitated=False,test="save",ability=ability))

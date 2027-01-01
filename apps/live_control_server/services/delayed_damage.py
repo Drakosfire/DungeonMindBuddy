@@ -63,8 +63,9 @@ def checked(attempt, spec, targets, receipts, critical=False):
     return out
 
 
-def settle(saved, request):
+def settle(saved, request, *, equipment=None):
     """Only propose a result. The existing effect edit owns Undo, CAS and turn advance."""
+    from .combat_equipment import roll_modifier
     from scripts.combat_attacks import interaction_snapshot
 
     from . import attack_worker
@@ -88,7 +89,8 @@ def settle(saved, request):
     parent=next((e for e in state.active if e.id==prompt.effect_id),None)
     if parent and parent.roll_grant and parent.roll_grant.retry:
         from .roll_cast import retry_save
-        return retry_save(saved,request,parent,prompt)
+
+        return retry_save(saved, request, parent, prompt, equipment=equipment)
     due = next((e.delayed for e in state.active if e.id == prompt.effect_id), None)
     if not due or not due.turn_started or due.target != target:
         raise Conflict("No later damage due here.")
@@ -137,7 +139,13 @@ def settle(saved, request):
         actor={"scope": request.scope},
         ledger=[],
         answers=request.answers,
-        save_bonuses={target: {"constitution": request.save}}
+        save_bonuses={
+            target: {
+                "constitution": roll_modifier(
+                    equipment, target, "saving_throw", request.save
+                )
+            }
+        }
         if request.save is not None
         else {},
     )

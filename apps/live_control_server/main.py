@@ -562,6 +562,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/combat/encounters/placements"): resolve_hosted_combat_cast,
     ("POST", "/api/live/combat/encounters/{encounter_id}/placement"): resolve_hosted_combat_cast,
     ("POST", "/api/live/combat/encounters/{encounter_id}/inventory"): resolve_hosted_combat_cast,
+    ("POST", "/api/live/combat/encounters/{encounter_id}/equipment"): resolve_hosted_combat_cast,
     ("POST", "/api/live/combat/encounters/{encounter_id}/cast"): resolve_hosted_combat_cast,
     ("GET", "/api/live/combat/encounters/{encounter_id}/effect-history"): resolve_hosted_combat_encounter,
     ("GET", "/api/live/combat/encounters/{encounter_id}/participants/{participant_id}/corpus-sheet"): resolve_hosted_combat_encounter,

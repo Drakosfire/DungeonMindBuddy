@@ -219,3 +219,22 @@ it('lets the GM explicitly end the whole effect on a successful save',()=>{
   click('Start effect');
   expect(commit.mock.calls[0][0].effects?.active[0].instructions[0].ends_on_success).toBe(true);
 });
+
+it("shows the recipient's current equipment in the pending save dialog",async()=>{
+  const {ArmorProvider}=await import("./DerivedArmor");
+  const api=await import("./combatApi");
+  const draft={schema:"dmb_combat_encounter_draft_v1",entities:[{id:"a",name:"Scout",ac:13}],
+    mechanical_changes:[{subject:"a",source:"equipment.observation",result:{observation:"set"}}],
+    effects:{active:[{id:"hold",source_id:"b",target_ids:["a"],name:"Hold",instructions:[{action:"save"}],
+      roll_grant:{retry:{condition:"Held",ability:"Wisdom",dc:16,bonuses:{a:2}}}}],
+      pending:[{id:"save",actor_id:"a",effect_id:"hold",instruction_index:0}]}
+  } as unknown as import("./combatTypes").CombatEncounterDraft;
+  const read=vi.spyOn(api,"castDecision").mockResolvedValue({status:"armor",projections:{},equipment:{a:{saving_throw:1}}} as never);
+  try{
+    render(<ArmorProvider draft={draft} world="test" id="enc" revision={3} dirty={false}>
+      <EffectPanel draft={draft} turn advancing source={null} settle={vi.fn()} commit={()=>true} close={vi.fn()}/>
+    </ArmorProvider>);
+    expect(await screen.findByText(/Equipment adds \+1/)).toBeVisible();
+    expect(screen.getByLabelText("Save bonus")).toHaveValue(2);
+  }finally{read.mockRestore()}
+});

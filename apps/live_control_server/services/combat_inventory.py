@@ -174,7 +174,7 @@ def _placed(rows, pc, p, decisions, sheet, encounter):
     ), valid
 
 
-def read(scope, version, principal, saved, body):
+def read(scope, version, principal, saved, body, *, inspect_equipment=None):
     p = saved.placement
     if (
         saved.world_id != scope.world_id
@@ -195,10 +195,11 @@ def read(scope, version, principal, saved, body):
         matches(getattr(actor, "player_sheet", None)) for actor in saved.draft.entities
     ):
         raise HTTPException(409, "Reopen this participant’s saved sheet.")
+    history = service.sheets.history(scope, body.pc_id)
     sheet = next(
         (
             s
-            for s in service.sheets.history(scope, body.pc_id)
+            for s in history
             if (s.pc_id, s.revision, s.operation_id)
             == (body.pc_id, body.revision, body.operation_id)
         ),
@@ -228,6 +229,10 @@ def read(scope, version, principal, saved, body):
     if decisions != reviews(scope, version, body.pc_id, p):
         raise HTTPException(409, "Inventory changed. Refresh this sheet.")
     stock_pin = token(saved, body.pc_id, *decisions, graph, training)
+    if inspect_equipment:
+        if sheet != history[0] or not valid:
+            raise HTTPException(409, "Reopen the current sheet and review inventory.")
+        return inspect_equipment(sheet, items, decisions, ["encounter", stock_pin, p.relation])
     comparison = active_items.compare(
         scope, version, principal, sheet, items, campaign=p.campaign,
         session=p.session, position=["encounter", stock_pin, p.relation],

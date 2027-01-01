@@ -1,3 +1,4 @@
+import {EquipmentHint} from "../combat/DerivedArmor";
 import {useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useItemDialog} from "./ItemAction";
@@ -67,6 +68,7 @@ export function CapabilityDialog({route:r,origin,host,view,link,close,busy,error
     }}><fieldset disabled={busy}>
       {damage?<><b>{damage.critical?"Critical hit":"Damage"}</b>{Array.from({length:damage.count},(_,i)=><span key={i}>{number("dice","d"+damage.sides,1,damage.sides)}</span>)}</>:
        tracking?<><label>Find with <select name="skill">{s?.granted?.finding.map(v=><option key={v}>{v}</option>)}</select></label>
+        <EquipmentHint check actor={host.actor.id}/>
         {number("modifier","Modifier",-10,50)}{number("dice","d20",1,20)}{number("dice","d20",1,20)}</>:
        p?<>{s?.light?<><label>Object <input name="object" required maxLength={120}/></label>
         <label>Size <select name="size">{s.light.sizes.map(v=><option key={v}>{v}</option>)}</select></label>

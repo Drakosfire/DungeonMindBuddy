@@ -97,3 +97,86 @@ def test_armor(monkeypatch, name, page, cls, maintained, rounds):
     run(c.Undo(undo=a.cast, revision=3))
     assert current[0].draft.effects == saved.draft.effects
     assert latest(None, None, None, None, "slot:2") == (3, 1)
+
+
+def _worn(actor, prop):
+    assert actor == "b"
+    if prop == "armor_class":
+        return dict(base=14, value=15, included=[], sources={"a" * 64: 1})
+
+
+def test_placed_armor_shared_by_weapon_unarmed_and_spell():
+    from uuid import uuid4
+    from apps.live_control_server.services import standard_actions
+    from tests.test_item_actions import setup, c as items_port
+    from tests.test_standard_actions import FIGHTER, die
+
+    saved, sheet, use, items = setup()
+    assert (
+        project_armor(saved, equipment=_worn, target="b")["projections"]["b"][
+            "effective"
+        ]
+        == 15
+    )
+
+    def fire(gear):
+        roll = use.model_copy(deep=True)
+        opening = items_port.resolve(saved, sheet, roll, items, [], equipment=gear)
+        roll.answers.append(items_port.Answer(request=opening["request"], value=[7]))
+        return items_port.resolve(saved, sheet, roll, items, [], equipment=gear)
+
+    assert fire(None)["status"] == "ask"
+    draft, _, spent, _ = fire(_worn)
+    assert draft.entities[1].hp == 12 and spent == 1 and draft.last_cast.hits == 0
+
+    strike = standard_actions.Use(
+        actor="a",
+        target="b",
+        form="strike",
+        revision=saved.revision,
+        cast=uuid4(),
+        facts=dict(distance=5, roll=die(9)),
+        commit=True,
+    )
+    assert standard_actions.settle(saved, strike, FIGHTER, []).last_cast.hits == 1
+    assert (
+        standard_actions.settle(
+            saved, strike, FIGHTER, [], equipment=_worn
+        ).last_cast.hits
+        == 0
+    )
+
+    other, attack, pair, stats = fixture(True)
+    other.draft.entities[1].ac = 14
+    attack.selected = True
+    attack.targets = ["b", "b"]
+    attack.rulings = {"b": c.Ruling(scope="character")}
+    binding = c.bind(pair, stats, attack)
+    assert c.evaluate(other, attack, binding, equipment=_worn)["decision"]["dc"] == 15
+    assert other.draft.entities[1].ac == saved.draft.entities[1].ac == 14
+
+
+def test_printed_source_and_alternative_base_compose_once():
+    from apps.live_control_server.services.roll_cast import armor_input
+
+    state = NS(
+        active=[
+            NS(
+                id="stance",
+                capability=NS(kind="armor", value=15),
+                target_ids=["b"],
+                rounds_left=1,
+                activation=None,
+            )
+        ]
+    )
+
+    def gear(actor, prop):
+        return dict(
+            base=14, value=15, included=["left"], sources={"left": 1, "right": 1}
+        )
+
+    assert armor_input(None, "b", 14, gear)[0] == 15
+    assert armor_input(state, "b", 14, gear)[0] == 17
+    with pytest.raises(c.Conflict):
+        armor_input(state, "b", 16, gear)
