@@ -128,3 +128,55 @@ def test_location_review_is_bound_to_both_documents_and_scoped_mentions():
     (moved,) = rebind_reviews("w", edges, new, [r])
     rebuilt = project_relations(project(new, assignments), [moved])
     assert rebuilt.by_claim["x2"] == rebuilt.by_claim["y2"] == (moved,)
+
+
+def test_reviewed_title_uses_only_visible_exact_labels_and_disappears_on_withdrawal():
+    from graph_memory.extraction.corpus_reader.paths import reviewed_labels
+
+    text = "The guide became the Warden."
+    actor = Occurrence(RoleKey("d", "1", "actor", 0), "w", "c", "fp", "Witness")
+    edge = Endpoint("claim", "role", actor, ("p",), text)
+    person, title = (
+        replace(
+            actor,
+            key=replace(
+                actor.key,
+                role="mention:text",
+                start=text.index(part),
+                end=text.index(part) + len(part),
+            ),
+            surface=part,
+        )
+        for part in ("The guide", "the Warden")
+    )
+    ds = (
+        Decision("a", person, "private-id", "private notes"),
+        Decision("b", title, "internal", "review"),
+    )
+    g = project([edge], resolve((actor, person, title), ds))
+    review = Review(
+        "r",
+        "w",
+        "c",
+        "private-id",
+        "later_title",
+        "internal",
+        "private reason",
+        Proof("claim", "fp", ("p",)),
+    )
+
+    def show(display, removed=()):
+        current = project_relations(g, [review], removed)
+        return reviewed_labels(
+            g,
+            "claim",
+            dict(text=display),
+            [("role", "actor", 0)],
+            current.by_claim.get("claim", ()),
+        )
+
+    assert show(text) == [("The guide", "later_title", "the Warden")]
+    assert show(text, ["r"]) == []
+    assert show("A traveler became the Warden.") == []
+    assert show("A dream about the Warden.") == []
+    assert not g.identities
