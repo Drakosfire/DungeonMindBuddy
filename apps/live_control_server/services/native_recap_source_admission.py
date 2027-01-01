@@ -36,6 +36,13 @@ from apps.live_control_server.integrations.dungeonmind.native_recap_source_admis
 log = logging.getLogger(__name__)
 
 
+class RetainedRecapBindingMismatch(NativeRecapError):
+    """The durable intent was created against a different World binding."""
+
+    def __init__(self):
+        super().__init__("native_recap_source_input_changed")
+
+
 def _now():
     return datetime.now(UTC)
 
@@ -56,7 +63,7 @@ def _admission_lock(root, admission_id):
     return NativeRecapExecutionLock(root / "out/native_recap_source_locks").exclusive(admission_id)
 
 
-def _load(run_id, world, campaign, session):
+def _load(run_id, world, campaign, session, *, expected_binding_version=None):
     run = ingest.get_extraction_run(str(run_id))
     try:
         record = Record.model_validate(run.lineage.get(KEY))
@@ -72,6 +79,8 @@ def _load(run_id, world, campaign, session):
             or run.session_id != record.session_id
         ):
             raise ValueError("Foreign source intent")
+        if expected_binding_version is not None and record.binding_version != expected_binding_version:
+            raise RetainedRecapBindingMismatch()
         source = _selected_source(
             SourceSelection(
                 source_artifact_id=record.app_source_artifact_id,
@@ -482,9 +491,8 @@ def admit(
                     context.managed_world_id,
                     context.campaign_id,
                     session,
+                    expected_binding_version=candidate.binding_version,
                 )
-                if record.binding_version != candidate.binding_version:
-                    raise NativeRecapError("native_recap_source_input_changed")
                 # The save worker may resume its own exact command on a later
                 # queue pass. Manual POSTs retain explicit recovery semantics.
                 if (authority_basis == record.created_authority_basis == "committed_page"

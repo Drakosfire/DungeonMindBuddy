@@ -16,6 +16,7 @@ from application_state.ingest.document_search_work import (
 from .. import config
 from .document_search_publication import publish_pending_page
 from .memory_watch import observe_memory
+from .native_recap_source_admission import RetainedRecapBindingMismatch
 from .saved_recap_passages import publish_pending_recap
 
 
@@ -76,6 +77,8 @@ def _publish(root, world_id, authorize, work):
         if world_id is not None:
             authorize(world_id)
         _LOG.warning("Page search generation %s deferred (%s)", work.generation, type(exc).__name__)
+        if world_id is None and isinstance(exc, RetainedRecapBindingMismatch) and work.binding_recheck:
+            raise
     return False
 
 
@@ -101,12 +104,16 @@ def _background_publisher(root, authorize, retry_seconds):
             previous = None
         if previous is not None and monotonic() < previous.after:
             return False
-        if _publish(root, None, authorize, work):
-            deferred.pop(generation, None)
-            return True
-        delay = retry_seconds if previous is None else min(
-            2 * previous.delay, max(retry_seconds, _MAX_RETRY_SECONDS),
-        )
+        max_delay = max(retry_seconds, _MAX_RETRY_SECONDS)
+        try:
+            published = _publish(root, None, authorize, work)
+        except RetainedRecapBindingMismatch:
+            delay = max_delay
+        else:
+            if published:
+                deferred.pop(generation, None)
+                return True
+            delay = retry_seconds if previous is None else min(2 * previous.delay, max_delay)
         deferred[generation] = _Retry(work, delay, monotonic() + delay)
         deferred.move_to_end(generation)
         if len(deferred) > _MAX_RETRY_ENTRIES:
