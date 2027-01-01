@@ -1,3 +1,4 @@
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { DirectionEditor } from "./DirectionEditor";
 import { WorkspaceToolbox } from "../chrome/WorkspacePrimaryNavigation";
 import { LOOSE_ENDS_TOOLBOX_ITEM, useLooseEndsToolbox } from "../adventure/looseEnds/useLooseEndsToolbox";
@@ -162,7 +163,18 @@ export function BuildSurfaceContext({
   const compact = compactBuild() && Boolean(extractionTargetRef || draftActionsRef);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [directionWorld, setDirectionWorld] = useState<string | null>(null);
-  useEffect(() => setDirectionWorld(null), [documentWorldId, guest]);
+  const creator = useHostedAuthStatus();
+  const [startWizard, setStartWizard] = useState(false);
+  useEffect(() => {
+    setDirectionWorld(null);
+    setStartWizard(false);
+    const url = new URL(window.location.href);
+    if (!guest && documentWorldId && url.searchParams.get("world") === documentWorldId
+        && url.hash === "#creative-direction") {
+      setStartWizard(true);
+      setDirectionWorld(documentWorldId);
+    }
+  }, [documentWorldId, guest, creator.subject]);
   const { openLedger, ledger } = useLooseEndsToolbox();
   useEffect(() => setToolsOpen(false), [documentWorldId, activeDocumentId]);
   const content = useMemo(
@@ -309,7 +321,7 @@ export function BuildSurfaceContext({
               trigger={<SurfaceNavbarIconButton ref={toolbox} icon="toolbox" label="Toolbox" aria-haspopup="dialog"
                 aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} />}>
               {!guest && documentWorldId && <SurfaceNavbarIconButton icon="outline" label="Creative Direction" showLabel
-                aria-haspopup="dialog" onClick={() => { closeToolbox(); setDirectionWorld(documentWorldId); }} />}
+                aria-haspopup="dialog" onClick={() => { closeToolbox(); setStartWizard(false); setDirectionWorld(documentWorldId); }} />}
               {rulesAvailable && <SurfaceNavbarIconButton icon="lookup" label={RULES_LOOKUP_TOOL.label} showLabel
                 onClick={() => { closeToolbox(); openReferenceTool?.(RULES_LOOKUP_TOOL.id); }} />}
               {statblocksAvailable && <SurfaceNavbarIconButton icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
@@ -410,6 +422,16 @@ export function BuildSurfaceContext({
   return <>
     {!guest && <BuildConnectedPageControl selectDocument={selectDocument} refreshDocuments={refreshDocuments} relationshipsHost={relationshipsHost} />}
     {ledger}
-    {!guest && directionWorld && directionWorld === documentWorldId && <DirectionEditor key={directionWorld} world={directionWorld} close={() => setDirectionWorld(null)} />}
+    {!guest && directionWorld && directionWorld === documentWorldId && <DirectionEditor
+      key={JSON.stringify([directionWorld, creator.status, creator.subject])} world={directionWorld} start={startWizard}
+      sample={savedPage?.record?.world_id === directionWorld && savedPage.record.document_id === activeDocumentId
+        && savedPage.record.kind === "worldbuilding_source" && savedPage.committed_markdown && savedPage.loaded_revision
+          ? {document_id: savedPage.record.document_id, revision: savedPage.loaded_revision,
+            title: displayTitle ?? "open page", markdown: savedPage.committed_markdown} : undefined}
+      close={() => {
+        if (window.location.hash === "#creative-direction") window.history.replaceState(window.history.state,
+          "", window.location.pathname + window.location.search);
+        setDirectionWorld(null);
+      }} />}
   </>;
 }

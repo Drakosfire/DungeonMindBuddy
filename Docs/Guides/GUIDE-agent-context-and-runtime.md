@@ -173,3 +173,16 @@ dispatch and again before returning a result. Only the excerpt goes to the
 writer. A single structured request returns a reply and optionally a proposed
 brief, with a private operation trace. A null result indicates failure.
 This operation has no write tools. Only saving in Build changes the preference.
+
+In Build, open **Toolbox → Creative Direction**. Choose **Worldbuilding
+wizard** to mix genres and moods, add names or write a paragraph. The
+optional checkbox when creating a World opens the same guide. Pause and
+resume in that browser tab. Answers are scoped to the signed-in account
+and World. Clear answers to remove those notes. The discussion lasts
+until the editor closes.
+
+**Develop with Buddy** also works without the wizard. Select a saved
+paragraph from the open Build page if you want a specific example.
+Review the proposal, bring it into the editor, edit freely and Save.
+Use **Undo** or **Revisions** to return to earlier text. Disabling
+**Use in creative replies** keeps the document available for editing.

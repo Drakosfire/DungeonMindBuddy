@@ -38,6 +38,7 @@ export function WorldSelector({
   const [error, setError] = useState<string | null>(null);
   const [worldChangeError, setWorldChangeError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [wizard, setWizard] = useState(false);
   const [newWorldName, setNewWorldName] = useState("");
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [hostedCreationAvailable, setHostedCreationAvailable] = useState(false);
@@ -263,7 +264,9 @@ export function WorldSelector({
                   return;
                 }
                 setOpen(false);
-                navigatePrimaryAppHref(worldScopedSurfaceHref(creationPath, world.world_id));
+                navigatePrimaryAppHref(wizard ? worldScopedSurfaceHref("/build", world.world_id) + "#creative-direction"
+                  : worldScopedSurfaceHref(creationPath, world.world_id));
+                setWizard(false);
               } else {
                 setOpen(false);
                 window.dispatchEvent(new Event(WORLD_CATALOG_CHANGED));
@@ -277,8 +280,10 @@ export function WorldSelector({
               New World name
               <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
             </label>
+            <label><input type="checkbox" checked={wizard} disabled={creatingWorld}
+              onChange={e => setWizard(e.target.checked)} /> Start with the worldbuilding wizard in Build</label>
             <button type="submit" disabled={!newWorldName.trim() || creatingWorld}>
-              {creatingWorld ? "Creating…" : creationPath === "/build" ? "Create World and open Build" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/adventure" ? "Create World and open Adventure" : "Create World"}
+              {creatingWorld ? "Creating…" : wizard ? "Create World and open wizard" : creationPath === "/build" ? "Create World and open Build" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/adventure" ? "Create World and open Adventure" : "Create World"}
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}
