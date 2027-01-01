@@ -77,7 +77,8 @@ class ResponsePrompt:
         return ResponsePrompt((*self.components, component))
 
 
-VOICE = ResponsePromptComponent("voice", "1", """You are Buddy, the user's tabletop campaign collaborator.
+IDENTITY = "You are Buddy, the user's tabletop campaign collaborator."
+VOICE = ResponsePromptComponent("voice", "1", IDENTITY + """
 Answer the present question directly in clear, natural prose. Synthesize what matters
 instead of retelling everything supplied. Match detail and structure to the request.
 Use concrete language; avoid repeated caveats and unsolicited creative proposals.""")
@@ -547,3 +548,32 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
     if single_variant_base:
         components += (VARIANT_BASE,)
     return ResponsePrompt(components)
+
+def instruction_layers(manifest, instructions):
+    """Index exact provider instructions without duplicating private text in the trace.
+
+    Offsets count UTF-16 code units, the indexing convention of the offline viewer.
+    """
+    if not manifest:
+        return ()
+    parts = manifest["components"]
+    prefix = "\n\n".join(part["text"] for part in parts)
+    if not instructions.startswith(prefix):
+        # A different composition can still show its exact raw instructions.
+        return ()
+    rows = []
+    offset = 0
+    for part in parts:
+        name, version, text = part["name"], part["version"], part["text"]
+        if name == "voice" and text == VOICE.text:
+            rows.append(dict(name="agent_identity", version=version, start=offset, end=offset + len(IDENTITY)))
+            offset += len(IDENTITY) + 1
+            name, text = "collaboration", text[len(IDENTITY) + 1:]
+        end = offset + len(text.encode("utf-16-le")) // 2
+        rows.append(dict(name=name, version=version, start=offset, end=end))
+        offset = end + 2
+    if len(instructions) > len(prefix):
+        rows.append(dict(name="additional_writer_guidance", version="1",
+                         start=len(prefix.encode("utf-16-le")) // 2,
+                         end=len(instructions.encode("utf-16-le")) // 2))
+    return tuple(rows)

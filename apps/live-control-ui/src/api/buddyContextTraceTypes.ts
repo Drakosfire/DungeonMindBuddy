@@ -144,6 +144,9 @@ export interface BuddyReplayNativeAssertionResponse {
 }
 
 export interface BuddyTracePromptReference extends Observation {
+  direction_document_id?: string
+  direction_revision_id?: string
+  instruction_layers?: {name:string;version:string;start:number;end:number}[]
   kind: 'prompt_reference'; evidence_id: string; provider_attempt_id: string
   provider: string; model: string; api_mode: string; serializer_version: string
   payload_sha256: string; payload_utf8_bytes: number

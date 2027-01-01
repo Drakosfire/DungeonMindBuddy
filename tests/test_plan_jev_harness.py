@@ -1407,7 +1407,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False, direction_trace=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = lineup_pin is not None
     domain = "remember" if memory or lineup or draft_choice in ("find", "list") else "imagine"
@@ -2931,6 +2931,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert resolve(conn, send, both, DraftTarget(
                     draft_number=2, answer_sequence=producer.sequence)) == (version, body_before_edit)
         return
+    if direction_trace is not None:
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        direction_trace.extend(o for o in trace.observations if getattr(o, "instruction_layers", None))
     if placement:
         from apps.live_control_server.services.provider_transcript import read_transcript
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
@@ -5130,12 +5133,18 @@ def test_direction_in_actual_world_writer(application_state_dsn, monkeypatch, tm
     with checked_unit_of_work() as conn:
         document = direction.save(conn, world, markdown=text, enabled=enabled, expected_revision=0,
                                   authorize_world=lambda _: None, authorize_commit=lambda *_: None)
-    wires = []
+    wires, references = [], []
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
-                      check_empty_frame=True,
+                      check_empty_frame=True, direction_trace=references,
                       experiment=({"version": "world_experiment_v1"}, wires, lambda raw: sha256(raw).hexdigest()))
     assert len(wires) == 1
     packet = json.loads(wires[0])
+    reference, = references
+    assert reference.direction_revision_id == (document.revision.work_revision_id if enabled else None)
+    assert reference.direction_document_id == (document.document.work_object_id if enabled else None)
+    names = [row.name for row in reference.instruction_layers]
+    assert names[:2] == ["agent_identity", "collaboration"]
+    assert ("world_creative_direction" in names) == enabled
     assert packet["instructions"].count(text) == int(enabled)
     assert text not in str(packet["input"])
     assert str(document.revision.work_revision_id) not in str(packet)

@@ -427,9 +427,19 @@ class TraceProviderCall(TraceEvent):
         return self
 
 
+class InstructionLayer(TraceModel):
+    name: str
+    version: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+
 class TracePromptReference(TraceEvent):
     """Private blob handle, validated against the durable dispatch authorization."""
     kind: Literal["prompt_reference"] = "prompt_reference"
+    instruction_layers: tuple[InstructionLayer, ...] = Field(default=(), exclude_if=lambda rows: not rows)
+    direction_document_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    direction_revision_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_id: UUID
     provider_attempt_id: UUID
     provider: str = Field(min_length=1, max_length=128)
