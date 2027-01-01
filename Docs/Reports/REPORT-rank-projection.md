@@ -1799,3 +1799,19 @@ the local level and Fire Bolt against character level. These are local
 tests. They do not certify 45 complete spells or all legal builds.
 On a healthy serving release inspect the shared slot choices with
 disposable records. Keep live resources untouched.
+
+## Mixed account recovery
+
+An independent pool follows its owning class rank. For a mixed character,
+check the accepted class split against the printed class field and compare
+the account with the worker's complete schedule. Missing or contradictory
+class evidence hides the independent balance without hiding unrelated grants.
+The previous single-class restriction also hid recoverable balances.
+
+Run tests/test_funding.py with the installed attack worker. Short and long
+rest controls cover all 20 single ranks and 19 ranks with one additional
+Bard level, including unknown starting balances, stale writes and Undo.
+On Bard 3 / Warlock 3 a short rest advances the independent receipt while
+the tier-two shared receipt survives unchanged. Players and Combat also
+exercise a noncasting second class. This verifies recovery only. A mixed
+spell still needs its own payment selection and admission proof.

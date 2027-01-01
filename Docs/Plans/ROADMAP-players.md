@@ -2,6 +2,12 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Mixed recovery](../Reports/REPORT-rank-projection.md#mixed-account-recovery)** ·
+Keep independent uses and their rest clocks at the source class level
+when another class is present. Verify both sheet surfaces and Undo.
+[Alternative payments](https://github.com/Drakosfire/RulesIngestion/pull/547)
+still need a choice that includes the account and the level.
+
 **[Mixed class spells](../Reports/REPORT-rank-projection.md#mixed-class-spells)** ·
 Use the printed source and its own class level to check preparation.
 Use total level for proficiency and the combined schedule for ordinary

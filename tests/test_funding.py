@@ -450,6 +450,12 @@ def test_activation_dependencies_and_unknown_balances():
         ("Fighter 4", "Human", {"fighter_second_wind_uses"}),
         ("Rogue 1", "Orc", {"orc_adrenaline_rush"}),
         ("Warlock 5", "Human", {"pact_magic:3"}),
+        ("Bard 4 / Warlock 1", "Human", {"pact_magic:1"}),
+        (
+            "Warlock 3 / Fighter 2",
+            "Human",
+            {"pact_magic:2", "fighter_second_wind_uses"},
+        ),
     ],
 )
 def test_unrecognized_track_preserves_both_sheet_surfaces(
@@ -478,7 +484,7 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
         sheet=sheets.Sheet(
             name="Actor",
             classes=classes,
-            level=int(classes.split()[-1]),
+            level=sum(int(k.split()[-1]) for k in classes.split("/")),
             species=origin,
             inventory="Dagger",
             extraction="manual",
@@ -491,6 +497,17 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
         ),
         evidence=NS(spans=[]),
     )
+    if "/" in classes:
+        from contracts.character_interpretation import Widget
+
+        reading.evidence.spans.append(
+            NS(
+                id="classes",
+                page=1,
+                text=classes,
+                locator=Widget(field="CLASS  LEVEL", occurrence=1),
+            )
+        )
     pair = NS(original=NS(reading=reading)), reading
     monkeypatch.setattr(f, "checked_unit_of_work", lambda: nullcontext(None))
     monkeypatch.setattr(f.character_storage, "_history", lambda *_: pair)
@@ -512,6 +529,15 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
         else:
             assert view["funding"] is None
 
+    if "/" in classes:
+        reading.evidence.spans[0].text = "Warlock 5"
+        state = f.bind(None, scope, sheet, principal.subject)
+        assert not state or state[3] is None
+        if "fighter_second_wind_uses" in pools:
+            assert "fighter_second_wind_uses" in state[2]
+        reading.evidence.spans.clear()
+        state = f.bind(None, scope, sheet, principal.subject)
+        assert not state or state[3] is None
     ask = f.attack_worker.ask
 
     def unavailable(request):
@@ -577,13 +603,17 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
 
 
 @pytest.mark.parametrize("event", ["finish_short_rest", "finish_long_rest"])
-def test_independent_recovery_over_all_local_levels(monkeypatch, event):
+@pytest.mark.parametrize("extra", [0, 1])
+def test_independent_recovery_over_all_local_levels(monkeypatch, event, extra):
     from types import SimpleNamespace
 
     conn = SimpleNamespace(execute=lambda *_: None)
-    for level in range(1, 21):
-        saved, stats, base = ranked(f"Warlock {level}", level)
+    for level in range(1, 21 - extra):
+        classes = f"Warlock {level}" + (" / Bard 1" if extra else "")
+        saved, stats, base = ranked(classes, level + extra)
         independent = f._account(stats)
+        assert independent.rank == level
+        assert independent.terms == f.rank_account.lookup("warlock", level)
         key = independent.key
         assert f.physical(key) == "pact"
         state = (*base, independent)
@@ -630,7 +660,8 @@ def test_independent_account_only_accepts_witnessed_actions():
     ]:
         with pytest.raises(Conflict):
             apply(saved, stats, state, **args)
-    assert not f._account(dict(classes="Warlock 3 / Bard 2", level=5))
+    assert f._account(dict(classes="Warlock 3 / Bard 2", level=5)) == independent
+    assert not f._account(dict(classes="Warlock 3 / Bard 2", level=6))
     assert not f._account(dict(classes="Warlock 3", level=4))
 
 
@@ -645,3 +676,27 @@ def test_one_rest_updates_only_matching_grants():
         assert balances["pact"] == 2
         terms = f.project(*state)["accounts"]["orc_adrenaline_rush"]
         assert ("orc_adrenaline_rush" in balances) == (event in terms["recover"])
+
+
+def test_independent_rest_preserves_shared_receipt():
+    saved, stats, base = ranked("Bard 3 / Warlock 3", 6)
+    independent = f._account(stats)
+    state = (*base, independent)
+    state[2][independent.key] = (7, 0)
+    shared = f.PoolReceipt(
+        native="n",
+        pc="pc",
+        pool="slot:2",
+        actor="a",
+        reading="a" * 64,
+        sequence=6,
+        starting=2,
+        remaining=1,
+        operation="set",
+    )
+    saved.draft.pools = [shared.model_copy()]
+    after = apply(saved, stats, state, occurrence="finish_short_rest")
+    by_pool = {p.pool: p for p in after.draft.pools}
+    assert by_pool["slot:2"] == shared
+    assert by_pool["pact"].remaining == 2
+    assert by_pool["pact"].sequence == 8
