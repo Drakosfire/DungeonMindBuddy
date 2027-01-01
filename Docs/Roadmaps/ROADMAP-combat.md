@@ -274,11 +274,14 @@ for its distinct production scope.
 **Verified source scope** · [The creature audit](https://github.com/Drakosfire/RulesIngestion/pull/399)
 found 1,336 named actions and traits in 336 blocks. Six labels share two
 records. [429 printed attacks](https://github.com/Drakosfire/RulesIngestion/pull/570)
-occur on 333 owners. Start with the Skeleton and test the other simple
-lines against the same contract. Six of 175 simple lines have matching
-direct bonus, distance and damage fields. Keep all 429 in inspection
-until the action, actor, costs and outcomes are verified. A weapon link
-alone cannot supply the statblock's attack bonus.
+occur on 333 owners. [Isolated replay](https://github.com/Drakosfire/RulesIngestion/pull/573)
+covers 169 attack lines on 152 owners and 181 delivery modes.
+[Source binding](https://github.com/Drakosfire/DungeonOverMind/pull/950)
+starts with the Skeleton. Add explicit SRD selection in the existing
+combatant picker. Preserve separate identities for duplicate actors
+and custom creatures. Verify installed programs, turn eligibility,
+tabletop rolls, mitigation, payment, reload and Undo before live
+credit. Keep unresolved traits and 260 attack lines held.
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
 added table provenance. Neither audit adds live Combat actions. Require
 grant, authorization, resolution and reload proof for each capability.
