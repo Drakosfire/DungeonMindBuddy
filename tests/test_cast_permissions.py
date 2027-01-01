@@ -805,6 +805,7 @@ def test_legacy_tier_balance_does_not_pay_independent_spell(monkeypatch):
     assert run()["pools"] == [
         dict(
             pool="pact",
+            label="Pact Magic",
             level=2,
             capacity=2,
             sequence=0,
@@ -871,3 +872,20 @@ def test_missing_rank_account_artifact_holds_without_fallback(monkeypatch):
     with pytest.raises(c.Conflict) as exc:
         c.bind(pair, sheet, a)
     assert "installed progression" in str(exc.value.__cause__)
+
+
+def test_independent_rank_correction_preserves_prior_receipt(monkeypatch):
+    from apps.live_control_server.services import funding, paid_slots
+
+    saved, a, pair, sheet = independent_caster()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    monkeypatch.setattr(paid_slots, "latest_balance", lambda *args: (4, 3))
+    account = funding._account(sheet)
+    view = funding.project({}, a.version, {account.key: (4, 3)}, account)
+    assert view["accounts"][account.key]["left"] is None
+    (row,) = run()["pools"]
+    assert row["remaining"] is None and row["sequence"] == 4 and row["capacity"] == 2
+    a.sequences, a.adjust = {"2": 4}, {"2": 1}
+    assert run()["status"] == "saved"
+    (receipt,) = current[0].draft.pools
+    assert (receipt.starting, receipt.remaining, receipt.sequence) == (3, 1, 5)
