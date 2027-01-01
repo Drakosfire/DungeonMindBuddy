@@ -859,9 +859,13 @@ def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
     def save(at, body):
         return http.put(path, params=query, json=dict(expected_revision=at, draft=body))
 
-    for bad in (dict(definition="other"), dict(release="0" * 64)):
+    prior = next(iter(menu["previous"]))
+    assert card["actions"][0]["key"] in menu["previous"][prior]
+    # Previously saved grants cannot be issued on a new row.
+    for bad in (dict(definition="other"), dict(release="0" * 64), dict(release=prior)):
         forged = [dict(rows[0], rule_actor={**pin, **bad}), rows[1]]
         assert save(1, dict(draft, entities=forged)).status_code in (400, 422)
+    assert http.get(path, params=query).json()["revision"] == 1
     accepted = save(1, draft)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["draft"]["entities"][0]["rule_actor"] == pin

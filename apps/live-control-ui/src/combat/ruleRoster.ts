@@ -6,19 +6,20 @@ import {ruleRoster} from './combatApi';
 import type {CombatEncounterRecord} from './combatTypes';
 
 export type Delivery = 'melee'|'ranged';
+export type Damage = {kind:string} & ({fixed:number}|{average:number;dice:number;sides:number;modifier:number});
 export type Attack = {
   key:string;title:string;page:number;bonus:number;
   cost:{pool:string;amount:number};
   distances:Partial<Record<Delivery,number[]>>;
-  damage:{kind:string} & ({fixed:number}|{average:number;dice:number;sides:number;modifier:number});
+  damage:Damage | {components: Damage[]};
 };
 export type Creature = {
   definition:string;title:string;page:number;ac:number;hp:number;actions:Attack[];
 };
-export type Roster = {status:'roster';release:string;actors:Creature[]};
+export type Roster = {status:'roster';release:string;actors:Creature[];previous?:Record<string,string[]>};
 export type Strike = {
   cast:string;actor:string;target:string;strike:string;mode:Delivery;
-  defense:string;roll:string;long_range:boolean;
+  defense:string|Record<string,string>;roll:string;long_range:boolean;
   answers:{request:string;value:number[]|'average'}[];
 };
 
