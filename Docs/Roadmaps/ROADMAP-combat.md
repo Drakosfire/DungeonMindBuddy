@@ -418,7 +418,17 @@ three graph-only transfers. 144 worker settlements replayed and 108
 invalid requests refused. [Service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10625)
 and [wizard](https://github.com/Drakosfire/DungeonMindBuddy/pull/10628)
 support 67 of 181 sequences and 283 of 429 strikes across 246 owners.
-114 sequences remain held. Production verification pending.
+114 sequences remain held. [Release 53183077210](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53183077210)
+served `5cc37116395c`. In Elderwyld practice `[TEST] SRD · Multiattack posture`,
+Stone Giant used Boulder then Stone Club at close range (37 damage,
+two d20s on the second attack, one action spent). Water Elemental
+split Slams across two targets (13 each, separate Prone grants).
+Djinni changed targets and returned to the first (26 and 13 damage,
+one Prone each). Cancellation kept revision 10 and the action ready.
+All three settlements survived reload and Undo restored HP and cleared
+posture. Final revision 12. One Slam roll prompt exceeded five seconds
+and recovered without retry. Cause unknown. These three live checks
+do not establish whole-monster coverage.
 
 **H4 to H5 · Multiattack after a conditional hit** · Register
 `h4-posture-sequences`. Reconcile all 181 sequences against the 429
