@@ -56,6 +56,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerCreateRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
+    NativeGraphExplorerFindRequest,
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerWorldRequest,
     canonical_operation_id,
@@ -794,6 +795,66 @@ def _revalidate_compact_graph(bound, principal, conditional):
     if not conditional.matched:
         conditional.admitted_support = support
     return conditional.matched
+
+
+def find_objects(
+    request: NativeGraphExplorerFindRequest, principal: NativeGraphPrincipal,
+) -> dict[str, Any]:
+    """Resolve an exact recorded name through the active identity index."""
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres.record_identity import read_record_identities
+
+    from . import native_graph_record_admission as admission
+    from .native_graph_reads import _navigation_labels
+    from .native_graph_record_assertion import _check_entity, _options
+
+    _require_gm(principal)
+    if principal.auth_method == "hosted_guest":
+        raise NativeGraphExplorerError("find_forbidden", "Find requires World owner access.", 403)
+    bound, _ = _authorized_binding(request.managed_world_id, principal)
+    try:
+        repo = native.read_repository()
+        head = (
+            admission._active_head(repo.record_database, bound, principal)
+            if type(repo) is native.GraphReadRepository else None
+        )
+        if head is None:
+            raise NativeGraphExplorerError("find_unavailable", "Find is available when the Graph opens.", 409)
+        pin = InspectionPin(
+            managed_world_id=request.managed_world_id,
+            native_world_id=head.space_id,
+            binding_version=bound["binding_version"],
+            revision_id=head.revision_id,
+        )
+        predicate = "dnd5e:name"
+        ids = frozenset()
+        names = frozenset((request.query.strip(),))
+        options = _options(bound, pin, principal, (predicate, ids, names))
+        check = options.pop("authorize")
+
+        def authorize(conn, space, revision, selected_predicate, selected_ids, selected_names):
+            return check(conn, space, revision, (selected_predicate, selected_ids, selected_names))
+
+        rows = read_record_identities(
+            repo.record_database, name_predicate=predicate, entity_ids=ids,
+            labels=names, authorize=authorize, **options,
+        )
+        matches = {}
+        for row in rows[:20]:
+            key = row.identity.entity_id
+            _check_entity(pin, key, row)
+            matches[key] = row
+        if admission._active_head(repo.record_database, bound, principal) != head:
+            raise NativeGraphExplorerError("stale_revision", "The Graph changed. Try your search again.", 409)
+        labels = _navigation_labels(matches)
+        return {
+            "scope": pin.model_dump(mode="json"),
+            "matches": [{"node_id": key, "label": labels[key]} for key in matches],
+        }
+    except KnowledgeStaleParentRevisionError as exc:
+        raise NativeGraphExplorerError("stale_revision", "The Graph changed. Try your search again.", 409) from exc
+    finally:
+        _assert_binding(bound, principal, authorize_after_read=True)
 
 
 def create_context(

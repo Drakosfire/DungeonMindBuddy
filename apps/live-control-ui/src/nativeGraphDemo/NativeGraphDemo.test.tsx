@@ -11,6 +11,13 @@ import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
 import { advanceGuestDisplay } from "./graphDisplay";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type NativePrepareRequest, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
+import { inspectNativeGraph } from "../api/liveApi";
+
+vi.mock("../api/liveApi", async (loadApi) => ({
+  ...await loadApi<typeof import("../api/liveApi")>(),
+  inspectNativeGraph: vi.fn(),
+}));
+import type { AuthoredGraphReferenceV1 } from "../api/types";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 
@@ -74,6 +81,68 @@ it("finds unresolved document mentions without presenting them as Graph objects"
   expect(link).toHaveAttribute("href", `/build?world=pilot&documentId=${documentId}`);
   expect(searchMentions).toHaveBeenCalledWith("Élodie", expect.any(AbortSignal));
   expect(screen.queryByRole("button", { name: /Explore Élodie/ })).toBeNull();
+});
+
+it("opens an exact indexed object while the canvas is still loading and ignores stale search results", async () => {
+  const graphRead = deferred<NativeGraph>();
+  const superseded = deferred<readonly AuthoredGraphReferenceV1[]>();
+  const inspection = deferred<NativeGraphEntity>();
+  const ref: AuthoredGraphReferenceV1 = {
+    schema: "dmb_authored_graph_reference_v1", managed_world_id: "pilot",
+    native_world_id: graph.world_id, binding_version: 2, graph_revision: graph.revision_id,
+    label: "Mara", node_id: "entity:mara",
+  };
+  const findObjects = vi.fn((_query: string, _signal: AbortSignal) => superseded.promise)
+    .mockImplementationOnce(() => superseded.promise)
+    .mockResolvedValueOnce([ref]);
+  const api = makeApi({ findObjects, readGraph: vi.fn(() => graphRead.promise) });
+  vi.mocked(inspectNativeGraph).mockReturnValueOnce(inspection.promise);
+  const showModal = HTMLDialogElement.prototype.showModal;
+  const close = HTMLDialogElement.prototype.close;
+  if (!showModal) HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  if (!close) HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  try {
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:pilot" });
+    const find = screen.getByRole("button", { name: "Find an object" });
+    expect(find).toBeEnabled();
+    fireEvent.click(find);
+    const input = screen.getByLabelText("Search by exact name");
+    fireEvent.change(input, { target: { value: "Tomas" } });
+    await waitFor(() => expect(findObjects).toHaveBeenCalledWith("Tomas", expect.any(AbortSignal)));
+    fireEvent.change(input, { target: { value: "Mara" } });
+    expect(findObjects.mock.calls[0][1].aborted).toBe(true);
+    const result = await screen.findByRole("button", { name: "Open Mara (entity:mara)" });
+    await act(async () => superseded.resolve([{ ...ref, label: "Tomas", node_id: "entity:tomas" }]));
+    expect(screen.queryByRole("button", { name: /Open Tomas/ })).toBeNull();
+    fireEvent.click(result);
+
+    const dialog = screen.getByRole("dialog", { name: "Object · Mara" });
+    expect(within(dialog).getByText("Loading selected object…")).toBeVisible();
+    expect(inspectNativeGraph).toHaveBeenCalledWith({
+      managed_world_id: "pilot", native_world_id: graph.world_id, binding_version: 2,
+      revision_id: graph.revision_id, scope_mode: "world", campaign_id: null,
+    }, { kind: "entity", entity_id: "entity:mara" }, expect.any(AbortSignal));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close object preview" }));
+    expect(screen.queryByRole("dialog", { name: "Object · Mara" })).toBeNull();
+
+    findObjects.mockRejectedValueOnce(new NativeGraphDemoApiError("The Graph changed.", "stale_revision", 409))
+      .mockResolvedValueOnce([ref]);
+    fireEvent.click(find);
+    const retry = await screen.findByRole("button", { name: "Retry search" });
+    fireEvent.click(retry);
+    expect(screen.getByLabelText("Search by exact name")).toHaveFocus();
+    const beforeHandoff = await screen.findByRole("button", { name: "Open Mara (entity:mara)" });
+    beforeHandoff.focus();
+    expect(beforeHandoff).toHaveFocus();
+    await act(async () => graphRead.resolve(graph));
+    expect(screen.getByLabelText("Search loaded objects")).toHaveValue("Mara");
+    expect(screen.getByLabelText("Search loaded objects")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Explore Mara (entity:mara)" })).toBeVisible();
+  } finally {
+    cleanup();
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = close;
+  }
 });
 
 it("bounds document mentions by code point and discards stale links on retyping", async () => {

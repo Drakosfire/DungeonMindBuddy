@@ -382,6 +382,66 @@ def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
     return repo
 
 
+def test_find_returns_current_admitted_record_without_export(explorer, monkeypatch, native_core_dsn):
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres import record_identity
+
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    ready = _prepare(explorer, "create_object", name="Fixture Witness", object_kind="person")
+    assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
+    operation = ready.json()["operation_id"]
+    saved = explorer.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": "managed", "operation_id": operation,
+    })
+    assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
+    space = explorer.bound["native_world_id"]
+    revision = repo.get_head(space).head_revision_id
+    admission = service._source_admission_id(operation, explorer.principal.subject, explorer.bound)
+    source = read_receipt(repo, space, admission, lambda: None)
+    assert source is not None
+
+    export = Mock(side_effect=AssertionError("Find must not open the full graph"))
+    monkeypatch.setattr(service, "_graph_envelope", export)
+    monkeypatch.setattr(service.native, "read_context", export)
+    request = {"managed_world_id": "managed", "query": "  fixture witness  "}
+    route = "/api/live/native-graph-explorer/find"
+    response = explorer.client.post(route, json=request)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "scope": {
+            "managed_world_id": "managed", "native_world_id": space,
+            "binding_version": explorer.bound["binding_version"], "revision_id": revision,
+            "scope_mode": "world", "campaign_id": None,
+        },
+        "matches": [{"node_id": saved.json()["created_node_id"], "label": "Fixture Witness"}],
+    }
+
+    partial = explorer.client.post(route, json={**request, "query": "Fixture"})
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["matches"] == []
+
+    repo.withdraw_native_source(
+        space_id=space, source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id,
+    )
+    withdrawn = explorer.client.post(route, json=request)
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["scope"]["revision_id"] == revision
+    assert withdrawn.json()["matches"] == []
+
+    monkeypatch.setattr(record_identity, "read_record_identities", Mock(
+        side_effect=KnowledgeStaleParentRevisionError(
+            space_id=space, expected_parent_revision_id=revision, actual_head_revision_id="new-revision",
+        ),
+    ))
+    stale = explorer.client.post(route, json=request)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "stale_revision"
+    export.assert_not_called()
+
+
 @pytest.mark.parametrize("rebound", [False, True])
 def test_graph_reuses_request_binding_and_rechecks_at_egress(
     explorer, monkeypatch, native_core_dsn, rebound,

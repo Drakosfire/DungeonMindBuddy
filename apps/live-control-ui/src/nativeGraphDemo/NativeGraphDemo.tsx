@@ -36,6 +36,9 @@ import { nativeGraphPresentation } from "./nativeGraphPresentation";
 import { layoutGraphChronology, type ChronologyLayout } from "./graphChronologyLayout";
 import { GraphChronology, useGraphChronology } from "./GraphChronology";
 import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
+import type { AuthoredGraphReferenceV1 } from "../api/types";
+import { NativeGraphObjectPreview } from "../graphLens/NativeGraphObjectPreview";
+import { GraphEarlyFindResults } from "./GraphEarlyFindResults";
 import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -393,6 +396,7 @@ interface NativeGraphDemoContextProps {
   readonly canRefresh: boolean;
   readonly canvasSnapshot: NativeCanvasSnapshot | null;
   readonly nodesById: ReadonlyMap<string, NativeGraph["nodes"][number]>;
+  readonly findObjects?: NativeGraphDemoApi["findObjects"];
   readonly searchMentions?: NativeGraphDemoApi["searchMentions"];
   readonly openBuildHref?: string;
   readonly onExplore: (id: LocalObjectId) => void;
@@ -415,14 +419,20 @@ function NativeGraphDemoContext({
   onRefresh,
   onExport,
   canRefresh,
-  canvasSnapshot, nodesById, searchMentions, openBuildHref, onExplore,
+  canvasSnapshot, nodesById, findObjects, searchMentions, openBuildHref, onExplore,
   neighborhoodContent,
   onControlsHost,
 }: NativeGraphDemoContextProps) {
   // Keep Find mounted across menu closes, but discard its position on snapshot replacement.
   const searchId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [find, setFind] = useState({ graph, query: "", page: 0 });
-  if (find.graph !== graph) setFind({ graph, query: "", page: 0 });
+  if (find.graph !== graph) setFind({ graph, query: find.graph ? "" : find.query, page: 0 });
+  const [preview, setPreview] = useState<{ search: NonNullable<typeof findObjects>; reference: AuthoredGraphReferenceV1 }>();
+  if (preview && (preview.search !== findObjects || hasPendingOperation
+    || (graph && graph.world_id !== preview.reference.native_world_id))) {
+    setPreview(undefined);
+  }
   const { query: objectQuery, page: objectPage } = find;
   const searchObjects = useMemo(() => createGraphObjectSearch(canvasSnapshot?.objects ?? [], node => {
     const raw = nodesById.get(node.id)!;
@@ -438,24 +448,28 @@ function NativeGraphDemoContext({
   const currentObjectPage = Math.min(objectPage, lastObjectPage);
   const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
   const searchContent = () => <div className="native-demo-context__search">
-    <label htmlFor={searchId}>Search loaded objects</label>
-    <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
-      disabled={hasPendingOperation} onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
-    <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
-    <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
-      <button type="button" data-graph-search-result disabled={hasPendingOperation} aria-label={`Explore ${node.name} (${node.id})`}
-        onClick={() => onExplore(node.id as LocalObjectId)}>
-        {node.name} <small>{node.kind} · {node.id}</small>
-      </button>
-    </li>)}</ul>
-    {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
-    {mode === "managed" && openBuildHref && searchMentions
-      ? <GraphUnresolvedMentions query={objectQuery} search={searchMentions} buildHref={openBuildHref} /> : null}
-    {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
-      <button type="button" disabled={currentObjectPage === 0 || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage - 1 })}>Previous objects</button>
-      <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
-      <button type="button" disabled={currentObjectPage === lastObjectPage || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage + 1 })}>Next objects</button>
-    </div> : null}
+    <label htmlFor={searchId}>{graph ? "Search loaded objects" : "Search by exact name"}</label>
+    <input autoFocus ref={searchInputRef} id={searchId} type="search" value={objectQuery} placeholder={graph ? "Name, type or ID" : "Full name or alias"}
+      disabled={hasPendingOperation || (!graph && !findObjects)}
+      onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
+    {graph ? <>
+      <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
+      <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
+        <button type="button" data-graph-search-result disabled={hasPendingOperation} aria-label={`Explore ${node.name} (${node.id})`}
+          onClick={() => onExplore(node.id as LocalObjectId)}>
+          {node.name} <small>{node.kind} · {node.id}</small>
+        </button>
+      </li>)}</ul>
+      {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
+      {mode === "managed" && openBuildHref && searchMentions
+        ? <GraphUnresolvedMentions query={objectQuery} search={searchMentions} buildHref={openBuildHref} /> : null}
+      {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
+        <button type="button" disabled={currentObjectPage === 0 || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage - 1 })}>Previous objects</button>
+        <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
+        <button type="button" disabled={currentObjectPage === lastObjectPage || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage + 1 })}>Next objects</button>
+      </div> : null}
+    </> : findObjects && !hasPendingOperation ? <GraphEarlyFindResults
+      query={objectQuery} search={findObjects} inputRef={searchInputRef} onOpen={(reference) => setPreview({ search: findObjects, reference })} /> : null}
   </div>;
 
   const controlsRowRef = useRef<HTMLDivElement>(null);
@@ -503,7 +517,7 @@ function NativeGraphDemoContext({
         </SurfaceContextAction>}
         {hasPlacementIntent ? <SurfaceContextBadge className="native-demo-context__placement">Placement ready</SurfaceContextBadge> : null}
         <SurfaceContextPopover open={menu === "find"} onOpenChange={(open) => setMenu(open ? "find" : null)} title="Find an object"
-          trigger={<SurfaceContextAction disabled={!graph} aria-haspopup="dialog" data-graph-menu="find" aria-label={`Find an object${graph ? ` · ${graph.nodes.length} loaded` : ""}`} aria-expanded={menu === "find"} onClick={() => setMenu(menu === "find" ? null : "find")}>Find</SurfaceContextAction>}>
+          trigger={<SurfaceContextAction disabled={!graph && (!findObjects || hasPendingOperation)} aria-haspopup="dialog" data-graph-menu="find" aria-label={`Find an object${graph ? ` · ${graph.nodes.length} loaded` : ""}`} aria-expanded={menu === "find"} onClick={() => setMenu(menu === "find" ? null : "find")}>Find</SurfaceContextAction>}>
           <div onClick={(event) => { if ((event.target as HTMLElement).closest("[data-graph-search-result]")) dismissMenu(); }}>{menu === "find" && searchContent()}</div>
         </SurfaceContextPopover>
         <div className="native-demo-context__canvas-controls" ref={onControlsHost} />
@@ -521,7 +535,7 @@ function NativeGraphDemoContext({
         </SurfaceContextPopover>
       </div>
     </SurfaceContextModule>
-  ), [activePanel, canRefresh, completeness, dismissMenu, graph, hasPendingOperation, saveVerified, hasPlacementIntent, identity, loading, menu, neighborhoodContent, onControlsHost, onExport, onPanelChange, onRefresh, refreshing, searchContent, status]);
+  ), [activePanel, canRefresh, completeness, dismissMenu, findObjects, graph, hasPendingOperation, saveVerified, hasPlacementIntent, identity, loading, menu, neighborhoodContent, onControlsHost, onExport, onPanelChange, onRefresh, refreshing, searchContent, status]);
 
   useSurfaceContextContribution({
     id: "buddy-native-graph-playground",
@@ -529,7 +543,9 @@ function NativeGraphDemoContext({
     surfaceIdentity,
     content,
   });
-  return null;
+  return preview && findObjects === preview.search && !hasPendingOperation
+    ? <NativeGraphObjectPreview reference={preview.reference} onClose={() => setPreview(undefined)} />
+    : null;
 }
 
 export interface NativeGraphDemoProps {
@@ -1922,6 +1938,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   const embeddedContext = embedded ? (
     <NativeGraphDemoContext
+      key={componentScope}
       graph={graph}
       activePanel={activePanel}
       mode={mode}
@@ -1938,6 +1955,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       canRefresh={mode !== "guest" && (mode !== "managed" || Boolean(stateScopeId))}
       canvasSnapshot={canvasSnapshot}
       nodesById={nodesById}
+      findObjects={mode === "managed" && !notice?.accessDenied ? api.findObjects : undefined}
       searchMentions={api.searchMentions}
       openBuildHref={openBuildHref}
       onExplore={(id) => { handleCanvasSelectionChange(id); requestCameraFocus(id); }}
