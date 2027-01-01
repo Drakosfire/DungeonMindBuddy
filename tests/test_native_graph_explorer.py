@@ -2845,6 +2845,19 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     def open_tab():
         return explorer.client.post(route, json=body, headers=headers)
 
+    def recover_tab():
+        with monkeypatch.context() as recovery:
+            for name in ("_current_record_display", "_graph_envelope"):
+                recovery.setattr(service, name, Mock(side_effect=AssertionError("Recovery started a full read")))
+            return explorer.client.post(route, json={**body, "retained_only": True}, headers=headers)
+
+    cold_recovery = recover_tab()
+    if current_display:
+        assert cold_recovery.status_code == 202 and not cold_recovery.content
+        assert cold_recovery.headers["cache-control"] == "private, no-store"
+    else:
+        assert cold_recovery.status_code == 400
+
     first = open_tab()
     assert "Withdrawable fixture" in first.text and first.status_code == 200
     assert_read_path()
@@ -2874,6 +2887,10 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert same.headers["x-buddy-graph-projection"] == first.headers["x-buddy-graph-projection"]
     assert "verified_head_revalidation" in same.headers["server-timing"]
     exports.assert_not_called()
+    if current_display:
+        recovered = recover_tab()
+        assert recovered.status_code == 200 and recovered.content == first.content
+        assert "verified_head_revalidation" in recovered.headers["server-timing"]
 
     other_space = "other-projection-world"
     domain, profile = explorer.lane.domain, explorer.lane.profile
@@ -3001,6 +3018,9 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
             race.setattr(GraphProvenanceProof, "matches", withdraw_after_matching)
         else:
             withdraw()
+        if current_display:
+            withdrawn_recovery = recover_tab()
+            assert withdrawn_recovery.status_code == 202 and not withdrawn_recovery.content
         withdrawn = open_tab()
     assert withdrawn.status_code == 200, withdrawn.text
     assert "verified_source_revalidation" not in withdrawn.headers["server-timing"]
@@ -3021,6 +3041,10 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     denied = open_tab()
     assert denied.status_code == 403
     assert "Second fixture" not in denied.text
+    if current_display:
+        denied_recovery = recover_tab()
+        assert denied_recovery.status_code == 403
+        assert "Second fixture" not in denied_recovery.text
     exports.assert_not_called()
     set_principal(successor)
     transferred = open_tab()

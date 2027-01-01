@@ -279,6 +279,16 @@ def graph(
         and request.headers.get("x-buddy-graph-display") == "1"
         and request.headers.get("x-buddy-graph-current") == "1"
     )
+    if body.retained_only and (
+        not current_display or re.fullmatch(r"(?:1|[a-f0-9]{64})", validator or "") is None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "graph_recovery_unavailable",
+                "message": "Retained Graph recovery requires the current hosted overview.",
+            },
+        )
     conditional = (
         _ConditionalGraph(principal, body.managed_world_id, validator, current_display=current_display)
         if validator else None
@@ -297,7 +307,9 @@ def graph(
     options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
         result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
-        return _conditional_projection(result, validator, response, conditional)
+        return _conditional_projection(
+            result, validator, response, conditional, retained_only=body.retained_only,
+        )
 
     start = previous = perf_counter()
     metrics: list[str] = []
@@ -317,7 +329,9 @@ def graph(
         body, principal, service_guards_read=True,
     )
     mark("response_guard")
-    projection_response = _conditional_projection(result, validator, response, conditional)
+    projection_response = _conditional_projection(
+        result, validator, response, conditional, retained_only=body.retained_only,
+    )
     if validator is not None:
         mark("conditional_encoding")
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
@@ -327,7 +341,11 @@ def graph(
     return projection_response
 
 
-def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
+def _conditional_projection(
+    result, validator: str | None, response: Response, conditional=None, *, retained_only=False,
+):
+    if retained_only and (conditional is None or not conditional.matched):
+        return Response(status_code=202, headers={"cache-control": "private, no-store"})
     if conditional is not None and conditional.matched:
         digest = conditional.validator
         headers = {
