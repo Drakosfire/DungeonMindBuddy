@@ -159,6 +159,25 @@ def test_direct_dialogue_has_only_applicable_components():
             compose_response_prompt(**options, **{key: True})
 
 
+@pytest.mark.parametrize("prior", [False, True])
+def test_direct_proposal_label_belongs_to_the_field(prior):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.plan_writer_output_schema import _answer_schema
+
+    schema = _answer_schema([], "answer", SimpleNamespace(lookups=[]), {"type": "string"},
+                            proposal_labels=("invented_idea",))
+    prompt = compose_response_prompt(world_discussion=True, answer_schema=schema,
+                                     direct_dialogue=True, prior_dialogue=prior)
+    proposal, = schema["properties"]["answer_segments"]["items"]["anyOf"]
+    assert "label" in proposal["required"]
+    assert proposal["properties"]["label"]["enum"] == ["invented_idea"]
+    assert "invented_idea" not in prompt.instructions
+    assert "Keep its label only in the label field." in prompt.instructions
+    assert prompt.manifest()["components"][1]["version"] == "3"
+    assert "Keep its label only" not in compose_response_prompt().instructions
+
+
 def test_compact_discussion_preserves_evidence_and_replay_boundaries():
     from types import SimpleNamespace as Record
 
