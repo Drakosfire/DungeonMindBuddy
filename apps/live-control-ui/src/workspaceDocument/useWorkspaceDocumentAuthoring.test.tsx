@@ -1121,14 +1121,21 @@ describe("useWorkspaceDocumentAuthoring", () => {
     expect(result.current.editorContent).toEqual(editor.getJSON());
   });
 
-  it("preserves an edit made while commit is pending through successful verification as ready_dirty", async () => {
+  it.each(["bundled", "separate"] as const)("preserves a late edit with %s verification", async (mode) => {
     let releaseCommit: ((value: ReturnType<typeof commitReceiptForRevision>) => void) | undefined;
     vi.mocked(commitTiptapMarkdownWrite).mockImplementationOnce(() => new Promise((resolve) => {
       releaseCommit = resolve;
     }));
+    const base = buildSnapshot();
+    base.record.world_id = "world";
+    base.record.require_processing_intent = true;
+    const verification = verificationSnapshotForRevision(2, "sha-committed", "fp-committed");
+    verification.record.world_id = "world";
+    verification.record.require_processing_intent = true;
+    verification.committed_content_sha256 = verification.content_sha256;
     vi.mocked(getWorkspaceDocumentSnapshot)
-      .mockResolvedValueOnce(buildSnapshot())
-      .mockResolvedValueOnce(verificationSnapshotForRevision(2, "sha-committed", "fp-committed"));
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce(verification);
 
     const editor = createEditor("Build Source");
     const { result } = renderHook(() => useWorkspaceDocumentAuthoring({
@@ -1160,7 +1167,8 @@ describe("useWorkspaceDocumentAuthoring", () => {
     });
 
     await act(async () => {
-      releaseCommit?.(commitReceiptForRevision(2, "sha-committed", "fp-committed"));
+      const receipt = commitReceiptForRevision(2, "sha-committed", "fp-committed");
+      releaseCommit?.(mode === "bundled" ? { ...receipt, verified_page_snapshot: verification } : receipt);
       await savePromise;
     });
 
@@ -1173,6 +1181,8 @@ describe("useWorkspaceDocumentAuthoring", () => {
     expect(stored.base_revision).toBe(2);
     expect(stored.exported_markdown).toContain("late commit edit");
     expect(stored.dirty).toBe(true);
+    expect(commitTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({ verifyPageSave: true }));
+    expect(getWorkspaceDocumentSnapshot).toHaveBeenCalledTimes(mode === "bundled" ? 1 : 2);
   });
 
   it("keeps a late commit-pending edit dirty when the commit fails", async () => {

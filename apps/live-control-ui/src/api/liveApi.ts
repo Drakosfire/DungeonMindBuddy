@@ -1369,21 +1369,26 @@ export async function prepareTiptapMarkdownWrite(
 }
 
 export async function commitTiptapMarkdownWrite(
-  { canRetryExactPageCommit, ...request }: TiptapMarkdownWriteCommitRequest & {
+  { canRetryExactPageCommit, verifyPageSave, ...request }: TiptapMarkdownWriteCommitRequest & {
     canRetryExactPageCommit?: () => boolean;
+    verifyPageSave?: boolean;
   },
 ): Promise<TiptapMarkdownWriteCommitResponse> {
   const body = JSON.stringify(request);
+  const accessGeneration = getNativeGraphAccessGeneration();
   const commit = async () => {
     const result = await apiFetch<TiptapMarkdownWriteCommitResponse>(
-      "/api/live/tiptap/markdown-write/commit", { method: "POST", body },
+      "/api/live/tiptap/markdown-write/commit",
+      { method: "POST", body, ...(verifyPageSave ? { headers: { "X-Buddy-Verify-Page-Save": "1" } } : {}) },
     );
+    if (verifyPageSave && accessGeneration !== getNativeGraphAccessGeneration()) {
+      throw new Error("World access changed during Save.");
+    }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
     }
     return result;
   };
-  const accessGeneration = getNativeGraphAccessGeneration();
   try {
     return await commit();
   } catch (error) {

@@ -16,6 +16,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRecord,
     WorkspaceDocumentRecordAny,
     WorkspaceDocumentRegistryError,
+    WorkspaceDocumentSnapshot,
 )
 
 _ALLOWED_EVAL_TIPTAP_MARKDOWN_RE = re.compile(
@@ -416,8 +417,8 @@ class TiptapMarkdownWriteCommitResponse(BaseModel):
     """Authoritative write receipt constructed under the document mutation lock.
 
     Clients must advance local base revision/fingerprint from this receipt. A later
-    snapshot GET is verification only — never the operation that decides whether the
-    durable commit succeeded.
+    verification read only confirms the saved editor snapshot. The durable commit
+    has already succeeded, whether verification is bundled or requested separately.
     """
 
     layout_writer_profile: PageLayoutWriterProfile | None = Field(
@@ -443,6 +444,9 @@ class TiptapMarkdownWriteCommitResponse(BaseModel):
     file_fingerprint: str | None = None
     backup_relpath: str | None = None
     diagnostics: list[str] = Field(default_factory=list)
+    verified_page_snapshot: WorkspaceDocumentSnapshot | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def normalize_tiptap_target_relpath(value: str) -> str:
