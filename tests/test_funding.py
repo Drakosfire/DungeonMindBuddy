@@ -700,3 +700,19 @@ def test_independent_rest_preserves_shared_receipt():
     assert by_pool["slot:2"] == shared
     assert by_pool["pact"].remaining == 2
     assert by_pool["pact"].sequence == 8
+
+
+@pytest.mark.parametrize("other", [{}, {"warlock": [1, 2]}, {"warlock": [2, 1]}])
+def test_mixed_account_requires_consistent_schedule(monkeypatch, other):
+    capacity = f.progression._capacity
+
+    def changed(ranks, total):
+        original = capacity(ranks, total)
+        if len(ranks) == 1:
+            return original
+        return original.model_copy(update={"independent": other})
+
+    monkeypatch.setattr(f.progression, "_capacity", changed)
+    assert f._account(dict(classes="Warlock 3", level=3)).terms.tier == 2
+    with pytest.raises(f._QuoteUnavailable):
+        f._account(dict(classes="Warlock 3 / Bard 2", level=5))
