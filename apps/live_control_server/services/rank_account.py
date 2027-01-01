@@ -97,6 +97,10 @@ def lookup(owner, rank, occurrence=None):
     return account
 
 
+def observed(remaining, capacity):
+    return remaining if remaining is not None and 0 <= remaining <= capacity else None
+
+
 class Bound(BaseModel, strict=True, extra="forbid", frozen=True):
     owner: str
     rank: PositiveInt
@@ -108,12 +112,10 @@ class Bound(BaseModel, strict=True, extra="forbid", frozen=True):
 
     def display(self, remaining):
         terms = self.terms
-        if remaining is not None and remaining > terms.capacity:
-            remaining = None
         return dict(
             label=label(address(self.owner, terms.resource)),
             tier=terms.tier,
-            left=remaining,
+            left=observed(remaining, terms.capacity),
             capacity=terms.capacity,
             recover=terms.recover,
         )

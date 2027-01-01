@@ -1756,3 +1756,9 @@ passed 237 tests and type checking. At viewport widths 380 and 1080
 a local synthetic exhausted account showed its own level and emitted
 the short rest event without horizontal overflow. No live rest or
 casting was performed. Repeat on a disposable sheet after activation.
+
+Review found the casting panel could show three remaining out of two
+after a rank correction. Both surfaces now show an unknown balance in
+that case. Corrections retain the original receipt and its sequence.
+The regression brought the focused backend result to 614 passed with
+one private sheet skipped.
