@@ -33,12 +33,25 @@ class DocumentSearchWork:
     authority_state: str
 
 
-_listeners: set[Callable[[], None]] = set()
+@dataclass(frozen=True, slots=True)
+class SavedDocument:
+    world_id: str
+    source_id: UUID
+
+    def __call__(self) -> None:
+        # Value equality coalesces repeated hints for this document in one commit.
+        with _listener_lock:
+            listeners = tuple(_listeners)
+        for wake in listeners:
+            wake(self)
+
+
+_listeners: set[Callable[[SavedDocument], None]] = set()
 _listener_lock = Lock()
 
 
 @contextmanager
-def watch_document_search_work(wake: Callable[[], None]) -> Iterator[None]:
+def watch_document_search_work(wake: Callable[[SavedDocument], None]) -> Iterator[None]:
     """Subscribe to in-process save hints. The durable work table stays authoritative."""
     with _listener_lock:
         _listeners.add(wake)
@@ -49,16 +62,9 @@ def watch_document_search_work(wake: Callable[[], None]) -> Iterator[None]:
             _listeners.discard(wake)
 
 
-def _notify_document_search_work() -> None:
-    with _listener_lock:
-        listeners = tuple(_listeners)
-    for wake in listeners:
-        wake()
-
-
-def wake_search_after_page_save(conn, *, world_id: str) -> None:
+def wake_search_after_page_save(conn, *, world_id: str, source_id: UUID) -> None:
     if re.fullmatch(r"guest-[0-9a-f]{32}", world_id) is None:
-        after_commit(conn, _notify_document_search_work)
+        after_commit(conn, SavedDocument(world_id, source_id))
 
 
 # The save generation covers revision, visibility and lifecycle. The Page
@@ -93,7 +99,8 @@ def _transaction():
 
 
 def pending_document_search_work(
-    *, world_id: str | None = None, after_generation: int = 0, limit: int = 100,
+    *, world_id: str | None = None, source_id: UUID | None = None,
+    after_generation: int = 0, limit: int = 100,
     through_generation: int | None = None, newest_first: bool = False,
 ) -> list[DocumentSearchWork]:
     """Read a batch of identities without loading any Page text."""
@@ -103,9 +110,10 @@ def pending_document_search_work(
         order = "DESC" if newest_first else "ASC"
         rows = conn.execute(
             _PENDING + f""" AND (%s::text IS NULL OR page.world_id = %s)
+                AND (%s::uuid IS NULL OR source_id = %s)
                 AND generation > %s AND (%s::bigint IS NULL OR generation <= %s)
                 ORDER BY generation {order} LIMIT %s""",
-            (world_id, world_id, after_generation, through_generation, through_generation, limit),
+            (world_id, world_id, source_id, source_id, after_generation, through_generation, through_generation, limit),
         ).fetchall()
     return [DocumentSearchWork(*row) for row in rows]
 

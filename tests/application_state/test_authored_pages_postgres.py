@@ -1541,7 +1541,8 @@ def test_page_search_wake_follows_retained_turn_commit(world):
     seen = []
     idle = IdleTurnConnection()
 
-    def wake():
+    def wake(saved):
+        assert (saved.world_id, str(saved.source_id)) == (world, document_id)
         seen.append(pages.get_page(document_id, world_id=world).page.current_revision_id)
 
     try:
