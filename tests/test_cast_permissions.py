@@ -1110,3 +1110,42 @@ def test_mixed_schedule_mismatch(page):
 def test_mixed_payment_mismatch(change):
     with pytest.raises(c.Gap):
         mixed_routes(changed=change)
+
+
+def test_mixed_payment_distinct_headers():
+    from apps.live_control_server.services import progression, rank_payment
+
+    _, _, pair, _ = shared("Bard 1 / Warlock 3")
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if s.locator.field != "spellSlotHeader3"]
+    headers = {s.locator.field: s for s in spans}
+    ranks = (("bard", 1), ("warlock", 3))
+    request = dict(
+        source="bard",
+        option="spell_bane",
+        selected=True,
+        collected=False,
+        scores={"charisma": 14},
+    )
+    answer = c.attack_worker.ask(
+        dict(rank_lookup=dict(ranks=ranks, total=4, payment=request, tiers=[1, 2]))
+    )
+
+    def checked(first, second):
+        headers["spellSlotHeader1"].text = first
+        headers["spellSlotHeader2"].text = second
+        return rank_payment.options(
+            c._Fields(*pair),
+            5,
+            dict(ranks),
+            progression._capacity(ranks, 4),
+            1,
+            [1, 2],
+            answer["payments"],
+        )
+
+    assert checked("2 Slots OO", "2 Pact OO") == {"slot:1": (1, 2), "pact": (2, 2)}
+    with pytest.raises(c.Gap):
+        checked("3 Slots OOO", "2 Pact OO")
+    with pytest.raises(c.Gap):
+        checked("2 Pact OO", "2 Slots OO")
