@@ -754,3 +754,69 @@ def test_current_character_agrees_with_projected_catalog(hosted_inventory, monke
     assert counts == [2, 2, 0, 1, 0]
     s.support = None
     assert narrowed("a") and not narrowed("b") and len(counts) == 5
+
+
+def test_placement_reads_fresh_complete_candidate_facts(hosted_inventory, monkeypatch):
+    from fastapi import HTTPException
+    from apps.live_control_server.services.player_inventory import display
+
+    placement = port.combat_placement
+    state = hosted_inventory
+    rows = graph() + [
+        assertion("other", "stranger", "name", "Unrelated", scope="second"),
+        assertion("global", "location", "name", "World label", scope=""),
+    ]
+    visits = []
+
+    def select(base, query, *, stale):
+        assert base[0].revision == "r1"
+        assert query.term_predicate == "dnd5e:classification"
+        assert not query.predicates and not query.subjects
+        subjects = {
+            row.subject_entity_id for row in rows
+            if row.predicate == query.term_predicate and row.value.term in query.terms
+        }
+        assert "stranger" not in subjects
+        visits.append(subjects)
+        selected = tuple(
+            row for row in rows
+            if row.subject_entity_id in subjects and row.predicate in query.details
+        )
+        return "profile", selected, ()
+
+    monkeypatch.setattr(display, "_read_facts", select)
+
+    def options():
+        return placement.options(state.scope, 3, state.owner)
+
+    current = options()
+    assert current == {**BASE, "graph_revision": "r1", **placement.catalog(rows)}
+    assert state.calls == 0
+    review = Position(**{**WHEN, "graph_revision": "r1"})
+    placed = placement.resolve(review, current)
+    old = placed.model_copy(update={"binding_version": 2})
+    with pytest.raises(HTTPException) as changed:
+        placement.resolve(old, current, reread=True)
+    assert changed.value.status_code == 409
+    assert "Event and fictional time" in changed.value.detail
+
+    witness = next(r for r in rows if r.assertion_id == "edge")
+    rows.extend([
+        witness.model_copy(update={"assertion_id": "competing"}),
+        assertion("second-kind", "location", "classification", "item", scope="second"),
+    ])
+    changed = options()
+    assert len(visits) == 2 and not state.calls
+    assert changed == {**BASE, "graph_revision": "r1", **placement.catalog(rows)}
+    assert not changed["events"] and not changed["locations"]
+    with pytest.raises(HTTPException):
+        placement.resolve(review, changed)
+
+    def revoke(*args, **kwargs):
+        state.binding["binding_version"] += 1
+        return "profile", (), ()
+
+    monkeypatch.setattr(display, "_read_facts", revoke)
+    with pytest.raises(HTTPException) as stale:
+        options()
+    assert stale.value.status_code == 409 and not state.calls
