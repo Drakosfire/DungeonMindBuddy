@@ -238,6 +238,7 @@ function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
 
 const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/source|\/extract)?$/;
 
+const directionPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/creative-direction(\/history)?$/;
 const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
 
 const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}(?:\/(ideas)(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?)?$/;
@@ -253,7 +254,7 @@ const searchPublicationPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
   if (searchPublicationPath.test(pathname)) return true;
-  if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
+  if (directionPath.test(path) || playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
       || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
       || looseEndRecapReviewPath.test(path)) return true;
   if (mediaImportPath.test(path)) return body instanceof Blob;
@@ -482,6 +483,15 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     }
     return method === "GET" && init?.body == null
       || method === "POST" && typeof requestBodyRecord(init?.body)?.pinned === "boolean";
+  }
+  const direction = directionPath.exec(path);
+  if (direction) {
+    if (method === "GET") return init?.body == null;
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && !direction[1] && !!body
+      && Object.keys(body).every(key => ["expected_revision","markdown","enabled","restore"].includes(key))
+      && Number.isSafeInteger(body.expected_revision) && typeof body.markdown === "string"
+      && typeof body.enabled === "boolean" && (body.restore == null || typeof body.restore === "string");
   }
   const looseEnds = looseEndsPath.exec(path);
   if (looseEnds) {
