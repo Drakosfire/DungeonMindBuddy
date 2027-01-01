@@ -234,3 +234,80 @@ def test_unchanged_previous_grant_uses_the_same_verified_selection(monkeypatch):
     monkeypatch.setattr(feature_choices, "annotate", unavailable)
     view = progression.compare_progression([record])[0]["progression"]
     assert view["benefits_unverified"] is True
+
+
+def test_class_values_are_revision_local():
+    first = snapshot("Cleric 3 / Wizard 2", 5)
+    first.sheet.abilities = {"int": 12, "wis": 16}
+    second = first.model_copy(deep=True)
+    second.revision += 1
+    second.sheet.abilities = {"wis": 8}
+    originals = [row.model_dump() for row in (first, second)]
+    one, two = [
+        row["progression"]["selection"]
+        for row in progression.compare_progression([first, second])
+    ]
+    assert one["cleric"]["casting"] == {
+        "axis": "wisdom", "values": {"attack": 6, "difficulty": 14}
+    }
+    assert one["wizard"]["casting"] == {
+        "axis": "intelligence", "values": {"attack": 4, "difficulty": 12}
+    }
+    assert two["cleric"]["casting"]["values"] == {"attack": 2, "difficulty": 10}
+    assert two["wizard"]["casting"] == {"axis": "intelligence", "values": None}
+    assert [row.model_dump() for row in (first, second)] == originals
+    assert all("casting" not in row for row in spell_rosters.menu(
+        first.sheet.classes, 5
+    )["sources"].values())
+
+
+@pytest.mark.parametrize("fault", ["missing", "extra", "axis", "type", "invented", "absent"])
+def test_incomplete_class_values_preserve_lists_without_partial_display(monkeypatch, fault):
+    record = snapshot("Cleric 3 / Wizard 2", 5)
+    record.sheet.abilities = {"wis": 16}
+    real = attack_worker.ask
+
+    def ask(data):
+        reply = real(data)
+        if "offsets" in data.get("rank_lookup", {}):
+            if fault == "missing":
+                del reply["wizard"]
+            elif fault == "extra":
+                reply["other"] = reply["wizard"]
+            elif fault == "axis":
+                reply["wizard"]["axis"] = "strength"
+            elif fault == "type":
+                reply["cleric"]["values"]["attack"] = True
+            elif fault == "invented":
+                reply["wizard"]["values"] = reply["cleric"]["values"]
+            else:
+                reply["cleric"]["values"] = None
+        return reply
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    choices = progression.compare_progression([record])[0]["progression"]["selection"]
+    assert set(choices) == {"cleric", "wizard"}
+    assert all(s["options"] and "casting" not in s for s in choices.values())
+
+
+def test_casting_timeout_preserves_equipment_and_stops_retries(monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+
+    records = [snapshot("Cleric 1", 1), snapshot("Druid 1", 1)]
+    expected = progression.compare_progression(records)
+    for row in expected:
+        assert row["progression"]["equipment_training"]
+        for source in row["progression"]["selection"].values():
+            source.pop("casting")
+    calls = []
+    real = attack_worker.ask
+
+    def ask(data):
+        if "offsets" in data.get("rank_lookup", {}):
+            calls.append(data)
+            raise ApplicationStateConflictError("timeout")
+        return real(data)
+
+    monkeypatch.setattr(attack_worker, "ask", ask)
+    assert progression.compare_progression(records) == expected
+    assert len(calls) == 1

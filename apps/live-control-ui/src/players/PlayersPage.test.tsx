@@ -1022,10 +1022,10 @@ it.each([false,true])("inspects class options separately from recorded spells (c
     ...records[0],sheet:{...records[0].sheet,level:3},
     progression:{total,bonus:2,capacity:{shared:{owners:["wizard","bard"],rank:3,counts:[4,2]},independent:{}},
       selection:{
-        wizard:{cantrips:3,prepared:4,ceiling:1,change:{event:"refresh",limit:"all"},cantrip_change:{event:"refresh",limit:"one"},options:[
+        wizard:{casting:{axis:"intelligence",values:{attack:5,difficulty:13}},cantrips:3,prepared:4,ceiling:1,change:{event:"refresh",limit:"all"},cantrip_change:{event:"refresh",limit:"one"},options:[
           {state:"collection",tier:1,names:["Sleep"]},{state:"higher",tier:2,names:["Darkness"]},
           {state:"conflicting_classification",tier:null,names:["Flaming Sphere"]}]},
-        bard:{cantrips:2,prepared:5,ceiling:1,change:{event:"advance",limit:"one"},options:[{state:"ordinary",tier:1,names:["Bane"]}]}
+        bard:{casting:{axis:"charisma",values:null},cantrips:2,prepared:5,ceiling:1,change:{event:"advance",limit:"one"},options:[{state:"ordinary",tier:1,names:["Bane"]}]}
       }}
   }}/>;
   const view=render(show(3));
@@ -1033,6 +1033,8 @@ it.each([false,true])("inspects class options separately from recorded spells (c
   fireEvent.click(screen.getByText(/Bard choices/));
   expect(screen.getByText("When you gain a Bard level, you can replace up to one prepared spell.")).toBeVisible();
   fireEvent.click(screen.getByText("Wizard choices · through level 1"));
+  expect(screen.getByText("Base · INT · Attack +5 · Save DC 13")).toBeVisible();
+  expect(screen.getByText("Base attack and save DC need charisma.")).toBeVisible();
   expect(screen.getByText(/3 cantrips · 4 prepared/)).toBeVisible();
   expect(screen.getByText("After a Long Rest, you can replace any number of prepared spells and up to one cantrip.")).toBeVisible();
   expect(screen.getByText(/Sources disagree/)).toBeVisible();
@@ -1045,6 +1047,7 @@ it.each([false,true])("inspects class options separately from recorded spells (c
   expect(screen.queryByRole("button",{name:/Cast/})).toBeNull();
   view.rerender(show(2));
   expect(screen.queryByText(/Wizard choices/)).toBeNull();
+  expect(screen.queryByText(/Save DC 13/)).toBeNull();
 });
 
 it.each([false,true])("shows only class milestones for this revision (combat=%s)",combat=>{
