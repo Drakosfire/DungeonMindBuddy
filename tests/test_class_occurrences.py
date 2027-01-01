@@ -90,18 +90,21 @@ def test_accepted_class_projection():
                 )
                 try:
                     spec, source, _ = c.bind(pair, sheet, a)
-                except c.Conflict as exc:
-                    if not expected:
-                        counts["outside"] += 1
-                    else:
-                        assert owner in pools.independent and "slots" in r
-                        assert str(exc.__cause__) == "Check payment source"
-                        counts["independent"] += 1
+                except c.Conflict:
+                    if expected:
+                        raise
+                    counts["outside"] += 1
                 else:
                     assert (
                         expected
                         and source == owner.title()
                         and spec["action"] == option
                     ), (owner, rank, option)
-                    counts["paid" if "slots" in r else "free"] += 1
+                    if owner in pools.independent and "slots" in r:
+                        assert spec["payment_account"] == "rank:warlock:pact_magic"
+                        assert spec["caps"] == slots
+                        counts["independent"] += 1
+                    else:
+                        assert "payment_account" not in spec
+                        counts["paid" if "slots" in r else "free"] += 1
     assert counts == dict(free=360, paid=1508, independent=64, outside=5268)

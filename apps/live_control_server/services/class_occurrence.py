@@ -4,7 +4,14 @@ import re
 
 from application_state.player_sheets import Sheet
 
-from . import attack_worker, paid_slots, progression, spell_rosters, timed_cast
+from . import (
+    attack_worker,
+    paid_slots,
+    progression,
+    rank_account,
+    spell_rosters,
+    timed_cast,
+)
 from .character_binding import Gap
 
 
@@ -65,7 +72,8 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
         # A pre-existing unranked grant has its own accepted-paper contract.
         # Constrain it to the legal menu too. Never infer book evidence for
         # that path or let it override a recorded roster.
-        if previous and roster is None:
+        independent = tier and owner in progression._capacity(keys, level).independent
+        if previous and roster is None and not independent:
             return previous, None
 
         selected = not tier or marked
@@ -112,12 +120,22 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
             or int(fields.field("ProfBonus").text) != bonus
         ):
             raise Gap("Check printed class statistics")
+        payment = {}
         if tier:
-            if not isinstance(
+            if independent:
+                account = rank_account.lookup(owner, level)
+                if account.tier < tier or account.tier not in spec["slots"]:
+                    raise Gap("Check payment tier")
+                capacity = {account.tier: account.capacity}
+                payment["payment_account"] = rank_account.address(
+                    owner, account.resource
+                )
+            elif isinstance(
                 pools.shared, progression._Shared
-            ) or pools.shared.owners != [owner]:
+            ) and pools.shared.owners == [owner]:
+                capacity = {i: n for i, n in enumerate(pools.shared.counts, 1) if n}
+            else:
                 raise Gap("Check payment source")
-            capacity = {i: n for i, n in enumerate(pools.shared.counts, 1) if n}
             if paid_slots.capacities(fields, page, {"slots": range(1, 10)}) != capacity:
                 raise Gap("Check slots against class progression")
         if spec.get("roll_grant") or "save" in spec:
@@ -128,7 +146,11 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
                 raise Gap("Check printed save DC")
             _check_save(fields, page, index, spec, profile.values.difficulty)
         return dict(
-            previous or {}, caster=owner, source=owner.title(), ability=axis.title()
+            previous or {},
+            **payment,
+            caster=owner,
+            source=owner.title(),
+            ability=axis.title(),
         ), profile.values
     except progression._Unsupported as exc:
         raise Gap("Check the installed progression program") from exc

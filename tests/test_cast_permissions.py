@@ -565,8 +565,11 @@ def ranked_druid():
     return saved, a, pair, sheet
 
 
-def test_ranked_repeating_save(monkeypatch):
-    saved, a, pair, sheet = ranked_druid()
+@pytest.mark.parametrize("resource", ["slot:2", "rank:warlock:pact_magic"])
+def test_ranked_repeating_save(monkeypatch, resource):
+    saved, a, pair, sheet = (
+        ranked_druid() if resource == "slot:2" else independent_caster()
+    )
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
     assert run(offers(a))["rows"] == [
@@ -592,11 +595,11 @@ def test_ranked_repeating_save(monkeypatch):
     marker.text = "No"
     with pytest.raises(c.Conflict):
         run()
-    assert latest(None, None, None, None, "slot:2") == (1, 1)
+    assert latest(None, None, None, None, resource) == (1, 1)
     marker.text = "Yes"
     result = run()
     assert result["status"] == "saved" and run() == result
-    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    assert latest(None, None, None, None, resource) == (2, 0)
     record = c.CombatEncounterRecord.model_validate_json(
         current[0].model_dump_json(by_alias=True)
     )
@@ -607,7 +610,10 @@ def test_ranked_repeating_save(monkeypatch):
         and effect.roll_grant.retry.condition == "Paralyzed"
     )
     assert run(c.Undo(undo=a.cast, revision=record.revision))["status"] == "saved"
-    assert latest(None, None, None, None, "slot:2") == (3, 1)
+    assert latest(None, None, None, None, resource) == (3, 1)
+
+    if resource != "slot:2":
+        assert latest(None, None, None, None, "slot:2") == (0, None)
 
 
 @pytest.mark.parametrize(
@@ -714,7 +720,7 @@ def test_missing_occurrence_save_uses_verified_page_dc():
     assert c.bind(pair, sheet, a)[2]["dc"] == 13
 
 
-def test_independent_pool_does_not_offer_or_write_shared_balance(monkeypatch):
+def independent_caster():
     saved, a, pair, sheet = ranked_druid()
     sheet.update(classes="Warlock 3", abilities={"cha": 16})
     fields = pair[1].evidence.spans
@@ -725,15 +731,68 @@ def test_independent_pool_does_not_offer_or_write_shared_balance(monkeypatch):
             "spellSource1": "Warlock",
             "spellCastingAbility0": "CHA",
         }.get(s.id, s.text)
-    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
-    assert run(offers(a))["rows"] == []
-    a.sequences = {"2": 0}
-    a.adjust = {"2": 1}
-    with pytest.raises(c.Conflict, match="grant") as caught:
-        run()
-    assert str(caught.value.__cause__) == "Check payment source"
-    a.adjust, a.slot = None, 2
+    return saved, a, pair, sheet
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("spellSlotHeader2", "3"),
+        ("spellSlotHeader1", "1"),
+        ("spellPrepared1", "No"),
+        ("spellSaveDC0", "15"),
+        ("spellCastingAbility0", "INT"),
+    ],
+)
+def test_independent_evidence_must_match(key, value):
+    _, a, pair, sheet = independent_caster()
+    spans = pair[1].evidence.spans
+    if key == "spellSlotHeader1":
+        spans.append(
+            NS(id=key, page=5, text=value, locator=Widget(field=key, occurrence=1))
+        )
+    else:
+        next(s for s in spans if s.id == key).text = value
     with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_legacy_tier_balance_does_not_pay_independent_spell(monkeypatch):
+    from apps.live_control_server.services import paid_slots
+
+    saved, a, pair, sheet = independent_caster()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    monkeypatch.setattr(
+        paid_slots,
+        "latest_balance",
+        lambda *args: (7, 2) if args[-1] == "slot:2" else latest(*args),
+    )
+    assert run()["pools"] == [
+        dict(
+            pool="rank:warlock:pact_magic",
+            level=2,
+            capacity=2,
+            sequence=0,
+            remaining=None,
+        )
+    ]
+    a.sequences, a.slot = {"2": 7}, 2
+    with pytest.raises(c.Conflict, match="Slots changed"):
         run()
     assert current[0] == saved
-    assert latest(None, None, None, None, "slot:2") == (0, None)
+
+
+def test_ranked_funding_and_paid_spell_use_one_account():
+    from apps.live_control_server.services import funding
+
+    _, a, pair, sheet = independent_caster()
+    spec = c.bind(pair, sheet, a)[0]
+    address = spec["payment_account"]
+    assert funding.physical("pact_magic:1") == address
+    assert funding.physical("slot:1") == "slot:1"
+    assert funding.physical("slot:2") == "slot:2"
+    with pytest.raises(c.Conflict):
+        funding.physical("unverified:1")
+    for rank in range(1, 21):
+        account = funding.rank_account.lookup("warlock", rank)
+        assert funding.rank_account.address("warlock", account.resource) == address

@@ -40,10 +40,12 @@ def turn(draft, actor):
     return digest([draft.round, actor])
 
 
-def balances(conn, pin, caps):
+def balances(conn, pin, caps, account=None):
     rows = []
     for tier, capacity in caps.items():
-        pool = f"slot:{tier}"
+        if account and len(caps) != 1:
+            raise Conflict("Check the independent slot level.")
+        pool = account or f"slot:{tier}"
         sequence, remaining = latest_balance(
             conn, pin.world_id, pin.native_world_id, pin.pc_id, pool
         )
