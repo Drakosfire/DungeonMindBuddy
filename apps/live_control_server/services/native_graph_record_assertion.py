@@ -167,7 +167,9 @@ def _check_support(pin, assertion_id, result, access, allow_empty):
         raise InspectionUnavailable("native_inspection_assertion_unavailable")
 
 
-def read_pinned_entity(bound, pin, principal, entity_id, *, complete, parsed_cache):
+def read_pinned_entity(
+    bound, pin, principal, entity_id, *, complete, parsed_cache, record_only=False,
+):
     """Use the pinned source policy and exact subject for both entity read shapes."""
     repo = (
         native.read_repository(
@@ -185,6 +187,8 @@ def read_pinned_entity(bound, pin, principal, entity_id, *, complete, parsed_cac
             **_options(bound, pin, principal, entity_id),
         )
     if result is None:
+        if record_only:
+            raise InspectionUnavailable("native_inspection_record_unavailable")
         read, _, _, _ = native.read_context(
             repo,
             pin.native_world_id,

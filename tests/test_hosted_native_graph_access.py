@@ -871,6 +871,24 @@ def test_owner_can_open_reserved_empty_graph_and_retry(
     assert reopened.status_code == 200, reopened.text
     assert any(node["name"] == "Hollow Bridge" for node in reopened.json()["graph"]["nodes"])
     bridge_id = committed.json()["created_node_id"]
+    saved_object = {
+        "resolve": "current_record",
+        "scope": {"managed_world_id": "managed"},
+        "selection": {"kind": "entity", "entity_id": bridge_id},
+    }
+
+    def reject_full_graph(*args, **kwargs):
+        pytest.fail("The current-record read must not expand into a full Graph")
+
+    with monkeypatch.context() as direct:
+        direct.setattr(explorer_service.native, "read_context", reject_full_graph)
+        details = x.client.request("POST", INSPECTION, json=saved_object)
+        assert details.status_code == 200, details.text
+        assert details.json()["entity"]["identity"]["entity_id"] == bridge_id
+        assert details.json()["scope"]["revision_id"] == reopened.json()["graph"]["revision_id"]
+        assert "Hollow Bridge" in details.text
+        assert details.headers["cache-control"] == "no-store"
+        assert x.client.request("POST", INSPECTION, json=saved_object, session="other-session").status_code == 403
     second = {**request, "expected_revision_id": reopened.json()["graph"]["revision_id"],
               "operation_id": str(uuid4()), "name": "Mira", "object_kind": "person"}
     assert x.client.post("prepare", json=second).json()["status"] == "prepared"
@@ -2322,6 +2340,22 @@ def test_current_document_link_reads_one_entity_without_listing_the_world(hosted
         {**body, "selection": {**body["selection"], "include_depictions": True}},
     ):
         assert hosted.client.request("POST", INSPECTION, json=invalid).status_code == 403
+
+
+def test_current_record_link_refuses_legacy_storage_without_fallback(hosted, monkeypatch):
+    def reject_full_read(*args, **kwargs):
+        pytest.fail("The record-only request must not expand into a full Graph")
+
+    monkeypatch.setattr(explorer_service.native, "read_context", reject_full_read)
+    body = {
+        "resolve": "current_record",
+        "scope": {"managed_world_id": "managed"},
+        "selection": {"kind": "entity", "entity_id": "ent:linked"},
+    }
+    response = hosted.client.request("POST", INSPECTION, json=body)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "native_inspection_record_unavailable"
+    assert hosted.client.request("POST", INSPECTION, session="other-session", json=body).status_code == 403
 
 
 def test_owner_inspects_actual_loaded_entity_without_source_body_prefetch(

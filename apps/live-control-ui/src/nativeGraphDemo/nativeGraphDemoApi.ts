@@ -165,6 +165,7 @@ export interface NativeGraphDemoApi {
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
   findObjects?(query: string, signal: AbortSignal): Promise<readonly AuthoredGraphReferenceV1[]>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
+  inspectCurrentNode?(nodeId: string, signal: AbortSignal): Promise<NativeGraphEntity>;
   /** Read native records from this exact returned graph snapshot, when supported. */
   readChronology?(graph: NativeGraph, signal: AbortSignal): Promise<NativeGraphChronology>;
   inspectNode?(graph: NativeGraph, nodeId: string, signal?: AbortSignal): Promise<NativeGraphEntity>;

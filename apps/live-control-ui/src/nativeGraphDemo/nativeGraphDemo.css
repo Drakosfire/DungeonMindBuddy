@@ -291,6 +291,8 @@
 .native-demo-graph-card--embedded .world-graph-canvas:focus-visible { outline: 2px solid #dfb65f; outline-offset: 3px; }
 .native-demo-shell--embedded .native-demo-error-card,
 .native-demo-shell--embedded .native-demo-loading { margin: auto; }
+.native-demo-loading--linked { min-height: 0; overflow: auto; padding: 12px; }
+.native-demo-loading--linked > .native-demo-object-details { margin-top: 10px; }
 
 /* The native graph owns the bounded index workspace, so release the global article-width cap only while it is embedded here. */
 .app-wrap[data-workspace-layout="bounded"]:has(.native-demo-shell--embedded) {

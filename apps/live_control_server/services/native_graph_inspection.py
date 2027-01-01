@@ -440,17 +440,33 @@ def inspect(
 
         pin = request.scope
         bound = _checked_binding(pin, principal)
-        if not isinstance(pin, InspectionPin):
+        record_only = getattr(request, "resolve", None) == "current_record"
+        active_head = None
+        if record_only:
+            from .native_graph_record_admission import _active_head
+
+            repo = native.read_repository()
+            if type(repo) is native.GraphReadRepository:
+                active_head = _active_head(repo.record_database, bound, principal)
+            if active_head is None:
+                raise InspectionUnavailable("native_inspection_record_unavailable")
+            revision_id = active_head.revision_id
+        elif not isinstance(pin, InspectionPin):
             head = native.read_repository().get_head(bound["native_world_id"])
             if head is None:
                 raise InspectionUnavailable("native_inspection_head_unavailable")
+            revision_id = head.head_revision_id
+        if not isinstance(pin, InspectionPin):
             pin = InspectionPin(
                 **request.scope.model_dump(), native_world_id=bound["native_world_id"],
-                binding_version=bound["binding_version"], revision_id=head.head_revision_id,
+                binding_version=bound["binding_version"], revision_id=revision_id,
             )
         result = read_pinned_entity(
-            bound, pin, principal, selection.entity_id, complete=True, parsed_cache=_shared_parsed_cache,
+            bound, pin, principal, selection.entity_id, complete=True,
+            parsed_cache=_shared_parsed_cache, record_only=record_only,
         )
+        if active_head is not None and _active_head(repo.record_database, bound, principal) != active_head:
+            raise InspectionUnavailable("native_inspection_head_changed")
         # Catalog membership requires an admitted subject or incoming relationship.
         if not result.assertions or not result.found or result.entity is None:
             raise InspectionUnavailable("native_inspection_entity_unavailable")

@@ -631,6 +631,72 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByRole("heading", { name: "Connections in this loaded snapshot" })).not.toBeInTheDocument();
   });
 
+  it("shows the admitted saved object while the full Graph is still pending", async () => {
+    const canvas = deferred<NativeGraph>();
+    const detail = entityDetail(graph.revision_id, true);
+    detail.entity.assertions = [{
+      assertion_id: "assertion:saved-name", subject_entity_id: "entity:inn", predicate: "dnd5e:name",
+      value: { kind: "literal", value: "Lantern Inn" },
+      metadata: {
+        scope: [], visibility: null, epistemic_basis: "asserted", claim_mode: "fact", standing: "provisional",
+        evidence_ref_ids: [], temporal_scope: null, domain_metadata: [],
+      },
+    }];
+    const api = makeApi({
+      readGraph: vi.fn(() => canvas.promise),
+      inspectCurrentNode: vi.fn().mockResolvedValue(detail),
+      inspectNode: vi.fn().mockResolvedValue(detail),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "world-17", linkedNodeId: "entity:inn" });
+
+    expect(await screen.findByRole("heading", { name: "Lantern Inn" })).toBeInTheDocument();
+    expect(screen.queryByTestId("graph-scene")).not.toBeInTheDocument();
+    expect(api.inspectCurrentNode).toHaveBeenCalledExactlyOnceWith("entity:inn", expect.any(AbortSignal));
+
+    await act(async () => { canvas.resolve(graph); });
+    expect(screen.getByTestId("graph-scene")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Lantern Inn" })).toHaveLength(1);
+    expect(api.inspectNode).toHaveBeenCalledWith(graph, "entity:inn", expect.any(AbortSignal));
+    expect(vi.mocked(api.inspectCurrentNode!).mock.calls[0][1].aborted).toBe(true);
+  });
+
+  it("cancels a linked object lookup when the World changes", async () => {
+    const canvas = deferred<NativeGraph>();
+    const object = deferred<NativeGraphEntity>();
+    const api = makeApi({
+      readGraph: vi.fn(() => canvas.promise),
+      inspectCurrentNode: vi.fn(() => object.promise),
+    });
+    const view = renderEmbeddedDemo({
+      api, mode: "managed", stateScopeId: "world-17", linkedNodeId: "entity:inn",
+    });
+    const signal = vi.mocked(api.inspectCurrentNode!).mock.calls[0][1];
+    view.rerender(<SurfaceContextProvider>
+      <SurfaceContextHost />
+      <NativeGraphDemo api={api} mode="managed" stateScopeId="world-18" embedded />
+    </SurfaceContextProvider>);
+
+    expect(signal.aborted).toBe(true);
+    await act(async () => { object.resolve(entityDetail(graph.revision_id, true)); });
+    expect(screen.queryByRole("heading", { name: "Unnamed object" })).not.toBeInTheDocument();
+  });
+
+  it("removes an early object if Graph access is denied", async () => {
+    const canvas = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn(() => canvas.promise),
+      inspectCurrentNode: vi.fn().mockResolvedValue(entityDetail(graph.revision_id, true)),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "world-17", linkedNodeId: "entity:inn" });
+    expect(await screen.findByRole("heading", { name: "Unnamed object" })).toBeInTheDocument();
+
+    await act(async () => {
+      canvas.reject(new NativeGraphDemoApiError("World access ended", "forbidden", 403));
+    });
+    expect(await screen.findByRole("heading", { name: "Graph access unavailable" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Unnamed object" })).not.toBeInTheDocument();
+  });
+
   it("opens the exact saved node from a Graph record link", async () => {
     const user = userEvent.setup();
     const project = vi.spyOn(projection, "projectLocalWorldGraph");
