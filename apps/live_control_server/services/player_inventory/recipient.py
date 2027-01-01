@@ -1,7 +1,7 @@
 """Read a recipient witness for one sheet and source. Never grants an item."""
 
 from fastapi import HTTPException
-from . import references
+from . import earned, references
 from .. import attack_worker, character_binding, character_storage, progression
 
 
@@ -46,9 +46,7 @@ def compare(scope, principal, saved, source, evidence):
     ranks = _printed(scope, principal, saved)
     # The sheet is positive evidence only. Missing features and additional
     # sources stay unknown even if every printed rank was read successfully.
-    facts = (
-        [dict(role="membership", values=sorted(ranks), complete=False)] if ranks else []
-    )
+    facts, labels = earned.collect(dict(choice, source=source), ranks, saved.sheet)
     actor = references.digest(
         [*scope.params(), saved.pc_id, saved.revision, saved.digest]
     )
@@ -82,12 +80,9 @@ def compare(scope, principal, saved, source, evidence):
         or answer.get("missing") != []
     ):
         invalid()
-    if not all(
-        isinstance(m, dict)
-        and m.get("role") == "membership"
-        and isinstance(m.get("value"), str)
-        and m["value"] in ranks
-        for m in matches
-    ):
-        invalid()
-    return dict(classes=sorted({m["value"] for m in matches}), missing=[])
+    via = earned.witness(answer, labels, ranks)
+    return dict(
+        classes=sorted({m["value"] for m in matches if m["role"] == "membership"}),
+        missing=[],
+        **via,
+    )
