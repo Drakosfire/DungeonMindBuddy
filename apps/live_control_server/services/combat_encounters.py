@@ -80,7 +80,7 @@ def save_world_combat_encounter(
         from .creature_actions import verify_pin
         for row in request.draft.entities:
             if row.id not in prior_ids and row.rule_actor is not None:
-                verified_rule_actors[row.id] = verify_pin(before, row)
+                verified_rule_actors[row.id] = verify_pin(before, row, adding=True)
         for entity in request.draft.entities:
             if entity.id not in prior_ids and claims_registered_sheet(entity):
                 read_attached_sheet(world_id=world_id, entity=entity)

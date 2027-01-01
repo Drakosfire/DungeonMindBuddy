@@ -29,6 +29,9 @@ class Answer(Closed):
     value: list[StrictInt] | Literal["average"]
 
 
+Defense = Literal["normal", "resistance", "vulnerability", "immunity"]
+
+
 class Strike(Closed):
     revision: int = Field(strict=True, gt=0)
     cast: UUID
@@ -38,13 +41,38 @@ class Strike(Closed):
     mode: Literal["melee", "ranged"]
     long_range: StrictBool = False
     roll: Literal["normal", "advantage", "disadvantage"] = "normal"
-    defense: Literal["normal", "resistance", "vulnerability", "immunity"]
+    defense: Defense | dict[str, Defense]
     commit: Literal[True]
-    answers: list[Answer] = Field(max_length=2)
+    answers: list[Answer]
 
     @property
     def targets(self):
         return [self.target]
+
+
+def previous_actions(data):
+    """An older pin can only select an exact, reproducible subset of this release."""
+    history = {}
+    for index, entry in enumerate(data.get("previous", [])):
+        actions = set(entry["actions"])
+        actors = {}
+        for identity, card in data["actors"].items():
+            subset = {k: v for k, v in card["actions"].items() if k in actions}
+            if subset:
+                actors[identity] = dict(card, actions=subset)
+        prior = dict(
+            schema=data["schema"],
+            source=data["source"],
+            graph=entry["graph"],
+            actors=actors,
+            programs={key: data["programs"][key] for key in actions},
+        )
+        if index:
+            prior["previous"] = data["previous"][:index]
+        if digest(prior) != entry["release"] or entry["release"] in history:
+            raise ValueError("Creature release changed")
+        history[entry["release"]] = actions
+    return history
 
 
 @cache
@@ -57,8 +85,8 @@ def installed():
         data = json.loads(raw)
         if data["schema"] != "owned-attacks/1":
             raise ValueError
-        return expected, data
-    except (OSError, ValueError, KeyError) as exc:
+        return expected, dict(data, history=previous_actions(data))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Conflict("Creature rules unavailable. Keep tracking manually.") from exc
 
 
@@ -94,18 +122,27 @@ def menu():
     return dict(
         status="roster",
         release=release,
+        previous={k: sorted(v) for k, v in data["history"].items()},
         actors=sorted(actors, key=lambda a: a["title"]),
     )
 
 
-def verify_pin(saved, row):
+def verify_pin(saved, row, *, adding=False):
     pin = row.rule_actor
     release, data = installed()
     if (
         not isinstance(saved, CombatEncounterRecord)
         or saved.ruleset != DND5E_MANUAL_V1
-        or pin.release != release
         or pin.definition not in data["actors"]
+        or (
+            pin.release != release
+            and (
+                adding
+                or not data["history"]
+                .get(pin.release, set())
+                .intersection(data["actors"][pin.definition]["actions"])
+            )
+        )
     ):
         raise ApplicationStateValidationError(
             "Choose a creature from the current D&D 5e roster."
@@ -122,10 +159,26 @@ def resolve(saved, x, equipment):
     pin = verify_pin(saved, src)
     release, data = installed()
     actions = data["actors"][pin.definition]["actions"]
-    if x.strike not in actions:
+    if x.strike not in actions or (
+        pin.release != release and x.strike not in data["history"][pin.release]
+    ):
         raise Conflict("Choose a listed attack on this creature.")
     offer = data["programs"][x.strike]["ports"]["offer"]
     profile = offer["profile"]
+    damage = profile["damage"]
+    parts = damage.get("components", [damage])
+    if len(x.answers) > 1 + sum("dice" in part for part in parts):
+        raise Conflict("Check the rolls for this attack.")
+    if "components" in damage:
+        if not isinstance(x.defense, dict) or set(x.defense) != {
+            p["kind"] for p in parts
+        }:
+            raise Conflict("Check each damage type on this attack.")
+        defenses = x.defense
+    elif isinstance(x.defense, str):
+        defenses = {damage["kind"]: x.defense}
+    else:
+        raise Conflict("Choose one defense for this attack.")
     bounds = profile["distances"].get(x.mode, [])
     if not bounds or x.long_range and len(bounds) != 2:
         raise Conflict("Choose a listed reach or range.")
@@ -135,7 +188,9 @@ def resolve(saved, x, equipment):
     if effects and effects.pending:
         raise Conflict("Open Effects and resolve the pending check first.")
     for effect in effects.active if effects else []:
-        if {src.id, dst.id}.intersection([effect.source_id, effect.owner_id, *effect.target_ids, *effect.summon_ids]):
+        if {src.id, dst.id}.intersection(
+            [effect.source_id, effect.owner_id, *effect.target_ids, *effect.summon_ids]
+        ):
             raise Conflict(
                 f"{effect.name} may affect this attack. Resolve it at the table."
             )
@@ -154,14 +209,15 @@ def resolve(saved, x, equipment):
         )
     a.update(definition=pin.definition, version=saved.revision, can_act=True)
     b["ac"] = target_armor(saved, dst, equipment)
-    if x.defense != "normal":
-        b["state"]["defenses"].append(
-            dict(source="review", kind=x.defense, damage_type=profile["damage"]["kind"])
-        )
+    for kind, defense in sorted(defenses.items()):
+        if defense != "normal":
+            b["state"]["defenses"].append(
+                dict(source="review", kind=defense, damage_type=kind)
+            )
     # Only the active turn is quoted. The release and exact saved occurrence
     # participate in the prompt context, including retcons with the same cursor.
     n = (effects.cursor if effects else 0) + 1
-    event = digest([str(saved.encounter_id), turn.windows, release, str(x.cast)])
+    event = digest([str(saved.encounter_id), turn.windows, pin.release, str(x.cast)])
     left = turn.balances[cost["pool"]]["left"]
     facts = dict(
         action=x.strike,
@@ -215,7 +271,7 @@ def resolve(saved, x, equipment):
     receipt = dict(
         events=[outcome],
         cast=str(x.cast),
-        artifact=release,
+        artifact=pin.release,
         receipt=digest([result, outcome]),
         ended=[],
     )
