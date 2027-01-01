@@ -299,6 +299,32 @@ def test_recipient_all_restricted_sources_with_worker():
     assert compare("magic_pearl_power", "Cleric 1")["missing"] == ["spell_source"]
 
 
+def _begin(**changes):
+    return dict(
+        intent="begin",
+        dead=False,
+        no_replacement=True,
+        rest=dict(
+            start_points=1,
+            minutes=60,
+            contact=True,
+            used_for_inspection=False,
+            qualifying_activity=True,
+            interruptions=[],
+        )
+        | changes,
+    )
+
+
+def _active(intent="observe"):
+    return dict(
+        intent=intent,
+        dead=False,
+        no_replacement=True,
+        separation=dict(min_feet=100, continuous_minutes=1440),
+    )
+
+
 def test_capacity_rechecks_actor_and_time_without_writes(monkeypatch):
     import os
     from apps.live_control_server.services import attack_worker
@@ -400,6 +426,60 @@ def test_capacity_rechecks_actor_and_time_without_writes(monkeypatch):
                 occupied=len(obs["active"]),
                 complete=obs["complete"],
             )
+        for check, expected in [
+            (_begin(), ("begin", "begin")),
+            (_begin(minutes=59), ("blocked", "interval")),
+            (_begin(contact=None), ("unknown", "begin")),
+            (_begin(interruptions=["takes_damage"]), ("blocked", "interrupt")),
+            (_begin() | {"no_replacement": None}, ("unknown", "replace")),
+            (dict(intent="observe"), ("unknown", "terminate")),
+            (dict(intent="observe", dead=True), ("end", "death")),
+            (
+                dict(
+                    intent="observe",
+                    separation=dict(min_feet=101, continuous_minutes=1440),
+                ),
+                ("end", "separation"),
+            ),
+            (_active(), ("retain", "terminate")),
+            (_active("release"), ("unknown", "block")),
+            (_active("release") | dict(blocked=True), ("blocked", "block")),
+            (
+                _active("release") | dict(blocked=False, rest=_begin()["rest"]),
+                ("end", "release"),
+            ),
+        ]:
+            body = ask | dict(
+                check=check, active=[] if check["intent"] == "begin" else [token]
+            )
+            response = query(body)
+            assert response.status_code == 200, response.text
+            assert response.json()["check"] == dict(
+                outcome=expected[0], reason=expected[1]
+            )
+            assert response.headers["cache-control"] == "no-store"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            service.active_items.recipient, "_printed", lambda *_: {"cleric": 1}
+        )
+        patch.setattr(
+            attack_worker, "ask", lambda *_: pytest.fail("invalid check reached worker")
+        )
+        for check in (
+            _begin(minutes=True),
+            _begin(minutes=-1),
+            _begin(actor="x"),
+            _begin(clock="x"),
+            _begin(focus=[]),
+            _begin(id="x"),
+            _begin(interruptions=["made_up"]),
+            _begin() | dict(no_replacement=1),
+            _begin() | dict(replacements=[]),
+            _active(),
+            _active() | dict(rest={}),
+        ):
+            assert query(ask | dict(check=check)).status_code == 422, check
+        assert query(ask | dict(check=_begin()), through=8).status_code == 409
     rows.append(assertion("pass", "next", "holds", "i", 7, "a"))
     assert query(ask).status_code == 409
 
@@ -451,12 +531,17 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
         service.active_items.recipient, "_printed", lambda *_: {"wizard": 1}
     )
 
+    worker = attack_worker.ask
+
     def ask(data):
         q = data["instance_limits"]
         return dict(
             instance=q["instance"],
             recipient=dict(
-                actor=q["actor"], source=q["source"], evidence=c.reference.evidence
+                actor=q["actor"],
+                source=q["source"],
+                evidence=c.reference.evidence,
+                decision="unrestricted",
             ),
             capacity=dict(
                 decision="available",
@@ -482,6 +567,109 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
     request = request.model_copy(update={"item_check": check})
     monkeypatch.setattr(attack_worker, "ask", ask)
     assert read() == dict(decision="available", total=5, occupied=0, complete=True)
+    verified = check.model_copy(
+        update=dict(check=service.active_items.intervals.Check.model_validate(_begin()))
+    )
+    request = request.model_copy(update=dict(item_check=verified))
+
+    import os
+
+    if os.environ.get("BUDDY_ATTACK_WORKER"):
+        monkeypatch.setattr(attack_worker, "ask", worker)
+        assert read()["check"] == dict(outcome="begin", reason="begin")
+
+    def reply(data, **changes):
+        q = data["instance_lifecycle"]
+        assert q["rest"]["clock"] == "short_rest"
+        assert q["rest"]["actor"] == q["snapshot"]["actor"]
+        assert q["rest"]["focus"] == [ref["instance"]]
+        return (
+            dict(
+                snapshot=ask(dict(instance_limits=q["snapshot"])),
+                decision="begin",
+                reason="begin",
+                interval=q["rest"]["id"],
+                rule="magic_item_attune_rest",
+            )
+            | changes
+        )
+
+    monkeypatch.setattr(attack_worker, "ask", reply)
+    assert read()["check"] == dict(outcome="begin", reason="begin")
+    for field, value in (
+        ("capacity", "unknown"),
+        ("recipient", "excluded"),
+        ("recipient", None),
+    ):
+
+        def inconsistent(data):
+            result = reply(data)
+            result["snapshot"][field]["decision"] = value
+            return result
+
+        monkeypatch.setattr(attack_worker, "ask", inconsistent)
+        with pytest.raises(HTTPException) as invalid:
+            read()
+        assert invalid.value.status_code == 503
+
+    for bad in (
+        dict(
+            decision="blocked", reason="interrupt", rule="glossary_short_rest_interrupt"
+        ),
+        dict(decision="blocked", reason="capacity", rule=None),
+        dict(interval="stale"),
+        dict(snapshot={}),
+        dict(decision="end"),
+        dict(rule="other"),
+        dict(reason="release"),
+        dict(decision=[]),
+    ):
+        monkeypatch.setattr(attack_worker, "ask", lambda data: reply(data, **bad))
+        with pytest.raises(HTTPException) as invalid:
+            read()
+        assert invalid.value.status_code == 503
+    active = verified.model_copy(
+        update=dict(
+            active=[ref["instance"]],
+            check=service.active_items.intervals.Check.model_validate(_active()),
+        )
+    )
+    request = request.model_copy(update=dict(item_check=active))
+
+    def false_death(data):
+        response = ask(dict(instance_limits=data["instance_lifecycle"]["snapshot"]))
+        response["capacity"].update(decision="already_active", occupied=1, copies=1)
+        return dict(
+            snapshot=response,
+            decision="end",
+            reason="death",
+            interval=None,
+            rule="magic_item_attunement_ending_partial",
+        )
+
+    monkeypatch.setattr(attack_worker, "ask", false_death)
+    with pytest.raises(HTTPException) as invalid:
+        read()
+    assert invalid.value.status_code == 503
+    unlocked = _active("release") | dict(blocked=False)
+    release = active.model_copy(
+        update=dict(check=service.active_items.intervals.Check.model_validate(unlocked))
+    )
+    request = request.model_copy(update=dict(item_check=release))
+    monkeypatch.setattr(
+        attack_worker,
+        "ask",
+        lambda data: (
+            false_death(data)
+            | dict(decision="blocked", reason="block", rule="magic_item_curse_unattune")
+        ),
+    )
+    with pytest.raises(HTTPException) as invalid:
+        read()
+    assert invalid.value.status_code == 503
+    monkeypatch.setattr(
+        attack_worker, "ask", lambda *_: pytest.fail("stale turn reached worker")
+    )
     encounter.revision = 4
     request = request.model_copy(update={"expected_revision": 4})
     with pytest.raises(HTTPException) as exc:
