@@ -82,6 +82,9 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
   function matchesKind(c: Paths["claims"][number]) {
     switch (kind) {
       case "": return true;
+      case "character": case "location": return c.subject_facet?.[1]===kind;
+      case "organizations": return c.subject_facet?.[1]==="organization" || c.subject_facet?.[1]==="faction";
+      case "items": return c.subject_facet?.[1]==="item" || Boolean(c.semantic?.facets.length);
       case "item": return Boolean(c.semantic?.facets.length);
       case "directed": return Boolean(c.semantic?.edges.length);
       case "shared": return matches.has(c.id);
@@ -98,6 +101,8 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
         onChange={e=>{search(e.target.value); show(30);}}/>
       <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
         <option value="">All connections</option><option value="event">Events</option>
+        <option value="character">Characters</option><option value="location">Locations</option>
+        <option value="organizations">Organizations and factions</option><option value="items">Items</option>
         <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
         <option value="shared">Shared passages</option>
         <option value="reviewed">Reviewed links</option>
@@ -112,17 +117,22 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     <div className="buddy-paths-count" role="status">
       {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
       {hits.length} of {cards.length} statements
+      {["character","location","organizations","items"].includes(kind) &&
+        <span>Coverage is partial. This filter uses source categories and crafting events.</span>}
+      {paths.partial_facets && <span>Some source classifications could not be checked.</span>}
     </div>
     <div className="buddy-paths-list" key={JSON.stringify([current,query,kind,session])}>
       {hits.slice(0,limit).map(({c})=>{
         const role = (field: string) => c.roles.filter(([,r])=>r===field).map(([id])=>
-          <button key={id} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}</button>);
+          <button key={id} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}
+            {c.subject_facet?.[0]===id && <small> · Source category · {c.category}</small>}
+          </button>);
         const reporter=role("reporter");
         const edges = c.semantic?.edges ?? [];
         const others = c.roles.filter(([id, field])=>field==="about"
           && !edges.some(([a,,b])=>a===id || b===id));
         const participant = (id: string) => <button type="button" onClick={()=>follow(id)}>
-          {names.get(id)}{c.semantic?.facets.some(([rid])=>rid===id) && <small>Item</small>}
+          {names.get(id)}{c.semantic?.facets.some(([rid])=>rid===id) && <small> Item</small>}
         </button>;
         return <article key={c.id}>
           <div className="buddy-paths-meta">{[c.session && "Session "+c.session, c.kind==="reference" ? c.category : c.kind==="link" ? "Historical link" : "Event",c.standing,c.modality,c.uncertainty].filter(v=>v && v!=="?").join(" · ")}</div>

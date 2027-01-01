@@ -11,6 +11,7 @@ export interface Claim {
   category: string | null;
   session: number | null;
   roles: Role[];
+  subject_facet?: [string, "character" | "location" | "organization" | "faction" | "item"];
   reviewed?: [string, "later_title" | "member_of", string][];
   semantic?: {
     rule: string;
@@ -18,9 +19,18 @@ export interface Claim {
     facets: [string, "item"][];
   };
 }
-export interface Paths { claims: Claim[]; groups: string[][]; related: [string, string][] }
+export interface Paths { partial_facets?: boolean; claims: Claim[]; groups: string[][]; related: [string, string][] }
+
+const categories = new Map([
+  ["person","character"],["character","character"],["place","location"],["location","location"],
+  ["organization","organization"],["faction","faction"],["magic item","item"],["cursed item","item"],["item","item"],
+]);
 
 function validReading(c: Claim) {
+  const subject = c.subject_facet;
+  if (subject !== undefined && (c.kind !== "reference" || !Array.isArray(subject)
+    || subject.length !== 2 || typeof subject[1] !== "string" || categories.get(c.category ?? "") !== subject[1]
+    || !c.roles.some(([id,role,index])=>id===subject[0] && role==="about" && index===0))) return false;
   if (c.reviewed !== undefined && (!Array.isArray(c.reviewed) || !c.reviewed.every(row =>
     Array.isArray(row) && row.length===3 && row.every(part=>typeof part==="string" && part.trim())
     && row[0]!==row[2] && ["later_title","member_of"].includes(row[1])))) return false;
@@ -80,5 +90,5 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
     }
   }
   if (!related.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => participants.has(id)))) return null;
-  return { claims, groups, related };
+  return { claims, groups, related, ...(value.partial_facets===true ? {partial_facets:true} : {}) };
 }
