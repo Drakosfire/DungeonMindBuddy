@@ -2078,3 +2078,42 @@ recipient decision. A printed class can establish membership. It
 cannot prove a spell source, another active bond or absence of other
 qualifications. Keep the current card readable on unsupported sheets.
 Do not request a worker decision on every reference during preload.
+
+### Signed-in prerequisite check
+
+[Main #10534](https://github.com/Drakosfire/DungeonMindBuddy/pull/10534)
+and [serving #10535](https://github.com/Drakosfire/DungeonMindBuddy/pull/10535)
+shipped in [run 53114760033](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53114760033).
+Serving b756ab7ae490 staged and activated the same image. Public readiness
+returned 200 and signed-out access returned 401.
+
+The saved level-six Sorcerer displayed the class on the sheet. Players
+also showed Accept reading for that revision. Selecting Staff of Fire
+temporarily on a held World item left the class requirement unverified.
+Pearl of Power asked for a spell source from a feature or trait. Cancel
+restored the original item with the five-foot light and session note.
+The disposable Sorcerer's sheet-only gear had no World reference picker.
+No live positive match, new reading, saved observation or activation
+was claimed. The positive checks used isolated fixtures.
+
+[The baseline](https://github.com/Drakosfire/RulesIngestion/pull/559)
+admitted every new source when two active copies of a different source
+exceeded its limit. [The correction](https://github.com/Drakosfire/RulesEngine/pull/149)
+kept individual instances addressable so a mandatory exit can still
+resolve the conflict. [Both replays](https://github.com/Drakosfire/RulesIngestion/pull/560)
+held all 19,460 conflicts and preserved all 140 valid starts. This
+program is still offline.
+
+### Goal for active item observations
+
+Compare a reviewed copy with the items the GM reports active on this
+actor at this point. Bind observations to one saved revision, World,
+inventory evidence and fictional position. A complete inventory cannot
+establish a complete active list. Require an explicit completeness
+decision, including for an empty list. Reject duplicate identities and
+stale comparisons. Use RulesEngine for limits and earned exceptions.
+Keep qualification distinct from capacity. Use both inventory readers,
+check all 140 requirements after the controls, exercise a nonstandard
+limit, and preserve all 118 unspecified headings. Show the result on
+demand, with no extra worker calls during preload. No writes, inferred
+intervals, active grants or item completion credit in this comparison.
