@@ -406,4 +406,4 @@ def cast_spell(encounter_id: UUID, body: Inspect | Decision | immediate.standard
         if isinstance(body, LightQuery):
             from apps.live_control_server.services.combat_cast import saved_light
             return saved_light(scope, version, principal, encounter_id, body, recheck)
-        return handle(scope, principal.subject, encounter_id, body, recheck, binding_version=version)
+        return handle(scope, principal.subject, encounter_id, body, recheck, binding_version=version, principal=principal)

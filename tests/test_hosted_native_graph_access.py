@@ -9891,7 +9891,8 @@ def test_hosted_cast_requires_both_world_scopes(hosted, monkeypatch):
     monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "native", "binding_version": 1})
     calls = []
 
-    def handle(scope, owner, key, attempt, recheck):
+    def handle(scope, owner, key, attempt, recheck, *, binding_version, principal):
+        assert binding_version == 1 and owner == principal.subject
         recheck()
         calls.append((scope.world_id, owner, key))
         return {"status": "verified"}

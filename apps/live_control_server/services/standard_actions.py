@@ -406,7 +406,7 @@ def timed(x, r, form):
     return dict(name=name, notes=notes, standard=term, targets=[target])
 
 
-def settle(saved, x, stats, rows, verified=()):
+def settle(saved, x, stats, rows, verified=(), *, equipment=None):
     from . import immediate, combat_items, roll_cast
 
     draft = saved.draft
@@ -513,9 +513,7 @@ def settle(saved, x, stats, rows, verified=()):
             a["roll"]["advantage"] |= adv
             a["roll"]["disadvantage"] |= dis
             a.update(
-                ac=roll_cast.project_armor(saved)["projections"]
-                .get(dest.id, {})
-                .get("effective", dest.ac),
+                ac=roll_cast.target_armor(saved, dest, equipment),
                 defender=combat_items.actor(dest),
             )
         elif a.get("ability") == "dexterity" and dodging(draft, dest):

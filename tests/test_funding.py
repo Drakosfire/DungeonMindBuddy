@@ -227,7 +227,7 @@ def test_handler_rechecks_authority_and_exact_replay(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(f, "bind", lambda *_: state)
         m.setattr(stock.db, "history", lambda *args, **kwargs: [])
-        m.setattr(f, "settle", lambda *_: dict(status="ask"))
+        m.setattr(f, "settle", lambda *_, equipment: dict(status="ask"))
 
         def revoke():
             raise Conflict("revoked")
@@ -554,7 +554,7 @@ def test_unrecognized_track_preserves_both_sheet_surfaces(
         f.bind(None, scope, sheet, principal.subject)
 
 
-def test_selected_spell_and_ranked_slots_share_independent_receipts():
+def selected_warlock():
     from types import SimpleNamespace as NS
     from contracts.character_interpretation import Widget
     from tests.test_paid_attack import wizard
@@ -589,6 +589,44 @@ def test_selected_spell_and_ranked_slots_share_independent_receipts():
         {key: (9, 0), "background_acolyte": (3, 1)},
         f._account(stats),
     )
+    return saved, stats, state, key
+
+
+def test_funded_attack_uses_target_equipment():
+    saved, stats, state, _ = selected_warlock()
+    view = f.project(*state)
+    choice = next(
+        r["key"]
+        for r in view["routes"]
+        if r["pool"] == "background_acolyte"
+        and "attack" in r["effect"]["program"]["ports"]
+    )
+    x = f.Use(
+        actor="a",
+        revision=saved.revision,
+        cast=uuid4(),
+        funding=view["token"],
+        choice=choice,
+        commit=True,
+        facts=dict(target="b", distance=30, visible=True, face=9),
+    )
+
+    def settle(gear):
+        turn = f.action_economy.Turn(saved, "a", stats, [], x.cast)
+        return f.settle(saved, saved.draft.entities[0], x, turn, state, equipment=gear)
+
+    def armor(actor, prop):
+        assert (actor, prop) == ("b", "armor_class")
+        return dict(base=14, value=15, included=[], sources={"a" * 64: 1})
+
+    assert settle(None)["status"] == "ask"
+    miss = settle(armor)
+    assert miss.entities[1].hp == 12 and miss.entities[1].ac == 14
+    assert miss.pools[-1].remaining == 0 and miss.last_cast.hits == 0
+
+
+def test_selected_spell_and_ranked_slots_share_independent_receipts():
+    saved, stats, state, key = selected_warlock()
     (route,) = [r for r in f.project(*state)["routes"] if r["pool"] == key]
     assert not route["ready"]
     after = apply(saved, stats, state, occurrence="finish_short_rest")

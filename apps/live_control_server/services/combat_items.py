@@ -130,7 +130,7 @@ def check_effects(state, actors, source, dest, mode):
         )
 
 
-def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=None):
+def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=None, equipment=None):
     from . import standard_actions as actions
     check(bool(offer)==bool(x.direction))
     reaction = bool(x.triggered or x.opportunity)
@@ -341,8 +341,8 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
             q["ledger"]["available"]={}
             q["ledger"]["light"]={x.actor:dict(turn=turn,slot=marker.standard.value[1:],free=marker.standard.value[0]=="1")}
         target = actors[x.target]
-        from .roll_cast import project_armor
-        target["ac"] = project_armor(saved)["projections"].get(dest.id, {}).get("effective", dest.ac)
+        from .roll_cast import target_armor
+        target["ac"] = target_armor(saved, dest, equipment)
         if x.defense != "normal":
             target["state"]["defenses"].append(
                 dict(source="review", kind=x.defense, damage_type=rule["damage"])
@@ -534,7 +534,10 @@ def handle(scope, version, principal, encounter_id, x, authorize):
     adjustment = None
     if not offer and x.mode in ("melee", "ranged", "thrown"):
         adjustment = immediate.adjustment(scope, sheets[0])
-    result = resolve(saved, sheets[0], x, view["items"], rows, offer=offer, rider=rider, adjustment=adjustment)
+    from .combat_equipment import Contributions
+    equipment = Contributions(scope, version, principal, saved)
+    result = resolve(saved, sheets[0], x, view["items"], rows, offer=offer, rider=rider,
+                     adjustment=adjustment, equipment=equipment)
     authorize()
     if isinstance(result, dict):
         return result
@@ -556,6 +559,7 @@ def handle(scope, version, principal, encounter_id, x, authorize):
             ("players:" + scope.world_id,),
         )
         immediate.confirm_pins(conn,scope,saved,x)
+        equipment.before_save(conn)
         if view.get("training"):
             from . import equipment_selection
             check(equipment_selection.read(scope,principal,sheets[0],[],conn=conn)==view["training"],

@@ -292,3 +292,29 @@ def test_equipment_not_borrowed_at_an_earlier_turn_or_after_new_bond(placed):
     append(2, bond_event=dict(target=1))
     with pytest.raises(equipment.Conflict, match="Equipment changed"):
         read()
+
+
+def test_armor_consumer_revalidates_before_debit(placed):
+    from apps.live_control_server.services import combat_cast, roll_cast
+
+    load, apply, run, _, rows = placed
+    run(apply())
+    saved = load()
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+    report = combat_cast.handle(
+        scope,
+        "owner",
+        saved.encounter_id,
+        combat_cast.Armor(revision=saved.revision, armor=True),
+        lambda: None,
+        binding_version=3,
+        principal=object(),
+    )
+    assert report["projections"]["a"]["effective"] == 15
+    contributions = equipment.Contributions(scope, 3, object(), saved)
+    assert roll_cast.target_armor(saved, saved.draft.entities[0], contributions) == 15
+    rows.append(assertion("gone", "other", "holds", "i", 7, "a"))
+    with checked_unit_of_work() as conn:
+        with pytest.raises((equipment.Conflict, HTTPException)):
+            contributions.before_save(conn)
+    assert load() == saved

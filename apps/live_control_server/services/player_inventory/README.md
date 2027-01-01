@@ -584,5 +584,13 @@ inventory, check the current sheet, reject competing custody and match the
 proof again. A spent bolt can change the stock token without changing the
 observed equipment. A changed source, attunement record, position or printed
 basis requires review. A previous turn cannot borrow a later observation.
-Clear remains available to discard a stale set. This command alone has
-no action consumers.
+Clear remains available to discard a stale set.
+
+Armor reads now use this evidence for a relevant target. Choose between
+the unadjusted AC and any alternative base, include each eligible source
+once and pass that value to the existing spell armor rules. This preserves
+an item's contribution even when the character uses a different base.
+The tracker, weapon attacks, unarmed strikes, funded attacks and spell
+attacks share the calculation. Recheck the same contributions at payment
+when a quote was prepared outside the final transaction. An unrelated
+actor's item history does not need a lookup to resolve a single attack.
