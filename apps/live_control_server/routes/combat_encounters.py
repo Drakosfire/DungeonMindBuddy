@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 from application_state.combat_encounters import service as encounter_state
 from application_state.combat_encounters.placement import Assign
-from apps.live_control_server.services import combat_inventory, combat_placement, combat_items, immediate
+from apps.live_control_server.services import combat_equipment, combat_inventory, combat_placement, combat_items, immediate
 from apps.live_control_server.services.combat_illumination import LightQuery
 from apps.live_control_server.services.action_economy import Decision, Inspect
 from apps.live_control_server.services.combat_cast import Armor, Attempt, Offers, Settlement, Sight, Undo
@@ -110,6 +110,21 @@ def placed_inventory(encounter_id: UUID, body: combat_inventory.Request,
         if _adoption_call(current).revision != saved.revision:
             raise HTTPException(409, "Encounter changed. Refresh inventory.")
         return result
+
+
+@router.post("/{encounter_id}/equipment")
+def observe_equipment(encounter_id: UUID, body: combat_equipment.Change,
+                      request: Request, response: Response, world_id: str):
+    from .players import authorized, check
+    require_combat_encounter_access(request, world_id)
+    owner = _verified_world(world_id)
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, owner) as (principal, scope, version):
+        def recheck():
+            require_combat_encounter_access(request, owner)
+            check(request, scope, version)
+        return _adoption_call(lambda: combat_equipment.handle(
+            scope, version, principal, encounter_id, body, recheck))
 
 
 @router.post("/{encounter_id}/placement", response_model=AnyCombatRecord)

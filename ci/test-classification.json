@@ -1032,6 +1032,7 @@
       "tests/application_state/test_combat_encounters_postgres.py",
       "tests/application_state/test_funding_postgres.py",
       "tests/application_state/test_mechanical_changes.py",
+      "tests/application_state/test_combat_equipment.py",
       "tests/application_state/test_shared_controls.py",
       "tests/application_state/test_conditional.py",
       "tests/application_state/test_manual_combat_postgres.py",
