@@ -1201,7 +1201,7 @@ it("drops a pending result and selected copies when changing sessions",async()=>
 
 it("asks the worker about a focused rest only on request and clears it on edits",async()=>{
   const get=vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
-    .mockResolvedValueOnce(json({...view,can_review:false,active_view:"six",items:[{...item,source:"graph",
+    .mockResolvedValueOnce(json({...view,can_review:false,can_record_attunement:true,active_view:"six",items:[{...item,source:"graph",
       reference:{title:"Amulet",source:"rule",pdf_page:8,evidence:"a".repeat(64),requirement:"required",instance:"copy"}}]}))
     .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true}))
     .mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true,check:{outcome:"begin",reason:"begin"}}));
@@ -1285,7 +1285,7 @@ it("keeps separation and release unresolved until observed and cancels a pending
   expect(screen.queryByText(/Death ends/)).toBeNull();
 });
 
-const datedReport={...view,can_review:false,active_view:"report",expected:2,
+const datedReport={...view,can_review:false,can_record_attunement:true,active_view:"report",expected:2,
   attunement:{session:6,version:2,active:["copy"],instance:"copy",outcome:"begin"},
   items:[{...item,source:"graph",reference:{title:"Amulet",source:"rule",pdf_page:8,
     evidence:"a".repeat(64),requirement:"required",instance:"copy"}}]};
@@ -1362,4 +1362,23 @@ it("shows a dated list on Combat sheets without exposing writes or Undo",async()
   await screen.findByText(/Death ends attunement/);
   expect(screen.queryByText("Record end")).toBeNull();
   read.mockRestore();compare.mockRestore();
+});
+
+it("keeps S6 inspectable without an edit or Undo while a later decision stands",async()=>{
+  const cap={decision:"already_active",occupied:1,total:3,complete:true};
+  vi.mocked(api).mockReset().mockResolvedValueOnce(json(view))
+    .mockResolvedValueOnce(json({...datedReport,expected:3,can_record_attunement:undefined}))
+    .mockResolvedValueOnce(json(cap)).mockResolvedValueOnce(json({...cap,check:{outcome:"end",reason:"death"}}));
+  await throughSix();
+  expect(screen.getByText(/Through session 6 · Read only/)).toBeVisible();
+  expect(screen.getByText("Attuned at S6 · Gem")).toBeVisible();
+  expect(screen.queryByText(/Undo attunement/)).toBeNull();
+  fireEvent.click(screen.getByText("Gem"));
+  fireEvent.click(await screen.findByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Check bond or release"));
+  fireEvent.change(await screen.findByLabelText("Since attuning"),{target:{value:"death"}});
+  fireEvent.click(screen.getByText("Check bond"));
+  await screen.findByText(/Death ends attunement/);
+  expect(screen.queryByText("Record end")).toBeNull();
 });

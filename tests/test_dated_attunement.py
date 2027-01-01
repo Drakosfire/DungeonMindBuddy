@@ -207,3 +207,18 @@ def test_withhold_a_stale_list_in_both_readers(dated, change):
     else:
         d.journal.append(dict(row, version=3, bond_event=dict(target=1)))
     assert d.players(8)["attunement"] == d.combat(8)["attunement"] == dict(review=True)
+
+
+def test_earlier_lists_stay_inspectable_but_cannot_replace_a_later_decision(dated):
+    d = dated
+    d.journal.append(d.event(6))
+    assert d.players(6)["can_record_attunement"]
+    d.journal.append(d.event(7, True))
+    old = d.players(6)
+    assert old["attunement"]["active"] == [d.focus]
+    assert old["active_view"] and not old.get("can_record_attunement")
+    assert d.players(7)["can_record_attunement"]
+    assert not d.combat(7).get("can_record_attunement")
+    d.journal.append(dict(version=4, sheet_revision=2, key=key,
+                          observation=dict(session=7), bond_event=dict(target=3)))
+    assert d.players(6)["can_record_attunement"]

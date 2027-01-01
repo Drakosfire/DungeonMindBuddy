@@ -37,7 +37,7 @@ export interface Entry {
   reviews:{version:number;observation:Finding}[];
 }
 type Attunement={review:true}|{active:string[];session:number;version:number;outcome:"begin"|"end";instance:string};
-export type View={attunement?:Attunement;active_view?:string;funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
+export type View={can_record_attunement?:boolean;attunement?:Attunement;active_view?:string;funding?:Funding|null;abilities?:Ability[];riderWeapons?:string[];economy?:Allowances;item_turn?:ItemTurn;stock_pin?:string;definitions?:Definitions;encounter_id?:string;revision?:number;session?:number;items:Entry[];campaign:string;campaigns:string[];expected:number;graph_revision:string;can_review:boolean};
 const statuses=["possessed","carried","stored","consumed","transferred","unknown"];
 
 function suggestedBinding(row:Entry|undefined,items:Entry[]):Binding|undefined{
@@ -342,7 +342,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
     const twins=candidates.filter(r=>r.name===row.name);
     return twins.length>1?row.name+" · "+(twins.indexOf(row)+1):row.name;
   }
-  const canRecord=!combat&&!!view?.active_view&&!!through&&!!view.campaign;
+  const canRecord=!combat&&view?.can_record_attunement===true&&!!view.active_view&&!!through&&!!view.campaign;
   function recordBond(change:{observation:Selection}|{undo:number}){
     if(!view||!canRecord||busy)return;
     void load(view.campaign,through,{campaign:view.campaign,session:Number(through),
