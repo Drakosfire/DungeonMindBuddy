@@ -61,6 +61,30 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("opens one current record without a canvas and rejects a different returned object", async () => {
+    const scope = {
+      managed_world_id: "managed-a", native_world_id: "native-world-1", binding_version: 1,
+      scope_mode: "world", campaign_id: null, revision_id: "revision-1",
+    };
+    const detail = entityDetail(scope);
+    const identity = { space_id: scope.native_world_id, revision_id: scope.revision_id, entity_id: "entity:lina" };
+    const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(response({ ...detail, entity: { ...detail.entity, identity } }))
+      .mockResolvedValueOnce(response({ ...detail, entity: { ...detail.entity, identity: { ...identity, entity_id: "entity:other" } } }));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    const signal = new AbortController().signal;
+    await expect(client.api.inspectCurrentNode?.("entity:lina", signal)).resolves.toMatchObject({ scope });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/live/native-graph-inspection/read");
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+      resolve: "current_record",
+      scope: { managed_world_id: "managed-a", scope_mode: "world", campaign_id: null },
+      selection: { kind: "entity", entity_id: "entity:lina" },
+    });
+    await expect(client.api.inspectCurrentNode?.("entity:lina", signal)).rejects.toMatchObject({
+      code: "invalid_managed_world_response",
+    });
+  });
+
   it("pins indexed matches without binding the canvas and then checks the loaded binding", async () => {
     const scope = {
       managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
