@@ -168,3 +168,55 @@ def test_highlight_choices_and_completed_construction_without_rewriting_roles():
     groups = construct([choice, craft, strike])
     assert [i for g in groups for i in g["highlights"]] == ["id-0", "id-1"]
     assert choice.record["modality"] == "alternatives"
+
+
+def test_series_preserves_child_identity_and_stops_at_a_different_scene():
+    from graph_memory.extraction.corpus_reader.narrative import passage_series
+
+    def project(rows):
+        groups = construct(rows)
+        positions = {b.claim: b.record for b in rows}
+        return groups, passage_series(groups, positions)
+
+    rows = [row(i, "represents", scene="Guild", line=f"2.{i}") for i in range(5)]
+    groups, series = project(rows)
+    assert len(groups) == 5
+    assert series[0]["children"] == [g["id"] for g in groups]
+    assert project(rows[::-1]) == (groups, series)
+    assert project(rows[:2])[1] == []
+    rows[2].record["scene"] = "Outside"
+    assert project(rows)[1] == []
+    rows[2].record["scene"] = "Guild"
+    rows[2].record["predicate"] = "attacks"
+    assert project(rows)[1] == []
+
+
+def test_connected_lists_keep_framing_and_do_not_consume_an_unrelated_transition():
+    from graph_memory.extraction.corpus_reader.narrative import passage_series
+
+    labels = [
+        "upper hall",
+        "hall",
+        "hall",
+        "hall",
+        "hall floor",
+        "hall floor",
+        "hall floor",
+        "hall floor",
+        "hall exit",
+        "street",
+    ]
+    positions = {str(i): {"scene": label} for i, label in enumerate(labels)}
+    groups = [
+        dict(
+            id=str(i),
+            members=[str(i)],
+            activity="scene" if i < 4 else "planning",
+            actions=[],
+        )
+        for i in range(len(labels))
+    ]
+    assert passage_series(groups, positions)[0]["children"] == [
+        str(i) for i in range(9)
+    ]
+    assert passage_series(groups[:4], positions)[0]["children"] == ["1", "2", "3"]

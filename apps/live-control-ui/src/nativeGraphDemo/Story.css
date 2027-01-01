@@ -41,3 +41,7 @@
 .story-editor p{font-size:.85rem;color:#d5c9b0}
 .story-developments{border-left:2px solid #736340;padding:0 12px}
 .story-developments>summary{padding:0 2px 10px;color:#a5dfd3;font-size:.86rem}
+.story-series{border-left:2px solid #98cec5;border-top:1px solid #4b4a42;padding:0 9px}
+.story-series>summary>span:not(.story-tag),.story-series>summary>small{display:block;margin-top:4px}
+.story-series>summary>.story-tag{font-size:.77rem;color:#98cec5;text-transform:uppercase}
+.story-series[open]>.story-segment{margin-top:8px}
