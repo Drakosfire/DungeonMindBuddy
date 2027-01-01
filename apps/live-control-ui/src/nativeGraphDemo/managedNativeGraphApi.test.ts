@@ -1251,3 +1251,26 @@ describe("managed change receipts", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+it("only accepts paths with a matching revision, visible nodes and directed edges", async () => {
+  const graph = { ...nativeGraph, nodes: [...nativeGraph.nodes,{id:"claim",kind:"event",name:"Arrived"}],
+    edges: [{id:"edge",source_id:"claim",target_id:"entity:lina",predicate:"associated_with"}],
+    completeness: {...nativeGraph.completeness,listed_entities:2,listed_assertions:1} };
+  const scope = {managed_world_id:"managed-a",native_world_id:graph.world_id,binding_version:1,
+    revision_id:graph.revision_id,scope_mode:"world",campaign_id:null};
+  const claim = {id:"claim",kind:"event",predicate:"arrived",category:null,standing:"reported",
+    modality:"completed",uncertainty:null,session:3,roles:[["entity:lina","actor",0]]};
+  const result = {schema:"dmb_native_graph_paths_v1",scope,claims:[claim],groups:[],related:[]};
+  const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(response(envelope({graph})))
+    .mockResolvedValueOnce(response(result))
+    .mockResolvedValueOnce(response({...result,scope:{...scope,revision_id:"old"}}))
+    .mockResolvedValueOnce(response({...result,groups:[["entity:lina","hidden"]]}))
+    .mockResolvedValueOnce(response({...result,claims:[{...claim,id:"entity:lina",roles:[["claim","actor",0]]}]}));
+  const {api} = createManagedNativeGraphApi("managed-a",{fetcher});
+  const current = await api.readGraph();
+  const read = () => api.readPaths!(current,new AbortController().signal);
+  expect((await read()).claims).toEqual([claim]);
+  expect(fetcher.mock.calls[1][0]).toBe("/api/live/native-graph-explorer/paths");
+  for(let i=0;i<3;i++) await expect(read()).rejects.toThrow(/Connections do not match/);
+});
