@@ -188,3 +188,46 @@ def test_model_cannot_choose_authority_or_conflicting_state():
         memory.Revision(operation="withdraw", replacement=CHOICE)
     with pytest.raises(ValueError):
         memory.Revision(operation="correct", replacement=None)
+
+
+def test_only_card_changes_in_admitted_pair():
+    def offer(color):
+        return SimpleNamespace(model_dump=lambda *, mode: dict(color=color))
+
+    turn = SimpleNamespace(
+        world_id=SCOPE.world,
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+        sequence=1,
+        revision=1,
+        status="completed",
+        user_text="Which?",
+        assistant_text="This one.",
+        completion=SimpleNamespace(collaboration=offer("red")),
+    )
+    pair = completed_pair(turn)
+    turn.completion.collaboration = offer("blue")
+    with pytest.raises(ValueError, match="changed"):
+        memory.bind_source(
+            turn, scope=SCOPE, origin_actor=SCOPE.actor, admitted_pair=pair
+        )
+
+
+def test_exchange_order_across_conversations(adopted):
+    offer, gm = adopted.sources
+    earlier = exchange(1, "First?", "Red", chat=offer.conversation)
+    with pytest.raises(ValueError, match="Unknown"):
+        memory.adopt((offer,), gm, memory.Adoption(offer_exchange=1, choice=CHOICE))
+    with pytest.raises(ValueError, match="preceding"):
+        memory.adopt(
+            (offer, earlier), gm, memory.Adoption(offer_exchange=0, choice=CHOICE)
+        )
+    change = memory.Revision(operation="correct", replacement=CHOICE)
+    current = memory.revise(
+        adopted,
+        expected=digest(adopted),
+        gm=exchange(1, "Again", "OK", chat=uuid4()),
+        change=change,
+    )
+    with pytest.raises(ValueError, match="Out-of-order"):
+        memory.revise(current, expected=digest(current), gm=earlier, change=change)
