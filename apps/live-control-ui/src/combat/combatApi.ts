@@ -245,6 +245,16 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
   return result;
 }
 
+export async function ruleRoster(world:string,id:string){
+  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({roster:true}),
+  });
+  const result=await readJson<import('./ruleRoster').Roster>(response);
+  if(result?.status!=='roster'||!Array.isArray(result.actors)||!/^[a-f0-9]{64}$/.test(result.release))
+    throw Error('Refresh the creature rules.');
+  return result;
+}
+
 export async function castDecision(world:string,id:string,revision:number,body:object){
   const route='equipment' in body?'/equipment':'/cast';
   const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+route),{

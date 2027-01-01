@@ -2561,6 +2561,7 @@ it("keeps Combat sheet preloads passive without exempting cast mutations",async(
   const before=getReadWaveVersion();
   const query={revision:2,actor:"a",directions:true};
   await post("cast",query);
+  await post("cast",{roster:true});
   await post("cast",{revision:2,actor:"a",offers:"reading"});
   const inventory={revision:1,pc_id:"p",operation_id:"s",expected_revision:2};
   await post("cast",{revision:2,actor:"a",allowances:true});
@@ -2572,6 +2573,7 @@ it("keeps Combat sheet preloads passive without exempting cast mutations",async(
   await post("inventory",{expected_revision:2,revision:1,pc_id:"p",operation_id:"s",extra:true});
   await post("inventory",{...inventory,run:{run_id:"r",scene_id:"s",extra:true}});
   await post("cast",{revision:2,actor:"a",allowances:true,commit:true});
-  expect(getReadWaveVersion()).toBe(before+10);
-  expect(fetch).toHaveBeenCalledTimes(10);
+  await post("cast",{roster:true,commit:true});
+  expect(getReadWaveVersion()).toBe(before+12);
+  expect(fetch).toHaveBeenCalledTimes(12);
 });

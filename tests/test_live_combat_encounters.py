@@ -824,3 +824,97 @@ def test_saved_rules_creature_survives_edits_but_cannot_be_rebound(client):
         body["entities"][0]["rule_actor"] = replacement
         assert api.put(path, json=dict(expected_revision=3, draft=body)).status_code == 422
         assert api.get(path).json() == edited.json()
+
+
+def test_saved_roster_identity_settlement_and_retry(client, monkeypatch):
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+    from apps.live_control_server.services import creature_actions as service
+
+    http, _ = client
+    base = "/api/live/combat/encounters"
+    query = {"world_id": "elderwyld"}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda world: dict(
+        native_world_id="native-" + world, binding_version=1))
+    created = http.post(base, params=query, json={
+        "title": "Ruins", "ruleset_id": "dnd5e.manual-tracking",
+    }).json()
+    path = f"{base}/{created['encounter_id']}"
+    cast = path + "/cast"
+    assert http.post(cast, params=query, json={"roster": True},
+                     headers={"Authorization": "Bearer denied"}).status_code in (401, 403)
+    response = http.post(cast, params=query, json={"roster": True})
+    assert response.status_code == 200, response.text
+    menu = response.json()
+    card = next(a for a in menu["actors"] if a["title"] == "Skeleton")
+    pin = dict(release=menu["release"], definition=card["definition"])
+    rows = [
+        dict(id="r", name="Watcher", order=1, ac=card["ac"], hp=card["hp"],
+             max_hp=card["hp"], rule_actor=pin),
+        dict(id="t", name="Skeleton", order=2, ac=12, hp=16, max_hp=16),
+    ]
+    draft = dict(created["draft"], entities=rows, active_turn_entity_id="r",
+                 round_start_entity_id="r")
+
+    def save(at, body):
+        return http.put(path, params=query, json=dict(expected_revision=at, draft=body))
+
+    for bad in (dict(definition="other"), dict(release="0" * 64)):
+        forged = [dict(rows[0], rule_actor={**pin, **bad}), rows[1]]
+        assert save(1, dict(draft, entities=forged)).status_code in (400, 422)
+    accepted = save(1, draft)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["draft"]["entities"][0]["rule_actor"] == pin
+    assert save(2, dict(draft, entities=[dict(rows[0], rule_actor=None),
+                                        rows[1]])).status_code in (400, 422)
+
+    # Only the subprocess boundary is stubbed here. The installed worker suite
+    # separately replays every delivery mode through the same service.
+    def worker(payload):
+        if "economy" in payload:
+            row = payload["economy"]
+            receipt = dict(actor="r", event=row["event"], operation="ordinary",
+                           parent=row["event"], pool="action", units=1,
+                           window=row["windows"]["own"])
+            balances = {key: dict(left=1, label=key, window=row["windows"]["own"])
+                        for key in ("action", "bonus", "response")}
+            return dict(status="quoted", balances=balances,
+                        choices=dict(ordinary=[dict(receipts=[receipt])], Attack=[],
+                                     Magic=[{}], paid=[{}]))
+        attack = payload["owned_attack"]
+        assert attack["release"] == pin["release"]
+        facts = attack["query"]
+        assert facts["grant"]["definition"] == pin["definition"]
+        if not facts["answers"]:
+            return dict(status="ask", request="a" * 64, decision=dict(kind="attack"))
+        life = dict(hp=10, temporary=0, dead=False, incapacitated=False, prone=False)
+        return dict(status="settled", debit=dict(pool="action", amount=1),
+                    ledger=dict(pools=dict(r=dict(action=0))),
+                    strike=dict(actor="r", target="t", event=facts["event"],
+                                impact=dict(allocation=dict(taken=6), life=life)))
+
+    monkeypatch.setattr(service.attack_worker, "ask", worker)
+    action = next(a for a in card["actions"] if "ranged" in a["distances"])
+    request = dict(actor="r", target="t", revision=2, cast=str(uuid4()), mode="ranged",
+                   defense="normal", commit=True, strike=action["key"], answers=[])
+
+    def post(body):
+        result = http.post(cast, params=query, json=body)
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    balance = post(dict(actor="r", revision=2, allowances=True))
+    assert balance["economy"]["active"]
+    assert balance["economy"]["balances"][0]["left"] == 1
+    prompt = post(request)
+    assert http.get(path, params=query).json()["revision"] == 2
+    request["answers"] = [dict(request=prompt["request"], value=[18])]
+    request["answers"].append(dict(request="b" * 64, value="average"))
+    result = post(request)["record"]
+    assert result == post(request)["record"] == http.get(path, params=query).json()
+    assert result["revision"] == 3 and result["draft"]["entities"][1]["hp"] == 10
+    assert len(result["draft"]["expenditures"]) == 1
+    assert http.post(cast, params=query, json=dict(request, target="r")).status_code == 409
+    restored = post(dict(undo=request["cast"], revision=3))["record"]
+    assert restored["draft"]["entities"] == accepted.json()["draft"]["entities"]
+    assert restored["draft"]["expenditures"][0]["voided"]

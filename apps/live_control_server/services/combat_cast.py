@@ -1206,6 +1206,16 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None,
             funding.undo(conn, saved, attempt.undo, draft)
             return cast_commit.save(conn, saved, draft, authorize)
         row = next((a for a in saved.draft.entities if a.id == attempt.actor), None)
+        if row and row.rule_actor and isinstance(attempt, (Inspect, Decision)):
+            from .action_economy import Turn
+            from .creature_actions import verify_pin
+
+            verify_pin(saved, row)
+            account = Turn(saved, row.id, {}, [], getattr(attempt, "cast", "inspect"))
+            if isinstance(attempt, Inspect):
+                authorize()
+                return dict(status="allowances", economy=account.summary())
+            return cast_commit.save(conn, saved, account.adjudicate(attempt), authorize)
         sheet = row and row.player_sheet
         if not sheet or sheet.native_world_id != scope.native_world_id:
             raise Conflict("Reopen the pinned sheet.")

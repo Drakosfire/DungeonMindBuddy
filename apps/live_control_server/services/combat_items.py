@@ -130,6 +130,30 @@ def check_effects(state, actors, source, dest, mode):
         )
 
 
+def attack_event(strike, dest):
+    event = dict(target=dest.id, hit=False)
+    impact = strike.get("impact")
+    if impact:
+        if "allocation" in impact:
+            event.update(
+                hit=True, allocation=impact["allocation"], life=impact["life"]
+            )
+        else:
+            check(impact["amount"] == 0)
+            event.update(
+                hit=True,
+                allocation=dict(taken=0),
+                life=dict(
+                    hp=dest.hp,
+                    temporary=dest.temp_hp,
+                    dead=False,
+                    incapacitated=False,
+                    prone=False,
+                ),
+            )
+    return event
+
+
 def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=None, equipment=None):
     from . import standard_actions as actions
     check(bool(offer)==bool(x.direction))
@@ -420,28 +444,10 @@ def resolve(saved, sheet, x, items, rows, *, offer=None, rider=None, adjustment=
         units == int(not attack or bool(rule.get("ammo")) or x.mode == "thrown"),
         "Unexpected stock movement.",
     )
-    event = dict(target=x.target, hit=False)
     if attack:
-        impact = result["strike"].get("impact")
-        if impact:
-            if "allocation" in impact:
-                event.update(
-                    hit=True, allocation=impact["allocation"], life=impact["life"]
-                )
-            else:
-                check(impact["amount"] == 0)
-                event.update(
-                    hit=True,
-                    allocation=dict(taken=0),
-                    life=dict(
-                        hp=dest.hp,
-                        temporary=dest.temp_hp,
-                        dead=False,
-                        incapacitated=False,
-                        prone=False,
-                    ),
-                )
+        event = attack_event(result["strike"], dest)
     else:
+        event = dict(target=x.target, hit=False)
         event.update(
             restored=result["restored"],
             hp=result["after"]["state"]["hp"],

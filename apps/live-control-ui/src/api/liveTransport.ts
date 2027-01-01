@@ -1958,6 +1958,7 @@ function combatSheetInspection(path:string,body:RequestInit["body"]){
   if(typeof body!=="string"||!/^\/api\/live\/combat\/encounters\/[^/?]+\/(inventory|cast)\?world_id=[^&]+$/.test(path))return false;
   try{
     const data=JSON.parse(body);
+    if(path.includes("/cast?")&&data?.roster===true&&Object.keys(data).length===1)return true;
     if(!Number.isSafeInteger(data?.revision))return false;
     if(path.includes("/inventory?")){
       const run=data.run;

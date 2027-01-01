@@ -86,7 +86,7 @@ export function ItemAction({item,view,compact}:{item:Entry;view:View;compact?:bo
   </>;
 }
 
-function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:CombatEntity;target:string;pick:(id:string)=>void;attack:boolean}){
+export function Targets({rows,actor,target,pick,attack}:{rows:CombatEntity[];actor:CombatEntity;target:string;pick:(id:string)=>void;attack:boolean}){
   const side=(e:CombatEntity)=>e.team==="neutral"?"Neutral":(e.team==="enemy")===(actor.team==="enemy")?"Allies":"Enemies";
   const needsAC=(e:CombatEntity)=>attack&&!(typeof e.ac==="number"&&Number.isInteger(e.ac)&&e.ac>0);
   const groups=attack?["Enemies","Allies","Neutral"]:["Allies","Enemies","Neutral"];
