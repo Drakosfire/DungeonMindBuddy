@@ -1,9 +1,14 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
+from concurrent.futures import Future
+from threading import Lock
+from time import monotonic
+
+from application_state.graph_support import graph_support_generation
 from application_state.ingest.relation_reviews import current_snapshot
 from application_state.ingest.reviewed_facets import current_types
 from application_state.unit_of_work import checked_unit_of_work
-from graph_memory.extraction.corpus_reader.paths import paths, related_pairs
+from graph_memory.extraction.corpus_reader.paths import admitted_index, indexed_paths, related_pairs
 from graph_memory.extraction.corpus_reader.continuity import (
     Passage, candidate_evidence, continuity,
 )
@@ -33,6 +38,47 @@ _QUERY = RecordFactQuery(
 )
 
 
+class _LastIndex:
+    """Share one short-lived owner index. Never retain a response or reviews."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.slot = None
+
+    def read(self, key, build):
+        if key is None:
+            return build()
+        with self.lock:
+            item = self.slot
+            if item and item[0] == key and monotonic() < item[1]:
+                future = item[2]
+                leader = False
+            else:
+                future = Future()
+                self.slot = (key, monotonic() + 90, future)
+                leader = True
+        if not leader:
+            return future.result(timeout=30)
+        try:
+            index = build()
+        except BaseException as exc:
+            with self.lock:
+                if self.slot and self.slot[2] is future:
+                    self.slot = None
+            future.set_exception(exc)
+            raise
+        future.set_result(index)
+        return index
+
+
+_retained = _LastIndex()
+
+
+def _support(bound):
+    return graph_support_generation(bound["managed_world_id"], bound["native_world_id"],
+                                    bound["binding_version"])
+
+
 def _catalogue(bound, principal, request, stale):
     context = admission.record_name_scope(bound, principal)
     if context is None:
@@ -42,7 +88,7 @@ def _catalogue(bound, principal, request, stale):
         )
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
-        return pin, assertions, None
+        return pin, admitted_index(assertions), None, None
     if context.head.revision_id != request.revision_id:
         raise stale
 
@@ -50,19 +96,32 @@ def _catalogue(bound, principal, request, stale):
         explorer._assert_binding(bound, principal, authorize_after_read=True)
         return query == _QUERY and projection == context.projection
 
-    try:
-        selected = read_visible_record_facts(
-            context.database, query=_QUERY, request=context.projection,
-            domain_contract=context.domain, semantic_profile=context.profile,
-            domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
-            source_projection=admission.project_current_document_sources,
-            authorize=authorize,
-        )
-    except KnowledgeStaleParentRevisionError as exc:
-        raise stale from exc
-    if selected.head != context.head:
-        raise stale
-    return InspectionPin(**request.model_dump()), selected.assertions, selected.head
+    support = _support(bound)
+    key = None if support is None else (
+        principal, request.managed_world_id, request.native_world_id, request.binding_version,
+        context.head, context.projection, support,
+    )
+
+    def build():
+        try:
+            selected = read_visible_record_facts(
+                context.database, query=_QUERY, request=context.projection,
+                domain_contract=context.domain, semantic_profile=context.profile,
+                domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
+                source_projection=admission.project_current_document_sources,
+                authorize=authorize,
+            )
+        except KnowledgeStaleParentRevisionError as exc:
+            raise stale from exc
+        if selected.head != context.head:
+            raise stale
+        entries = admitted_index(selected.assertions)
+        if support is not None and _support(bound) != support:
+            raise stale
+        return entries
+
+    entries = _retained.read(key, build)
+    return InspectionPin(**request.model_dump()), entries, context.head, support
 
 
 def _roles(binding):
@@ -95,10 +154,10 @@ def read_paths(request, principal):
         raise stale
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
-    pin, assertions, record_head = _catalogue(bound, principal, request, stale)
+    pin, entries, record_head, support = _catalogue(bound, principal, request, stale)
     graph, relations, types = _roles(bound)
     subjects = {}
-    view = paths(graph, assertions, world=bound["managed_world_id"],
+    view = indexed_paths(graph, entries, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
     for claim in view["claims"]:
         facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
@@ -108,7 +167,9 @@ def read_paths(request, principal):
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         _facets(view, subjects, bound, principal, record_head, stale)
         latest = admission.record_name_scope(bound, principal)
-        if latest is None or latest.head != record_head:
+        if latest is None or latest.head != record_head or (
+            support is not None and _support(bound) != support
+        ):
             raise stale
     else:
         head = explorer.native.read_repository().get_head(bound["native_world_id"])
