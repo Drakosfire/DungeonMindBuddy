@@ -7,6 +7,7 @@ and binding checks do not grant reads, reserve writes or accept grounded answers
 from __future__ import annotations
 
 from contextvars import ContextVar
+from .direction_binding import DirectionPin
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -486,6 +487,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    creative_direction: DirectionPin | None = Field(default=None, exclude_if=lambda value: value is None)
     pi_direct: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     first_read_offer: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     build_suggestion: BuildWriterBinding | None = Field(default=None, exclude_if=lambda value: value is None)

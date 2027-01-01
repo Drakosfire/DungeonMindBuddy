@@ -251,7 +251,7 @@ def _estimate_native_writer_input(adapter, policy, budget, expected):
         raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
 
 
-def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
+def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *, creative_direction=None,
                             composed_build_work: _ComposedBuildWork | None = None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None, prior_empty_wording=None):
@@ -305,6 +305,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                 work_commitment["pi_direct"] = True
                 if expected["tools"]:
                     work_commitment["first_read_offer"] = True
+            work_commitment["creative_direction"] = creative_direction
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
@@ -545,6 +546,7 @@ class PlanJevWriter:
     def __init__(self, adapter, proof, rules, *, dialogue=(), pi_project=None):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         self.prior_empty_wording = None
+        self.creative_direction = None
         self._pi_input_sha256 = None
         self.calls = []
         with measure("writer_packet_composition"):
@@ -834,6 +836,9 @@ class PlanJevWriter:
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
             from .world_experiment import writer_prompt
             prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
+            if receipt.work_context.surface_id == "world":
+                from application_state.agent_conversation.direction_binding import bind
+                prompt, self.creative_direction = bind(prompt, adapter, execution, self._resumed_writer)
             self.instructions = prompt.instructions
             self.prompt_components = prompt.manifest()  # Host-only inspectability.
         else:
@@ -1056,7 +1061,7 @@ class PlanJevWriter:
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
             if getattr(self, "provider_work", None) and (
-                self.provider_work.get("completed_sessions")
+                self.creative_direction is not None or self.provider_work.get("completed_sessions")
                 or a.request.world_question and self.provider_work.get("saved_statblocks")
             ):
                 check = getattr(a, "authorize_saved_context", None)
@@ -1065,6 +1070,7 @@ class PlanJevWriter:
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
+                        creative_direction=self.creative_direction,
                         composed_build_work=self._composed_build_work, prior_empty_wording=self.prior_empty_wording,
                         compact_plan_editor_prose=self.compact_plan_editor_prose,
                         compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,

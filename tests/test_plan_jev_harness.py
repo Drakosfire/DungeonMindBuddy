@@ -5113,3 +5113,29 @@ def test_world_saved_lineup(application_state_dsn, monkeypatch, tmp_path, reques
                       lineup_pin=dict(encounter_id=str(saved.encounter_id), revision=saved.revision),
                       change_lineup=change if stale else None,
                       draft_choice="read_saved_lineup", message_override="Who's in this saved encounter?")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_direction_in_actual_world_writer(application_state_dsn, monkeypatch, tmp_path, request, enabled):
+    from hashlib import sha256
+    from application_state.world_catalog.service import create_world
+    from application_state.content import direction
+    from application_state.unit_of_work import checked_unit_of_work
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    world = create_world(name="Managed").record.world_id
+    assert world == "managed"
+    text = "Treat enchantments as inconvenient plumbing."
+    with checked_unit_of_work() as conn:
+        document = direction.save(conn, world, markdown=text, enabled=enabled, expected_revision=0,
+                                  authorize_world=lambda _: None, authorize_commit=lambda *_: None)
+    wires = []
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      check_empty_frame=True,
+                      experiment=({"version": "world_experiment_v1"}, wires, lambda raw: sha256(raw).hexdigest()))
+    assert len(wires) == 1
+    packet = json.loads(wires[0])
+    assert packet["instructions"].count(text) == int(enabled)
+    assert text not in str(packet["input"])
+    assert str(document.revision.work_revision_id) not in str(packet)

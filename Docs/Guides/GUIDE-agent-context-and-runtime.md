@@ -139,3 +139,16 @@ and GET on its `/history` child. These require the local GM or signed-in
 World owner. An empty World returns null. Save with expected_revision zero
 for creation, then the last document object_revision. On conflict keep the
 local text for recovery. A restore names a revision of this same document.
+
+### Creative reply binding
+
+For a World GM with saved-context access, the shared World answer writer
+uses the admitted Imagine, Decide, Make or Change domain to look up the
+enabled preference. There is no retrieval step or model vote for this lookup.
+Remember, Understand and Run omit it. The creator's prose is a quoted final
+instruction component. The user message remains the immediate request.
+
+Authorization checks the current document, revision and final instruction
+text. A recovered writer must retain its original revision and current access.
+An unmarked old authorization stays unmarked. The next fresh writer sees the
+new setting. Recover forward after recording a marked authorization.
