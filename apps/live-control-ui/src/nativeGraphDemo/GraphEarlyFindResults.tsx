@@ -9,7 +9,7 @@ type SearchResult = {
   readonly search: FindObjects;
 } & (
   | { readonly matches: readonly AuthoredGraphReferenceV1[]; readonly error?: never }
-  | { readonly matches?: never; readonly error: string }
+  | { readonly matches?: never; readonly error: string; readonly retryable?: boolean }
 );
 
 export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
@@ -22,6 +22,7 @@ export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
   const length = [...term].length;
   const canSearch = length >= 2 && length <= 120;
   const [result, setResult] = useState<SearchResult>();
+  const [attempt, setAttempt] = useState(0);
   const matchesRef = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => () => {
     if (matchesRef.current?.contains(document.activeElement)) {
@@ -42,18 +43,26 @@ export function GraphEarlyFindResults({ query, search, inputRef, onOpen }: {
         else if (error instanceof NativeGraphDemoApiError && error.code === "find_unavailable") {
           message = "Find is available when the Graph opens.";
         } else if (error instanceof NativeGraphDemoApiError && error.code === "stale_revision") {
-          message = error.message;
+          setResult({ term, search, error: error.message, retryable: true });
+          return;
         }
         setResult({ term, search, error: message });
       });
     }, 200);
     return () => { window.clearTimeout(debounce); controller.abort(); };
-  }, [canSearch, search, term]);
+  }, [attempt, canSearch, search, term]);
 
   if (length < 2) return <p>Enter the full name or alias of an object.</p>;
   if (length > 120) return <p>Use up to 120 characters for name search.</p>;
   if (result?.term !== term || result.search !== search) return <p role="status">Searching recorded names…</p>;
-  if (result.error) return <p role="status">{result.error}</p>;
+  if (result.error) return <>
+    <p role="status">{result.error}</p>
+    {result.retryable ? <button type="button" onClick={() => {
+      inputRef.current?.focus({ preventScroll: true });
+      setResult(undefined);
+      setAttempt(attempt + 1);
+    }}>Retry search</button> : null}
+  </>;
   if (!result.matches?.length) return <p role="status">No exact matches. Try another name or search the canvas when it opens.</p>;
   return <>
     <p role="status">Showing up to 20 exact name matches.</p>

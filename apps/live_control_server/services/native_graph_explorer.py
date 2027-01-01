@@ -801,6 +801,7 @@ def find_objects(
     request: NativeGraphExplorerFindRequest, principal: NativeGraphPrincipal,
 ) -> dict[str, Any]:
     """Resolve an exact recorded name through the active identity index."""
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
     from dungeonmind.infrastructure.postgres.record_identity import read_record_identities
 
     from . import native_graph_record_admission as admission
@@ -850,6 +851,8 @@ def find_objects(
             "scope": pin.model_dump(mode="json"),
             "matches": [{"node_id": key, "label": labels[key]} for key in matches],
         }
+    except KnowledgeStaleParentRevisionError as exc:
+        raise NativeGraphExplorerError("stale_revision", "The Graph changed. Try your search again.", 409) from exc
     finally:
         _assert_binding(bound, principal, authorize_after_read=True)
 
