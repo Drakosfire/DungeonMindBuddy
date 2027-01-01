@@ -1219,6 +1219,19 @@ it("asks the worker about a focused rest only on request and clears it on edits"
   });
   fireEvent.change(hp,{target:{value:"3"}});
   expect(screen.queryByText(/qualifies for attunement/)).toBeNull();
+  for(const [event,observed] of [
+    ["takes_damage",{interruptions:["takes_damage"]}],
+    ["identify",{used_for_inspection:true}],
+    ["contact",{contact:false}],
+  ] as const){
+    get.mockResolvedValueOnce(json({decision:"available",occupied:0,total:3,complete:true,
+      check:{outcome:"unknown",reason:"interval"}}));
+    fireEvent.change(screen.getByLabelText("During rest"),{target:{value:event}});
+    fireEvent.click(submit);
+    await screen.findByText(/Check whether the rest/);
+    const request=JSON.parse(String(get.mock.calls.at(-1)?.[2]?.body));
+    expect(request.check.rest).toEqual({minutes:62,start_points:3,qualifying_activity:true,...observed});
+  }
   fireEvent.click(rest);
   await waitFor(()=>expect(screen.queryByLabelText("Starting HP")).toBeNull());
   fireEvent.click(rest);

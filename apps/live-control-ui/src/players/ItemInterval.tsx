@@ -42,7 +42,7 @@ function explain(reply:Capacity){
     case "block":return "Verify whether the item prevents release.";
     case "terminate":return "Verify the item’s prerequisites and any time apart.";
     case "recipient":return "Verify the item’s prerequisites on this character.";
-    case "interval":return "Enter the starting HP and length of this rest.";
+    case "interval":return "Check whether the rest was uninterrupted.";
     default:return "Attunement is uncertain. Check the observations.";
   }
 }
@@ -61,6 +61,8 @@ function Observation({selection,attuned,compare}:Props){
   const [minutes,setMinutes]=useState("");
   const [hp,setHp]=useState("");
   const [event,setEvent]=useState("");
+  const [quiet,confirmQuiet]=useState(false);
+  const itemEvent=event==="identify"||event==="contact";
   const [block,setBlock]=useState("");
   const [answer,show]=useState("");
   const [busy,wait]=useState(false);
@@ -80,12 +82,14 @@ function Observation({selection,attuned,compare}:Props){
       if(focus){
         check.rest={
           start_points:number(hp), minutes:number(minutes),qualifying_activity:true,
-          interruptions:event&&event!=="identify"&&event!=="contact"?[event]:[],
+          interruptions:itemEvent?(quiet?[]:undefined):(event?[event]:[]),
         };
-        if(mode==="begin"){
-          check.rest.contact=event!=="contact";
-          check.rest.used_for_inspection=event==="identify";
+        if(mode==="begin"&&!event){
+          check.rest.contact=true;
+          check.rest.used_for_inspection=false;
         }
+        if(event==="contact")check.rest.contact=false;
+        if(event==="identify")check.rest.used_for_inspection=true;
       }
     }
     wait(true);show("");
@@ -123,7 +127,7 @@ function Observation({selection,attuned,compare}:Props){
         <label>Rest minutes<input disabled={busy} type="number" min="0" value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
       </div>
       <label>During rest
-        <select disabled={busy} value={event} onChange={e=>setEvent(e.target.value)}>
+        <select disabled={busy} value={event} onChange={e=>{confirmQuiet(false);setEvent(e.target.value);}}>
           <option value="">Uninterrupted</option>
           <option value="takes_damage">Took damage</option>
           <option value="rolls_initiative">Rolled initiative</option>
@@ -132,6 +136,8 @@ function Observation({selection,attuned,compare}:Props){
           {!attuned&&<option value="contact">Lost contact</option>}
         </select>
       </label>
+      {itemEvent&&<label><input disabled={busy} type="checkbox" checked={quiet}
+        onChange={e=>confirmQuiet(e.target.checked)}/>Rest otherwise uninterrupted</label>}
       {attuned&&<label>Release blocked?
         <select disabled={busy} value={block} onChange={e=>setBlock(e.target.value)}>
           <option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option>
@@ -139,7 +145,7 @@ function Observation({selection,attuned,compare}:Props){
       </label>}
     </>}
     {!death&&<small>Checking confirms the character is alive and no one else attuned.
-      {focus&&" The rest was quiet and focused only on this item."}
+      {focus&&" Activity was light and focused only on this item."}
       {!attuned&&!event&&" Contact was kept throughout, with no identification."}
     </small>}
     <div className="inv-tools">
