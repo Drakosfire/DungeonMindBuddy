@@ -304,7 +304,17 @@ what the server reads or what Buddy can retrieve.
 ### Editing World Creative Direction
 
 Open **Build → Toolbox → Creative Direction** in a managed World. Use the paper
-editor to draft a voice, toggle its use, then save. Revisions previews earlier
+editor to draft a voice, toggle its use, then save. Use Revisions to preview earlier
 text. Restore writes the selected text while retaining the current enabled
 setting. Undo returns to the preceding saved text. The underlying Build draft
 stays mounted. Narrow screens put the preference above the action row.
+
+### Explore connections
+
+On a managed graph, Explore connections reads the current revision on demand.
+Find a name or action, select a participant to follow reviewed occurrences,
+and inspect a claim to return to its original node and evidence. Identical
+spellings without a visible reviewed group remain separate. Worldbuilding
+subjects share a statement without gaining an invented relationship. The
+view preserves the original predicate, uncertainty and reported or proposed
+status. On a stale response close the view and refresh the graph.

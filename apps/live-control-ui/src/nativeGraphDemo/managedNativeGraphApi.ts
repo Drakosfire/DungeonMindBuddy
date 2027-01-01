@@ -1,3 +1,4 @@
+import { validatePaths } from "./graphPaths";
 import { advanceDisplay, openDisplay } from "./graphDisplay";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
@@ -755,6 +756,21 @@ export function createManagedNativeGraphApi(
       const result = await baseApi.readOperation(operationId);
       if (result.status === "committed" && result.graph) registerSnapshot(result.graph, startedGeneration);
       return result;
+    },
+    async readPaths(graph, signal) {
+      const pin = assertCurrentSnapshot(graph);
+      const { managed_world_id, native_world_id, binding_version, revision_id } = pin;
+      const { response, body } = await send(BASE + "/paths", {
+        method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ managed_world_id, native_world_id, binding_version, revision_id }), signal,
+      }, generation);
+      if (signal.aborted || graph !== lastSnapshot) throw abortError();
+      assertCurrentSnapshot(graph);
+      if (!response.ok) await throwManagedResponseError(response, body);
+      const paths = isRecord(body) && body.schema === "dmb_native_graph_paths_v1"
+        && isInspectionPin(body.scope) && sameInspectionPin(pin, body.scope) && validatePaths(body, graph);
+      if (!paths) throw invalidManagedGraph("Connections do not match this graph. Refresh the graph and try again.");
+      return paths;
     },
     async readChronology(graph, signal) {
       const pin = assertCurrentSnapshot(graph);

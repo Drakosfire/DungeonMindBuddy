@@ -180,6 +180,7 @@ export interface NativeGraphDemoApi {
   readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal, options?: { readonly exact?: boolean }): Promise<NativeGraph>;
+  readPaths?(graph: NativeGraph, signal: AbortSignal): Promise<import("./graphPaths").Paths>;
   readRecentConnections?(signal: AbortSignal): Promise<NativeGraphRecentConnections | null>;
   findObjects?(query: string, signal: AbortSignal): Promise<readonly AuthoredGraphReferenceV1[]>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;

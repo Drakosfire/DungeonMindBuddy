@@ -1,0 +1,94 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
+import type { Paths } from "./graphPaths";
+import "./GraphPaths.css";
+
+interface Props {
+  graph: NativeGraph;
+  read: NonNullable<NativeGraphDemoApi["readPaths"]>;
+  initial: string | null;
+  inspect(id: string): void;
+}
+
+export function GraphPaths({ graph, read, initial, inspect }: Props) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="native-demo-button native-demo-button--quiet" aria-haspopup="dialog"
+      onClick={() => setOpen(true)}>Explore connections</button>
+    {open && <Connections graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => setOpen(false)} />}
+  </>;
+}
+
+function Connections({ graph, read, initial, inspect, dismiss }: Props & {dismiss(): void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [reply, setReply] = useState<{graph: NativeGraph; paths: Paths | null}>();
+  useEffect(() => {
+    const element = dialog.current!;
+    if (!element.open) element.showModal();
+    const controller = new AbortController();
+    const finish = (paths: Paths | null) => {
+      if (!controller.signal.aborted) setReply({graph, paths});
+    };
+    void read(graph, controller.signal).then(finish, () => finish(null));
+    return () => controller.abort();
+  }, [graph, read]);
+  return <dialog ref={dialog} className="buddy-paths" aria-label="World connections" onClose={dismiss}>
+    <header><h2>World connections</h2><button type="button" onClick={() => dialog.current?.close()}>Close</button></header>
+    {reply?.graph !== graph ? <p role="status">Loading connections…</p> :
+      !reply.paths ? <p role="alert">Connections unavailable. Close this view and refresh the graph.</p> :
+      <Browser graph={graph} paths={reply.paths} initial={initial} inspect={id => {dismiss(); inspect(id);}} />}
+  </dialog>;
+}
+
+function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|"inspect"> & {paths: Paths}) {
+  const [query, search] = useState("");
+  const [kind, filter] = useState("");
+  const [focus, select] = useState(initial);
+  const [limit, show] = useState(30);
+  const {names, root, cards} = useMemo(() => {
+    const names = new Map(graph.nodes.map(n => [n.id,n.name]));
+    const root = new Map<string,string>();
+    for (const group of paths.groups) for (const id of group) root.set(id,group[0]);
+    const cards = paths.claims.map(c => ({
+      c, key: [names.get(c.id),c.predicate,c.category,...c.roles.map(([id])=>names.get(id))].join(" ").toLowerCase(),
+      people: new Set(c.roles.map(([id])=>root.get(id) ?? id)),
+    })).sort((a,b)=>(b.c.session ?? 0)-(a.c.session ?? 0));
+    return {names,root,cards};
+  },[graph,paths]);
+  const needle = query.trim().toLowerCase();
+  const current = focus && cards.some(({c,people})=>c.id===focus || people.has(root.get(focus) ?? focus)) ? focus : null;
+  const hits = cards.filter(({c,key,people})=> (!kind || c.kind===kind) && key.includes(needle)
+    && (!current || c.id===current || people.has(root.get(current) ?? current)));
+  function follow(id: string | null) { select(id); show(30); search(""); filter(""); }
+  return <>
+    <div className="buddy-paths-tools">
+      <input type="search" placeholder="Find a name, place or action" aria-label="Find connections" value={query}
+        onChange={e=>{search(e.target.value); show(30);}}/>
+      <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
+        <option value="">All connections</option><option value="event">Events</option>
+        <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
+      </select>
+    </div>
+    <div className="buddy-paths-count" role="status">
+      {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
+      {hits.length} of {cards.length} statements
+    </div>
+    <div className="buddy-paths-list" key={JSON.stringify([current,query,kind])}>
+      {hits.slice(0,limit).map(({c})=>{
+        const role = (field: string) => c.roles.filter(([,r])=>r===field).map(([id])=>
+          <button key={id} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}</button>);
+        const reporter=role("reporter");
+        return <article key={c.id}>
+          <div className="buddy-paths-meta">{[c.session && "Session "+c.session, c.kind==="reference" ? c.category : c.kind==="link" ? "Historical link" : "Event",c.standing,c.modality,c.uncertainty].filter(v=>v && v!=="?").join(" · ")}</div>
+          <div className="buddy-paths-flow">
+            {c.kind==="reference" ? role("about") : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
+          </div>
+          <p>{names.get(c.id)}</p>
+          <footer>{reporter.length>0 && <>Reported by {reporter}</>}<button onClick={()=>inspect(c.id)}>Inspect claim ↗</button></footer>
+        </article>;
+      })}
+      {hits.length===0 && <p>No matching connections.</p>}
+      {hits.length>limit && <button onClick={()=>show(limit+30)}>Show more</button>}
+    </div>
+  </>;
+}
