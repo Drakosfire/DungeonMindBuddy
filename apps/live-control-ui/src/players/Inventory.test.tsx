@@ -1456,3 +1456,71 @@ it("can clear an AC basis without losing the wear observation",async()=>{
   await screen.findByText("Check the sheet’s AC");
   expect(compare.mock.calls[1][0].benefits).toEqual({included:{},observed:{copy:{worn:true}}});
 });
+
+it("applies only a checked observation in Combat and invalidates it on an edit",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const {ActiveItems}=await import("./ActiveItems");
+  const cap={decision:"already_active",occupied:1,total:3,complete:true,
+    benefit_options:{copy:{observations:["worn"],properties:["armor_class"]}}};
+  const compare=vi.fn().mockResolvedValueOnce(cap).mockResolvedValueOnce({...cap,
+    benefits:{copies:{copy:{decision:"applies",missing:[]}},
+      properties:{armor_class:{decision:"resolved",value:16,base:15,included:[],sources:{copy:1}}}}});
+  const send=vi.fn().mockRejectedValueOnce(Error("Recheck custody."));
+  const host={actor:{id:"scout"},draft:{},casting:{standard:vi.fn(),send}};
+  render(<ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+    <ActiveItems view="six" session={6} instance="copy" recorded={["copy"]}
+      items={datedReport.items as unknown as import("./Inventory").Entry[]} compare={compare}/>
+  </ItemHost.Provider>);
+  fireEvent.click(screen.getByText("Check attunement slots"));
+  fireEvent.click(await screen.findByText("These are all"));
+  fireEvent.click(await screen.findByText("Equipment bonuses"));
+  fireEvent.click(await screen.findByText("Yes"));
+  fireEvent.click(screen.getByText("None"));
+  expect(screen.queryByText("Apply in Combat")).toBeNull();
+  fireEvent.click(screen.getByText("Check bonuses"));
+  fireEvent.click(await screen.findByText("Apply in Combat"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Recheck custody.");
+  expect(send).toHaveBeenCalledWith({actor:"scout",equipment:"apply",operation:expect.any(String),
+    observation:{view:"six",instance:"copy",active:["copy"],complete:true,
+      benefits:{observed:{copy:{worn:true}},included:{armor_class:[]}}}});
+  fireEvent.click(screen.getByText("No"));
+  expect(screen.queryByText("Apply in Combat")).toBeNull();
+});
+
+it("keeps stale equipment correctable without hiding other actors or accepting old totals",async()=>{
+  const {ItemHost}=await import("./ItemAction");
+  const {ArmorProvider,ArmorValue,EquipmentHint}=await import("../combat/DerivedArmor");
+  const {CombatEquipment}=await import("./CombatEquipment");
+  const api=await import("../combat/combatApi");
+  const send=vi.fn().mockResolvedValue({status:"saved"});
+  const events=["a","b"].map(subject=>({subject,actor:subject,source:"equipment.observation",revision:2,
+    occurrence:"operation-"+subject,undone:false,result:{observation:"verified"}}));
+  const draft={entities:events.map(e=>({id:e.actor,name:e.actor,ac:12})),mechanical_changes:events} as unknown as import("../combat/combatTypes").CombatEncounterDraft;
+  const host={actor:draft.entities[1],draft,casting:{standard:vi.fn(),send}};
+  const reply={status:"armor",projections:{a:{recorded:12,effective:13,applied:[]}},
+    equipment:{a:{armor_class:1,saving_throw:1},b:{stale:true}}};
+  const read=vi.spyOn(api,"castDecision").mockResolvedValue(reply as never);
+  try{
+    const page=(revision:number,dirty=false)=><ArmorProvider world="test" id="enc" revision={revision} draft={draft} dirty={dirty}>
+      <ItemHost.Provider value={host as unknown as React.ContextType<typeof ItemHost>}>
+        <CombatEquipment revision={revision}/>
+        <EquipmentHint actor="a"/>
+        {draft.entities.map(e=><output key={e.id}><ArmorValue entity={e}/></output>)}
+      </ItemHost.Provider>
+    </ArmorProvider>;
+    const ui=render(page(3));
+    expect(await screen.findByText("13")).toBeVisible();
+    expect(screen.getByText("Use the sheet bonus. Equipment adds +1.")).toBeVisible();
+    expect(screen.getByText("?")).toBeVisible();
+    expect(screen.getByText("Recheck equipment")).toBeVisible();
+    fireEvent.click(screen.getByRole("button",{name:"Undo equipment change"}));
+    await waitFor(()=>expect(send).toHaveBeenCalledWith({equipment:"undo",actor:"b",operation:"operation-b"}));
+    ui.rerender(page(4,true));
+    expect(screen.queryByText("13")).toBeNull();
+    expect(screen.queryByText(/Equipment adds/)).toBeNull();
+    expect(screen.queryByRole("button",{name:"Undo equipment change"})).toBeNull();
+    ui.rerender(page(4));
+    fireEvent.click(await screen.findByText("Clear bonuses"));
+    await waitFor(()=>expect(send).toHaveBeenCalledWith({equipment:"clear",actor:"b",operation:expect.any(String)}));
+  }finally{read.mockRestore()}
+});

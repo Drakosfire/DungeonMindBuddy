@@ -311,6 +311,7 @@ def test_armor_consumer_revalidates_before_debit(placed):
         principal=object(),
     )
     assert report["projections"]["a"]["effective"] == 15
+    assert report["equipment"] == {"a": {"armor_class": 1, "saving_throw": 1}}
     contributions = equipment.Contributions(scope, 3, object(), saved)
     assert roll_cast.target_armor(saved, saved.draft.entities[0], contributions) == 15
     rows.append(assertion("gone", "other", "holds", "i", 7, "a"))
@@ -318,3 +319,11 @@ def test_armor_consumer_revalidates_before_debit(placed):
         with pytest.raises((equipment.Conflict, HTTPException)):
             contributions.before_save(conn)
     assert load() == saved
+
+    with checked_unit_of_work() as conn:
+        updated = equipment.Contributions(scope, 3, object(), saved, conn)
+        report = equipment.display(saved, updated)
+        assert report["equipment"] == {"a": {"stale": True}}
+        assert "a" not in report["projections"]
+        with pytest.raises((equipment.Conflict, HTTPException)):
+            roll_cast.target_armor(saved, saved.draft.entities[0], updated)

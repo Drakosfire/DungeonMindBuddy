@@ -1,3 +1,4 @@
+import {CombatEquipment} from "./CombatEquipment";
 import {ActiveItems,type Selection,type Capacity} from "./ActiveItems";
 import {ItemReference,type CopyReference} from "./ItemReference";
 import {Funded,type Funding} from "./Funded";
@@ -414,6 +415,7 @@ function BoundInventory({world,record,catalog,toolbar,showAttacks}:Props){
       </form>
       )}
     </>,toolbar)}
+    {saved&&!combat?.run&&<CombatEquipment revision={saved.revision}/>}
     <details id={id} ref={panel} className="pc-inventory" onToggle={e=>{
       if(e.target!==e.currentTarget)return;
       setOpen(e.currentTarget.open);

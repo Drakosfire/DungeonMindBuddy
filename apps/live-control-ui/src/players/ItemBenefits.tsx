@@ -1,10 +1,12 @@
-import {useState} from "react";
+import {CombatEquipment} from "./CombatEquipment";
+import {ItemHost} from "./ItemAction";
+import {useState,useContext} from "react";
 import type {Selection,Capacity} from "./ActiveItems";
 import {message} from "./api";
 
 export type Offer=Record<string,{observations:string[];properties:string[]}>;
 export type Answers={observed:Record<string,Record<string,boolean>>;included:Record<string,string[]>};
-type Result={decision:"resolved";value:number;base:number;included:string[]}|{decision:"held";reason:string};
+type Result={decision:"resolved";value:number;base:number;sources?:Record<string,number>;included:string[]}|{decision:"held";reason:string};
 export type Benefits={hold:string}|{copies:Record<string,{decision:string;missing:string[]}>;properties:Record<string,Result>};
 type Props={offer:Offer;selection:Selection;name:(id:string)=>string;compare:(request:Selection)=>Promise<Capacity>};
 
@@ -45,7 +47,10 @@ function CheckBonuses({selection,compare,offer,name}:Props){
   const [observed,setObserved]=useState<Answers["observed"]>({});
   const [basis,setBasis]=useState<Record<string,Record<string,boolean|undefined>>>({});
   const [split,detail]=useState(false);
-  const [answer,show]=useState("");
+  const combat=!!useContext(ItemHost)?.casting?.standard;
+  const [ready,allow]=useState<Selection>();
+  const [answer,display]=useState("");
+  function show(text:string){allow(undefined);display(text);}
   const [busy,wait]=useState(false);
   const ids=selection.active;
   const properties=[...new Set(ids.flatMap(id=>offer[id].properties))];
@@ -66,7 +71,14 @@ function CheckBonuses({selection,compare,offer,name}:Props){
         included[p]=sources(p).filter(i=>basis[i][p]);
     }
     try{
-      show(outcome(await compare({...selection,benefits:{observed,included}}),name));
+      const request={...selection,benefits:{observed,included}};
+      const reply=await compare(request);
+      show(outcome(reply,name));
+      if(reply.decision==="already_active"&&reply.benefits&&"properties" in reply.benefits){
+        const values=Object.values(reply.benefits.properties);
+        if(combat&&values.every(v=>v.decision==="resolved")&&
+          values.some(v=>v.decision==="resolved"&&Object.keys(v.sources??{}).length))allow(request);
+      }
     }catch(error){show(message(error));}
     finally{wait(false);}
   }
@@ -91,9 +103,10 @@ function CheckBonuses({selection,compare,offer,name}:Props){
       {offer[i].properties.map(p=><Choice key={p} title={label(p)+" included"} value={basis[i]?.[p]}
         set={v=>{setBasis({...basis,[i]:{...basis[i],[p]:v}});show("");}}/>)}
     </div>)}
-    <div className="inv-tools"><small>Doesn’t change rolls.</small>
+    <div className="inv-tools">{!combat&&<small>Doesn’t change rolls.</small>}
       <button type="button" onClick={()=>void check()}>Check bonuses</button></div>
     <div role="status">{busy?"Checking…":answer}</div>
+    {ready&&<CombatEquipment selection={ready}/>}
   </fieldset>;
 }
 

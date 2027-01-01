@@ -2425,3 +2425,28 @@ identity returned 401. Signed-in Players showed the mushroom light and
 Session 5 note without an attunement offer. Old Bath House revision 328
 showed the placement warning and 27 printed items. No World link or
 party data changed. The positive comparison used isolated inventory.
+
+### Placed equipment in Combat
+
+Players keeps the read-only comparison. In a saved, placed standard
+encounter, open Inventory and expand an item’s attunement check. Confirm
+the complete set, then open Equipment bonuses. Specify use and whether
+the printed numbers already include each source. Check bonuses stays
+read-only. Apply in Combat appears only after a resolved comparison with
+applicable sources. Replacing the set replaces all its contributions.
+Changing a choice discards the offer.
+
+The summary sits immediately above Inventory and wraps on narrow sheets.
+Clear bonuses is available even after a custody change. The curved arrow
+undoes the latest equipment change on its saved revision. The sheet stays
+open and no new modal or global toolbar is needed. The tracker shows
+effective armor. Enter printed check and save bonuses. The worker uses the
+difference that still applies on that roll. A stale source hides the
+affected total and requires correction or clearing. Players and the World
+remain unchanged.
+
+In an isolated browser with the installed worker, the cloak changed 14 AC
+to 15 and added one to saves. Clear restored 14 and Undo restored 15 at
+355 and 960 px without horizontal overflow. A pale hint on paper needed
+the surrounding text color. Keep the use questions on separate lines from
+the printed basis at narrow widths. See [the full transfer replay](https://github.com/Drakosfire/RulesIngestion/pull/568).

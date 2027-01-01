@@ -644,7 +644,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         setBusy('resource');
         try{
           const answer=await castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,
-            'undo' in body?body:{...body,commit:true});
+            'undo' in body||'equipment' in body?body:{...body,commit:true});
           if(generation!==worldRequestGeneration.current||recordRef.current!==visibleRecord||draftRef.current!==visibleDraft)
             throw Error('Encounter changed. Reopen to check the result.');
           if(answer.status==='saved'){

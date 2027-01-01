@@ -246,7 +246,8 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
 }
 
 export async function castDecision(world:string,id:string,revision:number,body:object){
-  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+  const route='equipment' in body?'/equipment':'/cast';
+  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+route),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,revision}),
   });
   const reply=await readJson<import('./AttackCast').Reply>(response);
