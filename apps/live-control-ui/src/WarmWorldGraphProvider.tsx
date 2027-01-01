@@ -31,11 +31,12 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = false, projectio
         ? {worldId, api: {...previous.api}} : previous);
     });
     const changes = new Set<Promise<void>>();
-    const readGraph: GraphClient["readGraph"] = signal => {
+    const readGraph: GraphClient["readGraph"] = (signal, requestOptions) => {
       // A forced fresh visit skips readInitialGraph and comes here directly.
-      if (changes.size) return Promise.all(changes).then(() => readGraph(signal));
-      const result = owned.api.readGraph(signal
-        ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal);
+      if (changes.size) return Promise.all(changes).then(() => readGraph(signal, requestOptions));
+      const scopedSignal = signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
+      if (requestOptions?.exact) return owned.api.readGraph(scopedSignal, requestOptions);
+      const result = owned.api.readGraph(scopedSignal);
       warmRead = { result, signal };
       void result.then(graph => {
         if (warmRead?.result === result) warmRead = { result: Promise.resolve(graph) };
