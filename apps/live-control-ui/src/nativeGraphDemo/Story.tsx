@@ -1,0 +1,134 @@
+import {useMemo,useState} from "react";
+import type {NativeGraph} from "./nativeGraphDemoApi";
+import type {Paths,Chapter,Segment} from "./graphPaths";
+import "./Story.css";
+
+interface Props {
+  graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
+}
+const campaignName=(id:string)=>id.replace(/^.*-c(\d+)$/i,"Campaign $1");
+const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
+const unique=(values:string[])=>Array.from(new Set(values.filter(v=>v && v!=="?")));
+const chapterKey=(s:Chapter)=>JSON.stringify([s.campaign,s.session,s.source]);
+
+export function Story({graph,paths,initial,inspect}:Props) {
+  const data=paths.narrative!;
+  const [query,setQuery]=useState("");
+  const [person,focus]=useState<string|null>(()=>initial && paths.claims.some(c=>c.kind!=="reference" && (initial===c.id || c.roles.some(([rid])=>rid===initial)))?initial:null);
+  const [place,locate]=useState("");
+  const [choice,choose]=useState("");
+  const [sourceOrder,source]=useState(false);
+  const [target,jump]=useState("");
+  const {names,claims,sessions,where,root}=useMemo(()=>{
+    const names=new Map(graph.nodes.map(n=>[n.id,n.name]));
+    const claims=new Map(paths.claims.map(c=>[c.id,c]));
+    const sessions=[...data.sessions].sort((a,b)=>b.campaign.localeCompare(a.campaign)||b.session-a.session);
+    const where=new Map<string,Chapter>(),root=new Map<string,string>();
+    for(const s of sessions) for(const id of Object.keys(s.positions))where.set(id,s);
+    for(const group of paths.groups)for(const id of group)root.set(id,group[0]);
+    return {names,claims,sessions,where,root};
+  },[graph,paths,data]);
+  const group=(id:string)=>root.get(id)??id;
+  function related(id:string){
+    return !person || id===person || claims.get(id)?.roles.some(([rid])=>group(rid)===group(person));
+  }
+  const needle=query.trim().toLowerCase(), location=place.trim().toLowerCase();
+  const matches=(s:Chapter,id:string)=>{
+    const c=claims.get(id)!;
+    const label=s.positions[id].scene.toLowerCase();
+    return related(id) && label.includes(location) && (!needle ||
+      [names.get(id),label,c.predicate,...c.roles.map(([rid])=>names.get(rid))].join(" ").toLowerCase().includes(needle));
+  };
+  const filtered=sessions.filter(s=>Object.keys(s.positions).some(id=>matches(s,id)));
+  const current=filtered.find(s=>chapterKey(s)===choice)??filtered[0];
+  const campaigns=unique(filtered.map(s=>s.campaign));
+  function clear(){
+    setQuery("");locate("");focus(null);jump("");
+  }
+  function go(id:string){
+    const dest=where.get(id);
+    if(dest){clear();choose(chapterKey(dest));jump(id);}
+  }
+  const goTo=(s:Chapter)=>{choose(chapterKey(s));jump("");};
+  const participants=(ids:string[])=>unique(ids.flatMap(id=>claims.get(id)!.roles.filter(([,r])=>r==="actor"||r==="target").map(([rid])=>names.get(rid)!)));
+  function claim(id:string){
+    const c=claims.get(id)!,p=where.get(id)!.positions[id];
+    return <li key={id} className={target===id?"story-target":""}>
+      <small>{unique([p.line===null?"":"Passage "+p.line,c.standing??"",c.modality??"",c.uncertainty??""]).join(" · ")}</small>
+      <p>{names.get(id)}</p>
+      <div className="story-tools">
+        {c.roles.map(([rid,role])=><button key={rid} onClick={()=>{clear();focus(rid);}}>{role} · {names.get(rid)}</button>)}
+        <button onClick={()=>inspect(id)}>Inspect claim ↗</button>
+      </div>
+    </li>;
+  }
+  function sequence(g:Segment){
+    const groups: {action:boolean;ids:string[]}[]=[];
+    for(const id of g.members){
+      const action=g.actions.includes(id);
+      const last=groups.at(-1);
+      if(last && last.action===action)last.ids.push(id);
+      else groups.push({action,ids:[id]});
+    }
+    return groups.map(({action,ids})=>action && ids.length>1 ?
+      <details key={ids[0]} open={ids.includes(target)||undefined}><summary>Attacks and attempts · {ids.length}</summary><ol>{ids.map(claim)}</ol></details>
+      : <ol key={ids[0]}>{ids.map(claim)}</ol>);
+  }
+  function segment(s:Chapter,g:Segment){
+    const labels=unique(g.members.map(id=>s.positions[id].scene));
+    const actors=participants([...g.actions,...g.members]);
+    const hot=g.highlights.filter(id=>!g.actions.includes(id));
+    const preview=g.activity==="confrontation" && g.actions.length ? g.actions.at(-1) : hot.at(-1)??g.highlights.at(-1);
+    const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
+    return <details key={g.id} className="story-segment" open={g.members.includes(target)||undefined}>
+      <summary>
+        <span className="story-tag">{g.activity}</span> <b>{labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
+        <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
+        <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
+        {preview && <span className="story-preview">{claims.get(preview)?.standing} · {names.get(preview)}</span>}
+      </summary>
+      <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
+      {sequence(g)}
+      {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
+    </details>;
+  }
+  const sections=current?.segments.filter(g=>g.members.some(id=>matches(current,id)))??[];
+  if(sourceOrder && current) sections.sort((a,b)=>(current.positions[a.members[0]].line??Infinity)-(current.positions[b.members[0]].line??Infinity));
+  const links=current?.links.filter(l=>matches(current,l.id)||l.now.some(id=>matches(current,id)))??[];
+  const active=Boolean(person||location||needle);
+  const index=filtered.indexOf(current);
+  return <>
+    <div className="story-tools story-filters">
+      <input type="search" aria-label="Find events and participants" placeholder="Name or event" value={query} onChange={e=>{setQuery(e.target.value);jump("");}}/>
+      <input type="search" aria-label="Filter scene labels" placeholder="Place or scene" value={place} onChange={e=>{locate(e.target.value);jump("");}}/>
+      {active && <button onClick={clear}>Clear{person?" · "+names.get(person):""}</button>}
+    </div>
+    <div className="story-tools story-paging">
+      <select aria-label="Campaign" value={current?.campaign??""} onChange={e=>goTo(filtered.find(s=>s.campaign===e.target.value)!)}>
+        {campaigns.map(c=><option key={c} value={c}>{campaignName(c)}</option>)}
+      </select>
+      <select aria-label="Session" value={current?chapterKey(current):""} onChange={e=>goTo(filtered.find(s=>chapterKey(s)===e.target.value)!)}>
+        {filtered.filter(s=>s.campaign===current.campaign).map(s=><option key={chapterKey(s)} value={chapterKey(s)}>Session {s.session}</option>)}
+      </select>
+      <button disabled={!filtered[index+1]} onClick={()=>goTo(filtered[index+1])}>← Earlier</button>
+      <button disabled={index<=0} onClick={()=>goTo(filtered[index-1])}>Later →</button>
+      <button title="Switch between source passage order and extraction order" aria-pressed={sourceOrder} onClick={()=>source(!sourceOrder)}>{sourceOrder?"Source":"Extracted"}</button>
+    </div>
+    <div className="story-scroll" key={JSON.stringify([current&&chapterKey(current),person,query,place,target,sourceOrder])}>
+      {data.unplaced>0 && <p>{data.unplaced} records could not be placed. See all connections.</p>}
+      {!current ? <p>No matching recap. Clear filters or try another name.</p> : <>
+        <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(sections.length,"group")} · {sections.reduce((sum,g)=>sum+g.members.length,0)} events · {count(links.length,"historical link")}</p>
+        {target && <ul className="story-destination">{claim(target)}</ul>}
+        {sections.map(g=>segment(current,g))}
+        {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
+          <summary>Earlier evidence · {links.length} links</summary>
+          <p>Shared passages show context. They do not establish causality or identity.</p>
+          {links.map(l=><div key={l.id}><ol>{claim(l.id)}</ol>
+            <div className="story-tools">{unique(l.earlier.map(id=>String(where.get(id)!.session))).map(n=>
+              <button key={n} onClick={()=>go(l.earlier.find(id=>String(where.get(id)!.session)===n)!)}>Session {n} ↗</button>)}</div>
+          </div>)}
+        </details>}
+      </>}
+    </div>
+  </>;
+}

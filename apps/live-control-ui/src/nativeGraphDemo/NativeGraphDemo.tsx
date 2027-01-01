@@ -595,6 +595,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [linkedObjectRefresh, setLinkedObjectRefresh] = useState(0);
+  const [storyGraph, openStory] = useState<NativeGraph|null>(null);
   const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
@@ -2409,6 +2410,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     </section>
   );
 
+  const canBrowseStory=embedded && mode==="managed" && api.readPaths && !pendingOperation && !isOptimisticGraph(graph);
   const authoringPanelOpen = activePanel === "create" || activePanel === "connect";
   const chronologyPanel = chronologyOpen && api.readChronology ? (
     <div className="native-demo-inspector-timeline">
@@ -2517,7 +2519,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
             {!embedded && api.readChronology && <button type="button" className="native-demo-button native-demo-button--quiet"
               aria-expanded={chronologyOpen} onClick={() => setChronology(chronologyOpen ? null : { graph })}>Chronology</button>}
             {embedded && mode === "managed" && api.readPaths && !pendingOperation && !isOptimisticGraph(graph) && (
-              <GraphPaths key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
+              <GraphPaths storyOpen={storyGraph===graph} closeStory={()=>openStory(null)} key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
                 inspect={id => { handleCanvasSelectionChange(id as LocalObjectId); requestCameraFocus(id); }} />
             )}
             {embedded && !viewFocusId && !chronologyOpen && graph.nodes.length > 64 && (
@@ -2539,7 +2541,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
             {focusedEventIds && viewFocusId && !chronologyOpen && (
               <button type="button" className="native-demo-button native-demo-button--quiet"
                 aria-expanded={timelineVisible}
-                onClick={() => setFocusedTimeline(timelineVisible ? null : { worldId: graph.world_id, nodeId: viewFocusId })}>
+                onClick={() => canBrowseStory ? openStory(graph) : setFocusedTimeline(timelineVisible ? null : { worldId: graph.world_id, nodeId: viewFocusId })}>
                 Timeline
               </button>
             )}
@@ -2560,7 +2562,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                   alternatePositions: chronologyLayout?.positions,
                   layoutControls: readChronology ? (
                     <div role="group" aria-label="Graph layout">
-                      {(["graph", "line", "spiral"] as const).map(mode =>
+                      {canBrowseStory ? <SurfaceContextAction aria-pressed={storyGraph===graph} onClick={()=>openStory(graph)}>Sessions</SurfaceContextAction> :
+                      (["graph", "line", "spiral"] as const).map(mode =>
                         <SurfaceContextAction key={mode} aria-pressed={canvasLayout === mode}
                           onClick={() => setCanvasLayout(mode)}>
                           {mode === "graph" ? "Graph" : mode === "line" ? "Line" : "Spiral"}
@@ -2614,7 +2617,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
               {pendingOperation ? reviewPanel : <>
                 {api.readChronology && <nav className="native-demo-sidebar-switch" aria-label="Graph sidebar">
                   <button type="button" className="native-demo-button" aria-pressed={chronologyOpen}
-                    onClick={() => setChronology({ graph })}>Chronology</button>
+                    onClick={() => canBrowseStory ? openStory(graph) : setChronology({ graph })}>Chronology</button>
                   <button type="button" className="native-demo-button" aria-pressed={!chronologyOpen && !authoringPanelOpen}
                     onClick={() => handleEmbeddedPanelChange(selectedNode ? "details" : "info")}>Node details</button>
                 </nav>}
