@@ -24,6 +24,7 @@ export interface SourceChoices {
   change?:{event:"advance"|"refresh";limit:"one"|"all"};
   cantrip_change?:SourceChoices["change"];
   ceiling:number; prepared:number; cantrips:number;
+  benefits?:{label:string;amount:number;check:{axis:string;modifier:string;minimum:number;skills:string[];bonus:number|null}}[];
   options:{state:"ordinary"|"collection"|"cantrip"|"higher"|"missing_row"|"conflicting_classification";tier:number|null;names:string[]}[];
 }
 export type ClassGrowth={pools:Record<string,number>} & (
@@ -53,7 +54,7 @@ export type Advancement={entries?:Timeline["entries"];growth?:EarnedGrowth;score
 export type FeatRow={label:string;rank:number;source:string;variant:string|null};
 export type CoreSkills=Record<string,{sources:string[];value:number}>;
 export interface Snapshot {
-  progression?:{fixed_lists?:Record<string,{title:string;spells:string[]}[]>;spell_rosters?:Record<string,{prepared:string[];cantrips:string[];unprepared?:string[]}>;class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; equipment_training?:EquipmentTraining; equipment_choices?:EquipmentChoice[]; core_skills?:CoreSkills;
+  progression?:{benefits_unverified?:boolean;fixed_lists?:Record<string,{title:string;spells:string[]}[]>;spell_rosters?:Record<string,{prepared:string[];cantrips:string[];unfilled_cantrips?:number;unprepared?:string[]}>;class_path?:Timeline;total:number; bonus:number; milestones?:Record<string,ClassSchedule>; growth?:ClassGrowth; training?:ClassTraining; equipment_training?:EquipmentTraining; equipment_choices?:EquipmentChoice[]; core_skills?:CoreSkills;
     advancement?:Advancement;feats?:FeatRow[];training_awards?:{label:string;rank:number;items:string[]}[];training_pending?:boolean; entry?:EntryCheck; capacity?:SlotCapacity; selection?:Record<string,SourceChoices>};
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }

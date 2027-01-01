@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, PositiveInt, ValidationError
 
 from application_state.errors import ApplicationStateConflictError
+from . import option_benefits
 
 from . import attack_worker, equipment_training, feature_choices, ranked_selection
 from .action_economy import ranks_for
@@ -999,6 +1000,15 @@ def compare_progression(snapshots):
                         keys, current["total"], sheet, current["milestones"]
                     )
                     verified.append((current, keys, sheet, decisions))
+                    if sheet.feature_choices and "selection" in current:
+                        scores = {_ATTRIBUTES[k]: v for k, v in sheet.abilities.items() if v is not None}
+                        try:
+                            option_benefits.apply(
+                                keys, current["total"], sheet.subclasses, sheet.feature_choices,
+                                scores, decisions, current["selection"],
+                            )
+                        except option_benefits.Unavailable:
+                            current["benefits_unverified"] = True
                 except feature_choices.Unverified:
                     continue
             # Complete every schedule before a timeout can interrupt optional equipment.

@@ -3,9 +3,9 @@
 from functools import lru_cache
 from hashlib import sha256
 from application_state.errors import ApplicationStateConflictError
-from . import attack_worker
+from . import attack_worker, feature_choices, option_benefits
 from .action_economy import ranks_for
-from .progression import _Unsupported, _selection, _capacity, _project_windows
+from .progression import _Unsupported, _selection, _capacity, _project_windows, _observed
 
 _PROGRAM = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d"
 
@@ -35,10 +35,29 @@ def sources(classes, level):
     return keys, choices
 
 
+def _qualified(keys, level, choices, sheet):
+    if sheet is None or not sheet.feature_choices:
+        return choices, None
+    try:
+        milestones = _observed(keys, level, sheet, saving=True)
+        decisions = feature_choices.resolve(
+            keys, level, sheet.subclasses, milestones, sheet.feature_choices
+        )
+    except (_Unsupported, feature_choices.Unverified) as exc:
+        raise option_benefits.Unavailable from exc
+    local = {k: dict(v) for k, v in choices.items()}
+    context = option_benefits.apply(
+        keys, level, sheet.subclasses, sheet.feature_choices, {}, decisions, local
+    )
+    return local, context
+
+
 def comparison(sheet):
     if not sheet.spell_rosters:
         return {}
     keys, choices = sources(sheet.classes, sheet.level)
+    base = choices
+    choices, context = _qualified(keys, sheet.level, choices, sheet)
     result = {}
     for owner, pick in sheet.spell_rosters.items():
         if (
@@ -51,14 +70,20 @@ def comparison(sheet):
         if pick.collection is not None:
             selected["collection"] = pick.collection
         roster = dict(source=owner, cantrips=pick.cantrips, prepared=selected)
+        request = dict(roster=roster)
+        # Earlier revisions could record only the printed count. Verify that exact
+        # observation under its original contract and disclose the unfilled choice.
+        unfilled = bool(choices[owner].get("benefits")) and len(pick.cantrips) == base[owner]["cantrips"]
+        if context and not unfilled:
+            request = dict(contributions=dict(context, roster=roster))
         answer = attack_worker.ask(
-            dict(rank_lookup=dict(ranks=keys, total=sheet.level, roster=roster))
+            dict(rank_lookup=dict(ranks=keys, total=sheet.level, **request))
         )
         if answer == {"status": "invalid"}:
             raise ValueError(
                 f"Check {owner.title()} spell counts, choices and book evidence."
             )
-        menu = choices[owner]
+        menu = base[owner] if unfilled else choices[owner]
         by_id = menu["identified"]
         # Match every returned identity, name and tier to the sealed menu.
         # A refusal, stale worker or partial reply must never publish a subset.
@@ -102,14 +127,17 @@ def comparison(sheet):
             field: sorted([row["label"] for row in expected[field]])
             for field in ("cantrips", "prepared")
         }
+        if unfilled:
+            result[owner]["unfilled_cantrips"] = choices[owner]["cantrips"] - menu["cantrips"]
         extra = observed.difference(pick.prepared)
         if extra:
             result[owner]["unprepared"] = sorted(by_id[k][0] for k in extra)
     return {"spell_rosters": result}
 
 
-def menu(classes, level):
+def menu(classes, level, sheet=None):
     keys, choices = sources(classes, level)
+    choices, _ = _qualified(keys, level, choices, sheet)
     sources_by_owner = {}
     for owner, options in choices.items():
         available = [
@@ -124,6 +152,8 @@ def menu(classes, level):
             book=any(row[2] == "collection" for row in options["identified"].values()),
             options=sorted(available, key=lambda item: (item["tier"], item["label"])),
         )
+        if options.get("benefits"):
+            sources_by_owner[owner]["benefits"] = options["benefits"]
     _project_windows(keys, level, sources_by_owner)
     return dict(program=_PROGRAM, sources=sources_by_owner)
 

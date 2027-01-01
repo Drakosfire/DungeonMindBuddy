@@ -95,7 +95,8 @@ function ClassChoices({owner,source}:{owner:string;source:SourceChoices}){
   const label=owner.charAt(0).toUpperCase()+owner.slice(1);
   return <details className="pc-choices">
     <summary>{label} choices · through level {source.ceiling}</summary>
-    <small>Base limits · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    <small>{source.benefits?.length?"With feature":"Base limits"} · {source.cantrips>0&&source.cantrips+" cantrips · "}{source.prepared} prepared</small>
+    {source.benefits?.map(({label,amount})=><div key={label}>{label} · +{amount} cantrip{amount===1?"":"s"}</div>)}
     <ReplacementRules label={label} source={source}/>
     {source.book&&<BookGains label={label} book={source.book}/>}
     <div><small>Class list only. Other grants apply separately.</small></div>
@@ -147,6 +148,7 @@ export function Spells({reading,raw,action,description,balance,combat,record}:{r
     {recorded&&Object.entries(lists??{}).map(([owner,group])=>
       <details className="pc-choices" key={JSON.stringify([record?.pc_id,record?.revision,owner])}>
         <summary>{owner.charAt(0).toUpperCase()+owner.slice(1)} · {group.prepared.length} prepared</summary>
+        {!!group.unfilled_cantrips&&<small>Extra cantrip unrecorded. Choose it in Players.</small>}
         {!!group.cantrips.length&&<small>Cantrips</small>}
         {group.cantrips.map(name=><SpellRow key={name} spell={{name,source:"SRD 5.2.1"}}/>)}
         <small>{record?.sheet.spell_rosters?.[owner]?.collection?"Prepared from spellbook":"Prepared"}</small>

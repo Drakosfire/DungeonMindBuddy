@@ -9240,6 +9240,14 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
             json=dict(query,classes="Wizard 1",level=1,view="spells",background="Sage"),
         ).status_code == 422
     assert spell_checks == ([("Pilot 3", 3)] if expected == 200 else [])
+    picks = dict(program="1" * 64, picks={"path": ["reader"]})
+    assert menus(1, feature_choices=picks).status_code == expected
+    if expected == 200:
+        assert spell_checks[-1][2].feature_choices.model_dump() == picks
+        assert menus(2, feature_choices=picks).status_code == 409
+        assert len(spell_checks) == 2
+    else:
+        assert not spell_checks
     paths = []
     monkeypatch.setattr(players, "compare_path", lambda _, level, history: paths.append((level, history.order)) or {})
     def check_order(version):
