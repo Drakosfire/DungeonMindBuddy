@@ -214,7 +214,7 @@ function Wizard({actor,roster,combination,attack:first,mode:initial,draft,castin
               {attack.key===a.key&&mode===m?'✓ ':''}{a.title}{Object.keys(a.distances).length>1?' · '+m:''}
             </button>))}
         </div>}
-        <Targets rows={rows} actor={actor} target={target} pick={id=>{warn('');pick(id);}} attack/>
+        <Targets rows={rows} actor={actor} target={target} pick={id=>{if(id!==target)setFar(false);warn('');pick(id);}} attack/>
         {!combination&&step&&Object.keys(attack.distances).length>1&&<div>
           {(Object.keys(attack.distances) as Delivery[]).map(m=><button type="button" key={m} aria-pressed={m===mode}
             onClick={()=>{changeMode(m);setFar(false);warn('');}}>{m} · {distance(attack,m)}</button>)}

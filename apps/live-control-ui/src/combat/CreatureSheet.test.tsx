@@ -303,7 +303,7 @@ function proneSheet(bound:boolean,down:'owner'|'victim'|'none'){
     renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>;
   const view=render(show());
   fireEvent.click(screen.getByText('Open'));
-  return {send,draft,victim,owner,rerender:()=>view.rerender(show())};
+  return {send,draft,victim,owner,casting,rerender:()=>view.rerender(show())};
 }
 
 it.each([true,false])('asks only for missing target facts, bound = %s',async bound=>{
@@ -361,4 +361,37 @@ it('allows a custom target to stand with observed speed on its own turn',async()
   fireEvent.click(screen.getByText('Stand up'));
   await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
   expect(send.mock.calls[0][0]).toMatchObject({actor:victim.id,form:'posture',facts:{speed:25}});
+});
+
+it('clears long range when a different target needs an independent proximity check',async()=>{
+  const {draft,victim,rerender}=proneSheet(true,'victim');
+  draft.entities.push({...victim,id:'other',name:'Other'});
+  rerender();
+  await waitFor(()=>expect((screen.getByLabelText('Sling · ranged') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Sling · ranged'));
+  const modal=within(screen.getByRole('dialog',{name:'Sling'}));
+  fireEvent.click(modal.getByText('Other'));
+  fireEvent.click(modal.getByLabelText(/Long range/));
+  fireEvent.click(modal.getByText('Scout'));
+  expect((modal.getByLabelText(/Long range/) as HTMLInputElement).checked).toBe(false);
+  modal.getByText('Target prone · within 6 ft?');
+});
+
+it.each([true,false])('sends a fresh crawl after a saved revision, bound = %s',async bound=>{
+  const {draft,owner,victim,casting,rerender,send}=proneSheet(bound,bound?'owner':'victim');
+  if(!bound){draft.active_turn_entity_id=victim.id;rerender();}
+  for(const revision of [1,2]){
+    if(revision===2){casting.key='new';rerender();}
+    if(!bound)fireEvent.change(screen.getByLabelText('Speed (ft)'),{target:{value:'30'}});
+    fireEvent.click(screen.getByText('Crawl'));
+    fireEvent.change(screen.getByLabelText('Distance (ft)'),{target:{value:'5'}});
+    await waitFor(()=>expect((screen.getByText('Move') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText('Move'));
+    await waitFor(()=>expect(send).toHaveBeenCalledTimes(revision));
+    const body=send.mock.calls[revision-1][0];
+    expect(body.actor).toBe(bound?owner.id:victim.id);
+    expect(body.form).toBe('travel');
+    expect(body.facts).toEqual(bound?{feet:5}:{feet:5,speed:30});
+  }
+  expect(send.mock.calls[0][0].cast).not.toBe(send.mock.calls[1][0].cast);
 });
