@@ -1983,3 +1983,39 @@ instances at an observed instant and resolve a focused rest, transfer,
 prerequisite loss and termination. A sheet entry alone cannot prove a
 current bond. A missing active list cannot prove a slot is available.
 No new executable item or live grant is claimed.
+
+### Observed instance lifecycle
+
+[Gold](https://github.com/Drakosfire/RulesIngestion/pull/554) preserved
+both page fragments. [RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/148)
+recomputes qualification and capacity before proposing a transition.
+[The replay](https://github.com/Drakosfire/RulesIngestion/pull/555)
+exercised 258 headings with 3,842 observations. The 140 requirements
+each produced a start and a voluntary release, plus mandatory exits
+for death, transfer and separation. All 21 qualified headings also
+exercised prerequisite loss. The 882 unknowns were retained.
+The live bundle has no new permission or item benefit.
+
+### What the host must establish
+
+The [inventory reader](../../apps/live_control_server/services/player_inventory/README.md)
+scopes a sheet line to a revision. A GM observation can cover an entire
+stack. A World identity establishes an entity, which may itself be a
+stack. None alone establishes the same individual copy across time.
+
+Start with a read-only comparison. Establish whether a reviewed, single
+instance has a stable World identity, a supported definition and current
+custody for the exact actor at the encounter time. Hold ambiguous stacks,
+duplicates, stale revisions and conflicting observations separately.
+Do not attach a bond by label, infer a free slot from a missing list,
+or let a revision change move a bond to a new sheet line. Check two
+indistinguishable items, a reorder, a split, an explicit handoff and
+a missing history. Preserve transfers without changing past observations.
+
+An actual write also requires a unique interval and evidence of focus,
+contact, interruptions and any use for identification. An ordinary rest
+recovery event cannot prove those facts. Preserve exact actor and item
+identity through concurrent changes, replay, Undo and reload. Recheck
+both owners on transfer. A curse blocks voluntary release. It cannot
+overrule a mandatory exit. Use observed continuous separation, never
+the sum of disconnected periods.
