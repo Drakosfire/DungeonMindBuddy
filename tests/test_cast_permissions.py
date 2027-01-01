@@ -1005,3 +1005,39 @@ def test_mixed_cantrip_without_slot_headers():
     sheet["attacks"] = "Fire Bolt · +7 · 1d10 Fire"
     with pytest.raises(c.Conflict):
         c.bind(pair, sheet, a)
+
+
+def test_shared_preparation_is_local_to_one_list():
+    from apps.live_control_server.services import spell_rosters as rosters
+
+    _, a, pair, sheet = shared()
+    sheet.update(name="Reader", extraction="widgets")
+    _, menus = rosters.sources(sheet["classes"], sheet["level"])
+    option = "spell_healing_word"
+
+    def roster(owner, rank, include):
+        menu = menus[owner]
+        keys = sorted(menu["identified"].items())
+        free = [k for k, v in keys if v[2] == "cantrip"]
+        options = [k for k, v in keys if v[2] == "ordinary" and k != option]
+        return dict(
+            program=rosters._PROGRAM,
+            rank=rank,
+            cantrips=free[: menu["cantrips"]],
+            prepared=(([option] if include else []) + options)[: menu["prepared"]],
+        )
+
+    sheet["spell_rosters"] = {"cleric": roster("cleric", 4, True)}
+    assert c.bind(pair, sheet, a)[1] == "Bard"
+    marker = pair[1].evidence.spans.pop()
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    pair[1].evidence.spans.append(marker)
+    sheet["spell_rosters"]["bard"] = roster("bard", 1, False)
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    sheet["spell_rosters"]["bard"] = roster("bard", 1, True)
+    assert c.bind(pair, sheet, a)[1] == "Bard"
+    sheet["spell_rosters"]["cleric"]["rank"] = 3
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)

@@ -70,7 +70,7 @@ def ordinary(fields, sheet, page, index, owner, ranks, ability, spec, previous):
         if sheet.get("spell_rosters"):
             saved = Sheet.model_validate(sheet)
             spell_rosters.comparison(saved)
-            roster = saved.spell_rosters[owner]
+            roster = saved.spell_rosters.get(owner)
 
         # A pre-existing unranked grant has its own accepted-paper contract.
         # Constrain it to the legal menu too. Never infer book evidence for
