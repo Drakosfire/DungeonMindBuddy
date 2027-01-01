@@ -42,7 +42,7 @@ function Reader({world,catalog,record,combatSpells,turnPending}:ReaderProps){
     void Promise.resolve().then(async()=>{
       if(signal.aborted)return;
       try{
-        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal,undefined,!combat&&record.sheet.level===1);
+        const read=()=>prepared?.reading.read()??readCharacter(world,catalog,record,false,signal,undefined,!combat&&record.sheet.level!=null);
         const saved=request.preview?null:await combatSheetRead(read,()=>!signal.aborted);
         if(signal.aborted)return;
         // Opening a Combat document must never stage a new reading.

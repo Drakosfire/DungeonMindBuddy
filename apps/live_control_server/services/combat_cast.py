@@ -187,7 +187,7 @@ def applicability(saved, attempt, spec, grant, pools):
 
 def sheet_status(pair, sheet):
     """Stable occurrence evidence only. No live balance or turn authority."""
-    if not pair or pair[1].interpretation.review != "accepted" or sheet.get("level") != 1:
+    if not pair or pair[1].interpretation.review != "accepted" or sheet.get("level") is None:
         return {}
     query = Offers(actor="inspection", revision=1, offers=pair[1].interpretation.version)
     projection = available(pair, sheet, query)
@@ -337,6 +337,7 @@ def bind(pair, sheet, attempt):
         origin = source.lower() != cls.lower() and not prior
         if attempt.origin_ability is not None and not origin:
             raise Gap("Unexpected choice")
+        ordinary = not mixed and source == cls.title()
         if prior and not mixed:
             (profile,) = prior
         else:
@@ -387,32 +388,29 @@ def bind(pair, sheet, attempt):
                     )
                 return spec, source, decision
             if decision.get("status") == "hold":
-                raise Gap("Unqualified grant")
-            if decision.get("status") != "qualified":
+                if not ordinary:
+                    raise Gap("Unqualified grant")
+                profile = None
+            elif decision.get("status") == "qualified":
+                profile = decision["grant"]
+            else:
                 raise Conflict("Check the installed class permissions.")
-            profile = decision["grant"]
             if origin:
                 ability = profile["ability"][:3].lower()
-        # List membership alone never prepares a class spell.
+        values = None
         prepared = "spellPrepared" + index[1]
-        supplemental = profile.get("rank") == 1 and profile.get("list") and not prior
-        if not origin and "slots" in spec and (
-            supplemental or any(s.page == span.page and s.locator.field == prepared for s in fields.spans)
+        if ordinary:
+            from . import class_occurrence
+
+            profile, values = class_occurrence.ordinary(
+                fields, sheet, span.page, index[1], cls.lower(), level, ability, spec,
+                profile if profile and "rank" not in profile else None,
+            )
+        elif not origin and "slots" in spec and any(
+            s.page == span.page and s.locator.field == prepared for s in fields.spans
         ):
             if fields.field(prepared, span.page).text.strip().lower() not in {"yes", "true", "1", "prepared", "on"}:
                 raise Gap("Preparation")
-        if supplemental:
-            if profile["pact"] or sheet["proficiency"] != profile["proficiency"]:
-                raise Gap("Check class progression")
-            if "slots" in spec:
-                caps = paid_slots.capacities(fields, span.page, {"slots": range(1, 10)})
-                if {str(k): v for k, v in caps.items()} != profile["capacities"]:
-                    raise Gap("Check slots against class progression")
-            if not 1 <= sheet["abilities"][ability] <= 30 or int(fields.field("ProfBonus").text) != sheet["proficiency"]:
-                raise Gap("Check printed statistics")
-            if spec.get("roll_grant") or "save" in spec:
-                if int(read("SaveDC0")) != 8 + sheet["proficiency"] + (sheet["abilities"][ability] - 10) // 2:
-                    raise Gap("Check printed save DC")
         spec = {**spec, **profile}
         if "slots" in spec:
             if attempt.selected:
@@ -426,7 +424,7 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         if spec.get("roll_grant"):
-            if mixed or (not prior and not supplemental) or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+            if mixed or (not prior and values is None) or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap("Review the casting grant")
             dc = int(read("SaveDC0"))
             if not 1 <= dc <= 100:
@@ -494,7 +492,10 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap
         score = sheet["abilities"][ability]
-        if not isinstance(score, int) or (score - 10) // 2 + prof != bonus:
+        if values is not None:
+            if values.attack != bonus:
+                raise Gap("Check printed attack")
+        elif not isinstance(score, int) or (score - 10) // 2 + prof != bonus:
             raise Gap
         lines = [
             s for s in sheet["attacks"].splitlines() if s.split("·")[0].strip() == name

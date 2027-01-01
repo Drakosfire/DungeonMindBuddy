@@ -197,6 +197,7 @@ it("shows the accepted occurrence status inside the expanded spell",async()=>{
   render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
   fireEvent.click(await screen.findByText("Bless"));
   expect(await screen.findByText(/Sheet match/)).toBeVisible();
+  expect(vi.mocked(api.readCharacter).mock.calls.at(-1)?.[6]).toBe(true);
 });
 
 it("reads a reviewed sheet without PDF downloads and suppresses stale failures",async()=>{
