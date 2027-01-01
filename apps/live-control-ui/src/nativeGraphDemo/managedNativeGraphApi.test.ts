@@ -406,6 +406,37 @@ describe("managed native graph API", () => {
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe("POST");
   });
 
+  it("revalidates a current display and keeps exact reads separate", async () => {
+    const packed = envelope({
+      schema: "dmb_native_graph_current_display_v1",
+      graph: {
+        ...nativeGraph, graph_sha256: null, display_revision: nativeGraph.revision_id,
+        nodes: [["entity:lina", "Lina", "person", null, ["dnd5e:npc"]]],
+      },
+    });
+    const validator = "a".repeat(64);
+    const revalidation = "b".repeat(64);
+    const headers = { "X-Buddy-Graph-Projection": validator, "X-Buddy-Graph-Revalidation": revalidation };
+    const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify(packed), { headers }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }))
+      .mockResolvedValueOnce(response(envelope()))
+      .mockResolvedValueOnce(response(packed));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse: {} });
+    const graph = await client.api.readGraph();
+    expect(graph).toMatchObject({ graph_sha256: null, display_revision: nativeGraph.revision_id });
+    await expect(client.api.readGraph()).resolves.toBe(graph);
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("X-Buddy-Graph-Revalidation")).toBe(revalidation);
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("X-Buddy-Graph-Current")).toBe("1");
+    await expect(client.api.readGraph(undefined, { exact: true })).resolves.toMatchObject({
+      graph_sha256: nativeGraph.graph_sha256,
+    });
+    expect(new Headers(fetcher.mock.calls[2]?.[1]?.headers).get("X-Buddy-Graph-Current")).toBeNull();
+    await expect(client.api.readGraph(undefined, { exact: true })).rejects.toMatchObject({
+      code: "invalid_managed_world_response",
+    });
+  });
+
   it("expands indexed Graph edges without losing recorded classifications", async () => {
     const packed = (target: number) => envelope({
       schema: "dmb_native_graph_explorer_compact_v1",

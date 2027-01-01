@@ -44,11 +44,10 @@ def _validator(base: DisplayBase) -> str:
     return canonical_sha256([f"dmb-compact-graph-display-v{_COMPACT_DISPLAY_VERSION}", jsonable_encoder(base)])
 
 
-def projection_proof(base: DisplayBase, digest: str) -> str:
+def projection_proof(base: DisplayBase, digest: str, *, current: bool = False) -> str:
     """Bind the byte-derived projection validator to its admitted display base."""
-    return canonical_sha256([
-        f"dmb-compact-graph-revalidation-v{_COMPACT_DISPLAY_VERSION}", jsonable_encoder(base), digest,
-    ])
+    version = f"dmb-compact-graph-revalidation-v{_COMPACT_DISPLAY_VERSION}"
+    return canonical_sha256([version + ("-current" if current else ""), jsonable_encoder(base), digest])
 
 
 def current_base(principal, bound, head, support):

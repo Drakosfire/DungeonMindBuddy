@@ -49,8 +49,10 @@ export interface NativeGraphCompleteness {
 export interface NativeGraph {
   readonly world_id: string;
   readonly revision_id: string;
-  /** Only full reads have a canonical payload digest. Wire validation still requires it. */
+  /** Canonical payload identity is available on exact reads. */
   readonly graph_sha256: string | null;
+  /** Verified current display identity. Optimistic edits have neither identity. */
+  readonly display_revision?: string;
   readonly name_order_version?: string;
   readonly nodes: readonly NativeGraphNode[];
   readonly edges: readonly NativeGraphEdge[];
@@ -177,7 +179,7 @@ export interface NativeGraphDemoApi {
   confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
   readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
-  readGraph(signal?: AbortSignal): Promise<NativeGraph>;
+  readGraph(signal?: AbortSignal, options?: { readonly exact?: boolean }): Promise<NativeGraph>;
   readRecentConnections?(signal: AbortSignal): Promise<NativeGraphRecentConnections | null>;
   findObjects?(query: string, signal: AbortSignal): Promise<readonly AuthoredGraphReferenceV1[]>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
@@ -281,10 +283,14 @@ export function isNativeGraphCapabilities(capabilities: unknown): capabilities i
 
 function isNativeGraphMetadata(
   value: Record<string, unknown>,
+  current = false,
 ): value is Omit<NativeGraph, "nodes" | "edges"> & Record<string, unknown> {
   if (typeof value.world_id !== "string" || !value.world_id
     || typeof value.revision_id !== "string" || !value.revision_id
-    || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
+    || (current
+      ? value.graph_sha256 !== null || value.display_revision !== value.revision_id
+      : typeof value.graph_sha256 !== "string" || value.display_revision !== undefined)
+    || value.storage !== "postgres"
     || !Array.isArray(value.limitations) || !value.limitations.every((item) => typeof item === "string")
     || !isNativeGraphCapabilities(value.capabilities)
     || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
@@ -307,8 +313,8 @@ function isNativeGraphMetadata(
   return true;
 }
 
-function isNativeGraph(value: unknown): value is NativeGraph {
-  return record(value) && isNativeGraphMetadata(value)
+function isNativeGraph(value: unknown, current = false): value is NativeGraph {
+  return record(value) && isNativeGraphMetadata(value, current)
     && Array.isArray(value.nodes) && value.nodes.every(isNativeGraphNode)
     && Array.isArray(value.edges) && value.edges.every(isNativeGraphEdge);
 }
@@ -317,12 +323,12 @@ function invalidResponse(): NativeGraphDemoApiError {
   return new NativeGraphDemoApiError("The native graph service returned an incomplete or unsupported response.", "invalid_response", 200);
 }
 
-export function readNativeGraph(value: unknown): NativeGraph {
-  if (!isNativeGraph(value)) throw invalidResponse();
+export function readNativeGraph(value: unknown, current = false): NativeGraph {
+  if (!isNativeGraph(value, current)) throw invalidResponse();
   return value;
 }
 
-export function readCompactNativeGraph(value: unknown): NativeGraph | null {
+export function readCompactNativeGraph(value: unknown, current = false): NativeGraph | null {
   if (!record(value) || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) return null;
   const nodes: NativeGraphNode[] = [];
   for (const row of value.nodes) {
@@ -348,7 +354,7 @@ export function readCompactNativeGraph(value: unknown): NativeGraph | null {
     if (!isNativeGraphEdge(edge)) throw invalidResponse();
     edges.push(edge);
   }
-  if (!isNativeGraphMetadata(value)) throw invalidResponse();
+  if (!isNativeGraphMetadata(value, current)) throw invalidResponse();
   return { ...value, nodes, edges };
 }
 
