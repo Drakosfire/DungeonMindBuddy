@@ -3279,6 +3279,88 @@ def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypa
     assert "Private" not in response.text
 
 
+@pytest.mark.parametrize("condition", ["current", "owner_transfer", "new_draft", "read_failure"])
+def test_hosted_page_commit_offers_only_current_authorized_snapshot(
+    hosted, application_state_dsn, monkeypatch, condition,
+):
+    from psycopg import OperationalError
+
+    from application_state.content import pages
+    from apps.live_control_server.routes import live
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(
+        world_id="managed", title="Saved Page", require_processing_intent=True,
+    )
+    document = str(page.page.work_object_id)
+    body = {
+        "document_id": document,
+        "markdown": "# Saved Page\n\nExact saved text.\n",
+        "expected_revision": page.page.object_revision,
+    }
+    editor = "/api/live/tiptap/markdown-write"
+    snapshot_path = f"/api/live/workspace-documents/{document}/snapshot"
+    preparation = hosted.client.request("POST", f"{editor}/prepare", json=body)
+    assert preparation.status_code == 200, preparation.text
+    body["writer_confirm_token"] = preparation.json()["writer_confirm_token"]
+    headers = {"X-Buddy-Verify-Page-Save": "1"}
+    read = live.get_workspace_document_snapshot
+    original_owner_record = hosted.records["managed"]
+
+    def read_after_commit(root, document_id):
+        current = read(root, document_id)
+        assert current.loaded_revision == page.page.object_revision + 1
+        if condition == "read_failure":
+            raise OperationalError("simulated lost read connection")
+        if condition == "owner_transfer":
+            hosted.records["managed"] = original_owner_record.model_copy(
+                update={"owner_subject": OTHER_OWNER},
+            )
+        elif condition == "new_draft":
+            pages.save_draft(
+                document, "Private newer draft.", world_id="managed",
+                expected_revision=current.loaded_revision,
+                expected_working_copy_revision=current.working_copy_revision,
+            )
+            current = read(root, document_id)
+        return current
+
+    with monkeypatch.context() as patch:
+        patch.setattr(live, "get_workspace_document_snapshot", read_after_commit)
+        committed = hosted.client.request("POST", f"{editor}/commit", json=body, headers=headers)
+    assert committed.status_code == 200, committed.text
+    assert committed.headers["cache-control"] == "no-store"
+    result = committed.json()
+    assert result["committed_revision"] == page.page.object_revision + 1
+
+    reopened = hosted.client.request("GET", snapshot_path)
+    if condition == "owner_transfer":
+        assert reopened.status_code == 403
+        assert "verified_page_snapshot" not in result
+        assert "Exact saved text." not in committed.text
+        hosted.records["managed"] = original_owner_record
+    else:
+        assert reopened.status_code == 200, reopened.text
+    if condition == "new_draft":
+        assert "verified_page_snapshot" not in result
+        assert "Private newer draft." not in committed.text
+        assert reopened.json()["committed_markdown"] == body["markdown"]
+    elif condition == "read_failure":
+        assert "verified_page_snapshot" not in result
+        assert reopened.json()["markdown"] == body["markdown"]
+        assert reopened.json()["content_sha256"] == result["normalized_content_sha256"]
+    elif condition == "current":
+        assert result["verified_page_snapshot"] == reopened.json()
+        assert result["verified_page_snapshot"]["markdown"] == body["markdown"]
+        replayed = hosted.client.request("POST", f"{editor}/commit", json=body, headers=headers)
+        assert replayed.status_code == 200, replayed.text
+        assert replayed.json()["verified_page_snapshot"] == reopened.json()
+        legacy = hosted.client.request("POST", f"{editor}/commit", json=body)
+        assert legacy.status_code == 200, legacy.text
+        assert "verified_page_snapshot" not in legacy.json()
+        assert legacy.json()["committed_revision"] == result["committed_revision"]
+
+
 def test_hosted_passage_returns_only_saved_text(hosted, application_state_dsn):
     from application_state.content import pages
 
