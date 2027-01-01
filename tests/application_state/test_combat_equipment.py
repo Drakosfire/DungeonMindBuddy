@@ -259,3 +259,36 @@ def test_equipment_authorization_rechecked_before_return(placed, request, monkey
     assert result.headers["Cache-Control"] == "no-store"
     assert result.json()["record"]["revision"] == saved.revision + 1
     assert read()["saving_throw"]["value"] == 1
+
+
+def test_equipment_not_borrowed_at_an_earlier_turn_or_after_new_bond(placed):
+    from application_state.combat_encounters.effects import EncounterEffects
+
+    load, apply, run, read, _ = placed
+    run(apply())
+    saved = load()
+    saved.draft.effects = EncounterEffects(
+        cursor=0, processed=1, active=[], recent=[], pending=[], review_summons=[]
+    )
+    with pytest.raises(equipment.Conflict, match="current turn"):
+        read(saved)
+    scope = sheets.Scope(world_id="harbor", native_world_id="native:harbor")
+
+    def append(expected, **event):
+        equipment.db.append(
+            scope,
+            3,
+            "pc",
+            "a",
+            revision=1,
+            graph="r",
+            expected=expected,
+            operation=uuid4(),
+            payload=dict(key="graph:other", observation=dict(session=7), **event),
+        )
+
+    append(1, stock_event=dict(units=1, origin=1))
+    assert read()["armor_class"]["value"] == 15
+    append(2, bond_event=dict(target=1))
+    with pytest.raises(equipment.Conflict, match="Equipment changed"):
+        read()
