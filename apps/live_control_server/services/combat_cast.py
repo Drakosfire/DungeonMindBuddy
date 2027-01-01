@@ -337,9 +337,13 @@ def bind(pair, sheet, attempt):
         origin = source.lower() != cls.lower() and not prior
         if attempt.origin_ability is not None and not origin:
             raise Gap("Unexpected choice")
-        ordinary = not mixed and source == cls.title()
+        ordinary = source == cls.title()
         if prior and not mixed:
             (profile,) = prior
+        elif mixed and ordinary and "slots" not in spec:
+            # The historical mixed grant requires slot headers. Cantrips
+            # instead use the class membership check below, even without slots.
+            profile = None
         else:
             extra = {}
             if mixed:
@@ -403,7 +407,7 @@ def bind(pair, sheet, attempt):
             from . import class_occurrence
 
             profile, values = class_occurrence.ordinary(
-                fields, sheet, span.page, index[1], cls.lower(), level, ability, spec,
+                fields, sheet, span.page, index[1], cls.lower(), ranks, ability, spec,
                 profile if profile and "rank" not in profile else None,
             )
         elif not origin and "slots" in spec and any(
@@ -424,7 +428,11 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         if spec.get("roll_grant"):
-            if mixed or (not prior and values is None) or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+            if (
+                (values is None and (mixed or not prior))
+                or ability != spec["ability"][:3].lower()
+                or not 1 <= level <= 20
+            ):
                 raise Gap("Review the casting grant")
             dc = int(read("SaveDC0"))
             if not 1 <= dc <= 100:

@@ -40,12 +40,15 @@ def _check_save(fields, page, index, spec, dc):
         raise Gap("Check this spell’s save and DC")
 
 
-def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
+def ordinary(fields, sheet, page, index, owner, ranks, ability, spec, previous):
     prepared = "spellPrepared" + index
-    keys = ((owner, level),)
+    level = sum(ranks.values())
     option = spec["action"]
     try:
-        menu = progression._selection(keys, level, frozenset([owner]))[owner]
+        keys, menus = spell_rosters.sources(sheet["classes"], level)
+        if dict(keys) != ranks:
+            raise Gap("Check class ranks")
+        menu = menus[owner]
         label, tier, basis = menu["identified"][option]
         if (
             label != spec["name"]
@@ -72,7 +75,10 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
         # A pre-existing unranked grant has its own accepted-paper contract.
         # Constrain it to the legal menu too. Never infer book evidence for
         # that path or let it override a recorded roster.
-        independent = tier and owner in progression._capacity(keys, level).independent
+        schedule = progression._capacity(keys, level)
+        if tier and len(keys) > 1 and schedule.independent:
+            raise Gap("Check separate spell slot accounts")
+        independent = tier and owner in schedule.independent
         if previous and roster is None and not independent:
             return previous, None
 
@@ -114,7 +120,7 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
             or profile.axis != axis
             or profile.values is None
             or progression._casting_inputs(attack_worker.BUNDLE)[owner] != axis
-            or pools != progression._capacity(keys, level)
+            or pools != schedule
             or type(sheet.get("proficiency")) is not int
             or sheet["proficiency"] != bonus
             or int(fields.field("ProfBonus").text) != bonus
@@ -130,9 +136,10 @@ def ordinary(fields, sheet, page, index, owner, level, ability, spec, previous):
                 payment["payment_account"] = rank_account.address(
                     owner, account.resource
                 )
-            elif isinstance(
-                pools.shared, progression._Shared
-            ) and pools.shared.owners == [owner]:
+            elif (
+                isinstance(pools.shared, progression._Shared)
+                and owner in pools.shared.owners
+            ):
                 capacity = {i: n for i, n in enumerate(pools.shared.counts, 1) if n}
             else:
                 raise Gap("Check payment source")

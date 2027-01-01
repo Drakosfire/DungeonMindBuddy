@@ -2,6 +2,13 @@
 
 ### H4 and H5 · Complete deterministic combat from Gold
 
+**[Mixed class spells](../Reports/REPORT-rank-projection.md#mixed-class-spells)** ·
+Use the printed source and its own class level to check preparation.
+Use total level for proficiency and the combined schedule for ordinary
+shared slots. Check again at submit, including the accepted revision.
+Keep overlapping accounts held until the player can select one.
+Verify in an unsaved sheet after the serving host stabilizes.
+
 **[Independent payment](../Reports/REPORT-rank-projection.md#independent-account-ownership)** ·
 Bind paid spells and earlier selection grants to the same account.
 Keep historical tier balances separate. The shared sheet now shows the balance and

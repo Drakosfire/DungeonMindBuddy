@@ -1762,3 +1762,40 @@ after a rank correction. Both surfaces now show an unknown balance in
 that case. Corrections retain the original receipt and its sequence.
 The regression brought the focused backend result to 614 passed with
 one private sheet skipped.
+
+## Mixed class spells
+
+[Registration and limits](https://github.com/Drakosfire/DungeonOverMind/pull/881)
+· [Frozen comparison](https://github.com/Drakosfire/RulesIngestion/pull/546)
+
+For an ordinary class spell, compare the printed source with its own
+menu even on an older accepted grant. Read the full class split through
+the same roster reader as Players. The printing of a higher slot is
+never evidence that the class has earned the spell. Pay at a supported
+level from the verified combined schedule. Keep the existing accepted
+Bard and Fighter contract within that menu. Require a positive marker
+or a verified roster for newly qualified paid spells. Check collection
+ownership separately. Use total proficiency, the casting class's own
+ability and total cantrip scaling. A cantrip needs no printed slots.
+
+In tests/test_class_occurrences.py the unchanged single-class control
+covers 7,200 observations. The mixed control compares all 45 installed
+actions for eight sources at levels 1 through 19 with one level in
+another ordinary casting class. The local menu remains the oracle.
+Of 6,840 printed rows, 342 free and 1,094 shared paid rows bound.
+5,024 were outside the local menu. The first run expected a prepared
+Wizard spell to bind without book evidence. All 320 such rows must
+remain held. A separate verified Wizard 5 and Cleric 1 book control
+binds Scorching Ray. The other 60 rows involve an independent account.
+Keep mixed independent payments held until the payment carries both
+tier and account. Do not route them through an ordinary slot.
+
+Run tests/test_cast_permissions.py against the pinned attack worker.
+Bard 1 and Cleric 4 can use Healing Word, including in reverse order.
+Compare transferred payment with Bard 1 and Sorcerer 4. Reject a changed
+source or preparation before committing, repeat a successful request
+without spending again and Undo it. Check Mass Healing Word against
+the local level and Fire Bolt against character level. These are local
+tests. They do not certify 45 complete spells or all legal builds.
+On a healthy serving release inspect the shared slot choices with
+disposable records. Keep live resources untouched.
