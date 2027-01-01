@@ -442,3 +442,20 @@ incomplete list can establish a duplicate or another positive limit,
 but it cannot prove free capacity. The worker checks earned exceptions
 and conflicts. A free slot does not establish qualification or active
 benefits. Compare only on demand. Never replay a declaration on refresh.
+
+### Placement after a World binding change
+
+A saved time can still name the same World while pinning an older
+binding version. Retry alone cannot repair it. Review the position in
+Event and fictional time. Confirm the campaign, event or session,
+location and any earlier inventory cutoff before using Set time.
+Changing placement saves a new encounter revision. Never silently
+rewrite historical placements or infer identity from labels.
+
+The hosted record reader selects every visible campaign, event and
+location classification, including all names, competing classifications
+and timeline links on those subjects. The same catalog rules apply to
+the full and selected reads. A fresh authorized query is required on
+submission. Never reuse the inventory display cache as write authority.
+When record reads are unsupported the original listing still applies.
+A failed projection or changed binding must stop the operation.

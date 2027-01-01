@@ -4,8 +4,8 @@ from collections import defaultdict
 from fastapi import HTTPException
 
 from application_state.combat_encounters.placement import Placement
-from .player_inventory import service
-from .player_inventory.projection import active, anchor, campaign_of, qualified
+from .player_inventory import display, service
+from .player_inventory.projection import AXIS, active, anchor, campaign_of, qualified
 
 TIMELINE = "dungeonbuddy.custom:on_timeline"
 
@@ -53,7 +53,19 @@ def catalog(rows):
 
 
 def options(scope, version, principal):
-    graph, rows, _ = service.admitted(scope, version, principal)
+    # Every classification that can introduce a placement candidate must be
+    # a root. Include competing kinds, aliases and ALL timeline edges on each
+    # subject, across scopes. catalog() alone decides which witnesses survive.
+    query = display.RecordFactQuery(
+        predicates=frozenset(),
+        term_predicate="dnd5e:classification",
+        terms=frozenset({"dungeonbuddy:campaign", "dnd5e:event", "dnd5e:location"}),
+        details=frozenset({"dnd5e:name", "dnd5e:classification", TIMELINE}),
+        subjects=frozenset(),
+        scope_axis=AXIS,
+    )
+    facts = display.placement_facts(scope, version, principal, query)
+    graph, rows, _ = facts if facts is not None else service.admitted(scope, version, principal)
     return dict(
         native_world_id=scope.native_world_id,
         binding_version=version,
@@ -67,10 +79,13 @@ def resolve(choice, current, *, reread=False):
         if not ok:
             raise HTTPException(409, "Timeline changed. Review encounter placement.")
 
-    require(
-        choice.native_world_id == current["native_world_id"]
-        and choice.binding_version == current["binding_version"]
-    )
+    require(choice.native_world_id == current["native_world_id"])
+    if choice.binding_version != current["binding_version"]:
+        raise HTTPException(
+            409,
+            "World link changed. Open Event and fictional time in the Combat "
+            "toolbar and review the saved placement before setting the time again.",
+        )
     require(reread or choice.graph_revision == current["graph_revision"])
     timelines = current["timelines"]
     require(choice.campaign in timelines)
