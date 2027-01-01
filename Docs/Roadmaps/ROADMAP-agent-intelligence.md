@@ -6,7 +6,7 @@
 
 ### Delivery sequence
 
-[Current goal · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The Phase 0 inventory and Phase 1 signed-in journey are recorded below. Stop here. World Creative Direction requires its own goal. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
+[Delivered · Phase 0 and Phase 1](GOAL-creative-partner-authoring.md). The Phase 0 inventory and Phase 1 signed-in journey are recorded below. **Active goal · [Phase 2, World Creative Direction](GOAL-world-creative-direction.md).** Start with the full Elderwyld baseline. This order supersedes earlier “next” labels. The [capability map](#phase-map) and historical phase numbers below remain references.
 
 | Order | Deliverable | Evidence to advance |
 | --- | --- | --- |
@@ -18,7 +18,7 @@
 | 5 | Improve creative initiative and restraint. | Independent readers can use more complete conversations. Buddy explores, contributes, challenges or executes when appropriate and stops when asked. |
 | 6 | Prepare and run the Festival of Renewal in Buddy. | A three-hour Elderwyld one-shot for level-three guards proceeds from brainstorming to a saved outline, NPCs, interactive locations, playable Adventure and prepared combat. Reopen and run it. |
 
-**Direction.** Offer a short, optional, dismissible first-World conversation, available again in Build. Ask whether this is a World, campaign or one-shot. Offer visual genre bubbles, a few mood words, influences, example names, exclusions and a final optional paragraph. Generate an editable starting document. For an existing World, offer suggestions drawn from authorized material. Reserve the longer reflective interview and cross-World creator profile for later. Preserve the useful design and evaluation work in [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487) when reconciling its older sequence.
+**Direction.** Offer a short, optional, dismissible first-World conversation, available again in Build. Ask whether this is a World, campaign or one-shot. Offer visual genre bubbles, a few mood words, influences, example names, exclusions and a final optional paragraph. Generate an editable starting document. For an existing World, offer suggestions drawn from authorized material. Reserve the longer reflective interview and cross-World creator profile for later. The Phase 2 goal incorporates [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487).
 
 **Architecture.** Before adding a new abstraction, examine Pi and its extension ecosystem. Make ownership, scope, precedence and the actual model input inspectable. Separate human instructions, editable learned preferences, dialogue, verified evidence and permissions. Study Hermes Agent, OpenClaw and persistent Pi implementations before choosing storage, consolidation, correction and forgetting. Treat [persistent Pi context](GOAL-persistent-pi-context.md) as an existing option to assess against observed gaps. Reuse Core for World facts. Test a contradiction that should preserve the joke alongside a fresh invitation to invent.
 

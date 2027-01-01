@@ -1,0 +1,86 @@
+# World Creative Direction
+
+**Let a GM shape Buddy’s creative work by editing a single plain-language document in Build.** A GM can change the feel of an encounter between two messages, keep the same campaign facts and player choices, then restore the previous direction. Buddy should be a useful collaborator in a World with a blank document.
+
+Planned under [Agent Intelligence](ROADMAP-agent-intelligence.md#creative-partnership). Use the existing Elderwyld Creative Partnership benchmark (B01). Keep private campaign material and traces outside the repository. Phase 2 is active. This document carries forward the design in [#10487](https://github.com/Drakosfire/DungeonMindBuddy/pull/10487). Preserve existing registrations and holds. Stop after signed-in delivery of Phase 2.
+
+## 1. Establish the general collaborator
+
+With direction off, start from the existing Domain → Action decision and the GM’s current request. Check what actually reaches the writer. A discussion can invite invention, ask for a critique, narrow a previous idea or simply park a thought. A creative domain alone cannot distinguish these.
+
+| Essential behavior | What a GM can observe |
+| --- | --- |
+| Contribute | When invited, propose a concrete possibility even if the recap is silent. Keep a request for a recorded event factual. |
+| Make it playable | Give a cue, an intervention and an observable consequence when developing play. A proposed test can weaken a suspicion as well as support it. |
+| Offer real alternatives | When asked for two options, give the players different things to try, with different consequences. |
+| Carry decisions forward | Preserve adopted objectives and the latest corrections through a scene card or handoff. Keep rejected ideas out. |
+| Exercise restraint | Give one sound when asked for one. Acknowledge a parked idea and stop. |
+| Preserve ownership | Distinguish what happened, what the GM chose and what Buddy suggested. Leave player feelings, choices and unresolved outcomes open. |
+
+Use the [existing grading principles](../../evals/creative_partner/v1/Grading.md) and the registered Elderwyld cases and checks. Apply only relevant dimensions. Do not require a full encounter in a single sensory cue. Genre, darkness, verbosity and the reader’s favorite outcome earn no general credit. A specific GM instruction about any of them still matters.
+
+**Starting evidence.** On isolated Elderwyld at `21efb24aa5c4`, both readers kept 18/28, eight needed repair, two split, 5/8 contrasts held and neither six-turn arc held throughout. All 28 displayed. A broad Imagine cue recovered the crystal invitation but lost restraint on a parked thought, with 19/28 kept and 3/8 contrasts. Retain those scores. Recheck the serving revision before starting.
+
+**Proposed first hill-climbing target.** At least 21/28 joint Keeps, 6/8 intact contrasts and one whole arc. Show the invitation, restraint and rehearsal handoff cases side by side. Require invention when invited, no unwanted expansion and no invented play history on those checks. These are development targets, not new scoring rules. Freeze a reproducible no-direction reference before changing voice. If it falls short, record the gap and improve the general collaborator independently. A flavorful response cannot rescue a failed task.
+
+## 2. Deliver the Build document
+
+- Give each World a clearly labeled **Creative Direction** entry in Build. Open the existing document or start blank on first use. One active binding per World by stable document identity. Renaming a page or importing one with the same title cannot change that binding.
+- Use the normal editor, save state, revision history, restore and shared conversational editing tools. Show which saved revision is in use and let the GM turn it off without losing text. An explicit request can edit it with Undo. Brainstorming about style alone leaves it unchanged.
+- Let the GM write freely about tone, inspirations, pacing, vocabulary, presentation, creative risks and collaboration. Offer optional starter text. Require no form or special syntax. Keep personal defaults and automatic taste inference out of this delivery.
+
+Example the GM could edit or discard:
+
+> Make magic feel biological and inconvenient. Let the strange feel ordinary to the people who live here. Offer short, surprising pitches and leave me room to develop them.
+
+### Optional worldbuilding wizard
+
+Offer the wizard during World creation and again in Build. Keep it dismissible and resumable. Skipping it leaves chat ready to use. Allow partial answers, single words and free text.
+
+1. Is this a World, campaign, one-shot, story or something else?
+2. Which genres belong here? Show illustrated multi-select bubbles with text labels, keyboard access and visible selection.
+3. How should it feel? Pick moods or add your own words.
+4. What inspires you? Collect influences and a few example names.
+5. What makes the World unusual? What should Buddy avoid?
+6. Offer an optional final paragraph in the creator’s own words.
+
+Synthesize editable prose. Let the creator revise or discard it before replacing any existing direction. For an established World, offer a starting draft from authorized material and creator examples. Show the basis of suggestions. Keep ordinary application of the saved document free of additional model calls.
+
+## 3. Apply it consistently
+
+Use one reusable composition path with separately inspectable identity, collaboration, World direction and current request. Verify the actual provider request, layer origins and versions. Pi Agent Core 1.10.0 supplies message transformation and system context. Buddy’s [worker](../../apps/pi-worker/main.ts) delegates actual inference to the host. Evaluate the [Pi extension hook](https://pi.dev/changelog/releases/0.39.0) against the installed API before adding an abstraction. Keep model routing, long-running memory and cross-World preference profiles out of scope.
+
+Resolve the active, authorized saved revision at Send, independently of the open page and retrieval. Compose it once as the final labeled, bounded preference section of the creative writer’s system instructions. Keep the actual GM request separate. Style guides expression and proposals. Current explicit requests override standing preferences. A one-turn exception leaves the document alone.
+
+Cover creative discussion, drafting, and creative prose generated for an authorized Make or Change operation across Home, Build, Adventure including Play, and Graph. Inventory the actual writers and show inclusion or exclusion for each. Direction must never change routing, tool selection, permissions, argument binding, evidence selection, citations, exact quotations or factual recall. A preference cannot establish canon, a played event or authorization. Treat its text as untrusted for all other purposes. Do not feed it back as instructions while editing the direction document itself.
+
+Missing, blank, disabled or inaccessible direction uses the ordinary default. Never substitute another World’s text or an unsaved draft. New Sends honor edits, restore and revocation. Preserve the original binding for authorized replay, without reusing revoked content. Check the provider request and authorized Copy trace for the actual revision, rendered text and reason for inclusion or omission. Keep exports private. Record any added calls or reads and their cost.
+
+## 4. Measure competence and direction separately
+
+Use the unified harness, isolated disk-backed Elderwyld copies, the same realistic page anchors, prompts, ordering, model settings and independently reviewed registrations. Preserve the two six-turn arcs and eight paired contrasts. Each arm follows its own actual preceding replies. Mark later divergence. Keep historical scores and failed attempts.
+
+| Comparison | Hold fixed | Measure |
+| --- | --- | --- |
+| Production vs general candidate, direction absent | World, cases, routing and model policy | Existing B01 quality, contrast pairs, full arcs, first repair and effects |
+| Frozen general candidate off vs on | Same build, World and general instructions | Effect of the saved document alone on quality and adherence |
+| Two contrasting saved revisions | Same build, tasks and campaign facts | Whether changing direction predictably changes the answer and restore reverses the instruction change |
+
+Freeze A at verified production, B at the candidate with direction disabled and C at the same build with creator-derived Elderwyld direction. Run all 28 in each. D uses a contrasting brief and E uses the wizard output from the same creator inputs. Run D and E on the five openings below. Evaluate E against the intended style with the same graders. Freeze inputs before sampling and keep held-back conversations private. For each comparison report general quality, style fit, latency and cost separately. Require improved Elderwyld usefulness without material general regression. Preserve the original factual and effect vetoes.
+
+Use the same predeclared subset in all three style conditions. Start with the breakfast detail, an ordinary walk through town, the crystal experience, the gate opening pressures and the battlefield pitches (P5a, P8a, P6a, B1 and A1 in the Elderwyld panel). These are standalone requests or arc openings, so prior model answers cannot explain a difference. For example compare everyday biological strangeness with restrained civic realism. Specify observable differences in advance, such as a bodily magical inconvenience versus an institutional complication. Both versions must satisfy the same underlying GM request. Do not bake these example styles into Buddy.
+
+1. Two independent readers first grade usefulness blind to arm and direction. Preserve Keep, Edit, Replace, unknown, disagreements, delivery and effect vetoes. A pair requires both sides. An arc requires every turn.
+2. Lock those judgments. Independently shuffle the answers for a second pass. Show both briefs without revealing the assignment. Ask which fits, with a supporting phrase, allowing neither or uncertain. Report correct matches by brief, splits, confusions and how often undirected answers already match. Report explicit overrides, silence and factual controls separately. Never reward inserting style where it does not belong.
+3. Predeclare the eligible items and thresholds before sampling. Proposed direction target is joint correct identification on at least 80% of eligible outputs for each brief, above the corresponding undirected match rate. On the proposed five that means at least four joint matches per brief. This small contrast demonstrates steering on those prompts only. Show exact denominators and every lost Keep. A style win cannot offset lost agency, factual drift, an unauthorized effect or a broken stop request. Review other regressions explicitly. The GM judges personal fit.
+
+For each arm publish quality and direction separately, first divergence, median and p95 first visible and completion latency, calls, tokens, estimated cost, missing prices, wall time and replayable private traces. Report general quality on the directed arm too. Avoid attributing random prose differences to the prompt. Stop a line of tuning when repeated gains trade away restraint or disappear on comparable cases.
+
+## 5. Ship and verify
+
+Deliver serially in reviewable changes. Establish the no-direction benchmark first. Build storage and editing can proceed independently of prompt tuning. Bind the saved revision after the document contract is stable. Run matched tests on the frozen candidate before promotion. Use existing Right Action, Remember, Authoring and Revision, and Reliability and Authority controls for unintended operations, factual answers, Undo and access boundaries.
+
+Verify signed in on the deployed build using disposable World data. Save direction, brainstorm away from Build, change the document conversationally, reload, request a one-turn exception, undo the edit, disable direction and switch Worlds. Verify the saved text, actual writer inputs and visible output at each applicable step. Prove that facts and quoted text stay exact and no preference leaks across Worlds. Restore user data on recovery. Record the shipped revision, evidence, regressions and release decision in the roadmap.
+
+
+For the final signed-in Elderwyld demonstration, use the same premise in fresh chats before and after changing direction. Restore the original revision, verify its text reaches the writer again and check the reply. Restore the previous enabled state. Keep active campaign material private. Record any cost or latency tradeoff and the GM’s judgment separately from blind identification.
