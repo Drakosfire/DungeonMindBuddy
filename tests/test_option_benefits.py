@@ -100,3 +100,28 @@ def test_corrupt_contributions_never_publish_a_subset(monkeypatch, fault):
         spell_rosters.menu(sheet.classes, sheet.level)["sources"]["druid"]["cantrips"]
         == 2
     )
+
+
+def test_pre_grant_list_retains_only_verified_base_picks():
+    sheet = snapshot("Cleric 1", 1).sheet
+    menu = spell_rosters.menu(sheet.classes, 1)
+    source = menu["sources"]["cleric"]
+    free = [o["id"] for o in source["options"] if not o["tier"]]
+    paid = [o["id"] for o in source["options"] if o["tier"]]
+    sheet.feature_choices = selected(cleric_divine_order="cleric_thaumaturge")
+    pick = SpellRoster(
+        program=menu["program"],
+        rank=1,
+        cantrips=free[: source["cantrips"]],
+        prepared=paid[: source["prepared"]],
+    )
+    sheet.spell_rosters = {"cleric": pick}
+    old = sheet.model_dump()
+    spell_rosters.validate(sheet)
+    observed = spell_rosters.comparison(sheet)["spell_rosters"]["cleric"]
+    assert sheet.model_dump() == old
+    assert observed["unfilled_cantrips"] == 1
+    assert len(observed["cantrips"]) == source["cantrips"]
+    pick.cantrips.pop()
+    with pytest.raises(ValueError):
+        spell_rosters.validate(sheet)

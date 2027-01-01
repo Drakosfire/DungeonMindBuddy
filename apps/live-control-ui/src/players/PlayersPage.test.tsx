@@ -2382,3 +2382,18 @@ it("requests the selected owner's extra cantrip without recording it",async()=>{
   expect(screen.getByText(/Cantrips 0\/3/)).toBeVisible();
   expect(write).not.toHaveBeenCalled();
 });
+
+it("skips a base-only swap check after trimming a previously expanded list",async()=>{
+  const {SpellChoices}=await import("./SpellChoices");
+  const client=await import("./api");
+  const program="1".repeat(64);
+  const prior={program,rank:2,cantrips:["a","b"],prepared:["c"]};
+  const sheet={...records[0].sheet,classes:"Pilot 2",level:2,spell_rosters:{pilot:{...prior,cantrips:["a"]}}};
+  vi.spyOn(client,"api").mockClear().mockResolvedValueOnce(Response.json({program,
+    sources:{pilot:{rank:2,cantrips:1,prepared:1,book:false,options:[],change:{event:"refresh",limit:"all"}}}}));
+  render(<SpellChoices world="test" sheet={sheet} set={vi.fn()} mark={vi.fn()} catalog={data}
+    baseline={{pilot:prior}} priorGrants={["pilot"]}/>);
+  fireEvent.click(screen.getByText(/Spell lists/));
+  await screen.findByText("Edit Pilot spells");
+  expect(screen.queryByText("Check Long Rest")).toBeNull();
+});
