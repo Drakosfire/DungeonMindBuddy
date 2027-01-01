@@ -10,7 +10,7 @@ from application_state.content.pages import PageLayoutWriterProfile, PAGE_LAYOUT
 
 import blake3
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRecord,
@@ -411,6 +411,18 @@ class TiptapMarkdownWriteCommitRequest(BaseModel):
         ):
             raise ValueError("V2 World writes require scope_mode=world and world_id")
         return self
+
+
+class AuthoredPageSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str = Field(min_length=1)
+    world_id: str = Field(min_length=1)
+    markdown: str = Field(min_length=1)
+    expected_revision: int = Field(ge=1, strict=True)
+    expected_working_copy_revision: int | None = Field(ge=1, strict=True)
+    page_presentation: presentation.PagePresentation | None = None
+    layout_writer_profile: PageLayoutWriterProfile | None = None
 
 
 class TiptapMarkdownWriteCommitResponse(BaseModel):
@@ -907,6 +919,30 @@ def commit_tiptap_markdown_write(
     return result
 
 
+def save_authored_page(
+    *, request: AuthoredPageSaveRequest, media_owner: str, authorize_world=None,
+) -> TiptapMarkdownWriteCommitResponse:
+    """Use the basis the editor opened, including on an identical retry."""
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateError
+
+    validate_saved_media_references(request.markdown, media_owner)
+    try:
+        saved = pages.committed_page(request.document_id, world_id=request.world_id)
+        if saved.page.status != "active" or not saved.require_processing_intent:
+            raise TiptapMarkdownWriteConflictError("Page is no longer enrolled for editor Save")
+        content = _page_content(request, "authoring", saved)
+        layout = _page_layout(request, saved, content, "authoring")
+        return _persist_page(
+            request, "authoring", saved, content, layout, request.expected_revision,
+            request.expected_working_copy_revision, authorize_world=authorize_world,
+        )
+    except ApplicationStateError as exc:
+        raise _map_registry_error(
+            WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
+        ) from exc
+
+
 def _require_page_write_basis(request, saved) -> None:
     if request.title is not None or request.world_id is not None:
         raise TiptapMarkdownWriteError(
@@ -1038,11 +1074,6 @@ def _prepare_page(request, mode, saved):
 
 
 def _commit_page(request, mode, saved, *, authorize_world=None, authorize_commit=None):
-    from application_state.content import pages
-    from apps.live_control_server.services.workspace_document_registry import (
-        _record_from_page,
-    )
-
     if mode == "source_import" and request.page_presentation is not None:
         raise TiptapMarkdownWriteError(
             "import source bytes first; compose only admitted authoring content"
@@ -1073,6 +1104,21 @@ def _commit_page(request, mode, saved, *, authorize_world=None, authorize_commit
         raise TiptapMarkdownWriteConflictError("authored Page revision changed")
     if mode == "source_import" and not replay:
         _page_import_eligible(saved)
+    return _persist_page(
+        request, mode, saved, content, layout, revision, copy_revision,
+        authorize_world=authorize_world, authorize_commit=authorize_commit,
+    )
+
+
+def _persist_page(
+    request, mode, saved, content, layout, revision, copy_revision, *,
+    authorize_world=None, authorize_commit=None,
+):
+    from application_state.content import pages
+    from apps.live_control_server.services.workspace_document_registry import (
+        _record_from_page,
+    )
+
     original = saved.revision.markdown if saved.revision else ""
     blocking = (
         []

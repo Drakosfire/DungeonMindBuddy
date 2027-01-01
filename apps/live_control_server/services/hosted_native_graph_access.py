@@ -746,6 +746,17 @@ async def resolve_hosted_build_page(request: Request) -> str:
     return world_id
 
 
+async def resolve_hosted_authored_page_save(request: Request) -> str:
+    from apps.live_control_server.services.tiptap_markdown_write import AuthoredPageSaveRequest
+
+    if request.query_params:
+        raise _denied()
+    write = AuthoredPageSaveRequest.model_validate(await request.json())
+    world = await run_in_threadpool(_owned_world, _hosted_subject(request), write.world_id)
+    request.state.hosted_build_page_world = world.world_id
+    return world.world_id
+
+
 async def resolve_hosted_play_preparation(request: Request) -> str:
     from application_state.play.session_encounter_types import WorldSessionSourceRequest
 
