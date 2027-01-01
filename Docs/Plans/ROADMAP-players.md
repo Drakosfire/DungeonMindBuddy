@@ -163,7 +163,9 @@ does not record a rest. Twelve warm switches measured 15–17 ms.
 Cold placeholders remain. [Selected class benefits](../Reports/REPORT-rank-projection.md#selected-class-benefits)
 qualify each owner's cantrip count and skill contributions. The
 [worker replay](https://github.com/Drakosfire/RulesIngestion/pull/538)
-covered 190 mixed rank splits. Live verification is pending.
+covered 190 mixed rank splits. [Retained choices](../Reports/REPORT-rank-projection.md#retained-choices)
+now qualify both lists in a correction. New picks and replacements
+have separate counts. Live verification is pending.
 Verify changes across advancement and
 recovery separately. Keep overlapping checks separate until resolved.
 

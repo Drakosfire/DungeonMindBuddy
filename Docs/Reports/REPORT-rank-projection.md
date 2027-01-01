@@ -1559,3 +1559,33 @@ verify the editor against disposable records. Select both options on a
 Cleric 1 / Druid 1 draft. Open both lists and check their counts.
 Remove one option and verify only that owner's extra pick disappears.
 Close without saving. Confirm the revision stays unchanged.
+
+## Retained choices
+
+[RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/141) ·
+[Replay](https://github.com/Drakosfire/RulesIngestion/pull/539) ·
+[Editor](https://github.com/Drakosfire/DungeonMindBuddy/pull/10478) ·
+[Serving change](https://github.com/Drakosfire/DungeonMindBuddy/pull/10479)
+
+In Players, correct a saved Cleric 3 with Thaumaturge and four
+cantrips. Keep that choice, advance to Cleric 4, select five cantrips
+and complete the prepared list. Open **Spell lists** and choose
+**Check Cleric level gain**. Keeping three of the original four
+uses one replacement. The extra pick comes from growth. Repeat with
+Druid Magician, replacing two cantrips and gaining one. **Over limit**
+still allows a sheet correction. Checking writes nothing.
+
+Both endpoints must show the same verified choice for that class.
+Never subtract an arbitrary cantrip to fit a base table. Review caught
+a draft upgrade that kept the choice but changed the rules revision.
+Validate each revision independently before comparing the local picks.
+A changed grant or an incomplete list cannot establish a legal swap.
+The same-level check permits no cantrip exchange for either class.
+
+Run tests/test_option_benefits.py with the pinned BUDDY_ATTACK_WORKER
+and the PlayersPage tests. Both branches passed 362 focused backend
+checks with one private sheet skipped on each. The 121 Players tests,
+type checks and CI inventory passed. The local browser rendered both
+examples above from synthetic records and recorded worker responses.
+These checks cover the editor in isolation. Production activation and
+signed-in checks remain pending. No spell gained execution credit.
