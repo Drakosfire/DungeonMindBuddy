@@ -60,7 +60,9 @@ def bindings(state):
     return rules, ranks
 
 
-def resolve(saved, a, spec, grant, rows):
+def resolve(saved, a, spec, grant, rows, *, equipment=None):
+    from .combat_equipment import roll_modifier
+
     step = timed_cast._terms(spec)
     state = saved.draft.effects
     active = state.active if state else []
@@ -140,7 +142,7 @@ def resolve(saved, a, spec, grant, rows):
             ):
                 raise Conflict("Resolve unclassified effects on this target manually.")
         facts[target] = dict(
-            modifier=r.modifier,
+            modifier=roll_modifier(equipment, target, "saving_throw", r.modifier),
             advantage=r.advantage,
             disadvantage=r.disadvantage,
             effects=effects,
@@ -211,6 +213,7 @@ def resolve(saved, a, spec, grant, rows):
             condition=condition["name"],
             ability=step["save"],
             dc=grant["dc"],
+            # Store the printed input. Re-evaluate equipment on each later save.
             bonuses={k: a.rulings[k].modifier for k in recipients},
         )
     return dict(
@@ -236,7 +239,9 @@ def resolve(saved, a, spec, grant, rows):
     )
 
 
-def retry_save(saved, request, parent, prompt):
+def retry_save(saved, request, parent, prompt, *, equipment=None):
+    from .combat_equipment import roll_modifier
+
     state = saved.draft.effects
     target = prompt.actor_id
     term = parent.roll_grant
@@ -268,7 +273,9 @@ def retry_save(saved, request, parent, prompt):
                 dc=retry.dc,
                 facts={
                     target: dict(
-                        modifier=request.save,
+                        modifier=roll_modifier(
+                            equipment, target, "saving_throw", request.save
+                        ),
                         advantage=request.advantage,
                         disadvantage=request.disadvantage,
                         effects=effects,

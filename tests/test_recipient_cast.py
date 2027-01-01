@@ -49,9 +49,21 @@ def test_recipient(monkeypatch, spec):
         with pytest.raises(c.Conflict):
             run()
         a.rulings["b"].type_answer = c.TypeAnswer(tag=tag, matches=True)
-    q = run()
-    a.answers.append(dict(request=q["request"], value=dict(d20=[2], dice={})))
-    assert run()["status"] == "saved"
+    from apps.live_control_server.services.combat_equipment import Contributions
+
+    seen = []
+
+    def observed(self, actor, prop):
+        seen.append((actor, prop))
+        return {"base": 0, "value": 1}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Contributions, "__call__", observed)
+        q = run()
+        a.answers.append(dict(request=q["request"], value=dict(d20=[2], dice={})))
+        assert run()["status"] == "saved"
+    assert seen == [("b", "saving_throw")] * 2
+    assert a.rulings["b"].modifier == 2
     assert latest(None, None, None, None, "slot:6") == (2, 0)
     record = c.CombatEncounterRecord.model_validate_json(
         current[0].model_dump_json(by_alias=True)
@@ -61,7 +73,13 @@ def test_recipient(monkeypatch, spec):
     assert e.instructions[0].ends_on_success == "recipient"
     e.end_queued_for = "b"
     prompt = NS(id="turn-1", actor_id="b", dc=16)
-    for die, expected in [(3, "retain"), (19, "release_recipient")]:
+    assert e.roll_grant.retry.bonuses["b"] == 2
+
+    def bonus(actor, prop):
+        assert (actor, prop) == ("b", "saving_throw")
+        return {"base": 0, "value": 1}
+
+    for die, expected in [(3, "retain"), (13, "retain"), (19, "release_recipient")]:
         request = c.Settlement(
             revision=record.revision,
             settle=prompt.id,
@@ -75,6 +93,19 @@ def test_recipient(monkeypatch, spec):
             dict(request=q["request"], value=dict(d20=[die], dice={}))
         )
         assert roll_cast.retry_save(record, request, e, prompt)["outcome"] == expected
+        if die == 13:
+            request.answers.clear()
+            q = roll_cast.retry_save(record, request, e, prompt, equipment=bonus)
+            request.answers.append(
+                dict(request=q["request"], value=dict(d20=[die], dice={}))
+            )
+            assert (
+                roll_cast.retry_save(record, request, e, prompt, equipment=bonus)[
+                    "outcome"
+                ]
+                == "release_recipient"
+            )
+            assert request.save == e.roll_grant.retry.bonuses["b"] == 2
         prompt.id += "x"
         with pytest.raises(c.Conflict):
             roll_cast.retry_save(record, request, e, prompt)

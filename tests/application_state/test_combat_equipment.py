@@ -17,7 +17,7 @@ from application_state.combat_encounters.types import (
     PlayerSheetPin,
 )
 from application_state.unit_of_work import checked_unit_of_work
-from apps.live_control_server.services import combat_equipment as equipment
+from apps.live_control_server.services import combat_equipment as equipment, combat_cast
 from apps.live_control_server.services.player_inventory import service
 from tests.application_state.test_graph_support import _seed_worlds
 from tests.test_inventory_references import correction
@@ -96,7 +96,7 @@ def placed(application_state_dsn, monkeypatch):
 
     def load():
         with checked_unit_of_work() as conn:
-            return equipment._standard(conn, scope.world_id, saved.encounter_id)
+            return combat_cast._standard(conn, scope.world_id, saved.encounter_id)
 
     def apply(included=False):
         record = load()
@@ -295,7 +295,7 @@ def test_equipment_not_borrowed_at_an_earlier_turn_or_after_new_bond(placed):
 
 
 def test_armor_consumer_revalidates_before_debit(placed):
-    from apps.live_control_server.services import combat_cast, roll_cast
+    from apps.live_control_server.services import roll_cast
 
     load, apply, run, _, rows = placed
     run(apply())

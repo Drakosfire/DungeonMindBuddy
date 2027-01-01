@@ -11,7 +11,6 @@ from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_actor_snapshot import digest
 
 from . import combat_inventory as inventory, mechanical_change as ledger
-from .combat_cast import _standard
 from .player_inventory import active_items, bond_history, capabilities
 
 SOURCE = "equipment.observation"
@@ -182,6 +181,8 @@ def current(conn, scope, version, principal, saved, actor):
 
 
 def handle(scope, version, principal, encounter_id, x, authorize):
+    from .combat_cast import _standard
+
     authorize()
     with checked_unit_of_work() as conn:
         saved = _standard(conn, scope.world_id, encounter_id)
@@ -248,6 +249,16 @@ def handle(scope, version, principal, encounter_id, x, authorize):
         return dict(
             status="saved", record=result.model_dump(mode="json", by_alias=True)
         )
+
+
+def roll_modifier(equipment, actor, family, printed):
+    """Only adjust a known modifier. Final totals and automatic outcomes stay final."""
+    if equipment is None or printed is None:
+        return printed
+    term = equipment(actor, family)
+    if term is None:
+        return printed
+    return printed + term["value"] - term["base"]
 
 
 class Contributions:

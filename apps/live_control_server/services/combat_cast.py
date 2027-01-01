@@ -639,9 +639,10 @@ def evaluate(saved, attempt, binding, *, equipment=None):
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
     from . import roll_cast
+    from .combat_equipment import roll_modifier
 
     if spec.get("roll_grant"):
-        return roll_cast.resolve(saved, attempt, spec, grant, rows)
+        return roll_cast.resolve(saved, attempt, spec, grant, rows, equipment=equipment)
     if len(attempt.targets) > 9 or len(attempt.rulings) > 7:
         raise Conflict("Check target count.")
     if spec.get("timed"):
@@ -742,7 +743,11 @@ def evaluate(saved, attempt, binding, *, equipment=None):
             if hit_condition:
                 flags[k]["condition_immune"] = rule.condition_immune
             if rule.save is not None:
-                saves[k] = {"constitution": rule.save}
+                saves[k] = {
+                    "constitution": roll_modifier(
+                        equipment, k, "saving_throw", rule.save
+                    )
+                }
             if mixed:
                 item["adjustments"] = [
                     {
@@ -912,6 +917,7 @@ def evaluate(saved, attempt, binding, *, equipment=None):
                 and base["base"]["actors"][k]["maximum"]
             ],
             evading=evading,
+            equipment=equipment,
         )
     reviewed = {
         "snapshot": digest(base),
@@ -1148,7 +1154,7 @@ def handle(scope, owner, encounter_id, attempt, authorize, binding_version=None,
         if isinstance(attempt, Settlement):
             from .delayed_damage import settle
 
-            reply = settle(saved, attempt)
+            reply = settle(saved, attempt, equipment=equipment)
             authorize()
             return reply
         from .action_economy import Decision, Inspect

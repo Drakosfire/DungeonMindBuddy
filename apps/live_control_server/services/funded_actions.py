@@ -184,7 +184,8 @@ def resume(draft, e, event, actors, base=None):
     return result
 
 
-def follow(saved, row, x, turn, route):
+def follow(saved, row, x, turn, route, *, equipment=None):
+    from .combat_equipment import roll_modifier
     from .combat_items import actor
 
     f = x.facts
@@ -224,7 +225,10 @@ def follow(saved, row, x, turn, route):
             finding=old,
             skill=f.skill,
             roll=dict(
-                advantage=False, disadvantage=False, modifier=f.modifier, faces=f.dice
+                advantage=False,
+                disadvantage=False,
+                modifier=roll_modifier(equipment, row.id, "ability_check", f.modifier),
+                faces=f.dice,
             ),
         )
         r = resume(draft, e, event, actors)
@@ -270,7 +274,7 @@ def resolve(saved, row, x, turn, query, route, *, equipment=None):
     f = x.facts
     draft = saved.draft
     if f.link:
-        return follow(saved, row, x, turn, route)
+        return follow(saved, row, x, turn, route, equipment=equipment)
     require(route["ready"] and not route["hold"])
     effect = route["effect"]
     ended = []
