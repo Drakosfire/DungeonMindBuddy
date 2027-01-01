@@ -11,6 +11,7 @@ export interface Claim {
   category: string | null;
   session: number | null;
   roles: Role[];
+  reviewed_facets?: [string, "character" | "place" | "collective" | "creature"][];
   subject_facet?: [string, "character" | "location" | "organization" | "faction" | "item"];
   reviewed?: [string, "later_title" | "member_of", string][];
   semantic?: {
@@ -27,6 +28,16 @@ const categories = new Map([
 ]);
 
 function validReading(c: Claim) {
+  if (c.reviewed_facets !== undefined) {
+    const seen = new Set<string>();
+    if (!Array.isArray(c.reviewed_facets)) return false;
+    for (const pair of c.reviewed_facets) {
+      if (!Array.isArray(pair) || pair.length !== 2 || seen.has(pair[0])
+        || !c.roles.some(([id])=>id===pair[0])
+        || !["character","place","collective","creature"].includes(pair[1])) return false;
+      seen.add(pair[0]);
+    }
+  }
   const subject = c.subject_facet;
   if (subject !== undefined && (c.kind !== "reference" || !Array.isArray(subject)
     || subject.length !== 2 || typeof subject[1] !== "string" || categories.get(c.category ?? "") !== subject[1]

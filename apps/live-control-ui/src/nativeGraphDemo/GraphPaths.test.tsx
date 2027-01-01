@@ -19,6 +19,7 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
   paths.claims[1].roles.push(["11","target",0]);
   paths.claims[0].uncertainty="?";
   paths.claims[0].semantic={rule:"completed_making",edges:[["3","makes","6"]],facets:[["6","item"]]};
+  paths.claims[1].reviewed_facets=[["4","character"]];
   paths.claims[2].reviewed=[["Kit","later_title","the Warden"]];
   const inspect = vi.fn();
   const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
@@ -34,6 +35,9 @@ it("follows reviewed roles without merging an unrelated namesake and inspects th
     expect(card).not.toHaveTextContent(/killed\s*Traveler/);
     fireEvent.change(dialog.getByLabelText("Session number across campaigns"),{target:{value:""}});
     const filter = dialog.getByLabelText("Connection type");
+    fireEvent.change(filter,{target:{value:"character"}});
+    expect(dialog.getByRole("article")).toHaveTextContent("Reviewed character");
+    expect(dialog.getByRole("article")).toHaveTextContent("offers");
     fireEvent.change(filter,{target:{value:"shared"}});
     expect(dialog.getByRole("article")).toHaveTextContent("Identity unconfirmed");
     expect(dialog.getAllByRole("button",{name:/View related claim/})).toHaveLength(1);
