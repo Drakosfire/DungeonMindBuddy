@@ -2827,11 +2827,21 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         command = RecordSourceCommand(admission, domain, profile, lambda *_: True)
         command.dispatch(db, command.prepare(db))
 
+    slow_before_source_change = _ConditionalGraph(actor, world, "1")
     publish_unrelated_source("unrelated-one")
     after_other_world = open_tab()
     assert after_other_world.status_code == 200 and after_other_world.content == first.content
     assert "verified_source_revalidation" in after_other_world.headers["server-timing"]
     assert after_other_world.headers["x-buddy-graph-revalidation"] != first.headers["x-buddy-graph-revalidation"]
+    exports.assert_not_called()
+
+    # A full read begun before the successful refresh cannot replace it.
+    slow_before_source_change.remember_projection(
+        first.headers["x-buddy-graph-projection"], first.headers["x-buddy-graph-revalidation"], first.content,
+    )
+    fresh = open_tab()
+    assert fresh.content == first.content
+    assert "verified_head_revalidation" in fresh.headers["server-timing"]
     exports.assert_not_called()
 
     publish_unrelated_source("unrelated-two")
@@ -2843,6 +2853,17 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert reopened.status_code == 204 and not reopened.content
     assert "verified_source_revalidation" in reopened.headers["server-timing"]
     assert reopened.headers["x-buddy-graph-revalidation"] != after_other_world.headers["x-buddy-graph-revalidation"]
+    exports.assert_not_called()
+
+    # A second tab can still carry the token from before both refreshes.
+    staggered = explorer.client.post(route, json=body, headers={
+        **headers,
+        "X-Buddy-Graph-Projection": first.headers["x-buddy-graph-projection"],
+        "X-Buddy-Graph-Revalidation": first.headers["x-buddy-graph-revalidation"],
+    })
+    assert staggered.status_code == 204 and not staggered.content
+    assert "verified_head_revalidation" in staggered.headers["server-timing"]
+    assert staggered.headers["x-buddy-graph-revalidation"] == reopened.headers["x-buddy-graph-revalidation"]
     exports.assert_not_called()
 
     repeated = open_tab()

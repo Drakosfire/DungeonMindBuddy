@@ -91,6 +91,7 @@ class _RetainedProjection:
     body: bytes
     display_base: display.DisplayBase | None
     source_proof: GraphProvenanceProof | None
+    previous_revalidations: tuple[str, ...] = ()
 
 
 class _ConditionalGraph:
@@ -124,11 +125,19 @@ class _ConditionalGraph:
 
     def revalidation_matches(self, base):
         self.display_base = base
-        return base is not None and display.projection_proof(base, self.validator) == self.revalidation
+        if base is None:
+            return False
+        proof = display.projection_proof(base, self.validator)
+        if proof == self.revalidation:
+            return True
+        retained = self.matching_retained_projection()
+        return retained is not None and proof == retained.revalidation
 
     def matching_retained_projection(self) -> _RetainedProjection | None:
         retained = self.previous_projection
-        if retained is not None and (self.validator, self.revalidation) == (retained.validator, retained.revalidation):
+        if retained is None or self.validator != retained.validator:
+            return None
+        if self.revalidation == retained.revalidation or self.revalidation in retained.previous_revalidations:
             return retained
         return None
 
@@ -168,7 +177,9 @@ class _ConditionalGraph:
                 if current is not None and current is self.matching_retained_projection():
                     if current.revalidation != revalidation:
                         projections[self.scope] = replace(
-                            current, revalidation=revalidation, display_base=self.display_base,
+                            current, read_order=self.read_order, revalidation=revalidation,
+                            display_base=self.display_base,
+                            previous_revalidations=(current.revalidation, *current.previous_revalidations[:3]),
                         )
                     projections.move_to_end(self.scope)
                 return
