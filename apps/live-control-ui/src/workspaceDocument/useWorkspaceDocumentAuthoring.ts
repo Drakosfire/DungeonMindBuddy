@@ -801,12 +801,14 @@ export function useWorkspaceDocumentAuthoring(
       }
 
       dispatch({ type: "COMMIT_STARTED" });
+      const verifyPageSave = buildPage && snapshot.record.require_processing_intent === true;
       const committed = await commitWrite({
         document_id: args.documentId,
         markdown,
         ...presentationFields,
         writer_confirm_token: prepared.writer_confirm_token,
         expected_revision: expectedRevision,
+        ...(verifyPageSave ? { verifyPageSave } : {}),
         ...(args.surface === "build" && args.kind === "worldbuilding_source" ? {
           canRetryExactPageCommit: () =>
             recoveryMounted.current && requestedDocument.current === args.documentId
@@ -876,7 +878,8 @@ export function useWorkspaceDocumentAuthoring(
 
       dispatch({ type: "VERIFICATION_STARTED" });
       try {
-        const refreshed = await readSnapshot(args.documentId);
+        const refreshed = (verifyPageSave ? committed.verified_page_snapshot : undefined)
+          ?? await readSnapshot(args.documentId);
         if (
           saveGeneration !== saveGenerationRef.current
           || verificationGeneration !== verificationGenerationRef.current

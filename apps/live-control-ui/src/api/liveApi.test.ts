@@ -2045,10 +2045,13 @@ describe("liveApi artifact/capability helpers", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(mockJsonResponse(receipt));
 
-    await expect(commitTiptapMarkdownWrite({ ...request, canRetryExactPageCommit: () => true })).resolves.toEqual(receipt);
+    await expect(commitTiptapMarkdownWrite({
+      ...request, canRetryExactPageCommit: () => true, verifyPageSave: true,
+    })).resolves.toEqual(receipt);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy.mock.calls[0][1]?.body).toBe(JSON.stringify(request));
+    expect(new Headers(fetchSpy.mock.calls[0][1]?.headers).get("X-Buddy-Verify-Page-Save")).toBe("1");
     expect(fetchSpy.mock.calls[1]).toEqual(fetchSpy.mock.calls[0]);
   });
 

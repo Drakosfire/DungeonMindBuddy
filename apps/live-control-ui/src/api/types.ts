@@ -3242,6 +3242,7 @@ export interface TiptapMarkdownWriteCommitResponse {
   file_fingerprint?: string | null;
   backup_relpath?: string | null;
   diagnostics: string[];
+  verified_page_snapshot?: WorkspaceDocumentSnapshot;
 }
 
 export interface WorldOwnedPlanMarkdownWriteCommitResponseV2 extends Omit<TiptapMarkdownWriteCommitResponse, "schema_version" | "committed_record"> {
