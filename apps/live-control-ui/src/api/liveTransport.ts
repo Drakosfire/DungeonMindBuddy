@@ -268,6 +268,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     "/api/live/native-source-inspection/published-recap",
     "/api/live/native-graph-explorer/graph",
     "/api/live/native-graph-explorer/create-context",
+    "/api/live/native-graph-explorer/find",
     "/api/live/native-graph-explorer/mentions/search",
     "/api/live/native-graph-explorer/prepare",
     "/api/live/native-graph-explorer/confirm",
@@ -382,6 +383,7 @@ export function usesLoopbackLiveApi(): boolean {
 const HOSTED_EXPLORER_PATHS = new Set([
   "/api/live/native-graph-explorer/graph",
   "/api/live/native-graph-explorer/create-context",
+  "/api/live/native-graph-explorer/find",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-explorer/prepare",
   "/api/live/native-graph-explorer/confirm",
@@ -1974,6 +1976,7 @@ const nativeGraphQueries = new Set([
   "/api/live/native-source-inspection/document",
   "/api/live/native-source-inspection/published-recap",
   "/api/live/native-source-inspection/published-recap/objects",
+  "/api/live/native-graph-explorer/find",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-inspection/catalog",
   "/api/live/native-graph-inspection/read",

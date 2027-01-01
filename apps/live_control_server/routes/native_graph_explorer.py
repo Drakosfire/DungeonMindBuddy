@@ -13,6 +13,7 @@ from pydantic_core import to_json
 from application_state.world_catalog.service import reuse_world_read_connection
 
 from apps.live_control_server.models.native_graph_explorer import (
+    NativeGraphExplorerFindRequest,
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
     NativeGraphExplorerLookupRequest,
@@ -129,6 +130,14 @@ class _ConditionalGraph:
             self._proofs.move_to_end(key)
             if len(self._proofs) > 16:
                 self._proofs.popitem(last=False)
+
+
+@router.post("/find")
+def find_objects(
+    body: NativeGraphExplorerFindRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+):
+    return _call(service.find_objects, body, principal, service_guards_read=True)
 
 
 @router.post("/create-context")
