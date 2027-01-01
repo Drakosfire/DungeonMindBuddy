@@ -42,6 +42,7 @@ function Connections({ graph, read, initial, inspect, dismiss }: Props & {dismis
 
 function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|"inspect"> & {paths: Paths}) {
   const [query, search] = useState("");
+  const [session, setSession] = useState("");
   const [kind, filter] = useState("");
   const [focus, select] = useState(initial);
   const [limit, show] = useState(30);
@@ -55,11 +56,13 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
     })).sort((a,b)=>(b.c.session ?? 0)-(a.c.session ?? 0));
     return {names,root,cards};
   },[graph,paths]);
+  const sessions = useMemo(() => Array.from(new Set(cards.flatMap(({c}) =>
+    c.session == null ? [] : [c.session]))).sort((a,b)=>b-a), [cards]);
   const needle = query.trim().toLowerCase();
   const current = focus && cards.some(({c,people})=>c.id===focus || people.has(root.get(focus) ?? focus)) ? focus : null;
-  const hits = cards.filter(({c,key,people})=> (!kind || c.kind===kind) && key.includes(needle)
+  const hits = cards.filter(({c,key,people})=> (!session || String(c.session)===session) && (!kind || c.kind===kind) && key.includes(needle)
     && (!current || c.id===current || people.has(root.get(current) ?? current)));
-  function follow(id: string | null) { select(id); show(30); search(""); filter(""); }
+  function follow(id: string | null) { select(id); show(30); search(""); filter(""); setSession(""); }
   return <>
     <div className="buddy-paths-tools">
       <input type="search" placeholder="Find a name, place or action" aria-label="Find connections" value={query}
@@ -68,6 +71,11 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
         <option value="">All connections</option><option value="event">Events</option>
         <option value="reference">Worldbuilding</option><option value="link">Historical links</option>
       </select>
+      {sessions.length>0 && <select aria-label="Session number across campaigns" value={session}
+        onChange={e=>{setSession(e.target.value);show(30);}}>
+        <option value="">All sessions</option>
+        {sessions.map(n=><option key={n} value={n}>Session {n}</option>)}
+      </select>}
     </div>
     <div className="buddy-paths-count" role="status">
       {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
@@ -81,9 +89,13 @@ function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|
         return <article key={c.id}>
           <div className="buddy-paths-meta">{[c.session && "Session "+c.session, c.kind==="reference" ? c.category : c.kind==="link" ? "Historical link" : "Event",c.standing,c.modality,c.uncertainty].filter(v=>v && v!=="?").join(" · ")}</div>
           <div className="buddy-paths-flow">
-            {c.kind==="reference" ? role("about") : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
+            {c.kind==="reference" ? role("about") : c.kind==="link" ? <>
+              {role("actor").length>0 && <span>Actor {role("actor")}</span>}
+              {role("target").length>0 && <span>Target {role("target")}</span>}
+            </> : <>{role("actor")}<strong>{c.predicate}</strong>{role("target")}</>}
           </div>
           <p>{names.get(c.id)}</p>
+          {c.kind==="link" && c.predicate && <div className="buddy-paths-meta">Extracted phrase “{c.predicate}”</div>}
           <footer>{reporter.length>0 && <>Reported by {reporter}</>}<button onClick={()=>inspect(c.id)}>Inspect claim ↗</button></footer>
         </article>;
       })}
