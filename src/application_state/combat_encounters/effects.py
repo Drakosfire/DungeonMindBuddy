@@ -171,9 +171,12 @@ class StandardTerm(_State):
     trigger: Label | None = None
     spell: Identity | None = None
     intent: Label | None = None
+    origin_action: Identity | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def consistent(self):
+        if self.origin_action is not None and self.kind != "prone":
+            raise ValueError("Invalid posture source")
         window = {"light":"turn_end","against":"next_end","outgoing":"next_start","nonprovoking":"turn_end","extra_movement":"turn_end","evasion":"next_start",
                   "assist_attack":"next_start","assist_roll":"next_start","held":"next_start",
                   "retry":"elapsed"}.get(self.kind,"removed")
