@@ -89,4 +89,23 @@ At the serving Core pin, [fictional time](https://github.com/Drakosfire/DungeonM
 
 The prior private B01 historical controls already distinguish an earlier recap with no stated species, an isolated hypothetical revision, and a later disclosure. Retain those separate histories. Do not promote a synthetic fact into the recovered original.
 
-**Next.** Compare an anchored fresh conversation with a saved preparation and a conversation-only choice. Track the first missing dependency and actual authorized evidence. Test revised and withdrawn decisions and unrelated prompts before assessing usefulness with live models. Preserve the negative control and separate source deletion from withdrawal of derived memories.
+### Saved preparation and conversation-only decisions
+
+The retained Elderwyld Authoring and Revision run at 04f09696 connects a recap, campaign selection and brainstorming to a new preparation document. On Send five, Domain, Action and the document writer each received all four earlier pairs verbatim. The saved turn identifies the new document and its first revision in the effects ledger. The preparation preserved an unresolved choice. This is evidence of saving, not of later recall.
+
+The cold control at cefca277b243 copied that revision's exact Markdown into a new isolated document. This gives the copy a different identity. Each probe asked the same question in a new process and chat. Scripted decisions and answers test the path to the writer independently of model quality.
+
+| Path | What reached the writer |
+| --- | --- |
+| Workspace discussion | No prior speakers or distinctive preparation sentence |
+| Build discussion with the page open | Page context, without that sentence |
+| Build saved read before verified publication | No matching sentence in the earlier run |
+| Build saved read after verified publication | A section containing the sentence in native body evidence |
+
+The first replay used the wrong test data type and later attempts mishandled the separate navigation ballot and its transport. These interruptions remain in private logs. In the successful publication control the same App revision went from no verified link to a Core registry source with matching content hash and zero uncovered bytes. The [publication sweep](../../apps/live_control_server/services/page_search_backfill.py#L36) acknowledged 30 items and deferred 52 with missing saved recap commands in this clone. Only the target was checked for successful publication. Do not infer current hosted coverage, campaign membership or a played event from that result.
+
+[Build focus](../../src/application_state/agent_conversation/jev_retrieval_contract.py#L891) scopes Core retrieval. After publication the scripted selector chose lexical navigation and was then offered four passages. This verifies a route for reading saved prep. It does not show whether an autonomous model selects the right passage or uses it well. No live inference or production writes were involved in the replay.
+
+**Architecture decision.** Keep published prep in Core. When a GM adopts an idea in chat, the decision and its standing belong to Buddy. A document may cite or develop that idea without establishing that it happened. The first proof should test the decision alone, with no answer-bearing page. Require source and permission checks even when the target chat has no prior turns. A full transcript copy would fail the unrelated-chat control.
+
+**Next.** Measure an independently anchored cold follow-up against the serving baseline, with a nearby unrelated request, correction, withdrawal and source deletion. Keep the recovered historical evidence distinct from the controlled variant. Verify publication for every required document before scoring evidence recall.
