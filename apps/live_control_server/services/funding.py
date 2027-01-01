@@ -16,6 +16,7 @@ from . import (
     action_economy,
     attack_worker,
     character_storage,
+    character_binding,
     live_pool,
     paid_slots,
     progression,
@@ -291,6 +292,17 @@ def bind(conn, scope, sheet, owner):
     stats = vars(sheet.sheet)
     grants = sources(stats, pair)
     independent = _account(stats)
+    if independent and independent.rank != stats["level"]:
+        # A class total cannot substitute for the accepted split. Do not
+        # suppress unrelated balances if the class evidence is incomplete.
+        try:
+            printed = (
+                character_binding._Fields(*pair).field("CLASS  LEVEL").text.strip()
+            )
+            if printed != stats["classes"].strip():
+                independent = None
+        except character_binding.Gap:
+            independent = None
     if not grants and not independent:
         return None
     reading = pair[1].interpretation.version
