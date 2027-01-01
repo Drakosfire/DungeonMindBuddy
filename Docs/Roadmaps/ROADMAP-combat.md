@@ -374,13 +374,32 @@ separately for order and quota evidence. No additional execution credit.
 
 Keep the 133 other sequences outside this contract.
 
-**H4 to H5 · Choice within an action** · Register `h4-choice-offers`.
-Use Bandit Captain and Drider to prove an independent choice of child
-on each use. Verify complete orders before normalizing an existing list.
-Freeze before the other twelve. Require all 72 legal orders, unchanged
-prior programs and rejection of stale, incomplete and foreign grants.
-Require worker replay, single payment and independent host verification
-before release. Hold required mixes and replacement clauses.
+**H4 to H5 · Choice within an action** · [Graph](https://github.com/Drakosfire/RulesIngestion/pull/590)
+and [worker](https://github.com/Drakosfire/RulesIngestion/pull/591)
+proved 72 orders for Bandit Captain, Drider and 12 transfers. Eight
+sets were complete and six needed reviewed Gold additions. The worker
+settled 360 cases twice and refused 648 invalid cases.
+[Installation](https://github.com/Drakosfire/RulesIngestion/pull/592)
+preserved all three earlier releases. [Service](https://github.com/Drakosfire/DungeonMindBuddy/pull/10608)
+and [sheet](https://github.com/Drakosfire/DungeonMindBuddy/pull/10609)
+bind every roll to its selected attack and keep a target's defenses
+consistent across uses. [Catalog](https://github.com/Drakosfire/RulesIngestion/pull/593)
+records 327 grants on 234 owners. Of 181 Multiattack sequences, 48
+repeat one attack, 14 permit free combinations and 119 remain held.
+
+[Release](https://github.com/Drakosfire/DungeonMindBuddy/pull/10610)
+and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53167377674)
+passed on the preserved serving branch. In isolated Elderwyld practice,
+Bandit Captain used Pistol then Scimitar against one target for 14 total.
+Drider dropped Skeleton, switched to Poison Burst on Assassin, then missed
+with Foreleg. The first two hits stayed provisional until the third roll.
+Each sequence spent one action. Reload kept HP, defeat and payment.
+Undo restored both targets and the allowance. The previous Deva retained
+its two Holy Mace uses. Test encounter [TEST] SRD · Attack choices ends
+at revision 11 with all HP restored. No live party edits or full monster
+coverage claim.
+
+Hold required mixes and replacement clauses.
 
 
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
