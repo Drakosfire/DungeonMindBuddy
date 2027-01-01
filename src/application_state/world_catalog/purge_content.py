@@ -251,7 +251,7 @@ def review_world_content(conn: psycopg.Connection, binding: WorldBinding,
     if not name:
         raise ApplicationStateConflictError("World unavailable during review.")
     return WorldContentReview(digest.hexdigest(), name, {
-        "pages": counts.get("kind:worldbuilding_source", 0),
+        "pages": counts.get("kind:worldbuilding_source", 0) + counts.get("kind:creative_direction", 0),
         "adventures": counts.get("kind:plan", 0),
         "runbooks": counts.get("kind:runbook", 0),
         "saved_versions": counts["content.work_revision"],

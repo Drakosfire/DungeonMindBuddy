@@ -265,7 +265,7 @@ def world_library_impacts(
                   AND NOT EXISTS (SELECT FROM workspace.guest_release_publication_receipt r
                                   WHERE r.world_id=w.world_id OR btrim(r.native_world_id,%(trim)s)=b.native_world_id)
             ), work AS (
-                SELECT world_id, count(*) FILTER (WHERE kind='worldbuilding_source') pages,
+                SELECT world_id, count(*) FILTER (WHERE kind IN ('worldbuilding_source','creative_direction')) pages,
                        count(*) FILTER (WHERE kind='plan') adventures,
                        count(*) FILTER (WHERE kind='runbook') runbooks
                 FROM content.work_object JOIN eligible USING (world_id) GROUP BY world_id
