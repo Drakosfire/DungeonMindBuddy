@@ -37,7 +37,7 @@ Resolve anything beyond this limit manually.
 ## Conditional hits
 
 The installed roster includes 18 additional attacks, 283 individual
-profiles and 62 combinations in total. A hit on an eligible, nonimmune
+profiles and 67 combinations in total. A hit on an eligible, nonimmune
 target grants Prone independently of damage taken. Bind the source
 action to the standard effect on the recipient. The effect changes
 later rolls, movement and standing until removed. An attacker does
@@ -48,14 +48,16 @@ target's size and immunity, and proximity only when it affects a roll.
 
 ## Reproduction
 
-- Rebuild the reviewed roster from RulesIngestion #599 and compare its
-  SHA-256 to the bundle field in roster_target_facts/summary.json. Run
-  roster_target_facts.verify_install with RulesEngine #159 (c67cc46a).
+- Rebuild the reviewed roster from RulesIngestion #605 and compare its
+  SHA-256 to the bundle field in posture_sequence_roster/summary.json. Run
+  posture_sequence_roster.study with RulesEngine #159 (c67cc46a).
+  It verifies the installed release through the worker and reconstructs
+  the prior five releases, including the first with target facts.
   The installed release and checksum belong to the reviewed image.
   Never load a client-provided directory.
 - Set BUDDY_ATTACK_WORKER to the resulting attacks binary and run
   tests/test_creature_actions.py and tests/test_creature_posture.py. The 169 original and 96 additional
-  attacks cover the earlier 277 delivery modes. Test all 4,428 conditional pairs across 246 definitions. 48 uniform and 14 free combinations share these children.
+  attacks cover the earlier 277 delivery modes. Test all 4,428 conditional pairs across 246 definitions. 50 uniform and 17 free combinations share these children.
 - Run the saved roster and conditional hit tests in tests/test_live_combat_encounters.py
   through app-db. It uses a worker double for a single
   attack and the installed worker for repeated attacks. Check authenticated
