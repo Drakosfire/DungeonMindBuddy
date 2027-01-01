@@ -102,4 +102,19 @@ try {
   await panel.getByText(/retained-revision/).first().waitFor({timeout:3000})
   assert.match(await panel.innerText(),/<em>Never HTML<\/em>/)
   assert.equal(await panel.locator('em').count(),0)
+  assert.doesNotMatch(await panel.innerText(),/could still choose to read a source/)
+  for(const marked of [true,false]){
+    await page.locator('#load').click()
+    const reference=marked?prompt:{kind:'prompt_reference',provider_attempt_id:'author',
+      instruction_layers:prompt.instruction_layers.slice(0,1)}
+    const body={...JSON.parse(request),instructions:marked?instructions:'Identity 🌍',
+      tools:[{type:'function',name:'read_source'}]}
+    await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',gaps:[],
+      calls:[{provider_attempt_id:'author',model:'writer',request:JSON.stringify(body),phase:'complete',application:[]}],
+      trace:{schema:'dmb_turn_context_trace_v1',observations:[reference]}}))
+    await page.locator('#parse').click()
+    await page.selectOption('#view',{label:'Models'})
+    assert.match(await panel.innerText(),marked?/included Creative Direction while/:/had no Creative Direction layer/)
+    if(!marked)assert.doesNotMatch(await panel.innerText(),/retained-revision|Never HTML/)
+  }
 } finally { await directionBrowser.close() }
