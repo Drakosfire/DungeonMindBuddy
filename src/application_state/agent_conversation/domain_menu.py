@@ -58,3 +58,4 @@ def check_segment(parent, link, result, *, captured=None):
     vote = result.answers["requested_work"]
     if vote.selected not in work.options or set(vote.probabilities) != set(work.options):
         raise ValueError("Action result outside the selected domain")
+    return offered

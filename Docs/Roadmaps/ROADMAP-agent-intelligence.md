@@ -12,6 +12,8 @@
 
 ## Creative partnership
 
+**Make candidate on hold.** A whole-scene card requested in conversation created an unwanted document in an isolated run. [The shorter Make ballot](https://github.com/Drakosfire/DungeonOverMind/pull/930) scored 16/16 effective routes by replaying six unchanged decisions and measuring ten changed ones. Creation still led the card vote at 49%, down from 51%. Verify actual multi-turn chat and save outcomes before promotion. Retain proposal checks for Change. After new eligible opening records, recover forward with a reader supporting `reply_scope_v3`.
+
 **Open · Phases 2 and 3.** Can a GM explore ideas, correct Buddy, check campaign facts and leave with something playable in one conversation? Judge what the GM can use and whether the GM kept control over the decisions. A brief acknowledgment can be the right answer.
 
 **Verified on isolated copies · Saving a brainstorm.** Earlier ordinary pages incorrectly included recap identifiers. Keep session and campaign binding exclusive to recaps. The [authoring check](https://github.com/Drakosfire/DungeonOverMind/pull/806) passed all seven requests with the Make candidate, including implicit and explicit saves, chat only, append, replace and both Undo operations. The earlier baseline stopped during Undo verification and remains diagnostic only.

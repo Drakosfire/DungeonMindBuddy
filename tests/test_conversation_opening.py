@@ -748,3 +748,25 @@ def test_workspace_graph_creation_requires_authorized_world(access):
     menu = opening_action_menu("world", capabilities=opening.available(adapter))
     labels = {"graph_add", "graph_create_and_connect", "graph_connect", "preview_graph_connect"}
     assert labels.intersection(menu) == (labels if access == "owner" else set())
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_make_question_policy_requires_editor_offer(monkeypatch, surface):
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from apps.live_control_server.services import conversation_placement
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    adapter = _adapter(surface, "owner")
+    adapter.fence = None
+    adapter.request.message = "Put the scene in a card here."
+    adapter.request.world_question = True
+    adapter.request.working_text = None
+    adapter.native_source_authority = object()
+    adapter.native_query = NativePlayWorldPendingV1(managed_world_id="mill", question=adapter.request.message)
+    adapter.submitted_intent = SimpleNamespace()
+    adapter.authorize_saved_context = adapter.resolve_saved_context = adapter.draft_reader = lambda: None
+    monkeypatch.setattr(opening, "pending_offer", lambda *_: ("write_document", "edit_document", "graph_add"))
+    for active in (True, False):
+        monkeypatch.setattr(conversation_placement, "available", lambda *_: active)
+        dispatch = PlanJevDispatch(adapter, (), allowed_operations=("discover_more", "finish_retrieval"))
+        assert dispatch.parent.make_action_wording == ("reply_scope_v3" if active else "reply_scope_v2")

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Make and editor proposals.** When the selected Make menu cannot suggest an editor change, `reply_scope_v3` omits only the unused proposal vote. Check the exact work options, order, full conversation and source scope against `reply_scope_v2`. Replay old decisions with their original question set. Verify an in-chat scene card leaves the World unchanged and an intended document is saved once. Require agreement for proposed editor changes.
+
 **Find and List under Remember.** Use the private Elderwyld character inventory trace for FIND-1 with its preceding exchanges intact. Require Find for identity, List for enumeration and read_source for questions about the contents. Compare the same Domain vote and authorized Action menu with and without the new choices. Report routing accuracy and time separately from delivered answers. Verify actual results against independently counted accessible records. Distinguish matching titles, saved mechanics and verified imports. A missing title in a partial catalog cannot establish absence across the World. Require no writes.
 
 For fresh Find and List, inspect the `search_corpus_catalog` request. Require the selected action, prior exchanges, current question and typed records and terms. Reject added catalog payloads. Verify local counts and names, unavailable scopes, missing Find terms and unchanged answers on replay. Confirm that no further answer writer ran. A question about the prepared roster requires reading its record.

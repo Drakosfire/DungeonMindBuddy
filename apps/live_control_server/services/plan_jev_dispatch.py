@@ -342,6 +342,8 @@ class PlanJevDispatch:
                     if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
                         fields["suggestion_origin"] = fields["draft_origin"]
                         fields["result_format"] = "proposal_v1"
+                        if fields.get("make_action_wording") == "reply_scope_v2":
+                            fields["make_action_wording"] = "reply_scope_v3"
                 from .world_experiment import configure_opening
                 configure_opening(getattr(adapter, "trace", None), fields)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
@@ -870,7 +872,7 @@ class PlanJevDispatch:
                 self.domain_evidence = dict(domain_request_json=self.prepared.body.decode(), domain_response_json=raw)
                 return self.domain_vote
             from application_state.agent_conversation.domain_menu import check_segment
-            check_segment(self.parent, self.domain_step, result)
+            offered = check_segment(self.parent, self.domain_step, result)
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)
             preparation.enter_context(measure("controller_selection_preparation"))
@@ -885,7 +887,8 @@ class PlanJevDispatch:
             if opening:
                 selected, first_batch = decode_opening_decision(self.parent, result)
             else:
-                selected = (decode_requested_work_decision if semantic else decode_selection)(self.parent, result)
+                selected = (decode_requested_work_decision(self.parent, result) if semantic
+                            else decode_selection(self.parent, result, offered=offered))
             execution = a.fence.plan_execution_checkpoint()
             placement = isinstance(self.parent, PlanRequestedWorkInputV2)
             if composed:

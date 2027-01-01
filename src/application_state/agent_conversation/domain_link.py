@@ -90,7 +90,16 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
             return remember(action, link.selected, lineup=parent.inventory_menu if parent.offers_lineup else None)
         if parent.domain_menu in ("make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "make":
             from .make_action import describe_make
-            return describe_make(action, wording=getattr(parent, "make_action_wording", None))
+            wording = getattr(parent, "make_action_wording", None)
+            if wording == "reply_scope_v3":
+                from .surface_action_catalog import WORLD_SUGGESTIONS
+                work, = (q for q in action.questions if q.name == "requested_work")
+                if WORLD_SUGGESTIONS.isdisjoint(work.options):
+                    action = action.model_copy(update={"questions": tuple(
+                        q for q in action.questions if q.name != "requested_result"
+                    )})
+                wording = "reply_scope_v2"
+            return describe_make(action, wording=wording)
         if parent.domain_menu in ("change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "change":
             from .change_action import describe_change
             return describe_change(action, placement=parent.domain_menu == "placement_v5",

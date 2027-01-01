@@ -2366,3 +2366,62 @@ def test_lineup_time_scope_only_changes_remember_read_descriptions(domain):
             vote.validate_menu(recorded, captured=flash.body(swapped))
     with pytest.raises(ValueError):
         vote.validate_menu(absent, captured=flash.body(absent))
+
+
+@pytest.mark.parametrize("origin", ["build", "plan"])
+@pytest.mark.parametrize("domain", ["make", "change", "imagine"])
+def test_make_omits_only_the_unusable_editor_vote(origin, domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, domain_question, prepare_action_v1
+    from application_state.agent_conversation.domain_menu import check_segment
+    from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
+
+    source, _, _ = _domain_pair()
+    source = source.model_copy(update=dict(
+        domain_menu="caret_v6" if origin == "build" else "document_v4",
+        graph_domain_wording="v1", capabilities=("graph_add", "write_document", "edit_document"),
+        saved_origin=origin, draft_origin=origin, suggestion_origin=origin,
+    ))
+
+    def vote(q, key):
+        assert key in q.options
+        return ChoiceDecisionAnswer(selected=key, probabilities={k: float(k == key) for k in q.options})
+
+    menus = []
+    for version in ("reply_scope_v2", "reply_scope_v3"):
+        original = source.model_copy(update=dict(make_action_wording=version))
+        parent = type(source).model_validate_json(original.model_dump_json(by_alias=True))
+        question = domain_question(parent)
+        first, = question.questions
+        wire = json.dumps(dict(model=question.model, state=question.state, questions={
+            "domain": dict(type="choice", instructions=first.question, criteria=first.option_descriptions)})).encode()
+        link = bind_domain_v1(parent, wire, result(answers={"domain": vote(first, domain)}).model_dump_json())
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        offered = prepare_action_v1(action, link)
+        menus.append(offered)
+        compact = version == "reply_scope_v3" and domain == "make"
+        work, scope, *rest = offered.questions
+        assert scope.name == "source_scope"
+        assert [q.name for q in rest] == ([] if compact else ["requested_result"])
+        for key in (["write_document", "discuss", "read_source"] if domain == "make" else ["discuss"]):
+            answers = dict(requested_work=vote(work, key), source_scope=vote(scope, "exclude"))
+            if rest:
+                answers["requested_result"] = vote(rest[0], "answer_in_chat")
+            actual = result(answers=answers)
+            verified = check_segment(action, link, actual)
+            selection = decode_selection(action, actual, offered=verified)
+            assert selection.operation == ("discover_more" if key == "read_source" else "finish_retrieval")
+            assert selected_world_action(action, actual) == ("write_document" if key == "write_document" else None)
+            bad = dict(answers)
+            if compact:
+                bad["requested_result"] = vote(menus[0].questions[-1], "use_action")
+            else:
+                del bad["requested_result"]
+            with pytest.raises(ValueError, match="Missing or unexpected"):
+                decode_selection(action, result(answers=bad), offered=verified)
+        if domain == "change":
+            proposal = "propose_build_edit" if origin == "build" else "propose_adventure_edit"
+            decision = result(answers=dict(answers, requested_work=vote(work, proposal)))
+            decode_selection(action, decision, offered=check_segment(action, link, decision))
+            assert selected_world_action(action, decision) is None
+    old, new = menus
+    assert new == (old.model_copy(update=dict(questions=old.questions[:-1])) if domain == "make" else old)

@@ -146,7 +146,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2", "lineup_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    make_action_wording: Literal["save_scope_v1", "reply_scope_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    make_action_wording: Literal["save_scope_v1", "reply_scope_v2", "reply_scope_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -773,7 +773,8 @@ def validated_choice_answers(result: DecisionResult, expected, *, expected_model
     return choices
 
 
-def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) -> RetrievalSelection:
+def decode_selection(request: RetrievalDecisionInput, result: DecisionResult, *,
+                     offered: DecisionRequest | None = None) -> RetrievalSelection:
     """Decode actual typed GE choices. Confidence is never evidence authority."""
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import decode_play_opening
@@ -796,7 +797,11 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if world_opening and request.source_scope:
         expected.add("source_scope")
     if world_opening and request.result_format:
-        expected.add("requested_result")
+        # Only the reconstructed Action menu can narrow the parent question set.
+        # Never infer the offer from the provider's answers.
+        if (request.make_action_wording != "reply_scope_v3" or offered is None
+                or any(q.name == "requested_result" for q in offered.questions)):
+            expected.add("requested_result")
     if _planned_input(request) and not getattr(request, "observe_result", None):
         expected.add('post_read_plan')
     menu = {}
@@ -814,7 +819,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 
         if request.source_scope and choices["source_scope"] not in ("include", "exclude"):
             raise ValueError("Unknown World research scope")
-        if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
+        if "requested_result" in expected and choices["requested_result"] not in WORLD_RESULTS:
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
         if work in ("find", "list") or (
